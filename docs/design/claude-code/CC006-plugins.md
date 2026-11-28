@@ -1,6 +1,6 @@
 # CC006 Claude Code 插件
 
-- 状态：设计草案（T242 r2 自 DN006 拆出；T243 增加 §6 例行会话与 §7 `teams-chat` 渠道；T250 例行会话启动后分离，R1 结论更正；T251 增加 §8 会话能用到的 skill、MCP 与插件、仓库任务的 worktree；T256 §4 与 human_channels 的关系，§6.4 问题流程 skill，§7 渠道 skill、富文本卡片；T276 §2 worker 说明由 render 放入数据目录、放在 worker 会话 prompt 开头；T272 §9 worker 会话的标题与归档；T302 §9.2 待命前缀、任务归档后归档会话；T279 §10 gh 账号 skill 与受理与写任务书 skill；T282 §2 插件不一致时由主会话经用户确认运行 `host render`；T283 §11 自我更新的载入时机与生效方式，§12 Dashboard 常驻服务；T287 §10.2 受理与派发时检查长期偏好；T293 §6.2 teams-replies 列出最后修改时间、已判定消息记在 `teams_checked`；T305 §2 安装与改指插件来源见 CC009；T309 §13 workdeck 插件 manifest；T344 §8.3 新 attempt 接手原 worktree）
+- 状态：设计草案（T242 r2 自 DN006 拆出；T243 增加 §6 例行会话与 §7 `teams-chat` 渠道；T250 例行会话启动后分离，R1 结论更正；T251 增加 §8 会话能用到的 skill、MCP 与插件、仓库任务的 worktree；T256 §4 与 human_channels 的关系，§6.4 问题流程 skill，§7 渠道 skill、富文本卡片；T276 §2 worker 说明由 render 放入数据目录、放在 worker 会话 prompt 开头；T272 §9 worker 会话的标题与归档；T302 §9.2 待命前缀、任务归档后归档会话；T279 §10 gh 账号 skill 与受理与写任务书 skill；T282 §2 插件不一致时由主会话经用户确认运行 `host render`；T283 §11 自我更新的载入时机与生效方式，§12 Dashboard 常驻服务；T287 §10.2 受理与派发时检查长期偏好；T293 §6.2 teams-replies 列出最后修改时间、已判定消息记在 `teams_checked`；T305 §2 安装与改指插件来源见 CC009；T309 §13 workdeck 插件 manifest；T344 §8.3 新 attempt 接手原 worktree；T367 §11.5 终端一条命令的自我更新 `tsw host update`）
 - 日期：2026-11-08
 - 实现：[DN006 插件层](../DN006-plugin-layer.md)
 - 相关：[CC001 Claude Code 上的会话与 hooks](CC001-sessions-and-hooks.md) · [CC004 Claude Code 评审器](CC004-reviewer.md) · [CC008 Claude Code 上的护栏](CC008-guardrails.md) · [CC009 Claude Code 上的安装](CC009-install.md)
@@ -380,7 +380,7 @@ DN006 §9.8 的原则在 Claude Code（Windows 上的 Claude app）中的做法�
 | 数据目录的 skill（`.claude/skills/*`） | 宿主监视 skill 目录，改动在会话内生效；已调用的 skill 正文留在对话中，不会重读 | render 后由主会话用 Read 重读已调用过的 SKILL.md（无影响） | 官方 skills；实测 `/reload-skills` 没有增减 |
 | 数据目录的 `CLAUDE.md` | 会话开始、`/clear`、`/compact` 时读取 | 按 `update.instructions`：`compact` / `clear`，或随重新加载 | 官方 memory、hooks（`/clear` 以 `source: clear` 触发 SessionStart） |
 | 数据目录的 `.claude/settings.json`（允许规则） | 宿主自动重新载入设置文件 | render 后即生效 | 官方 settings |
-| 用户设置中的 auto 模式规则 | 用户编辑用户设置；宿主自动重新载入（官方未单独说明 `autoMode`） | 用户按 `tsw host install-hint` 更新 | 官方 settings |
+| 用户设置中的 auto 模式规则 | 用户设置；宿主自动重新载入（官方未单独说明 `autoMode`） | 由 `tsw setup` 安装且同意维护用户设置的机器重跑 `tsw setup install`；其他机器由用户在终端运行 `tsw host update`（§11.5，先备份、按规则名替换）。T367 前由用户按 `tsw host install-hint` 手工更新 | 官方 settings |
 | worker 说明 `roles/worker.md` | 新 worker 会话的 prompt 开头 | render 后新 worker 直接用；已有 worker 由 hook 在下一轮提示重读（§2） | 设计 |
 | Dashboard 常驻服务 | 服务进程启动时导入 | `tsw dashboard restart`（§12） | 设计 |
 
@@ -413,6 +413,17 @@ DN006 §9.8 的原则在 Claude Code（Windows 上的 Claude app）中的做法�
 4. 告诉用户之后在新会话中继续（附会话链接），旧会话只读、可以归档；旧主会话启动的 worker 照常把唤醒消息发给持租的新会话（DN001 §6.4）。
 
 待 live 验证：auto 模式分类器是否放行这次 `start_session`（用户在这一轮要求了更新；被拦时由用户重试，或按 CC008 §6 在 install hint 中加一条规则）。
+
+### 11.5 终端一条命令：`tsw host update`（T367，提议）
+
+DN006 §9.8.1 在 Claude Code（Windows 上的 Claude app）中的做法。
+
+- **只在会话外的终端**：命令先检查 `CLAUDE_CODE_HOST_SESSION_ID` / `CLAUDECODE`（与 `tsw dashboard open` 相同，DN006 §8.10），在任何会话中拒绝（`host_session_cli`）；会话的 Bash 中运行时 PreToolUse hook 也按“宿主会话中不能运行 tsw host …”拒绝（CC008 已有规则，不新增）。
+- **拉取与 CI**：产品检出是运行时所在的检出（DN006 §9.1）。仓库从 `git remote get-url origin` 得到 `<host>/<owner>/<name>`；CI 用 `gh run list --commit <目标提交> -R <host>/<owner>/<name> --json name,status,conclusion,url`。账号：`--gh-user`，否则 `gh auth status --hostname <host> --json hosts` 中与 owner 同名的已登录账号，否则活动账号；选定的不是活动账号时，令牌由 `gh auth token --hostname <host> --user <账号>` 取得，只放进 `gh run list` 子进程的 `GH_TOKEN`（GitHub Enterprise Server 为 `GH_ENTERPRISE_TOKEN`），不进入参数、输出与日志（`gh-account` skill 的做法 A）。gh 不存在、未登录或读不到时停下，提示 `--gh-user`，或自己核对 CI 后拉取再用 `--no-pull`。
+- **新版本继续**：拉取后用当前解释器在检出中运行 `python -m tsw --home <数据目录> host update --no-pull --pulled-from <旧 HEAD> …`（工作目录为检出，`-m` 使检出中的 `tsw` 优先），把子进程的输出与退出码原样交给用户。
+- **用户设置**：文件为 `CLAUDE_CONFIG_DIR` 下（默认 `~/.claude`）的 `settings.json`，与 `update-plan` 核对的是同一个；不是合法 JSON 时不改、列为剩余步骤。只写 `autoMode.allow` 中 install hint 的规则（按规则名，`env` 不动）；备份在 `%LOCALAPPDATA%\TaskSteward\backups\claude-settings.<时间>.json`（与 `tsw setup` 相同的目录）。不是由 `tsw setup` 安装的机器不写 `install.json`（它只记安装脚本的归属；卸载照旧只移除安装脚本加入的规则）。
+- **剩余步骤的写法**：`restart_host` 为“完全退出并重新打开 Claude app”；`new_session` 为“在主会话中说‘已在终端更新 tsw’，主会话建接班主会话”（§11.4）；`compact` 为“在主会话输入 /compact”；`clear` 与重读 skill 由主会话做。最后一项总是“在主会话中说一句（例如‘已在终端更新 tsw’），主会话按 tsw-update skill 验证并记录”。
+- **更新 skill**：主会话从 `update-plan` 的 `state.last_update`（`via: terminal`，`to` 等于目标）知道终端已做完拉取与无影响的动作，从生效步骤继续（§11.3）；`host_rules` 的 `who` 为 `user` 时 `how` 写“请用户在会话外的终端运行 tsw host update”，不再要求用户抄 `install-hint` 的输出（`install-hint` 仍保留给手工安装的人，DN009 §7）。
 
 ## 12. Dashboard 常驻服务（Windows，T283）
 

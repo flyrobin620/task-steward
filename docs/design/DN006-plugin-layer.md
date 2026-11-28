@@ -1,6 +1,6 @@
 # DN006 插件层：宿主集成、会话、人类渠道与数据存储
 
-- 状态：设计草案（T233 r5，已按 PoC 结果修订；T243 增加 §8.9 例行会话，重写 §8.7；T250 例行会话启动后从主会话名下分离；T251 §9.1 仓库任务的 worktree 在执行目录下；T256 §8.1b 问题流程三步，§8.6 worker 提问不受 human_channels 控制、human_channels 决定主会话交给用户的方式与渠道命名，§8.7 Teams 卡片用富文本；T276 §6.2 worker 说明的单一来源与数据目录 roles/；T272 §8.9.4a 默认例行项 session-scan；T279 §6.3 claude-code 生成的 skill 清单，§8.1a 每一轮结束都 `wrap_up`；T282 §9.7 主会话自我更新：主会话可以运行 `host render`；T283 §9.8 按改动决定步骤的自我更新、§9.9 运行版本的记录、§8.10 Dashboard 常驻服务；T293 §8.9.5 读过正文、判定不转出的消息记在缓存中，之后不再读正文；T305 分发与安装移到 DN009：§6.2 宿主集成增加安装操作、§8.10 与 §9.7 安装脚本的会话例外、§9.1 安装脚本管理的检出、§9.8 `install` 与 `host_rules` 改为重跑安装；T309 §8.10 workdeck 插件 manifest 与会话链接的 `data-workdeck-session`；T332 §8.11 经 workdeck 发到会话的消息按用户本人的话处理，§8.5 `VerifiedSource.via`，§9.7 自我更新的确认；T334 §8.11 第 7 条运行中注入已在 Claude Code 上实测；T338 §8.11 一轮结束时从宿主记录读出 workdeck 来源：worker 会话的消息注明经由，workdeck 开始的一轮不提醒预启动；T343 §8.11 第 2 条以 hook 记录为准、宿主误拦按规则放行，第 4 条按开始这一轮的消息来源判断用户的 turn；T353 §8.10 看板的页面布局：窄屏页头、计数卡一行且只留状态、筛选面板、任务流工具栏一行、随页面展开的任务流区域与拖拽平移；T355 §8.10 添加到主屏幕：manifest、图标与访问权限；T357 §8.10 在 Dashboard 中回答问题：答复作为用户的消息投递到 worker 会话，`ask_user` 的选项；T363 §8.10 Dashboard 新建会话与备用会话的标签）
+- 状态：设计草案（T233 r5，已按 PoC 结果修订；T243 增加 §8.9 例行会话，重写 §8.7；T250 例行会话启动后从主会话名下分离；T251 §9.1 仓库任务的 worktree 在执行目录下；T256 §8.1b 问题流程三步，§8.6 worker 提问不受 human_channels 控制、human_channels 决定主会话交给用户的方式与渠道命名，§8.7 Teams 卡片用富文本；T276 §6.2 worker 说明的单一来源与数据目录 roles/；T272 §8.9.4a 默认例行项 session-scan；T279 §6.3 claude-code 生成的 skill 清单，§8.1a 每一轮结束都 `wrap_up`；T282 §9.7 主会话自我更新：主会话可以运行 `host render`；T283 §9.8 按改动决定步骤的自我更新、§9.9 运行版本的记录、§8.10 Dashboard 常驻服务；T293 §8.9.5 读过正文、判定不转出的消息记在缓存中，之后不再读正文；T305 分发与安装移到 DN009：§6.2 宿主集成增加安装操作、§8.10 与 §9.7 安装脚本的会话例外、§9.1 安装脚本管理的检出、§9.8 `install` 与 `host_rules` 改为重跑安装；T309 §8.10 workdeck 插件 manifest 与会话链接的 `data-workdeck-session`；T332 §8.11 经 workdeck 发到会话的消息按用户本人的话处理，§8.5 `VerifiedSource.via`，§9.7 自我更新的确认；T334 §8.11 第 7 条运行中注入已在 Claude Code 上实测；T338 §8.11 一轮结束时从宿主记录读出 workdeck 来源：worker 会话的消息注明经由，workdeck 开始的一轮不提醒预启动；T343 §8.11 第 2 条以 hook 记录为准、宿主误拦按规则放行，第 4 条按开始这一轮的消息来源判断用户的 turn；T353 §8.10 看板的页面布局：窄屏页头、计数卡一行且只留状态、筛选面板、任务流工具栏一行、随页面展开的任务流区域与拖拽平移；T355 §8.10 添加到主屏幕：manifest、图标与访问权限；T357 §8.10 在 Dashboard 中回答问题：答复作为用户的消息投递到 worker 会话，`ask_user` 的选项；T363 §8.10 Dashboard 新建会话与备用会话的标签；T367 §9.8.1 终端一条命令的自我更新 `tsw host update`）
 - 日期：2026-11-05
 - 相关：[DN001 总体架构](DN001-architecture.md) · [DN002 任务状态机](DN002-task-state-machine.md) · [DN003 统一配置](DN003-unified-config.md) · [DN004 worker 自评审](DN004-worker-self-review.md) · [DN005 历史导入与 resume](DN005-history-import-and-resume.md) · [DN008 校验原则](DN008-guardrails.md) · [DN009 分发与安装](DN009-distribution-and-install.md) · 实现：[CC006 Claude Code 插件](claude-code/CC006-plugins.md)
 
@@ -926,10 +926,10 @@ class StorageBackend(Protocol):
 **主会话可以自我更新**（用户 2026-11-15 决定，T282；此前 `host render` 与上面两项一样不开放）：用户明确确认时，主会话可以在会话中运行 `tsw host render`，重新生成数据目录的说明与设置并更新插件副本（§6.2）。规则：
 
 - 只有主会话（在数据目录打开、角色为 orchestrator）可以运行；worker、例行会话、已撤销与待绑定的会话，以及其他目录中的会话仍被拒绝，由主会话或用户运行。例外：安装脚本 `tsw setup install` / `uninstall` 中的 render 在没有绑定数据目录的会话中也允许（第一次安装时还没有主会话，DN009 §8）。用户本人的操作（`task accept` / `reject` / `cancel`、Dashboard、不带 `--user-source` 的 `lease takeover`，§8.10）在任何会话中仍被拒绝。
-- “明确确认”是用户在主会话中、针对这一次 render 说的话（经 workdeck 发到主会话的也算，§8.11；但宿主不允许因会话间消息重写说明与权限设置，这时仍请用户在宿主界面中确认或在终端运行）；主会话自己的判断、worker 与例行会话的消息、定时提示都不算。主会话按 skill 先向用户说明并请用户确认，再运行；tsw 只按会话角色放行，不核对确认（用户 2026-11-15 决定：引用原话的参数不能证明那是确认）。各宿主怎样判断会话角色见实现文档（Claude Code：CC008 §5.7）。
+- “明确确认”是用户在主会话中、针对这一次 render 说的话（经 workdeck 发到主会话的也算，§8.11；但宿主不允许因会话间消息重写说明与权限设置，这时仍请用户在宿主界面中确认，或在终端运行 `tsw host update` 完成整个更新，§9.8.1）；主会话自己的判断、worker 与例行会话的消息、定时提示都不算。主会话按 skill 先向用户说明并请用户确认，再运行；tsw 只按会话角色放行，不核对确认（用户 2026-11-15 决定：引用原话的参数不能证明那是确认）。各宿主怎样判断会话角色见实现文档（Claude Code：CC008 §5.7）。
 - render 只改可重建的文件，不记账本事件。已在运行的会话要重新加载后才用上新的说明、插件与运行时；会话不能重启自己。render 是自我更新（§9.8）中的一步：之后怎样让各会话生效，按 §9.8 与配置 `update`（DN003 §3.6）决定。
 
-由用户在终端运行的命令（安装与定位见 §9.1；README 给出示例）：`init`（`--remember`）、`home`、`host render` / `install-hint` / `update-plan`、`dashboard install` / `uninstall` / `open` / `restart` / `status`（§8.10）、`lease show` / `takeover` / `release`、`backup` / `restore`、`quiesce` / `resume-writes`、`ledger audit` / `rebuild`、`context rebuild`、`config show` / `validate`，以及用户直接操作 `task accept` / `reject` / `cancel` 与 `status serve`（§8.10）。tsw 在会话中请用户运行命令时（租约被占等）给出的就是这些简短形式；插件副本过期、需要 `host render` 时，主会话先请用户确认，确认后自己运行（上文），用户也可以在终端运行。用户自己运行 `lease takeover` 时，运行命令本身就是确认原主会话已停止的来源：`--user-source` 可省略，tsw 记为渠道 `user-cli`（§8.10）。
+由用户在终端运行的命令（安装与定位见 §9.1；README 给出示例）：`init`（`--remember`）、`home`、`host render` / `install-hint` / `update-plan` / `update`（§9.8.1）、`dashboard install` / `uninstall` / `open` / `restart` / `status`（§8.10）、`lease show` / `takeover` / `release`、`backup` / `restore`、`quiesce` / `resume-writes`、`ledger audit` / `rebuild`、`context rebuild`、`config show` / `validate`，以及用户直接操作 `task accept` / `reject` / `cancel` 与 `status serve`（§8.10）。tsw 在会话中请用户运行命令时（租约被占等）给出的就是这些简短形式；插件副本过期、需要 `host render` 时，主会话先请用户确认，确认后自己运行（上文），用户也可以在终端运行。用户自己运行 `lease takeover` 时，运行命令本身就是确认原主会话已停止的来源：`--user-source` 可省略，tsw 记为渠道 `user-cli`（§8.10）。
 
 ### 9.8 自我更新：按改动决定步骤
 
@@ -955,7 +955,7 @@ class StorageBackend(Protocol):
 | `rendered` | 主会话说明、skill、worker 说明、生成的设置的来源 | `render`；已加载进对话的 skill 由主会话重读（`reread`）；worker 说明由 hook 提示已有 worker 重读 | 无 |
 | `instructions` | 数据目录的主会话说明文件（Claude Code 为 `CLAUDE.md`）的内容 | `render` 后按 `update.instructions` 让主会话重新载入 | 有（清掉或压缩主会话上下文） |
 | `plugin` | 宿主插件包中的注册与启动器（hooks 的事件与匹配、MCP 注册、启动器） | `render`（更新插件副本）后重新加载会话 | 有（`reload`） |
-| `host_rules` | 写在宿主用户设置中的宿主规则（Claude Code 的 auto 模式规则） | 用户同意由安装脚本维护时重跑 `tsw setup install`（DN009 §7、§10），否则用户按 install hint 更新；`update-plan` 直接核对用户设置中是否已有当前文本 | 用户动作或重跑安装 |
+| `host_rules` | 写在宿主用户设置中的宿主规则（Claude Code 的 auto 模式规则） | 用户同意由安装脚本维护时重跑 `tsw setup install`（DN009 §7、§10），否则请用户在终端运行 `tsw host update`（§9.8.1，先备份、只替换 TaskSteward 的规则；T367 前为用户按 install hint 手工更新）；`update-plan` 直接核对用户设置中是否已有当前文本 | 用户动作或重跑安装 |
 | `install` | 包元数据（命令入口、依赖）、垫片模板与安装步骤 | 重新运行 `tsw setup install`（DN009 §10；仍用可编辑安装的开发者重新运行它） | 用户动作或主会话重跑安装 |
 | `projection` | 投影归约版本（DN007） | 用新运行时执行 `ledger rebuild`：拉取后旧投影即被新的命令行与 hooks 拒绝，要先于其他动作 | 有（重建前写入被拒绝） |
 | `index` | 检索索引版本 | 无：下次检索时自动重建（DN007 §5.4） | 无 |
@@ -973,6 +973,46 @@ class StorageBackend(Protocol):
 | `clear` | 主会话在记账之后清空自己的上下文 | 主会话的说明 | 对话历史丢失（状态都在账本中） |
 
 `update.instructions` 只在不需要重新加载会话时使用：重新加载本身已重新读说明。
+
+#### 9.8.1 终端一条命令：`tsw host update`（T367，提议）
+
+用户 2026-11-28 要求：更新要用户自己做的步骤（例如用户设置中的 auto 模式规则过期）不再让用户手工把一段命令输出抄进设置文件，而是由用户在会话外的终端运行一条命令；这条命令也直接做完更新中终端能做的全部内容（拉取、render 等）。主会话中说“更新 tsw”的流程保留，两条路径做同样的检查、写同一种账本记录。
+
+**谁运行、什么算确认**：`tsw host update` 只在会话外的终端运行，任何宿主会话中都拒绝（包括主会话：它会改用户设置、可能重建投影，是用户本人的操作，与 §8.10 的 `task accept` 等同类）。用户在终端运行它，就是对本次更新的确认（与在主会话中说“更新 tsw”相同，包括拉取、render、插件副本与 Dashboard 重启），不需要再到会话中确认。改用户设置与重建投影另外确认（下表）。主会话在由 workdeck 消息开始、宿主不允许 render 的一轮中，也提示用户可以在终端运行它（§9.7）。
+
+**步骤**：
+
+1. **拉取**（`--no-pull` 时跳过，用检出当前的 `HEAD`）：与更新 skill 的拉取相同的门槛（原则 2）：检出没有本地改动且在主分支；`git fetch origin`；目标是 `origin/main` 的提交；它在主分支上的 CI 至少有一个运行、全部已结束、结论都是成功（`skipped` 不算失败）；只做快进（`git merge --ff-only`）。任一项不满足时停下，什么都不改，说明原因与可以怎样做（例如 CI 仍在运行时稍后再运行），退出码非零。CI 结论由宿主的代码托管命令行读取（GitHub 为 `gh run list --commit`）；账号按 `gh-account` 的规则选定：`--gh-user <账号>`，否则仓库 owner 与已登录账号同名时用它，否则用 gh 的活动账号；令牌只放进这一条子进程的环境，不进入参数与输出。
+2. **用新版本继续**（原则 1）：拉取改变了 `HEAD` 时，命令以新的进程从检出重新运行自己（带 `--no-pull` 与拉取前后的提交），之后的步骤由新版本的代码执行。
+3. **计划**：与 `tsw host update-plan` 同一个计算。终端不知道各会话 MCP 实际载入的提交，起点取 render 记录（以及用户给出的 `--running`）；会话实际版本更旧时多出的重新加载，由主会话之后的验证发现（第 7 步）。显示起点、终点、类别与将要做的动作。
+4. **按 `actions` 的顺序执行终端能做的动作**：
+
+   | 动作 | 终端中的做法 | 确认 |
+   | --- | --- | --- |
+   | `ledger_rebuild` | 先全量审计，再重建投影（同 `tsw ledger rebuild`）。重建后旧的 MCP 拒绝新投影，各会话的写入要等重新加载之后恢复 | 交互运行时单独确认（默认否，说明后果）；非交互要 `--yes`，否则停在这一步之前，后面的动作都不做 |
+   | `reinstall` | 由 `tsw setup` 安装的机器运行 `tsw setup install`（用保存的答案，只做缺少或不一致的部分，DN009 §10）；仍用可编辑安装的开发者列为剩余步骤 | 不另外确认（安装时已同意） |
+   | `render`、`plugin_copy` | 同 `tsw host render`：生成数据目录的说明、skill、worker 说明与设置，并更新插件副本；插件副本仍不一致时转述它的下一步 | 不另外确认 |
+   | `dashboard_restart` | 同 `tsw dashboard restart` | 不另外确认 |
+   | `host_rules` | 用户在安装时同意由安装脚本维护用户设置的机器：由 `tsw setup install` 处理（同上）。其他机器：只改用户设置（`autoMode.allow`）中 TaskSteward 的规则：按规则名把旧文本替换为当前文本、补上缺少的，其他规则与设置不动；写之前把原文件备份到用户级状态目录的 `backups/`，输出备份路径 | 交互运行时列出规则名与文件后确认（默认是）；非交互要 `--yes`，否则列为剩余步骤；`--no-rules` 时不改 |
+   | `reread_skills`、`reload`、`instructions` | 终端做不了，列为剩余步骤（第 6 步） | — |
+
+5. **验证**：执行完再算一次计划。`pending` 中应只剩终端做不了的 `reload` / `instructions`；还有别的时说明是哪一步没有完成、为什么。
+6. **记录与剩余步骤**：账本记一条 `maintenance.performed`（`kind: host_update`，与主会话 `update_record` 相同的字段：起点、终点、类别、已做的动作、`pending`、`user_steps`、`verified`、`notes`；另记 `via: terminal`，操作者为用户在终端，渠道 `user-cli`）；`tsw-home.json` 记 `updated`（账本序号、时间、起点、终点、经由、剩余步骤），`update-plan` 在 `state.last_update` 中报告它。结束时列出终端做不了的步骤：按 `update.reload` 重启宿主应用（`new_session` 时在主会话中说一句，由主会话建接班会话）；按 `update.instructions` 在主会话压缩上下文（或由主会话清空）；主会话重读已调用过的 skill；最后在主会话中说一句（例如“已在终端更新 tsw”）。
+7. **主会话接上验证**：主会话按更新 skill，从 `update-plan` 的 `state.last_update` 得知终端已更新到哪个提交，跳过拉取与无影响的动作，做剩下的生效步骤，再用 `--running` 运行 `update-plan` 验证（`pending` 为空），以 `update_record` 记最终结果（`notes` 引用终端记录的序号）。
+
+**默认行为与选项**：
+
+| 选项 | 作用 | 默认 |
+| --- | --- | --- |
+| （无） | 拉取并按计划执行；交互运行时投影重建与用户设置各确认一次 | 拉取；终端不是交互的（输入被重定向）时，投影重建停下、用户设置列为剩余步骤 |
+| `--no-pull` | 不拉取，用检出当前的 `HEAD`（自己拉取过，或 CI 门槛暂时读不到时） | 拉取 |
+| `--yes` | 非交互运行时确认投影重建与用户设置的改动 | 不确认 |
+| `--no-rules` | 不改用户设置，`host_rules` 列为剩余步骤 | 改（经确认） |
+| `--gh-user <账号>` | 读 CI 结论用的账号 | 见第 1 步 |
+| `--running <提交>` | 已知的会话运行时提交（可重复），与 `update-plan` 相同 | 无 |
+| `--json` | 输出 JSON | 文字 |
+
+**第一次**：这条命令要拉取到包含它的版本之后才有；在那之前照旧在主会话中说“更新 tsw”。
 
 ### 9.9 运行版本的记录
 
