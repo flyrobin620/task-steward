@@ -194,9 +194,13 @@ class CodexThreads:
         deadline = time.monotonic() + timeout
         items: list[dict[str, Any]] = []
         final: str | None = None
+        # notifications that arrived before the turn/start response were parked by ``call``: read
+        # them first, or a quick turn's final message and completion are lost (PR #99 review)
+        backlog = list(self.server.pending)
+        self.server.pending.clear()
         while True:
             try:
-                message = self.server.next_message(deadline)
+                message = backlog.pop(0) if backlog else self.server.next_message(deadline)
             except TimeoutError:
                 self.server.call("turn/interrupt", {"threadId": thread_id, "turnId": turn_id})
                 return TurnResult(thread_id, turn_id, "timeout", final, items, "超时")

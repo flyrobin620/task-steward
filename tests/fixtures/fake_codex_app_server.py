@@ -55,7 +55,10 @@ def main() -> None:
         elif method == "turn/start":
             turns += 1
             turn = f"turn-{turns}"
-            send({"id": mid, "result": {"turn": {"id": turn}}})
+            # FAKE_CODEX_EARLY: the turn's notifications arrive before the turn/start response
+            early = bool(os.environ.get("FAKE_CODEX_EARLY"))
+            if not early:
+                send({"id": mid, "result": {"turn": {"id": turn}}})
             text = next_answer(params["input"][0]["text"])
             thread = params["threadId"]
             item = {"type": "agentMessage", "phase": "final", "text": text}
@@ -67,6 +70,8 @@ def main() -> None:
             )
             done = {"id": turn, "status": "completed"}
             send({"method": "turn/completed", "params": {"threadId": thread, "turn": done}})
+            if early:
+                send({"id": mid, "result": {"turn": {"id": turn}}})
         elif method == "thread/name/set" and os.environ.get("FAKE_CODEX_FAIL_NAME"):
             send({"id": mid, "error": {"code": -32000, "message": "name rejected"}})
         elif method == "thread/name/set":

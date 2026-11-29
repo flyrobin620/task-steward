@@ -100,3 +100,16 @@ def test_a_thread_that_could_not_be_named_is_reported_with_its_id(
     assert raised.value.code is ErrorCode.UNKNOWN
     assert raised.value.details["reason"] == "thread_unnamed"
     assert raised.value.details["thread_id"] == "thread-1"
+
+
+def test_a_turn_whose_notifications_come_before_its_response_is_read(
+    fake: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Notifications that arrive before ``turn/start`` answers are not lost (PR #99 review)."""
+    wrapper, _ = fake
+    monkeypatch.setenv("FAKE_CODEX_EARLY", "1")
+    with CodexThreads(str(wrapper)) as threads:
+        thread = threads.start(name="t001-a1-g1", cwd=tmp_path, model="gpt-6-luna")
+        turn = threads.send(thread, "call whoami", timeout=10)
+    assert (turn.status, turn.final) == ("completed", "worker T001 a1")
+    assert turn.items == [{"type": "agentMessage"}]
