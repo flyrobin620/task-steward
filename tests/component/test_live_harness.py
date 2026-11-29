@@ -1574,3 +1574,20 @@ def test_spare_e2e_d_finds_any_dashboard_task_dispatched_to_a_spare() -> None:
     assert found["dashboard_tasks"] == ["T003", "T004"]
     # Only the claim that never bound: nothing to show.
     assert live.dashboard_dispatch(evs[:3])["task"] is None
+    # The same task dispatched again after a claim that never bound (review r13 F3).
+    again = [
+        *evs[:3],
+        ev(4, "attempt.start_requested", "T003", spare="S3"),
+        ev(
+            5,
+            "spare.claimed",
+            "T003",
+            spare_id="S3",
+            task_id="T003",
+            session_ref="s-3",
+            **{"as": "task"},
+        ),
+        ev(6, "attempt.bound", "T003", session_ref="s-3"),
+    ]
+    found = live.dashboard_dispatch(again)
+    assert (found["task"], found["spare"], found["claimed"]) == ("T003", "S3", 5)

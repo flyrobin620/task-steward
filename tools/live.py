@@ -1663,32 +1663,45 @@ def dashboard_dispatch(after: list[dict[str, Any]]) -> dict[str, Any]:
         and DASHBOARD_REF in json.dumps(e["data"], ensure_ascii=False)
     ]
     for task in taken:
-        start = first(after, "attempt.start_requested", task)
-        claim = next(
-            (
-                e
-                for e in after
-                if e["type"] == "spare.claimed"
-                and e["data"].get("as") == "task"
-                and e["data"].get("task_id") == task
-            ),
-            None,
-        )
-        bound = first(after, "attempt.bound", task)
-        if (
-            start is not None
-            and start["data"].get("spare")
-            and claim is not None
-            and bound is not None
-            and bound["data"].get("session_ref") == claim["data"].get("session_ref")
-        ):
-            return {
-                "dashboard_tasks": taken,
-                "task": task,
-                "spare": start["data"].get("spare"),
-                "claimed": claim["sequence"],
-                "bound": True,
-            }
+        # A task may be dispatched again after a claim that never bound (T09, or lost before
+        # the bind): each bind is matched with the claim of the same session and the start
+        # that named that spare (review r13 F3).
+        for bound in (e for e in after if e["type"] == "attempt.bound" and e["task_id"] == task):
+            ref = bound["data"].get("session_ref")
+            claim = next(
+                (
+                    e
+                    for e in after
+                    if e["type"] == "spare.claimed"
+                    and e["data"].get("as") == "task"
+                    and e["data"].get("task_id") == task
+                    and e["data"].get("session_ref") == ref
+                    and e["sequence"] < bound["sequence"]
+                ),
+                None,
+            )
+            if claim is None:
+                continue
+            spare = claim["data"].get("spare_id")
+            start = next(
+                (
+                    e
+                    for e in after
+                    if e["type"] == "attempt.start_requested"
+                    and e["task_id"] == task
+                    and e["data"].get("spare") == spare
+                    and e["sequence"] <= claim["sequence"]
+                ),
+                None,
+            )
+            if start is not None:
+                return {
+                    "dashboard_tasks": taken,
+                    "task": task,
+                    "spare": spare,
+                    "claimed": claim["sequence"],
+                    "bound": True,
+                }
     return {"dashboard_tasks": taken, "task": None, "spare": None, "claimed": None, "bound": False}
 
 
