@@ -306,8 +306,17 @@ def test_the_page_is_a_whole_document_with_a_link_to_the_original() -> None:
     assert page.startswith('<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">')
     assert "<title>设计 稿.md</title>" in page
     assert '<a href="%E8%AE%BE%E8%AE%A1%20%E7%A8%BF.md?view=raw">原文</a>' in page
-    assert '<h1 id="md-设计">设计</h1>' in page
+    assert '<h1 id="设计">设计</h1>' in page
     assert '<img class="md-img" src="pic.png" alt="图">' in page
+    # A whole page keeps GitHub's plain heading ids, so links between documents and an address
+    # with a fragment land on the heading; the dialog's fragment keeps its prefix (PR #101 review).
+    source = "## Section 2\n\n[here](#section-2) [there](other.md#section-2)\n"
+    linked = render_page(source, "a.md")
+    assert '<h2 id="section-2">Section 2</h2>' in linked
+    assert '<a href="#section-2">here</a>' in linked
+    assert '<a href="other.md#section-2">there</a>' in linked
+    assert '<h2 id="md-section-2">Section 2</h2>' in render_markdown(source)
+    assert '<a href="#md-section-2">here</a>' in render_markdown(source)
     assert "<script>" not in page and "&lt;script&gt;" in page
     big = render_page("x" * 1_000_001, "big.md")
     assert "文件过大" in big and 'href="big.md?view=raw"' in big and "<article" not in big

@@ -44,6 +44,8 @@ _SCHEME = re.compile(r"^([A-Za-z][A-Za-z0-9+.-]*):")
 _SAFE_SCHEMES = ("http", "https", "mailto")
 # Whether the document being rendered shows relative images inline (``render_markdown(images=)``).
 _IMAGES: ContextVar[bool] = ContextVar("markdown_images", default=False)
+# Whether the document is rendered as a whole page (``render_page``): headings keep plain ids.
+_PAGE: ContextVar[bool] = ContextVar("markdown_page", default=False)
 _LANG = re.compile(r"[^A-Za-z0-9_+#.-]")
 _BARE_URL = re.compile(r"https?://[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+")
 _AUTOLINK = re.compile(
@@ -385,7 +387,9 @@ def anchor_id(name: str) -> str:
     (lower case, spaces to ``-``, other punctuation dropped) behind a prefix, so the document's
     ids never meet the page's own."""
     slug = re.sub(r"[^\w\- ]", "", unquote(name).strip().lower()).replace(" ", "-")
-    return ANCHOR_PREFIX + slug
+    # A whole page has no ids of its own, so it keeps GitHub's plain slugs: `other.md#section`
+    # and an address with `#section` land on the heading (PR #101 review).
+    return slug if _PAGE.get() else ANCHOR_PREFIX + slug
 
 
 def _anchor(target: str, label: str, *, cls: str = "") -> str:
@@ -750,11 +754,15 @@ def render_page(source: str, name: str) -> str:
     the original (``?view=raw``); relative images are shown inline. The page has no script."""
     raw = f"{quote(name)}?view=raw"
     too_big = f'文件过大（{len(source)} 个字符），请打开<a href="{_e(raw)}">原文</a>。'
-    body = (
-        render_markdown(source, images=True)
-        if len(source) <= MAX_SOURCE_CHARS
-        else f'<p class="md">{too_big}</p>'
-    )
+    token = _PAGE.set(True)
+    try:
+        body = (
+            render_markdown(source, images=True)
+            if len(source) <= MAX_SOURCE_CHARS
+            else f'<p class="md">{too_big}</p>'
+        )
+    finally:
+        _PAGE.reset(token)
     return (
         '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
