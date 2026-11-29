@@ -18,7 +18,7 @@ import urllib.parse
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any, ClassVar, cast
 
 import pytest
 
@@ -260,7 +260,14 @@ def test_scrub_removes_machine_paths(tmp_path: Path) -> None:
 
 
 def test_scenario_definitions_are_complete() -> None:
-    for name in ("host-e2e", "reviewer", "routine-e2e", "handoff-e2e", "change-e2e"):
+    for name in (
+        "host-e2e",
+        "reviewer",
+        "routine-e2e",
+        "handoff-e2e",
+        "change-e2e",
+        "codex-worker",
+    ):
         spec = live.scenario(name)
         assert spec["id"] == name
         assert spec["useCases"] and spec["checks"]
@@ -1536,6 +1543,61 @@ def test_retire_routine_says_when_the_deletion_was_not_confirmed(
     assert live.retire_routine(args(wait=True)) == 0
     out = capsys.readouterr().out
     assert "没有得到确认" in out and "已归档" in out
+
+
+class _FakeThreads:
+    """Stands in for ``tsw.host.codex_threads.CodexThreads``: starts threads, nothing else."""
+
+    started: ClassVar[list[str]] = []
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        pass
+
+    def __enter__(self) -> _FakeThreads:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        pass
+
+    def start(self, *, name: str, **kwargs: Any) -> str:
+        thread = f"thread-{len(self.started) + 1}"
+        self.started.append(thread)
+        return thread
+
+
+@pytest.mark.use_case("UC-CODEX-001")
+def test_codex_worker_records_a_failed_binding_and_a_failed_cleanup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T369 review r2: a tsw command that exits and a cleanup that fails still leave results,
+    and the thread created before the failure is listed as left (fault injection)."""
+    from tsw.host import codex_threads  # noqa: PLC0415
+
+    monkeypatch.setenv("TSW_LIVE_RUNS", str(tmp_path / "runs"))
+    monkeypatch.delenv("TSW_HOME", raising=False)
+    _FakeThreads.started = []
+    monkeypatch.setattr(codex_threads, "CodexThreads", _FakeThreads)
+    real_tool = live.tool
+
+    def tool(run: live.Run, name: str, role: str, session: str, **inp: Any) -> Any:
+        if name == "attempt_reconcile":
+            raise SystemExit("live: tsw tool run attempt_reconcile 失败：injected")
+        return real_tool(run, name, role, session, **inp)
+
+    def cleanup(run: live.Run) -> dict[str, Any]:
+        raise RuntimeError("app-server did not start")
+
+    monkeypatch.setattr(live, "tool", tool)
+    monkeypatch.setattr(live, "cleanup_threads", cleanup)
+    assert live.codex_worker_scenario(argparse.Namespace(model=None)) == 1
+    result_file = next((tmp_path / "runs").glob("*/result.json"))
+    result = json.loads(result_file.read_text(encoding="utf-8"))
+    by_id = {c["id"]: c for c in result["checks"]}
+    assert by_id["K0"]["status"] == "failed" and "injected" in by_id["K0"]["evidence"]
+    assert by_id["K5"]["status"] == "failed" and "t001-a1-g1" in by_id["K5"]["evidence"]
+    manifest = json.loads((result_file.parent / "manifest.json").read_text(encoding="utf-8"))
+    entry = next(e for e in manifest["entries"] if e["kind"] == "codex-thread")
+    assert (entry["state"], entry["ref"]) == ("created", "thread-1")
 
 
 @pytest.mark.use_case("UC-SPARE-004")

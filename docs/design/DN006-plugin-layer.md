@@ -1,6 +1,6 @@
 # DN006 插件层：宿主集成、会话、人类渠道与数据存储
 
-- 状态：设计草案（T233 r5，已按 PoC 结果修订；T243 增加 §8.9 例行会话，重写 §8.7；T250 例行会话启动后从主会话名下分离；T251 §9.1 仓库任务的 worktree 在执行目录下；T256 §8.1b 问题流程三步，§8.6 worker 提问不受 human_channels 控制、human_channels 决定主会话交给用户的方式与渠道命名，§8.7 Teams 卡片用富文本；T276 §6.2 worker 说明的单一来源与数据目录 roles/；T272 §8.9.4a 默认例行项 session-scan；T279 §6.3 claude-code 生成的 skill 清单，§8.1a 每一轮结束都 `wrap_up`；T282 §9.7 主会话自我更新：主会话可以运行 `host render`；T283 §9.8 按改动决定步骤的自我更新、§9.9 运行版本的记录、§8.10 Dashboard 常驻服务；T293 §8.9.5 读过正文、判定不转出的消息记在缓存中，之后不再读正文；T305 分发与安装移到 DN009：§6.2 宿主集成增加安装操作、§8.10 与 §9.7 安装脚本的会话例外、§9.1 安装脚本管理的检出、§9.8 `install` 与 `host_rules` 改为重跑安装；T309 §8.10 workdeck 插件 manifest 与会话链接的 `data-workdeck-session`；T332 §8.11 经 workdeck 发到会话的消息按用户本人的话处理，§8.5 `VerifiedSource.via`，§9.7 自我更新的确认；T334 §8.11 第 7 条运行中注入已在 Claude Code 上实测；T338 §8.11 一轮结束时从宿主记录读出 workdeck 来源：worker 会话的消息注明经由，workdeck 开始的一轮不提醒预启动；T343 §8.11 第 2 条以 hook 记录为准、宿主误拦按规则放行，第 4 条按开始这一轮的消息来源判断用户的 turn；T353 §8.10 看板的页面布局：窄屏页头、计数卡一行且只留状态、筛选面板、任务流工具栏一行、随页面展开的任务流区域与拖拽平移；T355 §8.10 添加到主屏幕：manifest、图标与访问权限；T357 §8.10 在 Dashboard 中回答问题：答复作为用户的消息投递到 worker 会话，`ask_user` 的选项；T363 §8.10 Dashboard 新建会话与备用会话的标签，修订为「备用 N」卡片与新建任务：请求交给主会话，§8.5 `via` 增加 dashboard；T367 §9.8.1 终端一条命令的自我更新 `tsw host update`）
+- 状态：设计草案（T233 r5，已按 PoC 结果修订；T243 增加 §8.9 例行会话，重写 §8.7；T250 例行会话启动后从主会话名下分离；T251 §9.1 仓库任务的 worktree 在执行目录下；T256 §8.1b 问题流程三步，§8.6 worker 提问不受 human_channels 控制、human_channels 决定主会话交给用户的方式与渠道命名，§8.7 Teams 卡片用富文本；T276 §6.2 worker 说明的单一来源与数据目录 roles/；T272 §8.9.4a 默认例行项 session-scan；T279 §6.3 claude-code 生成的 skill 清单，§8.1a 每一轮结束都 `wrap_up`；T282 §9.7 主会话自我更新：主会话可以运行 `host render`；T283 §9.8 按改动决定步骤的自我更新、§9.9 运行版本的记录、§8.10 Dashboard 常驻服务；T293 §8.9.5 读过正文、判定不转出的消息记在缓存中，之后不再读正文；T305 分发与安装移到 DN009：§6.2 宿主集成增加安装操作、§8.10 与 §9.7 安装脚本的会话例外、§9.1 安装脚本管理的检出、§9.8 `install` 与 `host_rules` 改为重跑安装；T309 §8.10 workdeck 插件 manifest 与会话链接的 `data-workdeck-session`；T332 §8.11 经 workdeck 发到会话的消息按用户本人的话处理，§8.5 `VerifiedSource.via`，§9.7 自我更新的确认；T334 §8.11 第 7 条运行中注入已在 Claude Code 上实测；T338 §8.11 一轮结束时从宿主记录读出 workdeck 来源：worker 会话的消息注明经由，workdeck 开始的一轮不提醒预启动；T343 §8.11 第 2 条以 hook 记录为准、宿主误拦按规则放行，第 4 条按开始这一轮的消息来源判断用户的 turn；T353 §8.10 看板的页面布局：窄屏页头、计数卡一行且只留状态、筛选面板、任务流工具栏一行、随页面展开的任务流区域与拖拽平移；T355 §8.10 添加到主屏幕：manifest、图标与访问权限；T357 §8.10 在 Dashboard 中回答问题：答复作为用户的消息投递到 worker 会话，`ask_user` 的选项；T363 §8.10 Dashboard 新建会话与备用会话的标签，修订为「备用 N」卡片与新建任务：请求交给主会话，§8.5 `via` 增加 dashboard；T367 §9.8.1 终端一条命令的自我更新 `tsw host update`；T369 §4.1、§7.3 Codex 线程第一轮后可按名称找回，`codex-app-server` 承载 worker 的原型与 `codex-app`，§6.3 Codex 的 hooks，§7.5 宿主没有父子会话时的分组，§10.3、§13 B5 / B7 按实测修订，见 [CX001](codex/CX001-sessions-and-hosts.md)，用户 2026-11-29 确认）
 - 日期：2026-11-05
 - 相关：[DN001 总体架构](DN001-architecture.md) · [DN002 任务状态机](DN002-task-state-machine.md) · [DN003 统一配置](DN003-unified-config.md) · [DN004 worker 自评审](DN004-worker-self-review.md) · [DN005 历史导入与 resume](DN005-history-import-and-resume.md) · [DN008 校验原则](DN008-guardrails.md) · [DN009 分发与安装](DN009-distribution-and-install.md) · 实现：[CC006 Claude Code 插件](claude-code/CC006-plugins.md)
 
@@ -72,7 +72,7 @@
 
 T08（`attempt.bound`）要求两个阶段都有完成证据：**会话存在不等于启动完成**。
 
-关联标记：承载 worker 的会话适配器**必须**声明一种“只凭代次就能找回会话”的方式（能力 `find_by_name` 或 `correlation_tag`），这是 `interactive` 能力的准入条件。Claude app 与 Copilot app 用会话名。Codex App Server 的线程名可以写入，但 PoC 发现未归档线程不能及时按名称或目录列出（B7），所以 `codex-app-server` 暂不承载 worker。因此创建结果未知时总能对账，并按 DN002 的 T09 / attempt 阶段规则收口。
+关联标记：承载 worker 的会话适配器**必须**声明一种“只凭代次就能找回会话”的方式（能力 `find_by_name` 或 `correlation_tag`），这是 `interactive` 能力的准入条件。Claude app 与 Copilot app 用会话名。Codex App Server 的线程名可以写入，但线程跑过第一轮之后才能按名称或目录列出（B7，T369 实测）：第一轮之前创建结果未知（例如取得线程 ID 后、登记之前进程退出）时不能按代次找回，所以 `codex-app-server` 还不满足这一条件，只是原型（[CX001 §4.2、§9 G5](codex/CX001-sessions-and-hosts.md)）。因此创建结果未知时总能对账，并按 DN002 的 T09 / attempt 阶段规则收口。
 
 预启动（DN002 §5.6）是同一个两阶段流程的提前执行：在用户 turn 中只完成“创建”（以待命说明启动会话），“投递 brief”推迟到派发时，可以在任何 turn 中进行。brief 在预启动时就按当前 revision 写出，需求变更时随之重写，派发时再按最新 revision 生成后投递（DN002 §5.1、§5.6）：任务的决定落在任务书里，不依赖主会话的上下文。
 
@@ -155,7 +155,7 @@ class HostIntegration(Protocol):
 | 实现 | 流程说明与工具注册 | 规则执行 | 规则强度 |
 | --- | --- | --- | --- |
 | `claude-code` | 插件：`.claude-plugin/plugin.json`、`.mcp.json`；数据目录：`CLAUDE.md`、主会话入口 skill `.claude/skills/orchestrate/SKILL.md`、主会话的 `handle-input`、`task-intake`（受理与写任务书）与渠道 skill、主会话与 worker 共用的 `gh-account`（按仓库选 gh 账号，CC006 §10），以及 worker 说明 `roles/worker.md`（`tsw host render` 生成） | PreToolUse / Stop / SessionStart hooks 调用 `tsw guard` | enforced |
-| `codex` | `AGENTS.md` 片段、`.codex/agents/task-worker.toml`、`codex mcp add tsw` 命令 | `workspace-write` 沙箱的可写根限定为执行目录与草稿目录；命令审批规则 | 写入范围 enforced，其余 advisory |
+| `codex` | `AGENTS.md`、`.agents/skills/orchestrate`、Codex 插件（`.codex-plugin/plugin.json`，MCP 条目带 `TSW_HOST=codex`）（[CX001 §6](codex/CX001-sessions-and-hosts.md)） | Codex hooks（接受 Claude 格式的 `hooks.json`，须用户信任后才运行）；`workspace-write` 沙箱的可写根 | 当前 advisory（T369）：hooks 未实际运行过，升级为 enforced 需按 CX001 §6 实测身份字段、工具拒绝与 Stop |
 | `copilot` | `.github/agents/task-worker.agent.md`、skill、Copilot MCP 配置 | 会话权限模式与允许的工具集 | advisory（待验证） |
 | `remote-hub` | 远程会话中枢的 controller 意图与 worker 指派模板 | 依所选会话宿主 | 依宿主 |
 
@@ -220,23 +220,24 @@ class SessionAdapter(Protocol):
 | --- | --- | --- | --- | --- | --- | --- |
 | `claude-app` | delegated | 是（做法见 [CC006 §3](claude-code/CC006-plugins.md)）；支持预启动 | 否（只能由模型调用，tsw 无法同步等结果） | — | 是（侧栏子会话） | 是 |
 | `claude-headless` | direct | 待验证（Agent SDK 会话） | 是：`claude -p`，只开放 `Read`、`Grep`、`Glob`，`dontAsk`，不加载插件、hooks 与 MCP（[CC004](claude-code/CC004-reviewer.md)，T331 实测） | 是（`--resume`） | 否 | 否 |
-| `codex-app-server` | direct | 暂不承载 worker（B7：不能按名称或目录及时找回线程） | 是：一次性线程，`sandbox=read-only` | 是（keep / resume thread） | 是（受管独立线程） | 否 |
+| `codex-app-server` | direct | 原型（T369）：tsw 经 `thread/start` 在任意目录建线程、按线程注册 tsw MCP，第一轮后按名称找回（[CX001 §4.2](codex/CX001-sessions-and-hosts.md)）；尚未接入派发 | 是：一次性线程，`sandbox=read-only` | 是（keep / resume thread） | 是（Codex 桌面 app 或 `codex resume`） | 否 |
+| `codex-app` | delegated | 待实现：桌面 app 给模型的 `create_thread` / `send_message_to_thread`，只能在已登记的项目中建线程，每次调用默认要用户批准（[CX001 §4.1](codex/CX001-sessions-and-hosts.md)） | 否 | — | 是 | 待验证 |
 | `codex-exec` | direct | 否 | 是：`codex exec`，`--sandbox read-only` | 否（每轮全量 + 上轮意见） | 否 | 否 |
 | `copilot-app` | delegated | 是：`create_session` / `send_session_message`（interactive），按会话名对账 | 否 | — | 是（app 独立会话） | 待验证 |
 | `copilot-cli` | direct | 否 | 是：`copilot -p`，只开放 `view`、`grep`、`glob` 并拒绝写入与命令（[CP004](copilot/CP004-reviewer.md)，B2 已实测） | 是（`--resume`） | 否 | 否 |
 | `remote-hub` | direct | 是：`POST /api/sessions`（intentId 关联） | 否 | — | 是（Portal 会话页） | 否 |
 
-interactive 动作（`create`、`deliver_brief`、`send`、`stop`、`observe`、`find` 与唤醒主会话）在各宿主上的做法见实现文档：`claude-app` 见 [CC006 §3](claude-code/CC006-plugins.md)。尚无实现文档的宿主（`codex-app-server`、`copilot-app`、`remote-hub`）的映射暂列于此，建立实现文档时移出：
+interactive 动作（`create`、`deliver_brief`、`send`、`stop`、`observe`、`find` 与唤醒主会话）在各宿主上的做法见实现文档：`claude-app` 见 [CC006 §3](claude-code/CC006-plugins.md)，`codex-app-server` 与 `codex-app` 见 [CX001 §4](codex/CX001-sessions-and-hosts.md)。尚无实现文档的宿主（`copilot-app`、`remote-hub`）的映射暂列于此，建立实现文档时移出：
 
-| 动作 | `codex-app-server`（暂不承载 worker，B7 解决后启用） | `copilot-app` | `remote-hub` |
-| --- | --- | --- | --- |
-| create | `thread/start`（写入关联标记） | `create_session`（name = 会话名） | 创建 native session（intentId） |
-| deliver_brief | `turn/start` | `send_session_message` | 会话消息 API |
-| send | `turn/start` | `send_session_message` | 会话消息 API |
-| stop | 中断当前 turn（interrupt） | 会话停止 | 会话中断 |
-| observe | `thread/read` | `get_session` / `get_sessions_status` | 会话状态 / 事件 |
-| find | 按关联标记检索（B7） | 按会话名列出 | 按 intentId 读取 |
-| 唤醒主会话 | push：turn completed 事件（tsw 监听进程） | push：跨会话消息、idle 通知 | push：会话停止事件 |
+| 动作 | `copilot-app` | `remote-hub` |
+| --- | --- | --- |
+| create | `create_session`（name = 会话名） | 创建 native session（intentId） |
+| deliver_brief | `send_session_message` | 会话消息 API |
+| send | `send_session_message` | 会话消息 API |
+| stop | 会话停止 | 会话中断 |
+| observe | `get_session` / `get_sessions_status` | 会话状态 / 事件 |
+| find | 按会话名列出 | 按 intentId 读取 |
+| 唤醒主会话 | push：跨会话消息、idle 通知 | push：会话停止事件 |
 
 ### 7.4 三个角色各自选用会话适配器
 
@@ -253,6 +254,14 @@ interactive 动作（`create`、`deliver_brief`、`send`、`stop`、`observe`、
 评审协议（评审包渲染、输出 schema 校验、轮次与周期计数、增量范围）属于核心，与选用哪个会话适配器无关（DN004）。配置校验在评审器与 worker 使用同一模型时给出警告（不阻止），提醒评审视角的独立性下降。
 
 **为什么 Codex 原生子代理（`spawn_agent`）不作为默认实现**：它只受创建它的主会话控制，用户不能直接对话，也不能交接。只有在主会话就是 Codex 线程、并且用户接受这些限制时才启用 `codex-native`，能力声明中 `user_direct_chat=false`、`reuse_session` 仅限同一主会话。
+
+### 7.5 宿主没有父子会话时的分组（T369）
+
+谁是哪个任务的 worker、谁是主会话，只由账本决定（`attempts.session_ref` 与调度租约的持有者），不依赖宿主的父子关系：宿主中的分组、Dashboard 与 workdeck 门户中的树都是账本的投影。主会话交接后 worker 仍挂在原主会话下（DN001 §6.4）已经说明宿主关系不可靠；Codex 的线程彼此平级，Copilot CLI 的会话也没有父会话。
+
+- 宿主有可编程的分组时（Codex 的线程分组与置顶），宿主集成为每个数据目录建一个分组，把 worker 会话放进去，主会话置顶；标题按 DN002 §5.8，基准中含任务 ID。
+- 门户需要树时，向 tsw 的标签接口（§8.10）取每个会话的逻辑父会话：worker 的父会话为当前持租主会话；没有持租者时为最近一次让出租约的主会话，从未有人持租时为启动它的主会话。tsw 登记过的会话以这个关系为准，宿主自己的父子关系只用于 tsw 没有登记的会话。
+- 宿主各自的做法见实现文档（Codex：[CX001 §7](codex/CX001-sessions-and-hosts.md)）。
 
 ## 8. 用户输入、主会话判断与 P3 人类渠道
 
@@ -1094,9 +1103,9 @@ worker 在 Claude app，评审用 Codex：
 }
 ```
 
-### 10.3 只有 Codex（当前不支持）
+### 10.3 只有 Codex（原型，T369）
 
-`codex-app-server` 暂不承载 worker（B7），所以这个组合目前不能通过配置校验。它展示的是 B7 解决（例如 Codex App Server 提供可及时检索的线程标识）之后的形态：
+`codex-app-server` 承载 worker 还只是原型（[CX001 §4.2](codex/CX001-sessions-and-hosts.md)），没有接入派发，这个组合目前不能通过配置校验。它展示的是正式实现后的形态；评审器也可以换成 Copilot CLI 的 Grok 或 MAI 模型（CX001 §3、§8）：
 
 ```json
 {
@@ -1110,7 +1119,7 @@ worker 在 Claude app，评审用 Codex：
 }
 ```
 
-恢复支持的前提：`codex-app-server` 能凭创建代次及时找回线程，满足 §4.1 的关联标记要求。届时它是 direct 方式，没有派发窗口限制，唤醒来自 tsw 监听 turn 完成事件。
+支持的前提：§4.1 的关联标记（线程第一轮之后按名称找回，第一轮之前以 `thread/start` 的同步返回值登记，T369 实测）与一个常驻承载线程的进程（CX001 §4.2）。届时它是 direct 方式，没有派发窗口限制，唤醒来自 tsw 监听 turn 完成事件。
 
 ### 10.4 GitHub Copilot app + remote-hub Portal
 
@@ -1168,9 +1177,9 @@ worker 用 direct 的 remote-hub 会话，主会话可以在任何宿主：
 | B2 | Copilot CLI 可以只读、非交互地运行并返回最终消息 | **T325 实测成立**：`copilot -p --output-format json`，`--available-tools` 加 `--deny-tool` 只读，`--session-id` / `--resume` 续用（[CP004 §2](copilot/CP004-reviewer.md)） |
 | B3 | Teams 工具能读取自聊中卡片之后的新消息，并给出回复所引用的消息 ID | 只按正文中的请求 ID 对应（§8.7 第 3 步的另一条件照常生效）；T243 live 验证 |
 | B4 | Hub 门户能调用 tsw 的本机端点，或由 tsw 主动拉取答复 | tsw 定时拉取 Portal 答复（poll） |
-| B5 | Codex App Server 的 `workspace-write` 可写根足以作为 worker 写入边界 | 降级为 advisory，并在 G-ACCEPT 核对 |
+| B5 | Codex App Server 的 `workspace-write` 可写根足以作为 worker 写入边界 | 降级为 advisory，并在 G-ACCEPT 核对。**T369 实测**：本机 Windows 上 `workspace-write` 线程的 shell 命令全部因沙箱初始化失败而失败（CX001 §9 G1），尚不能承载要运行命令的 worker |
 | B6 | 宿主会话内的定时唤醒可以承载例行会话（Claude Code 的验证项见 CC006 §6.5） | 例行会话的规则只在主会话运行 `sync` 或给例行会话发消息时执行 |
-| B7 | Codex App Server 创建线程时可写入可检索的标题或元数据 | **PoC 部分成立**：`thread/name/set` 可写可读，但未归档线程在 30 秒以上都不能按名称或目录列出（线程来源记为 `vscode`）。`codex-app-server` 暂只做评审，tsw 以 `thread/start` 的同步返回值登记线程 ID |
+| B7 | Codex App Server 创建线程时可写入可检索的标题或元数据 | **T369 实测成立（第一轮之后）**：codex-cli 0.163.0 中，线程跑完第一轮后 `thread/list` 按 `searchTerm`（名称）与 `cwd` 都能立即找到；第一轮之前列不出（PoC 时的现象）。tsw 以 `thread/start` 的同步返回值登记线程 ID（[CX001 §4.2](codex/CX001-sessions-and-hosts.md)） |
 | B8 | `claude -p` 能只读、非交互地运行，并可用 `--resume` 续用 | **T331 实测成立**：清除继承的宿主环境变量、`--tools` 只读工具、`dontAsk`、`--safe-mode` 不加载插件与 hooks、显式模型，`--session-id` / `--resume` 续用（[CC004 §2](claude-code/CC004-reviewer.md)）。T325 曾改用子代理（`claude-subagent`），T331 删除 |
 
 ## 附录 A：备选方案存档

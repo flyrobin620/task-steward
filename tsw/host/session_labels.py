@@ -18,6 +18,14 @@ ref``
                                or ``chat S<n>``
 =============================  =========================  ===================
 
+A worker's label also names its ``parent``: the session the portal hangs it under when the host
+records no parent (Codex threads are peers; T369 POC, CX001 §7.1, DN006 §7.5). It is the session
+holding the scheduling lease, the orchestrator that controls the attempt (DN001 §6.4); with no
+holder, the session that last gave the lease up (``lease_stood_down``); when nobody ever held it,
+the orchestrator that started the attempt (``attempts.controller``). A worker is never its own
+parent. An id the portal prefixes
+with its provider (``codex:<thread>``) is answered for the bare id tsw recorded.
+
 The spare pool's sessions (DN002 §5.9, T363) are labelled while they wait and once the user
 claimed one as a conversation; one claimed for a task is labelled as that attempt's worker.
 
@@ -93,16 +101,19 @@ def all_labels(conn: sqlite3.Connection) -> dict[str, list[Label]]:
         if session:
             out.setdefault(str(session), []).append(label)
 
+    controllers = _controllers(conn)
     for row in conn.execute(
-        "SELECT task_id, attempt, phase, session_ref FROM attempts "
+        "SELECT task_id, attempt, phase, session_ref, controller FROM attempts "
         "WHERE session_ref IS NOT NULL ORDER BY rowid"
     ):
         task, attempt = str(row["task_id"]), str(row["attempt"])
         detail = (("task", task), ("attempt", attempt), ("phase", row["phase"]), ("role", "worker"))
-        add(
-            row["session_ref"],
-            _label(f"{task} · {attempt} · worker", _title(detail), "/" + task_href(task)),
-        )
+        label = _label(f"{task} · {attempt} · worker", _title(detail), "/" + task_href(task))
+        candidates = [*controllers, row["controller"]]
+        parent = next((str(c) for c in candidates if c and str(c) != str(row["session_ref"])), None)
+        if parent is not None:
+            label["parent"] = parent
+        add(row["session_ref"], label)
     for row in conn.execute(
         "SELECT name, holder_session FROM leases WHERE holder_session IS NOT NULL ORDER BY rowid"
     ):
@@ -129,7 +140,42 @@ def all_labels(conn: sqlite3.Connection) -> dict[str, list[Label]]:
     return out
 
 
+def _controllers(conn: sqlite3.Connection) -> list[str]:
+    """Who controls the attempts now, in order of preference (DN001 §6.4): the lease holder, else
+    the session that last gave the lease up. Empty when nobody ever held it."""
+    held = [
+        str(r["holder_session"])
+        for r in conn.execute(
+            "SELECT holder_session FROM leases WHERE holder_session IS NOT NULL ORDER BY rowid"
+        )
+    ]
+    try:
+        last = conn.execute(
+            # only sessions that gave the lease up: ``setup`` marks install sessions that never
+            # held it (tsw/setup/steps.py), which are nobody's orchestrator
+            "SELECT session_id FROM lease_stood_down WHERE via IN ('release', 'takeover') "
+            "ORDER BY source_seq DESC LIMIT 1"
+        ).fetchone()
+    except sqlite3.OperationalError:  # a projection from before the table
+        last = None
+    return [*held, *([str(last["session_id"])] if last else [])]
+
+
 def answer(conn: sqlite3.Connection, ids: Iterable[str]) -> dict[str, Any]:
     """The contract's answer: every session asked for, an empty list when it has no label."""
     found: Mapping[str, list[Label]] = all_labels(conn)
-    return {"labels": {sid: list(found.get(sid, []))[:MAX_LABELS] for sid in ids}}
+    return {"labels": {sid: list(_of(found, sid))[:MAX_LABELS] for sid in ids}}
+
+
+# Portal ids that carry their provider in front of the host's own id (T369 POC: workdeck's Codex
+# provider lists ``codex:<thread>``; tsw records the bare thread id).
+PROVIDER_PREFIXES = ("codex:",)
+
+
+def _of(found: Mapping[str, list[Label]], sid: str) -> list[Label]:
+    if sid in found:
+        return found[sid]
+    for prefix in PROVIDER_PREFIXES:
+        if sid.startswith(prefix):
+            return found.get(sid[len(prefix) :], [])
+    return []

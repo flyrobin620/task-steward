@@ -1,8 +1,9 @@
 """A stand-in for ``codex app-server`` over stdio, for surface tests of the reviewer adapter.
 
-Answers the requests ``tsw.review.codex`` sends. The review answer comes from the file named by
-``FAKE_CODEX_ANSWERS`` (a JSON list, one entry per turn; ``"echo-pass"`` passes the head named
-in the prompt); every request is appended to ``FAKE_CODEX_LOG`` as one JSON line.
+Answers the requests ``tsw.review.codex`` and ``tsw.host.codex_threads`` send. The review answer
+comes from the file named by ``FAKE_CODEX_ANSWERS`` (a JSON list, one entry per turn;
+``"echo-pass"`` passes the head named in the prompt); every request is appended to
+``FAKE_CODEX_LOG`` as one JSON line.
 """
 
 import json
@@ -38,6 +39,8 @@ def next_answer(prompt: str) -> str:
 def main() -> None:
     log = Path(os.environ["FAKE_CODEX_LOG"])
     turns = 0
+    names: dict[str, str] = {}  # thread/name/set, listed by thread/list (T369)
+    started = 0
     for line in sys.stdin:
         if not line.strip():
             continue
@@ -48,12 +51,29 @@ def main() -> None:
             continue
         method, params, mid = message["method"], message.get("params") or {}, message["id"]
         if method in ("thread/start", "thread/resume"):
-            thread = params.get("threadId", "thread-1")
+            if method == "thread/start":
+                started += 1
+            thread = params.get("threadId", f"thread-{started}")
             send({"id": mid, "result": {"thread": {"id": thread}, "model": params["model"]}})
         elif method == "turn/start":
             turns += 1
             turn = f"turn-{turns}"
-            send({"id": mid, "result": {"turn": {"id": turn}}})
+            # FAKE_CODEX_EARLY: the turn's notifications arrive before the turn/start response
+            early = bool(os.environ.get("FAKE_CODEX_EARLY"))
+            if os.environ.get("FAKE_CODEX_STALE"):  # a late item of an earlier turn comes first
+                stale = {"type": "agentMessage", "phase": "final", "text": "stale answer"}
+                send(
+                    {
+                        "method": "item/completed",
+                        "params": {
+                            "threadId": params["threadId"],
+                            "turnId": "turn-0",
+                            "item": stale,
+                        },
+                    }
+                )
+            if not early:
+                send({"id": mid, "result": {"turn": {"id": turn}}})
             text = next_answer(params["input"][0]["text"])
             thread = params["threadId"]
             item = {"type": "agentMessage", "phase": "final", "text": text}
@@ -65,6 +85,21 @@ def main() -> None:
             )
             done = {"id": turn, "status": "completed"}
             send({"method": "turn/completed", "params": {"threadId": thread, "turn": done}})
+            if early:
+                send({"id": mid, "result": {"turn": {"id": turn}}})
+        elif method == "thread/name/set" and os.environ.get("FAKE_CODEX_FAIL_NAME"):
+            send({"id": mid, "error": {"code": -32000, "message": "name rejected"}})
+        elif method == "thread/name/set":
+            names[params["threadId"]] = params["name"]
+            send({"id": mid, "result": {}})
+        elif method == "thread/list":
+            term = params.get("searchTerm") or ""
+            data = [
+                {"id": t, "name": n, "cwd": None, "source": "vscode"}
+                for t, n in names.items()
+                if term in n
+            ]
+            send({"id": mid, "result": {"data": data, "nextCursor": None}})
         else:  # initialize, thread/unarchive, thread/archive, turn/interrupt
             send({"id": mid, "result": {}})
 

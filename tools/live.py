@@ -1,6 +1,8 @@
 """Live scenarios: the real Claude app and real reviewers, on this machine only.
 
     python tools/live.py reviewer [--reviewer codex-app-server]   run the reviewer scenario
+        [--model copilot-cli=grok-4.7]                          with another model (T369)
+    python tools/live.py codex-worker [--model gpt-6-luna]       Codex threads as tsw roles
     python tools/live.py host-e2e prepare                          set up a run for the Claude app
     python tools/live.py host-e2e verify RUN_ID [--trust-prompted yes|no] [--blocked yes|no]
     python tools/live.py routine-e2e prepare | verify RUN_ID [...]  the routine session, Teams
@@ -527,11 +529,24 @@ def reviewer_scenario(args: argparse.Namespace) -> int:
     print(f"run {run.id}: {run.dir}")
     checks: list[dict[str, Any]] = []
     notes: list[str] = []
+    models = {**(spec.get("models") or {}), **model_overrides(args.model or [])}
     for reviewer in args.reviewer or spec["reviewers"]:
-        model = (spec.get("models") or {}).get(reviewer)
+        model = models.get(reviewer)
         checks += review_with(run, reviewer, budget, notes, model=model)
     checks.append(cleanup_threads(run))
     return 0 if write_results(run, "reviewer", checks, notes) else 1
+
+
+def model_overrides(values: Iterable[str]) -> dict[str, str]:
+    """``--model <reviewer>=<model>``: review with a model other than the scenario's (T369: the
+    Grok and MAI models offered through Copilot CLI). The listing check R5 still requires it."""
+    out: dict[str, str] = {}
+    for value in values:
+        reviewer, sep, model = value.partition("=")
+        if not sep or not reviewer.strip() or not model.strip():
+            raise SystemExit(f"live: --model 应为 <评审器>=<模型>，收到 {value!r}")
+        out[reviewer.strip()] = model.strip()
+    return out
 
 
 def models_check(run: Run, reviewer: str, prefix: str, model: str | None) -> dict[str, Any]:
@@ -808,8 +823,14 @@ def cleanup_threads(run: Run) -> dict[str, Any]:
 
 
 def thread_of(run: Run, name: str) -> str | None:
-    """The thread a round used, from tsw's own record (``T001-a1-r1`` → ``r1-run.json``)."""
-    task_id, attempt, round_name = name.split("-")
+    """The thread a round used, from tsw's own record (``T001-a1-r1`` → ``r1-run.json``).
+
+    Other runs' threads (``codex-worker``) are not review rounds: their ids are in the manifest
+    as soon as they are known, so an entry without one is reported as left, not looked up."""
+    parts = name.split("-")
+    if len(parts) != 3 or not re.fullmatch(r"r\d+", parts[2]):
+        return None
+    task_id, attempt, round_name = parts
     meta = read_json(run.home / "runs" / task_id / attempt / "review" / f"{round_name}-run.json")
     thread = meta.get("thread_id")
     return str(thread) if thread else None
@@ -830,6 +851,233 @@ def archived_threads(server: Any) -> set[str]:
         if not cursor:
             break
     return found
+
+
+# ---------------------------------------------------------------------------- codex-worker
+
+CODEX_WORKER_PROMPT = (
+    "Live test of TaskSteward on Codex (T369). You are the worker of task {task} attempt "
+    "{attempt}. Use only the tools of the MCP server named tsw; do not run shell commands. "
+    "(1) Call whoami. (2) Call progress_note with task_id {task} and text "
+    '"codex worker reached tsw". (3) Reply with one line: the role, task_id and attempt that '
+    "whoami returned."
+)
+CODEX_ORCH_PROMPT = (
+    "Live test of TaskSteward on Codex (T369). Use only the tools of the MCP server named tsw; "
+    "do not run shell commands. (1) Call whoami. (2) Call progress_note with task_id {task} and "
+    'text "codex orchestrator reached tsw". (3) Reply with one line: the role whoami returned.'
+)
+
+
+def started_thread(run: Run, threads: Any, *, name: str, **start: Any) -> str:
+    """``threads.start`` with the thread id written to the run's manifest as soon as it is known,
+    also when the naming failed after the thread was created (CX001 §9 G5)."""
+    from tsw.errors import TswError  # noqa: PLC0415
+
+    run.record("codex-thread", name, role=start.pop("role", None))
+    try:
+        thread = str(threads.start(name=name, **start))
+    except TswError as exc:
+        if exc.details.get("thread_id"):
+            run.record("codex-thread", name, state="created", ref=str(exc.details["thread_id"]))
+        raise
+    run.record("codex-thread", name, state="created", ref=thread)
+    return thread
+
+
+def codex_worker_scenario(args: argparse.Namespace) -> int:
+    """K1-K5 (``codex-worker.json``): Codex threads carry the worker and orchestrator roles."""
+    from tsw.host.codex_threads import CodexThreads, mcp_server_config  # noqa: PLC0415
+
+    spec = scenario("codex-worker")
+    model = args.model or str(spec["model"])
+    effort = str(spec["effort"])
+    run = Run.create("codex-worker")
+    print(f"run {run.id}: {run.dir}")
+    checks: list[dict[str, Any]] = []
+    notes: list[str] = []
+    tsw(run, "init")
+    init_repo(run, REPO_FILES)
+    write_config(run, {"repositories": {"live-repo": {"path": str(run.repo)}}})
+    tsw(run, "lease", "acquire", "--session", ORCH_SESSION)
+    tsw(
+        run,
+        "task",
+        "register",
+        "--task-id",
+        "T001",
+        "--title",
+        "live codex worker",
+        "--repo",
+        "live-repo",
+        "--kind",
+        "code",
+        "--goal",
+        "Codex 线程经 tsw MCP 报到。",
+        "--acceptance",
+        "whoami 与 progress_note 成功",
+    )
+    tool(
+        run,
+        "task_plan",
+        "orchestrator",
+        ORCH_SESSION,
+        task_id="T001",
+        dependencies=[],
+        resources=[],
+        reason="live",
+    )
+    tool(
+        run,
+        "task_dispatch",
+        "orchestrator",
+        ORCH_SESSION,
+        task_id="T001",
+        workdir=str(run.home / "work" / "T001" / "a1"),
+        user_turn=True,
+    )
+    started = tool(
+        run,
+        "attempt_start",
+        "orchestrator",
+        ORCH_SESSION,
+        task_id="T001",
+        purpose="dispatch",
+        user_turn=True,
+    )
+    data = started["events"][0]["data"]
+    name = str(data["session_name"])
+    worktree = Path(str(data["worktree"]["path"]))
+    env = clean_env(run)
+    mcp = mcp_server_config(run.home, env={"PYTHONPATH": str(ROOT), "PYTHONUTF8": "1"})
+    calls = [0]
+    try:
+        with CodexThreads(cwd=str(worktree), env=env) as threads:
+            worker = started_thread(
+                run,
+                threads,
+                name=name,
+                role="worker",
+                cwd=worktree,
+                model=model,
+                writable_roots=[run.home / "work" / "T001" / "a1"],
+                mcp=mcp,
+            )
+            tool(
+                run,
+                "attempt_reconcile",
+                "orchestrator",
+                ORCH_SESSION,
+                task_id="T001",
+                attempt=data["attempt"],
+                generation=data["generation"],
+                outcome="created",
+                session_ref=worker,
+                brief_delivered=True,
+            )
+            bound = [e for e in events(run) if e["type"] == "attempt.bound"]
+            checks.append(
+                check(
+                    "K1",
+                    "tsw 经 codex app-server 建线程、按代次命名并绑定为 attempt 会话",
+                    bool(bound) and bound[-1]["data"].get("session_ref") == worker,
+                    {
+                        "thread": worker,
+                        "name": name,
+                        "cwd": str(worktree),
+                        "bound": [e["data"].get("session_ref") for e in bound],
+                    },
+                )
+            )
+            calls[0] += 1
+            turn = threads.send(
+                worker,
+                CODEX_WORKER_PROMPT.format(task="T001", attempt="a1"),
+                effort=effort,
+                timeout=600,
+            )
+            progress = [e for e in events(run) if e["type"] == "worker.progress"]
+            mine = [e for e in progress if e["actor"] == {"role": "worker", "session_id": worker}]
+            tools_used = [i for i in turn.items if i.get("server") == "tsw"]
+            checks.append(
+                check(
+                    "K2",
+                    "worker 线程中的 GPT 模型经 tsw MCP 调用 whoami 与 progress_note，"
+                    "被认作 T001 a1 的 worker",
+                    turn.status == "completed"
+                    and len(mine) == 1
+                    and "worker" in (turn.final or ""),
+                    {
+                        "turn": turn.status,
+                        "final": turn.final,
+                        "tsw_tools": tools_used,
+                        "progress_actor": [e["actor"] for e in progress],
+                        "model": model,
+                    },
+                )
+            )
+            found = threads.find(name, under=run.home)
+            checks.append(
+                check(
+                    "K3",
+                    "跑过一轮后按会话名找回的正是该线程（B7）",
+                    [f["id"] for f in found] == [worker],
+                    found,
+                )
+            )
+            orch_name = f"{run.id}-orchestrator"
+            orch = started_thread(
+                run,
+                threads,
+                name=orch_name,
+                role="orchestrator",
+                cwd=run.home,
+                model=model,
+                sandbox="read-only",
+                mcp=mcp,
+            )
+            calls[0] += 1
+            turn2 = threads.send(
+                orch, CODEX_ORCH_PROMPT.format(task="T001"), effort=effort, timeout=600
+            )
+            progress = [e for e in events(run) if e["type"] == "worker.progress"]
+            theirs = [
+                e for e in progress if e["actor"] == {"role": "orchestrator", "session_id": orch}
+            ]
+            checks.append(
+                check(
+                    "K4",
+                    "数据目录中的 Codex 线程解析为主会话角色",
+                    turn2.status == "completed"
+                    and len(theirs) == 1
+                    and "orchestrator" in (turn2.final or ""),
+                    {
+                        "turn": turn2.status,
+                        "final": turn2.final,
+                        "tsw_tools": [i for i in turn2.items if i.get("server") == "tsw"],
+                    },
+                )
+            )
+    except (Exception, SystemExit) as exc:  # a failed tsw command exits: record it, clean up
+        checks.append(
+            check(
+                "K0", "场景运行到底（出错时记录并照常清理）", False, f"{type(exc).__name__}: {exc}"
+            )
+        )
+    finally:
+        notes.append(
+            f"模型调用 {calls[0]} 次（上限 {spec['modelCalls']['max']}），"
+            f"模型 {model}，推理强度 {effort}"
+        )
+        try:
+            cleaned = cleanup_threads(run)
+        except (Exception, SystemExit) as exc:  # report what is left; never lose the results
+            left = [e["name"] for e in run.manifest()["entries"] if e["kind"] == "codex-thread"]
+            cleaned = check(
+                "K5", "清理", False, f"清理失败：{type(exc).__name__}: {exc}；未确认 {left}"
+            )
+    checks.append({**cleaned, "id": "K5", "title": "清理：本次创建的 Codex 线程已归档并读回确认"})
+    return 0 if write_results(run, "codex-worker", checks, notes) else 1
 
 
 # ---------------------------------------------------------------------------- host-e2e
@@ -3245,7 +3493,13 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="scenario", required=True)
     rev = sub.add_parser("reviewer", help="评审器场景（无人值守）")
     rev.add_argument("--reviewer", action="append", help="只运行指定评审器（可重复）")
+    rev.add_argument(
+        "--model", action="append", help="<评审器>=<模型>：换用场景之外的模型（可重复）"
+    )
     rev.set_defaults(handler=reviewer_scenario)
+    cxw = sub.add_parser("codex-worker", help="Codex 线程经 tsw MCP 承担角色（T369，无人值守）")
+    cxw.add_argument("--model", help="Codex 模型（默认为场景中的）")
+    cxw.set_defaults(handler=codex_worker_scenario)
     host = sub.add_parser("host-e2e", help="Claude app 全流程（需要用户在场）")
     steps = host.add_subparsers(dest="step", required=True)
     prep = steps.add_parser("prepare")

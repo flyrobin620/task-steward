@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import threading
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -40,14 +41,20 @@ class AppServer:
     close_wait = 10.0  # seconds the server gets to exit on end of input
 
     def __init__(
-        self, executable: str, args: tuple[str, ...] = ("app-server",), cwd: str | None = None
+        self,
+        executable: str,
+        args: tuple[str, ...] = ("app-server",),
+        cwd: str | None = None,
+        env: Mapping[str, str] | None = None,
     ) -> None:
         """A JSON-RPC peer over stdio: ``codex app-server`` by default; ``copilot --acp`` speaks
-        the same framing (one JSON message per line) and is listed with it (CP004 §8)."""
+        the same framing (one JSON message per line) and is listed with it (CP004 §8). ``env``
+        replaces the inherited environment (T369: Codex threads started for a tsw role)."""
         self.name = f"{Path(executable).stem} {args[0]}" if args else Path(executable).stem
         self.tree = ProcessTree(
             [executable, *args],
             cwd=cwd,
+            env=dict(env) if env is not None else None,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,

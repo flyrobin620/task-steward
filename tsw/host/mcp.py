@@ -28,7 +28,16 @@ from tsw.events import utc_now
 from tsw.home import Home, open_home, workdir_path
 from tsw.host import inbox as inbox_mod
 from tsw.host.claude_code import clear_worker_settings
-from tsw.host.identity import SESSION_ENV, Identity, resolve, within
+from tsw.host.identity import (
+    HOST_ENV,
+    META_HOSTS,
+    SESSION_ENV,
+    Identity,
+    listing_identity,
+    resolve,
+    session_from_meta,
+    within,
+)
 from tsw.host.maintenance import Maintenance
 from tsw.host.version import runtime as runtime_info
 from tsw.ledger import Ledger
@@ -361,6 +370,9 @@ class Server:
         self.home = home
         self.env = dict(env)
         self.cwd = cwd
+        # The session a meta host (Codex) named in the call being handled (T369): per thread, so
+        # the idle poll keeps using the server's own environment.
+        self._caller = threading.local()
         self.machine = lease.this_machine()
         self.listed: ListKey | None = None  # identity at tools/list
         self._listed_lock = threading.Lock()
@@ -386,9 +398,26 @@ class Server:
             machine=self.machine,
         )
 
+    def caller_env(self) -> Mapping[str, str]:
+        """The environment identity is resolved from: the server's own, or with the session a
+        meta host named in the current call (T369, CX001 §5)."""
+        return getattr(self._caller, "env", None) or self.env
+
+    def meta_host(self) -> bool:
+        """Registered for a host that names the session per call, and started without one."""
+        return not self.env.get(SESSION_ENV) and self.env.get(HOST_ENV) in META_HOSTS
+
     def identity(self) -> Identity:
         with Ledger(self.home, machine=self.machine).view() as conn:
-            return resolve(conn, self.home, self.env, self.cwd)
+            return resolve(conn, self.home, self.caller_env(), self.cwd)
+
+    def listed_identity(self) -> Identity:
+        """Who the tool list is for: as :meth:`identity`, but a meta host's list follows the
+        place, since no call has named the session yet (T369)."""
+        if not self.meta_host():
+            return self.identity()
+        with Ledger(self.home, machine=self.machine).view() as conn:
+            return listing_identity(conn, self.home, self.cwd)
 
     def tools(self, who: Identity) -> list[dict[str, Any]]:
         # A session started for an attempt that is not bound yet sees the worker's tools from
@@ -463,7 +492,7 @@ class Server:
                 )
             return run_round(
                 self.home,
-                self.env,
+                self.caller_env(),
                 self.cwd,
                 head=_opt_str(args, "head"),
                 base=_opt_str(args, "base"),
@@ -598,7 +627,7 @@ class Server:
                 "note": "没有主会话持有调度租约：登记已在账本中，下一个主会话领取租约后处理",
             }
         task_id, attempt_id = data.get("task_id"), data.get("attempt")
-        spare, session = data.get("spare_id"), self.env.get(SESSION_ENV)
+        spare, session = data.get("spare_id"), self.caller_env().get(SESSION_ENV)
         if data.get("outcome") == "moved":
             body = (
                 f"TaskSteward：{task_id} {attempt_id} 的备用会话 {spare} 已建好目录并"
@@ -1095,7 +1124,7 @@ class Server:
             elif method == "tools/list":
                 with self._listed_lock:  # one snapshot for the list and the poll's marker
                     marker = ledger_marker(self.home)
-                    who = self.identity()  # on failure neither the list nor the marker moves
+                    who = self.listed_identity()  # on failure neither list nor marker moves
                     self.listed, self._marker = _list_key(who), marker
                 result = {"tools": self.tools(who)}
             elif method == "tools/call":
@@ -1107,7 +1136,9 @@ class Server:
                     return [
                         _error(mid, INVALID_PARAMS, "tools/call 需要字符串 name 与对象 arguments")
                     ]
-                result = self._tool_result(params["name"], params.get("arguments") or {})
+                result = self._tool_result(
+                    params["name"], params.get("arguments") or {}, params.get("_meta")
+                )
             else:
                 return [_error(mid, METHOD_NOT_FOUND, f"method not found: {method}")]
         except Exception as exc:  # protocol-level failure; tool errors are reported as results
@@ -1129,7 +1160,7 @@ class Server:
             if marker == self._marker:
                 return []
             try:
-                current = _list_key(self.identity())
+                current = _list_key(self.listed_identity())
             except Exception:  # an unreadable ledger is reported by the next call, not here
                 return []
             self._marker = marker
@@ -1138,7 +1169,15 @@ class Server:
             self.listed = current
         return [{"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}]
 
-    def _tool_result(self, name: str, args: Mapping[str, Any]) -> dict[str, Any]:
+    def _tool_result(self, name: str, args: Mapping[str, Any], meta: Any = None) -> dict[str, Any]:
+        session = session_from_meta(self.env, meta)
+        self._caller.env = {**self.env, SESSION_ENV: session} if session else None
+        try:
+            return self._result_of(name, args)
+        finally:
+            self._caller.env = None
+
+    def _result_of(self, name: str, args: Mapping[str, Any]) -> dict[str, Any]:
         try:
             payload = self.call(name, args)
         except TswError as exc:
