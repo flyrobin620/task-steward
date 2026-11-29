@@ -75,8 +75,9 @@ def test_labels_match_the_annotator_by_role(conn: sqlite3.Connection) -> None:
     routine(conn, 2, "bound", "r-2")
     routine(conn, 3, "requested", None)
     assert all_labels(conn) == {
-        "w-1": [worker("T001", "a1", "closed")],
-        "w-2": [worker("T001", "a2", "live")],
+        # A worker hangs under the lease holder in the portal (T369); the holder itself does not.
+        "w-1": [{**worker("T001", "a1", "closed"), "parent": "orch"}],
+        "w-2": [{**worker("T001", "a2", "live"), "parent": "orch"}],
         # Several labels on one session: workers first, then the orchestrator.
         "orch": [worker("T003", "a1", "standby"), ORCHESTRATOR],
         # A routine session works on no task: no link.
@@ -128,3 +129,25 @@ def test_a_request_without_a_session_list_is_refused(body: Any) -> None:
     with pytest.raises(TswError) as exc:
         requested_ids(body)
     assert exc.value.details["reason"] == "invalid_input"
+
+
+@mark.use_case("UC-DIRECT-008")
+@mark.use_case("UC-CODEX-001")
+def test_a_codex_thread_is_answered_by_its_portal_id_with_its_parent(
+    conn: sqlite3.Connection,
+) -> None:
+    """workdeck's Codex provider asks for ``codex:<thread>``; tsw recorded the bare one (T369)."""
+    attempt(conn, "T001", "a1", "live", "thread-w")
+    lease(conn, "scheduler", "thread-o")
+    got = answer(conn, ["codex:thread-w", "codex:thread-o", "codex:unknown", "thread-w"])["labels"]
+    assert got["codex:thread-w"] == [{**worker("T001", "a1", "live"), "parent": "thread-o"}]
+    assert got["codex:thread-o"] == [ORCHESTRATOR]
+    assert got["codex:unknown"] == []
+    assert got["thread-w"] == got["codex:thread-w"]
+
+
+@mark.use_case("UC-DIRECT-008")
+def test_without_a_lease_holder_a_worker_has_no_parent(conn: sqlite3.Connection) -> None:
+    attempt(conn, "T001", "a1", "live", "w-1")
+    lease(conn, "scheduler", None)
+    assert all_labels(conn) == {"w-1": [worker("T001", "a1", "live")]}
