@@ -4,6 +4,8 @@ DN006 §8.10, T341)."""
 from __future__ import annotations
 
 import os
+import posixpath
+import re
 import subprocess
 from pathlib import Path
 
@@ -11,6 +13,7 @@ import pytest
 
 from tests.machine_harness import Harness
 from tsw.home import Home
+from tsw.host.markdown import render_page
 from tsw.host.status_app import NOT_REGISTERED, WORK_GONE, StatusApp
 
 mark = pytest.mark
@@ -176,3 +179,20 @@ def test_a_resource_link_must_lead_to_a_resource(h: Harness) -> None:
     assert app.work_file(f"{base}/secret.png") == (None, NOT_REGISTERED)
     found, why = app.work_file(f"{base}/alias.png")
     assert why == "" and found is not None and found.name == "LOGO.PNG"
+
+
+@mark.use_case("UC-DIRECT-014")
+def test_the_images_a_markdown_page_shows_are_served_beside_it(h: Harness) -> None:
+    """The Markdown page (DN006 §8.10, T368) shows a relative image at the address the browser
+    resolves against the .md file: an image beside a registered output is one of its resources."""
+    notes = write(h.home, "work/T001/a1/drafts/notes.md", "# 笔记\n\n![图](img/pic.png)\n")
+    write(h.home, "work/T001/a1/drafts/img/pic.png")
+    page = render_page(notes.read_text(encoding="utf-8"), notes.name)
+    found = re.search(r'<img class="md-img" src="([^"]+)"', page)
+    assert found is not None, page
+    asked = posixpath.normpath(posixpath.join("work/T001/a1/drafts", found.group(1)))
+    served, why = StatusApp(h.home).work_file(asked)
+    assert why == "" and served is not None and served.name == "pic.png"
+    # An image outside the output's directory is not handed out by a page that names it.
+    write(h.home, "work/T001/a1/elsewhere.png")
+    assert StatusApp(h.home).work_file("work/T001/a1/elsewhere.png") == (None, NOT_REGISTERED)

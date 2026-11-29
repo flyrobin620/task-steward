@@ -6,7 +6,14 @@ import re
 
 import pytest
 
-from tsw.host.markdown import anchor_id, inline, render_markdown, safe_href
+from tsw.host.markdown import (
+    anchor_id,
+    inline,
+    local_image,
+    render_markdown,
+    render_page,
+    safe_href,
+)
 from tsw.host.status_assets import APP_SCRIPT
 
 mark = pytest.mark
@@ -253,3 +260,56 @@ def test_unmatched_markup_renders_in_one_pass(piece: str) -> None:
     source = piece * (300_000 // len(piece))
     out = md(source)
     assert out.startswith("<p>") and len(out) >= len(source) // 2
+
+
+@mark.use_case("UC-DIRECT-014")
+def test_the_page_shows_relative_images_and_the_dialog_does_not() -> None:
+    source = "# 报告\n\n![蓝图](img/pic.png) ![远处](https://example.com/x.png) ![根](/x.png)\n"
+    page = render_markdown(source, images=True)
+    assert '<img class="md-img" src="img/pic.png" alt="蓝图">' in page
+    # Only relative addresses are shown inline; others stay links (the page loads only its own).
+    assert '<a href="https://example.com/x.png" class="img">图片：远处</a>' in page
+    assert '<a href="/x.png" class="img">图片：根</a>' in page
+    # The dialog's fragment, put into another page, keeps every image a link.
+    assert "<img" not in render_markdown(source)
+    assert '<a href="img/pic.png" class="img">图片：蓝图</a>' in render_markdown(source)
+    # The choice does not leak into the next document.
+    render_markdown(source, images=True)
+    assert "<img" not in render_markdown(source)
+
+
+@mark.use_case("UC-DIRECT-014")
+def test_an_inline_image_is_a_safe_relative_address_only() -> None:
+    assert local_image("pic.png") == "pic.png"
+    assert local_image("../img/a b.png") == "../img/a b.png"
+    for target in (
+        "",
+        "/a.png",
+        "\\\\host\\a.png",
+        "#x",
+        "?x",
+        "https://a/b.png",
+        "javascript:x",
+        "java\tscript:x",
+        "data:image/png;base64,AA",
+        "C:/a.png",
+    ):
+        assert local_image(target) is None, target
+    # The alt text and the address are escaped like every other text.
+    out = render_markdown('![a"<b>](x".png)', images=True)
+    assert '<img class="md-img" src="x&quot;.png" alt="a&quot;&lt;b&gt;">' in out
+
+
+@mark.use_case("UC-DIRECT-014")
+def test_the_page_is_a_whole_document_with_a_link_to_the_original() -> None:
+    page = render_page("# 设计\n\n<script>alert(1)</script>\n\n![图](pic.png)\n", "设计 稿.md")
+    assert page.startswith('<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">')
+    assert "<title>设计 稿.md</title>" in page
+    assert '<a href="%E8%AE%BE%E8%AE%A1%20%E7%A8%BF.md?view=raw">原文</a>' in page
+    assert '<h1 id="md-设计">设计</h1>' in page
+    assert '<img class="md-img" src="pic.png" alt="图">' in page
+    assert "<script>" not in page and "&lt;script&gt;" in page
+    big = render_page("x" * 1_000_001, "big.md")
+    assert "文件过大" in big and 'href="big.md?view=raw"' in big and "<article" not in big
+    # The dialog's 「打开原文」 asks for the plain text: the address alone is the page.
+    assert 'searchParams.set("view", "raw")' in APP_SCRIPT
