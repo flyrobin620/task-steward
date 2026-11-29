@@ -1,6 +1,6 @@
 # CX001 Codex 上的会话、角色与 worker 的聚合显示
 
-- 状态：设计草案（T369，待用户确认；§4.2 与 §5 有原型实现）
+- 状态：设计草案（T369，待用户确认；§4.2 与 §5 有原型实现，§7.1 有 POC）
 - 日期：2026-11-29
 - 实现：[DN001 总体架构](../DN001-architecture.md) · [DN006 插件层](../DN006-plugin-layer.md)
 - 相关：[CX004 Codex 评审器](CX004-reviewer.md) · [CP004 Copilot CLI 评审器](../copilot/CP004-reviewer.md) · Claude Code 的对应文档 [CC001](../claude-code/CC001-sessions-and-hooks.md)
@@ -82,7 +82,7 @@ tsw 自己经 `codex app-server` 建线程（`tsw/host/codex_threads.py`）：
 4. `thread/list`（`searchTerm` = 会话名）在第一轮之后找回线程；结果未知时以此对账。
 5. 结束：`thread/archive`。
 
-原型的边界：线程在 tsw 启动的 app-server 进程中运行，进程结束会中断正在运行的一轮。正式实现需要一个常驻的承载进程：用 Codex 自己的共享守护进程（`codex app-server daemon`，`codex agents` / `codex queue` 使用的那一个），或由 tsw 的常驻服务（与 Dashboard 服务同类）持有 app-server。线程保存在用户的 Codex 目录中，桌面 app 的线程列表能看到它们（与桌面 app 共用 `state_5.sqlite`）[推断：列表可见；运行中的进度是否实时显示在桌面 app 中未验证]。用户在桌面 app 中接着对话时，由桌面 app 自己的 app-server 续用线程；同一线程同时在两个进程中运行一轮会冲突，正式实现在投递前用 `thread/loaded/list` 与线程状态判断，或统一经 `codex queue` 投递。
+原型的边界：线程在 tsw 启动的 app-server 进程中运行，进程结束会中断正在运行的一轮。正式实现需要一个常驻的承载进程：用 Codex 自己的共享守护进程（`codex app-server daemon`，`codex agents` / `codex queue` 使用的那一个），或由 tsw 的常驻服务（与 Dashboard 服务同类）持有 app-server。线程保存在用户的 Codex 目录中（与桌面 app 共用 `state_5.sqlite`），但**桌面 app 运行中不会发现其他进程新建的线程，重启 app 后才列出**（T369 POC，用户实测）。用户在桌面 app 中打开线程后，app 成为它唯一的写入者：其他进程 `thread/resume` 或 `codex exec resume` 被拒（“already has an active writer”，实测）；这时 `codex queue --thread <id>` 投递的消息由 app 作为下一轮运行（实测）。所以投递的规则是：先直接续用，遇到 active writer 改经 `codex queue`。按线程注册的 tsw MCP 在别的客户端续用时不带上（实测），线程要在桌面 app 中也有 tsw 工具，须在用户的 Codex 配置中注册 tsw。
 
 能力声明（原型）：`execution=direct`、`user_direct_chat=true`（桌面 app 或 `codex resume`）、`wake=push`（`turn/completed`）、`dispatch_window=false`、`open_existing_dir=true`、`timer`：见 §6。`interactive` 与 `prestart` **只部分满足**：DN006 §4.1 要求创建结果未知时能凭代次找回会话，而线程第一轮之前按名称与目录都列不出（G5）。原型在 `thread/start` 返回后立即记下线程 ID，命名失败时把 ID 随错误交回（`thread_unnamed`）；但取得 ID 之后、登记之前进程退出时，线程只能留作孤儿。正式实现前须补上可验证的恢复：例如建线程后先跑一个不调用工具的空轮次再登记（之后即可按名称找回），或在建线程前把预分配的标识写进线程（Codex 目前没有这样的参数）。
 
@@ -120,7 +120,7 @@ workdeck 现在有 Claude Code 与 Copilot 两个会话提供器（workdeck DN00
 1. **Codex 会话提供器**（workdeck 的新模块 `src/providers/codex/`，按 DN015 的结构）：
    - 列表：只读复制 `~/.codex/state_5.sqlite`（`threads`：`id`、`name`/`title`、`cwd`、`archived`、`source`、`thread_section_id`、`updated_at`；`thread_spawn_edges` 给原生子代理），项目按 `cwd` 的 git 根归并，与 Claude Code、Copilot 的同一目录合为同一项目；
    - 对话：跟读线程的 rollout JSONL（`threads.rollout_path`），与 Claude transcript 同样按字节偏移；
-   - 发消息：用 Codex 自己的命令 `codex queue --thread <id> --message <文本>`（[实测] 按名称或 UUID 投递，线程下次被加载时运行）；正在运行的线程能否立即收到，取决于持有它的客户端是否消费队列 [推断，未验证]；
+   - 发消息（T369 POC 已实现于 workdeck 分支 `poc/t369-codex-provider`）：先运行 `codex exec resume <id> -` 在独立进程中跑一轮；线程被 Codex app 持有（active writer）时改用 `codex queue --thread <id> --message <文本>`，由 app 作为下一轮运行（两条都已实测）；
    - 标题与归档：`codex archive`、app-server `thread/name/set`；
    - 提问卡片：Codex 的 `request_user_input` 与 tsw 的 `ask_user`。tsw 的问题在账本中，门户答复作为用户消息投递，由 worker 用 `user_answer` 登记（与 Copilot 相同）。
 2. **树由 tsw 给出**：标签接口的响应加一个可选字段 `parent`（会话 ID），规则只有一条（DN006 §7.5）：worker 会话的逻辑父会话是当前持租主会话；没有持租者时是最近一次让出租约的主会话；从未有人持租时是启动它的主会话。tsw 给了 `parent` 的会话，workdeck 一律按它挂树，宿主自己的父子关系只用于 tsw 没有标注的会话（宿主关系与之不同时，在会话详情中注明宿主中的父会话）。这是接口的只增改动（workdeck DN009）。例：主会话 A 派发了 worker W，之后把租约交给主会话 B：
@@ -147,7 +147,7 @@ workdeck 现在有 Claude Code 与 Copilot 两个会话提供器（workdeck DN00
 | G3 | direct 线程由 tsw 的进程承载 | 进程结束会中断运行中的一轮 | 常驻承载进程（§4.2） |
 | G4 | delegated 方式没有任意 `cwd`，每次调用要批准 | 派发需要用户参与 | 作为备选；登记项目或 app worktree 接管（同 T277 B1） |
 | G5 | 线程在第一轮之前列不出 | 创建结果未知（取得 ID 后、登记前进程退出）时不能按代次找回，DN006 §4.1 的关联标记只部分满足 | 原型立即登记同步返回的 ID、命名失败时随错误交回；正式实现前补恢复手段（§4.2） |
-| G6 | 桌面 app 是否实时显示由其他进程运行的线程、是否消费 `codex queue` | 用户与门户看到的状态可能滞后 | 正式实现前在桌面 app 中实测 |
+| G6 | 桌面 app 运行中看不到其他进程新建的线程，重启后才列出（T369 POC，用户实测）；app 持有线程时其他进程不能续用，但 app 会运行 `codex queue` 的消息（实测） | tsw 直接建的 worker 线程要等 app 重启才出现在 app 中 | 由桌面 app 自己建线程（`create_thread`，§4.1）可避免；或接受重启；投递按 §7.1 先续用、遇 active writer 改用队列 |
 
 ## 10. 原型（T369）
 
