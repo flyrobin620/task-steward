@@ -646,6 +646,8 @@ def test_the_dashboard_labels_an_embedding_portals_sessions(h: Harness, dashboar
                     "text": "T001 · a1 · worker",
                     "title": "task: T001\nattempt: a1\nphase: live\nrole: worker",
                     "link": "/tasks/T001",
+                    # the lease holder the portal hangs the worker under (T369)
+                    "parent": "orch-1",
                 }
             ],
             "orch-1": [

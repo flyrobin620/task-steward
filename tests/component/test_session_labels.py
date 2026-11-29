@@ -57,6 +57,8 @@ def test_sessions_recorded_by_the_tools_are_labelled(home: Home) -> None:
                     "text": "T001 · a1 · worker",
                     "title": f"task: T001\nattempt: a1\nphase: {phase['T001']}\nrole: worker",
                     "link": "/tasks/T001",
+                    # the lease holder the portal hangs the worker under (T369)
+                    "parent": "orch-1",
                 }
             ],
             "local_w2": [
@@ -64,6 +66,8 @@ def test_sessions_recorded_by_the_tools_are_labelled(home: Home) -> None:
                     "text": "T002 · a1 · worker",
                     "title": f"task: T002\nattempt: a1\nphase: {phase['T002']}\nrole: worker",
                     "link": "/tasks/T002",
+                    # the lease holder the portal hangs the worker under (T369)
+                    "parent": "orch-1",
                 }
             ],
             "local_r1": [
