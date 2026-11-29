@@ -1568,12 +1568,26 @@ def test_spare_e2e_d_finds_any_dashboard_task_dispatched_to_a_spare() -> None:
         ),
         ev(7, "attempt.bound", "T004", session_ref="s-3"),
         ev(8, "task.registered", "T005", goal="不是 Dashboard 的任务"),
+        # Not from the Dashboard though its title names it, and dispatched to a spare: no count.
+        ev(9, "task.registered", "T006", title="看 dashboard:abcdefgh", goal="普通任务"),
+        ev(10, "attempt.start_requested", "T006", spare="S4"),
+        ev(
+            11,
+            "spare.claimed",
+            "T006",
+            spare_id="S4",
+            task_id="T006",
+            session_ref="s-4",
+            **{"as": "task"},
+        ),
+        ev(12, "attempt.bound", "T006", session_ref="s-4"),
     ]
     found = live.dashboard_dispatch(evs)
     assert found["task"] == "T004" and found["spare"] == "S3" and found["bound"] is True
     assert found["dashboard_tasks"] == ["T003", "T004"]
-    # Only the claim that never bound: nothing to show.
+    # Only the claim that never bound: nothing to show; the title alone does not count.
     assert live.dashboard_dispatch(evs[:3])["task"] is None
+    assert live.dashboard_dispatch([*evs[:3], *evs[8:]])["task"] is None
     # The same task dispatched again after a claim that never bound (review r13 F3).
     again = [
         *evs[:3],

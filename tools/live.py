@@ -1646,8 +1646,9 @@ def unwatched(cid: str, title: str, seen: str | None, good: str) -> dict[str, An
 
 
 # How a task taken in from the Dashboard's 「新建任务」 names its request in its goal (the
-# orchestrate skill, DN002 §5.9): the operator may write any request (T363 live).
-DASHBOARD_REF = "dashboard:"
+# orchestrate skill, DN002 §5.9): the operator may write any request (T363 live). Only the goal
+# counts, and only with a command_id (PR #103 review).
+DASHBOARD_REF = re.compile(r"dashboard:[A-Za-z0-9_-]{8,64}")
 
 
 def dashboard_dispatch(after: list[dict[str, Any]]) -> dict[str, Any]:
@@ -1660,7 +1661,7 @@ def dashboard_dispatch(after: list[dict[str, Any]]) -> dict[str, Any]:
         for e in after
         if e["type"] == "task.registered"
         and e["task_id"] not in ("T001", "T002")
-        and DASHBOARD_REF in json.dumps(e["data"], ensure_ascii=False)
+        and DASHBOARD_REF.search(str(e["data"].get("goal") or ""))
     ]
     for task in taken:
         # A task may be dispatched again after a claim that never bound (T09, or lost before
