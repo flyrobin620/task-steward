@@ -181,6 +181,19 @@ DASHBOARD_TAG = "[TaskSteward Dashboard 答复 {request_id}]\n"
 _DASHBOARD_TAG = re.compile(r"\A\[TaskSteward Dashboard 答复 (Q-[A-Za-z0-9_-]+)\]\n")
 
 
+# The tag the Dashboard puts before a task request it hands to the orchestrator (「新建任务」,
+# DN006 §8.10, DN002 §5.9, T363). Whose words they are is told by how the host delivered them
+# (no other session's wrapper), never by the tag; the tag only says what they are.
+DASHBOARD_TASK_TAG = "[TaskSteward Dashboard 新建任务 {command_id}]\n"
+_DASHBOARD_TASK_TAG = re.compile(r"\A\[TaskSteward Dashboard 新建任务 ([A-Za-z0-9_-]{8,64})\]\n")
+
+
+def dashboard_task(words: str) -> str | None:
+    """The command_id of a Dashboard task request at the start of ``words``, or None."""
+    found = _DASHBOARD_TASK_TAG.match(words)
+    return found.group(1) if found else None
+
+
 def dashboard_tagged(request_id: str, words: str) -> str:
     """What the Dashboard writes into the session: the tag, then the user's words."""
     return DASHBOARD_TAG.format(request_id=request_id) + words

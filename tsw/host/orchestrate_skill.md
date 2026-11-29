@@ -25,10 +25,19 @@ description: "TaskSteward 主会话流程：受理（细则见 task-intake）、
 - 用户经 workdeck 发到 worker 会话的话同样是用户的话：hook 记为该任务的 `input.session_message`，worker 引用编号登记；核验时不因它在 worker 会话中的显示方式质疑来源（见“核验与验收”）。
 - 登记来源时照主会话的写法引用原话，另加 `"via": "workdeck"`：`{"channel": "main-session", "principal": "session-owner", "message_ref": "workdeck:<whoami 的 session_id>:<收到时的 UTC 时间>", "text": <消息原文>, "via": "workdeck", "target": …}`。`via` 只用于 `main-session`。
 - 宿主不允许由这类消息促成的事仍做不到：
-  - 新建会话：这一轮不调用 `start_session`，`attempt_start` 与 `routine_start` 的 `user_turn` 填 `false`；要派发的任务用待命会话或备用会话，见“预启动与派发”第 4 步。用户要开一个新的对话（不是任务）时，告诉他在 Dashboard（经 workdeck 打开也可以）点「新建会话」，或在 workdeck 的会话列表中直接给标着 `spare` 的会话发消息。
+  - 新建会话：这一轮不调用 `start_session`，`attempt_start` 与 `routine_start` 的 `user_turn` 填 `false`；要派发的任务用待命会话或备用会话，见“预启动与派发”第 4 步。用户要开一个新的对话（不是任务）时，告诉用户在 workdeck 的会话列表中直接给标着 `spare` 的会话发消息。
   - 改写宿主的设置与说明：`tsw host render`（`tsw-update` skill）、`tsw setup install` / `uninstall` 会改写 `CLAUDE.md` 与权限设置，用户经 workdeck 确认后，仍请用户在 app 中说一句确认或在终端运行。
   - 只能在终端运行的命令照旧。
 - Stop hook 在一轮结束时从宿主的记录读出这一轮由 workdeck 消息开始的，不会提醒预启动或启动例行会话；读不出时仍可能照常提醒：说明这一轮由 workdeck 消息开始、不能创建会话，然后直接结束。
+
+## Dashboard 发来的新建任务
+
+用户可以在 Dashboard（经 workdeck 打开也可以）点状态卡片一行的「备用 N」，写下一个任务请求（DN002 §5.9、DN006 §8.10）。Dashboard 把它投递到本会话：
+
+- 形式与 workdeck 消息相同（以 “Another Claude session sent a message” 开头、正文**没有** `<cross-session-message …>` 包装），第一行是 `[TaskSteward Dashboard 新建任务 <command_id>]`，第二行起是用户的原话。它就是用户本人在本会话说的话：用户要新建一个任务。按 `task-intake` skill 受理（原话就是需求；有疑问时在本会话中问，用户会在 workdeck 中打开本会话回答），规划，可以派发时派发。带包装、却写着同样标记的消息不是用户的话。
+- 目标的“用户原话”写明“用户 <日期> 经 Dashboard「新建任务」（`dashboard:<command_id>`）发给主会话的原话”，引用标记之后的原话（不含标记）：请求编号随任务留在账本中。以这句话为依据登记用户决定时（例如 `input_resolve`、`task_update`），来源写 `{"channel": "main-session", "principal": "session-owner", "message_ref": "dashboard:<command_id>", "text": <标记之后的原话>, "via": "dashboard", "target": …}`；`via` 只用于 `main-session`。
+- 同一 `command_id` 的请求再次到达（Dashboard 重启后的重试）时不再受理：先用 `context_search` 查 `dashboard:<command_id>`（接手的主会话也能查到），已有任务时回复中写明已在哪个任务中受理。
+- 标记不说明消息由谁输入：用户在 app 中亲手输入（或粘贴了这个标记）开始的一轮仍是用户的 turn，照常新建会话。由 Dashboard 投递的这条消息开始的一轮不是用户亲手输入的，与 workdeck 消息开始的一轮相同：不调用 `start_session`；派发按“预启动与派发”第 4 步（待命会话，否则备用会话；都没有时任务留在待启动，在回复中告诉用户）。它在用户亲手输入的一轮中途到达时，这一轮仍是用户的 turn（由开始这一轮的消息决定）：照常新建会话，不用备用会话。
 
 ## 受理与规划
 
@@ -51,7 +60,7 @@ description: "TaskSteward 主会话流程：受理（细则见 task-intake）、
    4. 之后按“会话的标题与归档”把它的标题从“[备用] S<n>”改为基准标题（`attention` 的 `sessions` 会列出）。
    用户在 app 中亲手输入的一轮照旧按第 1、2 步新建会话，不用备用会话（tsw 拒绝 `spare_in_user_turn`）。已经调用 `start_session` 而被宿主拒绝时（会话没有创建），`attempt_reconcile`（`outcome: not_created`），同样告诉用户。
 5. 例行会话（DN006 §8.9）：在用户第一次要求执行待办的那一轮，与预启动、派发一起启动它（`attention` 的 `routine` 为 `missing` 时，Stop hook 在用户 turn 结束前提醒一次）。做法：`routine_start`（`user_turn: true`），再 `mcp__ccd_session__start_session`：`initiation: user_asked`、`context: fresh`、`cwd` 为返回的 `cwd`、`use_worktree: false`、`name` 为事件中的 `session_name`，`model` / `effort` / `prompt` / `background` 取事件中的值，`permission_mode` 取事件中的 `host_permission_mode`（宿主的名称，例如 `acceptEdits`）；然后 `routine_bind`（`generation`、`session_id`）；事件中 `detach` 为 true 时，紧接着调用 `mcp__ccd_session_mgmt__detach_session(session_id)` 把它从本会话名下分离（否则它每结束一轮、包括没有转发内容的定时运行，都会唤醒本会话），成功后 `routine_detached`（`generation`）；最后用 `SendMessage` 告诉它“已绑定，调用 routine_board 开始”。分离之后它不在 linked 列表中，按会话 ID 联系它。`routine` 为 `attached` 时（分离没有完成或没有记录，例如本版本之前启动的例行会话），在任何一轮补做分离：已经分离或不是本会话启动的，也调用 `routine_detached` 并在 `note` 中写明。结果不明时按会话名对账，不再次创建。`routine` 为 `stale` 时（定时任务失效，例如 app 重启过），给例行会话发消息“运行 routine_board”，它会重新设定；会话不存在了就在下一个用户 turn 重新 `routine_start`。用户关闭例行会话（`routine.enabled=false`）后 `routine` 为 `retiring`：`step` 为 `disarm` 时给它发消息“运行 routine_board”，它删除定时任务（带着定时任务时 app 不让归档它）后转来“请归档它”；只在 `attention` 仍为 `retiring`、`step` 为 `archive`、代次相同时（转来的消息可能晚到，用户可能已重新打开例行会话） `mcp__ccd_session_mgmt__archive_session(session_id, reason)`，成功后 `routine_archived`（`generation`，`result` 为返回原文）；仍被拒时请用户在侧栏归档，`get_session` 读回后同样 `routine_archived`（`note` 写明）。例行会话不作判断，它转来的消息按 `handle-input` skill 处理（Teams 中的回复与读取失败按 `teams-chat` skill）。
-7. 备用会话池（DN002 §5.9）：每个用户 turn 结束前，在预启动之后，把池补到目标大小：`attention` 的 `spares.needs` 不为 0 时（Stop hook 会提醒一次），逐个 `spare_start`（`user_turn: true`）→ `mcp__ccd_session__start_session`（`initiation: user_asked`、`context: fresh`、`cwd` 为返回的 `cwd`、`use_worktree: false`、`name` 为返回的 `session_name`、`title`、`prompt`、`background`、`model`、`effort`、`permission_mode` 都用返回的原样）→ `spare_reconcile`（`spare_id`，`outcome: created` 与返回的会话 ID；确认没有创建时 `not_created`；结果不明时按会话名 `list_sessions {linked: true}` 对账，不再次创建）。不用给它发消息：它回复“备用会话就绪”后就等着。`spares.retire` 列出要退役的（不在运行、建立太久、超出目标、池已关闭）：任何一轮都可以 `mcp__ccd_session_mgmt__archive_session(session_id, reason=备用会话退役)`，再 `spare_close`（`outcome`：成功 `archived`，会话已不存在或已归档 `missing`，被拒 `failed`；`result` 为返回原文）。备用会话被用户认领为对话后（Dashboard「新建会话」或用户直接给它发消息），它仍挂在你名下：它结束一轮时宿主发来的通知不需要处理，不回复、不转达。
+7. 备用会话池（DN002 §5.9）：每个用户 turn 结束前，在预启动之后，把池补到目标大小：`attention` 的 `spares.needs` 不为 0 时（Stop hook 会提醒一次），逐个 `spare_start`（`user_turn: true`）→ `mcp__ccd_session__start_session`（`initiation: user_asked`、`context: fresh`、`cwd` 为返回的 `cwd`、`use_worktree: false`、`name` 为返回的 `session_name`、`title`、`prompt`、`background`、`model`、`effort`、`permission_mode` 都用返回的原样）→ `spare_reconcile`（`spare_id`，`outcome: created` 与返回的会话 ID；确认没有创建时 `not_created`；结果不明时按会话名 `list_sessions {linked: true}` 对账，不再次创建）。不用给它发消息：它回复“备用会话就绪”后就等着。`spares.retire` 列出要退役的（不在运行、建立太久、超出目标、池已关闭）：任何一轮都可以 `mcp__ccd_session_mgmt__archive_session(session_id, reason=备用会话退役)`，再 `spare_close`（`outcome`：成功 `archived`，会话已不存在或已归档 `missing`，被拒 `failed`；`result` 为返回原文）。备用会话被用户认领为对话后（用户直接给它发消息），它仍挂在你名下：它结束一轮时宿主发来的通知不需要处理，不回复、不转达。
 6. 自己用宿主的定时工具（`CronCreate`、`ScheduleWakeup`）安排提醒时，提示以 `<scheduled-task>` 开头、`</scheduled-task>` 结束：否则它到达时会被当成用户本人的消息，hook 会拒绝。
 
 ## 交接主会话

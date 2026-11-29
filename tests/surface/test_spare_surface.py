@@ -95,24 +95,28 @@ def post(app: App, body: dict[str, Any], token: bool = True) -> tuple[int, Any]:
     headers = {"Origin": f"http://127.0.0.1:{app.port}"}
     if token:
         headers["X-TSW-Token"] = app.token
-    status, _, raw = app.request("POST", "/api/sessions/new", body, headers)
+    status, _, raw = app.request("POST", "/api/tasks/new", body, headers)
     return status, json.loads(raw)
 
 
-@pytest.mark.use_case("UC-SPARE-003")
-def test_dashboard_new_session_over_http(home: Home, app: App) -> None:
+@pytest.mark.use_case("UC-SPARE-004")
+def test_dashboard_new_task_over_http(home: Home, app: App) -> None:
     h = Harness(home, YOUNG)
     signed_in(app)
-    body = {"text": "看看 workdeck 的日志", "command_id": "new-session-s1"}
-    status, result = post(app, body)
-    assert (status, result["code"]) == (409, "no_spare")
     h.run("spare_start", user_turn=True)
     h.run("spare_reconcile", spare_id="S1", outcome="created", session_ref="s-1")
-    handed_back(h)  # the Dashboard writes on this machine
-    inbox = FakeInbox(Path(os.environ["CLAUDE_CONFIG_DIR"]) / "sessions", "s-1")
+    # orch-1 keeps the lease: the Dashboard records nothing, it only writes to that inbox.
+    sessions = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "sessions"
+    body = {"text": "给 workdeck 门户加一个深色主题", "command_id": "new-task-s1"}
+    # The orchestrator is not running: nothing is written.
+    status, result = post(app, body)
+    assert (status, result["code"]) == (409, "not_running")
+    spare_inbox = FakeInbox(sessions, "s-1", pid=4243)
+    main = FakeInbox(sessions, "orch-1")
     try:
         status, _, page = app.request("GET", "/")
-        assert status == 200 and 'id="new-session"' in page.decode("utf-8")
+        html = page.decode("utf-8")
+        assert status == 200 and 'id="new-task"' in html and 'id="new-session"' not in html
         status, _, raw = app.request("GET", "/api/spares")
         pool = json.loads(raw)
         assert status == 200 and [a["spare_id"] for a in pool["available"]] == ["S1"]
@@ -120,17 +124,22 @@ def test_dashboard_new_session_over_http(home: Home, app: App) -> None:
         assert post(app, body, token=False)[0] == 403
         status, result = post(app, body)
         assert status == 200, result
-        assert (result["state"], result["spare_id"]) == ("sent", "S1")
+        assert (result["state"], result["session_id"]) == ("sent", "orch-1")
+        assert [a["spare_id"] for a in result["pool"]["available"]] == ["S1"]
         assert TOKEN not in json.dumps(result)
-        [sent] = inbox.wait(1)
-        assert (sent["from"], sent["message"]["content"]) == ("tsw-dashboard", body["text"])
+        [sent] = main.wait(1)
+        assert sent["from"] == "tsw-dashboard"
+        assert sent["message"]["content"] == (
+            "[TaskSteward Dashboard 新建任务 new-task-s1]\n" + body["text"]
+        )
         status, result = post(app, body)
         assert (status, result["duplicate"]) == (200, True)
-        assert len(inbox.wait(2, timeout=1)) == 1
+        assert len(main.wait(2, timeout=1)) == 1 and not spare_inbox.received
     finally:
-        inbox.close()
-    rows = h.query("SELECT status, claimed_as, claim_via FROM spares")
-    assert rows == [{"status": "claimed", "claimed_as": "chat", "claim_via": "status-app"}]
+        main.close()
+        spare_inbox.close()
+    # No spare was claimed: the orchestrator dispatches the task it takes in.
+    assert h.query("SELECT status FROM spares") == [{"status": "available"}]
 
 
 @pytest.mark.use_case("UC-SPARE-002")

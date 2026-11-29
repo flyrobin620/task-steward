@@ -397,7 +397,7 @@ def test_the_dashboard_lets_its_own_requests_carry_a_referer(h: Harness, dashboa
     assert (status, sent["Referrer-Policy"], json.loads(raw)["ok"]) == (200, "same-origin", True)
     assert h.status("T001") == "accepted"
     # The task buttons, the preference page's forms, the answer panel (T357: its answer and
-    # the poll of its progress) and 「新建会话」 (T363: the pool and the new session) all send
+    # the poll of its progress) and 「新建任务」 (T363: the pool and the request) all send
     # with fetch and set the policy.
     calls = [call.split("});")[0] for call in APP_SCRIPT.split("await fetch(")[1:]]
     posts = [call for call in calls if 'method: "POST"' in call]

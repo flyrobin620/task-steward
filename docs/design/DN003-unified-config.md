@@ -265,7 +265,7 @@
 
 - `max_workers`：活动任务上限（DN002 G-SLOT）。实际并发取它与平台可用额度的较小值。
 - `prestart.enabled` / `prestart.max_standby`：是否在用户 turn 中为已规划任务预启动 worker 会话，以及同时待命的会话上限（DN002 §5.6）。关闭预启动时，自动 turn 中变为可派发的任务都要等用户下一次发消息才能创建会话。
-- `spare.enabled` / `spare.count` / `spare.max_age_hours`：备用会话池（DN002 §5.9，T363）：是否在用户 turn 中预建不绑定任务的备用会话、池的目标大小（默认 2），以及建立多久之后退役（默认 24 小时）。池只在不能新建会话的一轮（workdeck 消息等开始的）派发任务、Dashboard「新建会话」与用户直接给备用会话发消息时使用；用户在 app 中亲手输入的一轮不用。`enabled` 为 `false` 时不补充，可用的备用会话退役。
+- `spare.enabled` / `spare.count` / `spare.max_age_hours`：备用会话池（DN002 §5.9，T363）：是否在用户 turn 中预建不绑定任务的备用会话、池的目标大小（默认 2），以及建立多久之后退役（默认 24 小时）。池只在不能新建会话的一轮（workdeck 消息、Dashboard「新建任务」的请求等开始的）派发任务与用户直接给备用会话发消息时使用；用户在 app 中亲手输入的一轮不用。`enabled` 为 `false` 时不补充，可用的备用会话退役。
 - `wake.worker_message_parent`：reportable 事件发生时，worker 是否同时用宿主的会话消息工具唤醒主会话（DN001 §6.3；Claude Code 见 CC001 §4）。键名沿用 parent，目标是当前持有调度租约的主会话，不是启动 worker 的会话。
 - `wake.reportable_events`：进入主会话 inbox、并让 worker 唤醒主会话的事件类型。`task.requirement_changed`（T262 起默认包含）只有 worker 登记的（DN002 §5.1a）才进入 inbox，主会话自己用 `task_update` 记录的不进入。
 - `sessions.archive_on_accept`：用户验收后是否归档 worker 会话。默认 `false`，保留以便用户回看；归档时须有工具回执。为 `true` 时，主会话在会话标题处理完后归档它（DN002 §5.8）。
