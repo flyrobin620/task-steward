@@ -518,8 +518,11 @@ def test_dashboard_new_task_goes_to_the_orchestrator(
     assert status == 409 and out["code"] == "not_running" and out["session_id"] == "orch-1"
     spare(h, "s-1")
     inboxes("s-1")
+    spare(h, "s-2")  # recorded, but the host does not run it
     main = inboxes("orch-1")
     assert [a["spare_id"] for a in app.spares()["available"]] == ["S1"]
+    # The tile counts what the dialog lists, not every recorded spare (PR #97 review).
+    assert "<b>1</b><span>备用</span>" in app.page("t" * 32)
     status, out = app.new_task({"text": words, "command_id": "new-task-0002"})
     assert status == 200 and out["state"] == "sent" and out["session_id"] == "orch-1"
     assert out["href"] == "claude://claude.ai/epitaxy/orch-1"
@@ -529,7 +532,7 @@ def test_dashboard_new_task_goes_to_the_orchestrator(
     assert sent["message"]["content"] == f"[TaskSteward Dashboard 新建任务 new-task-0002]\n{words}"
     assert sent["message"]["content"] == tagged("new-task-0002", words)
     # Nothing recorded and no spare claimed: the orchestrator takes it from here.
-    assert h.query("SELECT status FROM spares") == [{"status": "available"}]
+    assert {r["status"] for r in h.query("SELECT status FROM spares")} == {"available"}
     # The same submission again: answered from memory, written once.
     status, again = app.new_task({"text": words, "command_id": "new-task-0002"})
     assert status == 200 and again["duplicate"] is True
@@ -571,7 +574,7 @@ def test_the_orchestrator_takes_a_dashboard_request_in_a_turn_it_cannot_create_i
     told = started["hookSpecificOutput"]["additionalContext"] if started else ""
     assert "Dashboard 发来的新建任务" in told and "new-task-0006" in told
     # Arriving in the middle of the user's own turn does not make that turn another's (review F1).
-    assert "中途到达时，这一轮仍是用户的" in told
+    assert "标记不说明消息由谁输入" in told and "这一轮仍是用户的" in told
     # Another session's message with the same tag is not the user's: no such hint.
     quoted = f'<cross-session-message from="w">{words}</cross-session-message>'
     assert hook(h, "orch-1", "UserPromptSubmit", home.root, prompt=quoted) is None

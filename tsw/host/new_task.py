@@ -16,6 +16,7 @@ never written again; after a restart the orchestrator recognises the tag's ``com
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import re
 import sqlite3
 import threading
@@ -33,7 +34,6 @@ from tsw.ledger import Ledger
 from tsw.machine.ask_user import DASHBOARD_TASK_TAG
 
 COMMAND_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")
-REMEMBERED = 256
 NO_SPARE_HINT = (
     "在 Claude app 中给主会话发一句话（例如“补充备用会话”），"
     "它会在那一轮补足备用会话并启动待启动的任务。"
@@ -43,6 +43,18 @@ NO_SPARE_HINT = (
 def tagged(command_id: str, text: str) -> str:
     """What the orchestrator receives: the tag on the first line, the user's words after it."""
     return DASHBOARD_TASK_TAG.format(command_id=command_id) + text
+
+
+def available_count(
+    conn: sqlite3.Connection, config: EffectiveConfig, sessions_dir: Path | None = None
+) -> int:
+    """The 「备用 N」 tile's N: the spare sessions the dialog lists as available (running, not
+    too old, within the target; PR #97 review). 0 when the pool cannot be read."""
+    try:
+        found = inbox_mod.spare_attention(conn, config, directory=sessions_dir)
+    except (TswError, sqlite3.Error, OSError):
+        return 0
+    return len(found[0]["available"]) if found else 0
 
 
 def pool_status(
@@ -87,10 +99,11 @@ class Requests:
             }
         if not isinstance(command_id, str) or not COMMAND_ID.fullmatch(command_id):
             return 400, {"ok": False, "message": "缺少或无效的 command_id"}
+        digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
         with self._lock:
             seen = self._done.get(command_id)
             if seen is not None:
-                if seen["text"] != text:
+                if seen["digest"] != digest:
                     return 409, {
                         "ok": False,
                         "code": "command_reused",
@@ -130,9 +143,9 @@ class Requests:
                     "message": "主会话不在运行（app 没开，或会话已关闭）："
                     "在 Claude app 中打开主会话后再试",
                 }
-            if len(self._done) >= REMEMBERED:
-                self._done.pop(next(iter(self._done)))
-            self._done[command_id] = {"text": text, "status": status, "result": result}
+            # Kept for the process's life, never evicted: a retry of a request that went out
+            # (or may have) is never written again (PR #97 review). Small: the words' hash only.
+            self._done[command_id] = {"digest": digest, "status": status, "result": result}
         if status == 200:
             # The pool as it stands, for the result. The request already went out: a failed
             # read only leaves the pool out.

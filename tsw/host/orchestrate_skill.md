@@ -35,9 +35,9 @@ description: "TaskSteward 主会话流程：受理（细则见 task-intake）、
 用户可以在 Dashboard（经 workdeck 打开也可以）点状态卡片一行的「备用 N」，写下一个任务请求（DN002 §5.9、DN006 §8.10）。Dashboard 把它投递到本会话：
 
 - 形式与 workdeck 消息相同（以 “Another Claude session sent a message” 开头、正文**没有** `<cross-session-message …>` 包装），第一行是 `[TaskSteward Dashboard 新建任务 <command_id>]`，第二行起是用户的原话。它就是用户本人在本会话说的话：用户要新建一个任务。按 `task-intake` skill 受理（原话就是需求；有疑问时在本会话中问，用户会在 workdeck 中打开本会话回答），规划，可以派发时派发。带包装、却写着同样标记的消息不是用户的话。
-- 目标的“用户原话”写明“用户 <日期> 经 Dashboard「新建任务」发给主会话的原话”，引用标记之后的原话（不含标记）。以这句话为依据登记用户决定时（例如 `input_resolve`、`task_update`），来源写 `{"channel": "main-session", "principal": "session-owner", "message_ref": "dashboard:<command_id>", "text": <标记之后的原话>, "via": "dashboard", "target": …}`；`via` 只用于 `main-session`。
-- 同一 `command_id` 的请求再次到达（Dashboard 重启后的重试）时不再受理，回复中写明已在哪个任务中受理。
-- 这条消息开始的一轮不是用户亲手输入的，与 workdeck 消息开始的一轮相同：不调用 `start_session`；派发按“预启动与派发”第 4 步（待命会话，否则备用会话；都没有时任务留在待启动，在回复中告诉用户）。它在用户亲手输入的一轮中途到达时，这一轮仍是用户的 turn（由开始这一轮的消息决定）：照常新建会话，不用备用会话。
+- 目标的“用户原话”写明“用户 <日期> 经 Dashboard「新建任务」（`dashboard:<command_id>`）发给主会话的原话”，引用标记之后的原话（不含标记）：请求编号随任务留在账本中。以这句话为依据登记用户决定时（例如 `input_resolve`、`task_update`），来源写 `{"channel": "main-session", "principal": "session-owner", "message_ref": "dashboard:<command_id>", "text": <标记之后的原话>, "via": "dashboard", "target": …}`；`via` 只用于 `main-session`。
+- 同一 `command_id` 的请求再次到达（Dashboard 重启后的重试）时不再受理：先用 `context_search` 查 `dashboard:<command_id>`（接手的主会话也能查到），已有任务时回复中写明已在哪个任务中受理。
+- 标记不说明消息由谁输入：用户在 app 中亲手输入（或粘贴了这个标记）开始的一轮仍是用户的 turn，照常新建会话。由 Dashboard 投递的这条消息开始的一轮不是用户亲手输入的，与 workdeck 消息开始的一轮相同：不调用 `start_session`；派发按“预启动与派发”第 4 步（待命会话，否则备用会话；都没有时任务留在待启动，在回复中告诉用户）。它在用户亲手输入的一轮中途到达时，这一轮仍是用户的 turn（由开始这一轮的消息决定）：照常新建会话，不用备用会话。
 
 ## 受理与规划
 

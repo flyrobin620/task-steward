@@ -116,15 +116,6 @@ SESSION_URLS = {"claude-app": "claude://claude.ai/epitaxy/{ref}"}
 DEFAULT_ADAPTER = "claude-app"
 
 
-def _spare_count(conn: sqlite3.Connection) -> int:
-    """Spare sessions waiting to be claimed (DN002 §5.9); 0 for a projection without the pool."""
-    try:
-        row = conn.execute("SELECT COUNT(*) AS n FROM spares WHERE status = 'available'").fetchone()
-    except sqlite3.OperationalError:
-        return 0
-    return int(row["n"])
-
-
 def session_href(adapter: str | None, session_ref: str) -> str | None:
     """The host's address of a session, or None when its adapter has none (CC006 §3)."""
     template = SESSION_URLS.get(adapter or DEFAULT_ADAPTER)
@@ -274,6 +265,8 @@ class AppView:
     token: str
     actions: dict[str, tuple[tuple[str, ...], str | None]]
     history: dict[str, list[Revision]] = field(default_factory=_no_history)
+    # The 「备用 N」 tile's N: the spare sessions the 「新建任务」 dialog lists (DN002 §5.9).
+    spares: int = 0
 
 
 def _requirement(goal: str, acceptance: list[Any] | tuple[str, ...]) -> str:
@@ -930,7 +923,7 @@ def render(conn: sqlite3.Connection, app: AppView | None = None) -> str:
             f"长期偏好 {in_force}</a>\n"
         )
         # A new task through the orchestrator, from the tiles row (DN006 §8.10, T363).
-        tiles_html += spare_tile(_spare_count(conn))
+        tiles_html += spare_tile(app.spares)
     else:
         prefs_link = ""
         footer = (

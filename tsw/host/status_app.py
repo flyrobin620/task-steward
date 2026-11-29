@@ -232,14 +232,15 @@ class StatusApp:
 
     def page(self, token: str | None = None) -> str:
         """The board; ``token`` is the requesting browser's, which its buttons send back."""
-        ledger, _ = self.ledger()
+        ledger, config = self.ledger()
         with ledger.view() as conn:
             actions: dict[str, tuple[tuple[str, ...], str | None]] = {}
             for row in conn.execute("SELECT * FROM tasks"):
                 found = direct.availability(conn, row)
                 actions[str(row["task_id"])] = (found.actions, found.cancel_blocked)
             past = history(ledger.storage.read(since=0))
-            view = AppView(token=token or self.token, actions=actions, history=past)
+            spares = new_task.available_count(conn, config, self.sessions_dir)
+            view = AppView(token=token or self.token, actions=actions, history=past, spares=spares)
             return render(conn, view)
 
     def task_page(self, task_id: str, token: str | None = None) -> tuple[bool, str]:
