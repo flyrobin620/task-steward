@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="tsw-source-sha256" content="467d639f8b3b916b2229d3053afd2523321c5da4587a7fbb1c3d8b6f2d3204fe">
+<meta name="tsw-source-sha256" content="1bb90e98de789e6fccb0f59a9ad940d4a8114a5e2dfdaa01dfb2858810bf6738">
 <title>DN009 分发与安装</title>
 <style>
 :root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
@@ -243,7 +243,7 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 <p>只能在重新加载后确认的项列为“待生效”（<code>pending_reload</code>），不算失败；其余项失败时说明原因，修正后重跑 <code>install</code>。</p>
 <p><strong>重新加载之后</strong>（<code>tsw setup verify --after-reload</code>，在新的终端或主会话中运行）：PATH 中的 <code>tsw</code> 解析到垫片；<code>tsw host update-plan</code> 的 <code>pending</code> 为空（主会话的运行时已是检出 HEAD）。</p>
 <h2 id="10-幂等升级修复与卸载">10. 幂等、升级、修复与卸载</h2>
-<ul><li><strong>升级</strong>：在主会话中要求更新，主会话按现有的自我更新流程做（DN006 §9.8）：拉取并快进检出、<code>update-plan</code>、<code>host render</code>（含插件副本）、重启 Dashboard、按配置重新加载。<code>update-plan</code> 的 <code>install</code> 类别改为：垫片模板或安装步骤改变时，重新运行 <code>tsw setup install</code>（主会话中按 §8 可以直接运行，或在终端运行）；<code>host_rules</code> 在用户同意由安装脚本维护时同样重跑安装，否则由用户在终端运行 <code>tsw host update</code>（先备份、只替换 TaskSteward 的规则）。用户也可以不经主会话，在终端运行 <code>tsw host update</code> 一条命令做完终端能做的全部更新（拉取、<code>setup install</code>、render、插件副本、Dashboard、用户设置中的规则），再在主会话中验证（DN006 §9.8.1，T367）。</li><li><strong>修复</strong>：重跑任一路径；已有安装时先 <code>check</code>，只做缺少或不一致的部分。</li><li><strong>卸载</strong>：<code>tsw setup uninstall</code>（终端，或主会话中的 setup 入口）：<code>tsw dashboard uninstall</code>；安装脚本接入过 workdeck 时，<code>workdeck plugin list</code> 中该 <code>id</code> 仍是安装加入的那一项才 <code>workdeck plugin remove &lt;id&gt;</code>（用户之后改过的保留；读不到列表时不移除，报告手工命令；被替换掉的旧插件项不恢复，在 workdeck 的配置备份中）；<code>remove(install_record)</code>；删除垫片与它加入的 PATH 项。<strong>数据目录永远不删</strong>（账本是用户的数据），只告诉用户位置与 <code>tsw backup</code> 的用法；检出由用户自己删除（会话路径中 setup 克隆的检出，经用户确认后可删）。</li></ul>
+<ul><li><strong>升级</strong>：在主会话中要求更新，主会话按现有的自我更新流程做（DN006 §9.8）：拉取并快进检出、<code>update-plan</code>、<code>host render</code>（含插件副本）、重启 Dashboard、按配置重新加载。<code>update-plan</code> 的 <code>install</code> 类别改为：垫片模板或安装步骤改变时，重新运行 <code>tsw setup install</code>（主会话中按 §8 可以直接运行，或在终端运行）；<code>host_rules</code> 在用户同意由安装脚本维护时同样重跑安装，否则由用户在终端运行 <code>tsw host update</code>（先备份、只替换 TaskSteward 的规则）。用户也可以不经主会话，在终端运行 <code>tsw host update</code> 一条命令做完终端能做的全部更新（拉取、<code>setup install</code>、render、插件副本、Dashboard、用户设置中的规则），再在主会话中验证；需要重启 Claude app 的更新，主会话优先引导用户这样做（DN006 §9.8.1，T367）。</li><li><strong>修复</strong>：重跑任一路径；已有安装时先 <code>check</code>，只做缺少或不一致的部分。</li><li><strong>卸载</strong>：<code>tsw setup uninstall</code>（终端，或主会话中的 setup 入口）：<code>tsw dashboard uninstall</code>；安装脚本接入过 workdeck 时，<code>workdeck plugin list</code> 中该 <code>id</code> 仍是安装加入的那一项才 <code>workdeck plugin remove &lt;id&gt;</code>（用户之后改过的保留；读不到列表时不移除，报告手工命令；被替换掉的旧插件项不恢复，在 workdeck 的配置备份中）；<code>remove(install_record)</code>；删除垫片与它加入的 PATH 项。<strong>数据目录永远不删</strong>（账本是用户的数据），只告诉用户位置与 <code>tsw backup</code> 的用法；检出由用户自己删除（会话路径中 setup 克隆的检出，经用户确认后可删）。</li></ul>
 <h2 id="11-产品仓库的位置d1">11. 产品仓库的位置（D1）</h2>
 <p>用户 2026-11-19 决定：产品仓库留在现在的公开仓库。</p>
 <ul><li>两条路径都只需要从公开仓库克隆：不需要账号、令牌或单点登录。</li><li>不发布到任何包仓库（PyPI、npm 等）；release.md 的发布规则在第一次正式发布时再定版本号与标签。</li><li>若以后迁到组织的内部仓库，每个用户都要先在 git 凭据助手中存好有权读取该仓库的账号凭据，宿主克隆插件来源时不会提示输入凭据；这会成为两条路径的新前提，届时更新本节。</li></ul>

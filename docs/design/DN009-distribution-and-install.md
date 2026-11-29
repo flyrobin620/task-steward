@@ -150,7 +150,7 @@ tsw 的工具服务在会话启动时载入（DN006 §9.8），用户级 PATH �
 
 ## 10. 幂等、升级、修复与卸载
 
-- **升级**：在主会话中要求更新，主会话按现有的自我更新流程做（DN006 §9.8）：拉取并快进检出、`update-plan`、`host render`（含插件副本）、重启 Dashboard、按配置重新加载。`update-plan` 的 `install` 类别改为：垫片模板或安装步骤改变时，重新运行 `tsw setup install`（主会话中按 §8 可以直接运行，或在终端运行）；`host_rules` 在用户同意由安装脚本维护时同样重跑安装，否则由用户在终端运行 `tsw host update`（先备份、只替换 TaskSteward 的规则）。用户也可以不经主会话，在终端运行 `tsw host update` 一条命令做完终端能做的全部更新（拉取、`setup install`、render、插件副本、Dashboard、用户设置中的规则），再在主会话中验证（DN006 §9.8.1，T367）。
+- **升级**：在主会话中要求更新，主会话按现有的自我更新流程做（DN006 §9.8）：拉取并快进检出、`update-plan`、`host render`（含插件副本）、重启 Dashboard、按配置重新加载。`update-plan` 的 `install` 类别改为：垫片模板或安装步骤改变时，重新运行 `tsw setup install`（主会话中按 §8 可以直接运行，或在终端运行）；`host_rules` 在用户同意由安装脚本维护时同样重跑安装，否则由用户在终端运行 `tsw host update`（先备份、只替换 TaskSteward 的规则）。用户也可以不经主会话，在终端运行 `tsw host update` 一条命令做完终端能做的全部更新（拉取、`setup install`、render、插件副本、Dashboard、用户设置中的规则），再在主会话中验证；需要重启 Claude app 的更新，主会话优先引导用户这样做（DN006 §9.8.1，T367）。
 - **修复**：重跑任一路径；已有安装时先 `check`，只做缺少或不一致的部分。
 - **卸载**：`tsw setup uninstall`（终端，或主会话中的 setup 入口）：`tsw dashboard uninstall`；安装脚本接入过 workdeck 时，`workdeck plugin list` 中该 `id` 仍是安装加入的那一项才 `workdeck plugin remove <id>`（用户之后改过的保留；读不到列表时不移除，报告手工命令；被替换掉的旧插件项不恢复，在 workdeck 的配置备份中）；`remove(install_record)`；删除垫片与它加入的 PATH 项。**数据目录永远不删**（账本是用户的数据），只告诉用户位置与 `tsw backup` 的用法；检出由用户自己删除（会话路径中 setup 克隆的检出，经用户确认后可删）。
 
