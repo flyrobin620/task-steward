@@ -14,6 +14,7 @@ from tsw.host import workdeck
 from tsw.host.guard import bash_problem
 from tsw.host.session_labels import LABELS_PATH
 from tsw.host.status import session_link
+from tsw.host.status_app import SERVED_DIRS, WORK_DIR
 
 mark = pytest.mark
 UC = "UC-DIRECT-009"
@@ -46,6 +47,11 @@ def test_the_manifest_starts_this_dashboard_and_signs_in_with_its_token(tmp_path
         },
         "auth": {"type": "query-token"},
         "labels": {"path": LABELS_PATH, "refreshSeconds": 10},
+        "files": [
+            {"root": str(home.resolve() / "work"), "path": "/work/"},
+            {"root": str(home.resolve() / "runs"), "path": "/runs/"},
+            {"root": str(home.resolve() / "legacy"), "path": "/legacy/"},
+        ],
     }
     # The standard attribute marks the session links: no sessionLinks, no credential, no env.
     assert "sessionLinks" not in value and "url" not in value and "env" not in value["spawn"]
@@ -121,3 +127,15 @@ def test_describe_matches_what_workdeck_lists_for_a_spawned_plugin(tmp_path: Pat
     assert workdeck.describe(value) == f"starts: py.exe {args} (in {(tmp_path / 'p').resolve()})"
     bare = {"spawn": {"command": "x"}}
     assert workdeck.describe(bare) == "starts: x"
+
+
+@mark.use_case("UC-DIRECT-014")
+def test_the_manifest_declares_the_folders_the_dashboard_serves(tmp_path: Path) -> None:
+    """workdeck DN005 §11.5 (T368): the folders are exactly the ones the Dashboard serves at
+    /<folder>/, as absolute paths, so the portal links files in them to this Dashboard."""
+    assert set(workdeck.FILE_FOLDERS) == {WORK_DIR, *SERVED_DIRS}
+    value = workdeck.manifest(tmp_path / "data", python="python", checkout=tmp_path)
+    for entry, folder in zip(value["files"], workdeck.FILE_FOLDERS, strict=True):
+        assert Path(entry["root"]).is_absolute()
+        assert Path(entry["root"]) == (tmp_path / "data").resolve() / folder
+        assert entry["path"] == f"/{folder}/"

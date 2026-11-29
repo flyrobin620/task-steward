@@ -53,7 +53,7 @@ from tsw.events import Event, utc_now
 from tsw.home import Home
 from tsw.host import answer as answering
 from tsw.host import new_task, pwa, session_inbox, workdeck
-from tsw.host.markdown import MAX_SOURCE_CHARS, render_markdown
+from tsw.host.markdown import MAX_SOURCE_CHARS, render_markdown, render_page
 from tsw.host.preference_view import parse_filter, render_preferences
 from tsw.host.session_labels import LABELS_PATH, MAX_LABELS_BODY, answer, requested_ids
 from tsw.host.status import AppView, Revision, render, work_parts
@@ -742,7 +742,14 @@ def _handler(app: StatusApp) -> type[BaseHTTPRequestHandler]:
                 )
                 self._send(HTTPStatus.OK, body.encode("utf-8"), "text/html; charset=utf-8", extra)
                 return
-            # Markdown (briefs, reports' sources) is otherwise shown as text, not downloaded.
+            if markdown and view != "raw":
+                # Opened directly (a new tab, a link from workdeck): the rendered page, with its
+                # relative images (DN006 §8.10 "Markdown 弹框" item 7, T368).
+                source = target.read_bytes().decode("utf-8", errors="replace")
+                page = render_page(source, PurePosixPath(name).name)
+                self._send(HTTPStatus.OK, page.encode("utf-8"), "text/html; charset=utf-8", extra)
+                return
+            # ?view=raw Markdown, and text files, are shown as text, not downloaded.
             plain = markdown or suffix in (".txt", ".log")
             kind = "text/plain" if plain else mimetypes.guess_type(name)[0]
             kind = kind or "application/octet-stream"

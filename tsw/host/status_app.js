@@ -665,7 +665,10 @@
       const path = decodeURIComponent(url.pathname).split("/").slice(-4).join("/");
       title.textContent = path;
       title.title = decodeURIComponent(url.pathname);
-      raw.href = address.href;
+      // the plain text: the address alone is the rendered page (DN006 §8.10 "Markdown 弹框" item 7)
+      const original = new URL(address.href);
+      original.searchParams.set("view", "raw");
+      raw.href = original.href;
       message("正在载入…");
       if (!dialog.open) dialog.showModal();
       document.documentElement.dataset.docOpen = "";
