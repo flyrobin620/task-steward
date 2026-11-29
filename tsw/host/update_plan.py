@@ -24,7 +24,7 @@ from tsw.config import DEFAULTS, load_config
 from tsw.config import get as config_get
 from tsw.errors import TswError, rejected
 from tsw.home import Home, read_marker
-from tsw.host import dashboard_service
+from tsw.host import dashboard_service, workdeck
 from tsw.host.claude_code import AUTO_MODE_RULES
 from tsw.host.plugin_copy import installed_copies
 from tsw.host.version import REPO_ROOT, commit_of, git
@@ -64,9 +64,6 @@ CLAUDE_CODE = "tsw/host/claude_code.py"
 # MCP server never imports ``tsw/setup/`` (checked with NOT_IN_MCP's test), so no reload.
 INSTALL_FILES = frozenset({"pyproject.toml", "setup.ps1"})
 INSTALL_PREFIXES = ("tsw/setup/",)
-# Runtime modules whose output an install step writes elsewhere: the workdeck plugin manifest
-# (``tsw setup install`` hands it to ``workdeck plugin add`` when its digest changed; T368).
-INSTALL_INPUTS = frozenset({"tsw/host/workdeck.py"})
 PROJECTION = "tsw/projection.py"
 INDEX = "tsw/context/index.py"
 DOC_SUFFIXES = (".md", ".html")
@@ -112,8 +109,6 @@ def classify(path: str) -> list[str]:
             return ["rendered"]
         if path in RENDER_SOURCES:
             found.append("rendered")
-        if path in INSTALL_INPUTS:
-            found.append("install")
         found.append("runtime")
         found.append("dashboard")
         return found
@@ -215,6 +210,26 @@ def missing_rules(allowed: Sequence[str], wanted: Sequence[str]) -> list[dict[st
     ]
 
 
+def workdeck_stale(record: Any, home_root: Path) -> bool:
+    """Whether the Dashboard plugin ``tsw setup`` added to workdeck is an older manifest than this
+    code makes (T368 review r7 F2).
+
+    workdeck keeps a copy of the manifest it was given, so a new field (``files``) reaches it only
+    when ``tsw setup install`` re-adds the plugin, which it does when the manifest's digest
+    differs from the one it recorded. Comparing that digest with the manifest made now from the
+    recorded interpreter, checkout and data directory finds the difference whichever commit
+    introduced it, also on an installation that updated before this check existed.
+    """
+    entry = record.step("workdeck")
+    python, checkout = record.get("python"), record.get("checkout")
+    if not entry.get("added") or not isinstance(python, str) or not isinstance(checkout, str):
+        return False
+    home = record.get("home")
+    root = Path(home) if isinstance(home, str) and home else home_root
+    value = workdeck.manifest(root, python=python, checkout=Path(checkout))
+    return entry.get("digest") != workdeck.digest(value)
+
+
 def actions(
     categories: Mapping[str, Sequence[str]],
     *,
@@ -260,7 +275,10 @@ def actions(
     retry_install = "reinstall" in cast("list[Any]", last.get("failed") or []) and str(
         setup.get("completed_at") or ""
     ) < str(last.get("at") or "")
-    if "install" in categories or retry_install:
+    # The Dashboard plugin the install script added to workdeck is an older manifest: the
+    # portal does not get what it declares now (``files``, T368) until the install re-adds it.
+    stale_plugin = bool(setup.get("workdeck_stale"))
+    if "install" in categories or retry_install or stale_plugin:
         out.append(
             {
                 "action": "reinstall",
@@ -274,10 +292,16 @@ def actions(
                     else "重新运行 tsw setup install；仍用可编辑安装的开发者在产品仓库 "
                     f"{REPO_ROOT} 中重新运行 python -m pip install -e ."
                 ),
-                # No state shows a reinstall; the main session confirms it with the user.
-                "pending": retry_install,
-                "manual": not retry_install,
+                # A failed reinstall and a stale workdeck plugin show in the state; anything
+                # else the main session confirms with the user.
+                "pending": retry_install or stale_plugin,
+                "manual": not (retry_install or stale_plugin),
                 **({"retry": "上次终端更新中重跑安装失败"} if retry_install else {}),
+                **(
+                    {"workdeck": "workdeck 中的 Dashboard 插件是旧的 manifest，重跑安装时替换"}
+                    if stale_plugin
+                    else {}
+                ),
             }
         )
     if {"rendered", "instructions", "plugin"} & set(categories) or not render_current:
@@ -543,6 +567,7 @@ def build(
         "status": record.get("status"),
         "user_settings": bool(record.step("user_settings")),
         "completed_at": record.get("completed_at"),
+        "workdeck_stale": workdeck_stale(record, home.root),
     }
     rules = [] if allowed is None else missing_rules(allowed, AUTO_MODE_RULES)
     state: dict[str, Any] = {

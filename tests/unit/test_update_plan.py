@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from tsw.config import DEFAULTS
 from tsw.host import update_plan as up
+from tsw.host import workdeck
 
 pytestmark = pytest.mark.use_case("UC-HOST-009")
 
@@ -27,8 +29,6 @@ CLAUDE_CODE_NEW = 'X = 2\nCLAUDE_MD = """# 数据目录\n- 先读 tsw-update。\
         ("pyproject.toml", ["install"]),
         ("setup.ps1", ["install"]),
         ("tsw/setup/steps.py", ["install"]),
-        # The workdeck plugin manifest: setup re-adds it (T368), the Dashboard serves it.
-        ("tsw/host/workdeck.py", ["install", "runtime", "dashboard"]),
         ("plugin/setup/prereq.ps1", ["plugin"]),
         ("plugin/skills/setup/SKILL.md", ["plugin"]),
         ("plugin/roles/worker.md", ["rendered"]),
@@ -294,3 +294,41 @@ def test_the_users_own_steps_point_at_the_terminal_command_not_at_copying_a_hint
     assert "不要让用户手工复制 `tsw host install-hint` 的输出" in skill
     assert "`terminal.recommended` 为 true" in skill
     assert "`tsw host update`（一条命令完成拉取" in skill  # the workdeck turn's way out
+
+
+class _Record:
+    """The parts of the install record ``workdeck_stale`` reads."""
+
+    def __init__(self, data: dict[str, Any], steps: dict[str, Any]) -> None:
+        self.data, self.steps = data, steps
+
+    def get(self, key: str) -> Any:
+        return self.data.get(key)
+
+    def step(self, name: str) -> dict[str, Any]:
+        return dict(self.steps.get(name) or {})
+
+
+def test_an_older_workdeck_manifest_is_found_whichever_commit_changed_it(tmp_path: Path) -> None:
+    """T368 review r7 F2: the recorded digest against the manifest made now, not the diff."""
+    home, checkout = tmp_path / "data", tmp_path / "product"
+    machine = {"python": "python", "checkout": str(checkout), "home": str(home)}
+    current = workdeck.digest(workdeck.manifest(home, python="python", checkout=checkout))
+    added = {"workdeck": {"added": True, "digest": current}}
+    assert up.workdeck_stale(_Record(machine, added), tmp_path) is False
+    older = {"workdeck": {"added": True, "digest": "digest-of-the-manifest-without-files"}}
+    assert up.workdeck_stale(_Record(machine, older), tmp_path) is True
+    # Not added by the install script, or no machine recorded: nothing of ours to replace.
+    assert up.workdeck_stale(_Record(machine, {"workdeck": {"digest": "x"}}), tmp_path) is False
+    assert up.workdeck_stale(_Record({}, older), tmp_path) is False
+
+
+def test_a_stale_workdeck_plugin_asks_for_a_reinstall_with_no_install_change() -> None:
+    state = _state(render={"commit": "new"}, running=["new"], setup={"workdeck_stale": True})
+    planned = {a["action"]: a for a in up.actions({}, config=DEFAULTS, state=state, to="new")}
+    assert planned["reinstall"]["pending"] is True and planned["reinstall"]["manual"] is False
+    assert "旧的 manifest" in planned["reinstall"]["workdeck"]
+    fresh = _state(render={"commit": "new"}, running=["new"], setup={"workdeck_stale": False})
+    assert "reinstall" not in {
+        a["action"] for a in up.actions({}, config=DEFAULTS, state=fresh, to="new")
+    }
