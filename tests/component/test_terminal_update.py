@@ -654,6 +654,10 @@ def test_sessions_known_to_run_the_target_need_no_restart(
     out = _run(h, repo, Answers(), running=[new])
     assert out["actions"] == ["render"] and "reload" not in out["pending"]
     assert su.RESTART_STEP not in out["user_steps"]
+    # The changed skill is still to be re-read: not verified until the main session says so (r5).
+    assert any("orchestrate" in s for s in out["user_steps"]) and out["verified"] is False
+    again = _run(h, repo, Answers(), running=[new])
+    assert any("orchestrate" in s for s in again["user_steps"])
 
 
 @pytest.mark.use_case(UC)

@@ -655,11 +655,21 @@ def _finish(
             home, ledger, env=env, start=str(plan["from"]), running=(), repo=repo
         )
     left = [str(p) for p in cast("list[Any]", after["pending"])]
-    session_left = [
-        str(a["action"])
-        for a in cast("list[dict[str, Any]]", after["actions"])
-        if a["action"] in SESSION_ACTIONS and (a.get("pending") or a.get("manual"))
-    ]
+    # What the main session still confirms: manual session actions of the plan this run acted
+    # on (a re-plan from the moved render record may no longer show them, review r5 F10), and
+    # those still pending after it.
+    session_left = sorted(
+        {
+            str(a["action"])
+            for a in cast("list[dict[str, Any]]", plan["actions"])
+            if a["action"] in SESSION_ACTIONS and a.get("manual")
+        }
+        | {
+            str(a["action"])
+            for a in cast("list[dict[str, Any]]", after["actions"])
+            if a["action"] in SESSION_ACTIONS and (a.get("pending") or a.get("manual"))
+        }
+    )
     unexpected = [p for p in left if p not in ("reload", "instructions")]
     if unexpected and not failed:
         notes.append(f"更新后仍待做：{'、'.join(unexpected)}（见 tsw host update-plan）")
