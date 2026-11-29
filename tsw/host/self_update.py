@@ -439,7 +439,9 @@ def run(
     actions = {str(a["action"]): a for a in cast("list[dict[str, Any]]", plan["actions"])}
     pending = set(cast("list[str]", plan["pending"]))
     notes = list(options.notes)
-    dirty = (git(repo, "status", "--porcelain") or "").strip()
+    # Tracked changes only, as the pull and the render record count them: an untracked file (a
+    # stray ``NUL`` on Windows, ``__pycache__``) is no local build (T367 live run).
+    dirty = (git(repo, "status", "--porcelain", "--untracked-files=no") or "").strip()
     if dirty:
         notes.append(
             "产品检出有未提交的改动：render 按工作区生成，改动的分类只按提交计算；"
