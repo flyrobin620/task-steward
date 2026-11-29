@@ -492,7 +492,10 @@ def test_a_local_build_is_rendered_from_the_work_tree_and_again_once_clean(
     rendered = read_marker(h.home.root)["rendered"]
     assert (rendered["commit"], rendered["dirty"]) == (new, True)
     _git(repo, "checkout", "-q", "--", ".")
+    # An untracked file is no local build (T367 live run: a stray NUL file).
+    (repo / "untracked.txt").write_text("not a change\n", encoding="utf-8")
     again = _run(h, repo, Answers())  # the dirty record is replaced by a clean render
+    assert "notes" not in again
     assert again["actions"] == ["render"]
     assert read_marker(h.home.root)["rendered"]["dirty"] is False
     assert _run(h, repo, Answers())["actions"] == []
