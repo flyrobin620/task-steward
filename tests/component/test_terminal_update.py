@@ -670,3 +670,23 @@ def test_a_file_system_error_is_a_failed_action_and_the_rest_still_runs(
     assert out["failed"] == ["host_rules"] and out["verified"] is False and out["ok"] is False
     assert "TaskSteward Worker Merge: old text" in settings.read_text(encoding="utf-8")
     assert _events(h.home)[-1]["data"]["failed"] == ["host_rules"]
+
+
+@pytest.mark.use_case(UC)
+def test_unchecked_session_steps_and_the_earliest_start_survive_later_runs(
+    h: Harness, product: tuple[Path, str, str]
+) -> None:
+    """Review r4: re-reading a skill keeps the update unverified (F8); a later pull of only docs
+    keeps the earliest start and its restart (F9)."""
+    repo, old, new = product
+    record_render(h.home, {"commit": old, "dirty": False, "at": "t"})
+    _settings(list(AUTO_MODE_RULES))
+    first = _run(h, repo, Answers())
+    assert first["verified"] is False and first["from"] == old
+    docs = _commit(repo, {"docs/b.md": "b\n"}, "docs only")
+    second = _run(h, repo, Answers(), pulled={"from": new, "ci": "success"})
+    assert second["from"] == old and second["to"] == docs and second["pulled"]["from"] == new
+    assert su.RESTART_STEP in second["user_steps"]
+    assert any("orchestrate" in s for s in second["user_steps"])
+    third = _run(h, repo, Answers())
+    assert third["from"] == old and su.RESTART_STEP in third["user_steps"]

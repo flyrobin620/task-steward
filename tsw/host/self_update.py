@@ -655,6 +655,11 @@ def _finish(
             home, ledger, env=env, start=str(plan["from"]), running=(), repo=repo
         )
     left = [str(p) for p in cast("list[Any]", after["pending"])]
+    session_left = [
+        str(a["action"])
+        for a in cast("list[dict[str, Any]]", after["actions"])
+        if a["action"] in SESSION_ACTIONS and (a.get("pending") or a.get("manual"))
+    ]
     unexpected = [p for p in left if p not in ("reload", "instructions")]
     if unexpected and not failed:
         notes.append(f"更新后仍待做：{'、'.join(unexpected)}（见 tsw host update-plan）")
@@ -663,13 +668,17 @@ def _finish(
     data: dict[str, Any] = {
         "kind": "host_update",
         "via": "terminal",
-        "from": str(pulled.get("from") or plan["from"]),
+        # The earliest start not yet verified, which may be older than this pull's (review r4 F9;
+        # the pull itself is under ``pulled``).
+        "from": str(plan["from"]),
         "to": str(plan["to"]),
         "categories": list(cast("Mapping[str, Any]", plan["categories"])),
         "actions": done,
         "pending": left,
         "user_steps": steps,
-        "verified": not left and not failed,
+        # Session actions nothing can check (/compact, re-reading skills) wait for the main
+        # session's update_record (review r4 F8).
+        "verified": not left and not failed and not session_left,
     }
     if pulled:
         data["pulled"] = {k: pulled.get(k) for k in ("from", "to", "ci") if pulled.get(k)}
