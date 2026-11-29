@@ -206,7 +206,11 @@ class CodexThreads:
                 return TurnResult(thread_id, turn_id, "timeout", final, items, "超时")
             method = message.get("method") if message else None
             params_in: dict[str, Any] = (message or {}).get("params") or {}
-            if method == "item/completed" and params_in.get("threadId") == thread_id:
+            if (
+                method == "item/completed"
+                and params_in.get("threadId") == thread_id
+                and params_in.get("turnId") == turn_id  # not a late item of an earlier turn
+            ):
                 item = params_in.get("item") or {}
                 items.append(_summary(item))
                 if item.get("type") == "agentMessage":

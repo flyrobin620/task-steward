@@ -57,6 +57,18 @@ def main() -> None:
             turn = f"turn-{turns}"
             # FAKE_CODEX_EARLY: the turn's notifications arrive before the turn/start response
             early = bool(os.environ.get("FAKE_CODEX_EARLY"))
+            if os.environ.get("FAKE_CODEX_STALE"):  # a late item of an earlier turn comes first
+                stale = {"type": "agentMessage", "phase": "final", "text": "stale answer"}
+                send(
+                    {
+                        "method": "item/completed",
+                        "params": {
+                            "threadId": params["threadId"],
+                            "turnId": "turn-0",
+                            "item": stale,
+                        },
+                    }
+                )
             if not early:
                 send({"id": mid, "result": {"turn": {"id": turn}}})
             text = next_answer(params["input"][0]["text"])

@@ -113,3 +113,17 @@ def test_a_turn_whose_notifications_come_before_its_response_is_read(
         turn = threads.send(thread, "call whoami", timeout=10)
     assert (turn.status, turn.final) == ("completed", "worker T001 a1")
     assert turn.items == [{"type": "agentMessage"}]
+
+
+def test_a_late_item_of_an_earlier_turn_is_not_this_turns(
+    fake: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A parked item with another turn's id stays out of this turn's result (T369 review r9)."""
+    wrapper, _ = fake
+    monkeypatch.setenv("FAKE_CODEX_EARLY", "1")
+    monkeypatch.setenv("FAKE_CODEX_STALE", "1")
+    with CodexThreads(str(wrapper)) as threads:
+        thread = threads.start(name="t001-a1-g1", cwd=tmp_path, model="gpt-6-luna")
+        turn = threads.send(thread, "call whoami", timeout=10)
+    assert (turn.status, turn.final) == ("completed", "worker T001 a1")
+    assert turn.items == [{"type": "agentMessage"}]
