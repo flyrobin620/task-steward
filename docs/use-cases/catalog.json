@@ -1708,11 +1708,10 @@
     },
     {
       "id": "UC-SPARE-003",
-      "title": "用户的新对话：Dashboard「新建会话」或直接给备用会话发消息（DN006 §8.10、DN002 §5.9，T363）",
-      "actor": "用户 / 本机或经 workdeck gateway 访问 Dashboard 的浏览器 / 备用会话",
-      "acceptance": "Dashboard 应用页头有「新建会话 N」；GET /api/spares 给出池的状态（只读）；POST /api/sessions/new（与验收按钮相同的准入，text 1–4000 字符，command_id）以 user 调用者 spare_claim 记录 spare.claimed（as chat，渠道 status-app，来源为首条消息原文），再把原话写进该会话的收件箱（from tsw-dashboard），返回会话链接；没有可用的为 409 no_spare（附在 app 中补充的提示）；写入没开始就失败的记 spare.lost 并换下一个；写入中途出错为 502 unknown，不重试；同一 command_id 的重试不再认领、不再写入；未认领的备用会话收到不是其他会话转来、不是建立时 prompt 的消息时，UserPromptSubmit hook 记 spare.claimed（via direct）并提示先改标题；之后它是 none 角色（claimed_as chat），hooks 不再限制；会话标签端点给出 spare S<n> 与 chat S<n>",
+      "title": "用户的新对话：直接给备用会话发消息（DN002 §5.9，T363）",
+      "actor": "用户（workdeck 门户或 app 侧栏）/ 备用会话",
+      "acceptance": "未认领的备用会话收到不是其他会话转来、不是建立时 prompt 的消息时，UserPromptSubmit hook 记 spare.claimed（as chat，via direct）并提示先改标题；之后它是 none 角色（claimed_as chat），hooks 不再限制，主会话不再派它做任务；会话标签端点给出 spare S<n> 与 chat S<n>；spare_claim（user 调用者，T363 第一版供 Dashboard 用，按只增不删保留）只接受 user 调用者，已认领的为 spare_unavailable，同一 page_command 在认领的提交中核对（page_command_claimed）",
       "surfaces": [
-        "cli",
         "hook",
         "mcp"
       ],
@@ -1723,11 +1722,33 @@
       "status": "active",
       "requiredTiers": [
         "component",
+        "surface"
+      ],
+      "omittedTiers": {
+        "unit": "由 component 与 surface 层级覆盖：逻辑在 hook 与账本的组合上",
+        "conformance": "不经过插件接口",
+        "live": "认领由 hook 按消息形式判断，hook 进程与宿主消息形式由 surface 层级与 T363 实测覆盖；live 场景 spare-e2e 覆盖派给任务与 Dashboard 新建任务"
+      }
+    },
+    {
+      "id": "UC-SPARE-004",
+      "title": "Dashboard「新建任务」：「备用 N」卡片把任务请求作为用户的话交给主会话（DN006 §8.10、DN002 §5.9，T363）",
+      "actor": "用户 / 本机或经 workdeck gateway 访问 Dashboard 的浏览器 / 主会话",
+      "acceptance": "Dashboard 应用的状态卡片一行末尾有「备用 N」卡片（N 为可用的备用会话数，不是状态筛选），页头没有新建按钮，静态 STATUS.html 没有它；点开是「新建任务」对话框（宽屏与窄屏都居中、高度随内容），列出 GET /api/spares 给出的池的状态（只读）；POST /api/tasks/new（与验收按钮相同的准入，text 1–4000 字符，command_id）不记账、不认领备用会话，把“[TaskSteward Dashboard 新建任务 <command_id>]”与原话写进主会话（持有或最后持有调度租约的会话）的收件箱（from tsw-dashboard），返回主会话链接与池的状态；没有主会话为 409 no_orchestrator，主会话不在运行为 409 not_running（不写入）；写入中途出错为 502 unknown，不重试；同一 command_id 的重试不再写入，换了话为 command_reused；以这句话为依据的用户决定以渠道 main-session、via dashboard、message_ref dashboard:<command_id> 记录（via dashboard 只用于 main-session）；主会话 Stop hook 认出这一轮由 tsw-dashboard 开始，不是用户的 turn，不提醒补充；派发需要新会话时认领备用会话",
+      "surfaces": [
+        "cli",
+        "mcp"
+      ],
+      "claims": [],
+      "component": "host",
+      "status": "active",
+      "requiredTiers": [
+        "component",
         "surface",
         "live"
       ],
       "omittedTiers": {
-        "unit": "由 component 与 surface 层级覆盖：逻辑都在 Dashboard 应用与账本的组合上",
+        "unit": "由 component 与 surface 层级覆盖：逻辑在 Dashboard 应用、收件箱与账本的组合上",
         "conformance": "不经过插件接口"
       }
     }

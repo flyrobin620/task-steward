@@ -8,8 +8,9 @@ its own (``spares/S<n>`` in the data directory). Where no session can be created
 a workdeck message, another session or the app) the orchestrator claims one for a task: the
 session makes the task's worktree (or folder) itself and moves there with the host's
 ``change_directory``, which the host allows for a folder the session made (T363 probes), and then
-works like a worker created there. The Dashboard claims one as a new conversation of the user's
-(DN006 §8.10), and a message the user sends straight to a spare session claims it the same way.
+works like a worker created there; that includes a task taken in during such a turn, such as a
+request from the Dashboard's 「新建任务」 (DN006 §8.10). A message the user sends straight to a
+spare session claims it as a conversation of the user's.
 
 The pool is not a task: its events belong to no task and change no task's state.
 """
@@ -342,10 +343,12 @@ def spare_close(inp: Mapping[str, Any], env: ToolEnv) -> Command:
 @tool(
     "spare_claim",
     "user",
-    description="认领一个备用会话作为用户的新对话（spare.claimed，Dashboard「新建会话」）",
+    description="认领一个备用会话作为用户的新对话（spare.claimed）。T363 第一版供 Dashboard"
+    "「新建会话」用，按只增不删保留；Dashboard 现在的「新建任务」不调用它",
 )
 def spare_claim(inp: Mapping[str, Any], env: ToolEnv) -> Command:
-    """The Dashboard claims a spare session for a conversation of the user's (DN006 §8.10).
+    """A spare session claimed for a conversation of the user's by a ``user`` caller (T363's first
+    Dashboard 「新建会话」; kept as a contract, no page calls it since 「新建任务」, DN002 §5.9).
     ``page_command`` is the page's own command_id for this submission: kept with the claim so a
     retry, even after the Dashboard restarted, finds it instead of claiming another (PR #95)."""
     sid = text(inp, "spare_id")

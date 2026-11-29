@@ -8,7 +8,6 @@ The host's session registry and inboxes are fakes in the test's own ``CLAUDE_CON
 from __future__ import annotations
 
 import json
-import os
 import shlex
 import subprocess
 from collections.abc import Callable, Iterator
@@ -17,6 +16,8 @@ from typing import Any
 
 import pytest
 
+from tests.component import test_workdeck_source as wd
+from tests.component.test_workdeck_source import HUMAN, begin, injected, turn
 from tests.component.test_workspace import checkout, git
 from tests.fixtures.fake_inbox import FakeInbox
 from tests.machine_harness import MACHINE, ORCH, Harness
@@ -28,7 +29,7 @@ from tsw.host import session_inbox
 from tsw.host.guard import Guard
 from tsw.host.identity import SESSION_ENV, resolve
 from tsw.host.mcp import Server
-from tsw.host.session_inbox import key_file
+from tsw.host.new_task import tagged
 from tsw.host.session_labels import all_labels
 from tsw.host.status_app import StatusApp
 from tsw.machine import spares as spares_mod
@@ -37,6 +38,8 @@ from tsw.machine.base import Caller
 POOL = "UC-SPARE-001"
 TASK = "UC-SPARE-002"
 CHAT = "UC-SPARE-003"
+NEW_TASK = "UC-SPARE-004"
+DASHBOARD_ORIGIN = {"kind": "peer", "from": "tsw-dashboard", "verifiedLocal": True}
 # The Dashboard reads the real clock, the harness's is in the past: no spare is too old for it.
 YOUNG = {"scheduling": {"spare": {"enabled": True, "count": 2, "max_age_hours": 1_000_000}}}
 
@@ -497,62 +500,157 @@ def test_a_message_from_the_user_claims_a_spare(home: Home) -> None:
         assert all_labels(conn)["s-1"][0]["text"] == "chat S1"
 
 
-@pytest.mark.use_case(CHAT)
-def test_dashboard_new_session(home: Home, inboxes: Callable[[str], FakeInbox]) -> None:
-    h = Harness(home, YOUNG)
-    app = StatusApp(home, token="t" * 32)
-    app.sessions_dir = session_inbox.sessions_dir()
-    status, out = app.new_session({"text": "你好", "command_id": "new-session-0001"})
-    assert status == 409 and out["code"] == "no_spare" and "补充备用会话" in out["hint"]
-    spare(h, "s-1")
-    spare(h, "s-2")
-    with h.ledger.view() as conn:
-        labels = all_labels(conn)
-    assert labels["s-1"][0]["text"] == "spare S1" and labels["s-2"][0]["text"] == "spare S2"
-    running = inboxes("s-1")  # S2, the newest, is not running: it is lost, S1 is used
-    assert [a["spare_id"] for a in app.spares()["available"]] == ["S1"]
-    status, out = app.new_session({"text": "帮我看看日志", "command_id": "new-session-0002"})
-    assert status == 200 and out["state"] == "sent" and out["spare_id"] == "S1"
-    assert out["href"] == "claude://claude.ai/epitaxy/s-1"
-    rows = {r["spare_id"]: r for r in h.query("SELECT spare_id, status, claimed_as FROM spares")}
-    assert rows["S1"]["status"] == "claimed" and rows["S1"]["claimed_as"] == "chat"
-    assert rows["S2"]["status"] in ("available", "lost")
-    lines = [json.loads(x) for x in b"".join(running.received).decode("utf-8").splitlines()]
-    assert lines[1]["from"] == "tsw-dashboard"
-    assert lines[1]["message"]["content"] == "帮我看看日志"
-    # The same submission again: answered from memory, nothing written twice.
-    again_status, again = app.new_session(
-        {"text": "帮我看看日志", "command_id": "new-session-0002"}
-    )
-    assert again_status == 200 and again["duplicate"] is True
-    assert len(running.received) == 1
-    # Too long, or no command_id: refused before anything is claimed.
-    assert app.new_session({"text": "x" * 5000, "command_id": "new-session-0003"})[0] == 400
-    assert app.new_session({"text": "x"})[0] == 400
-
-
-@pytest.mark.use_case(CHAT)
-def test_dashboard_skips_a_spare_that_is_gone(
+@pytest.mark.use_case(NEW_TASK)
+def test_dashboard_new_task_goes_to_the_orchestrator(
     home: Home, inboxes: Callable[[str], FakeInbox]
 ) -> None:
     h = Harness(home, YOUNG)
-    spare(h, "s-1")
-    spare(h, "s-2")
-    # S2 is still in the registry, but its inbox no longer opens (the session went away).
-    folder = session_inbox.sessions_dir()
-    folder.mkdir(parents=True, exist_ok=True)
-    dead = r"\\.\pipe\tsw-test-gone" if os.name == "nt" else str(folder / "gone.sock")
-    entry = {"pid": 6001, "hostSessionId": "s-2", "messagingSocketPath": dead, "updatedAt": 2}
-    (folder / "6001.json").write_text(json.dumps(entry), encoding="utf-8")
-    key_file(folder, 6001, dead).write_text(json.dumps({"peerToken": "x"}), encoding="utf-8")
-    alive = inboxes("s-1")
     app = StatusApp(home, token="t" * 32)
     app.sessions_dir = session_inbox.sessions_dir()
-    status, out = app.new_session({"text": "开始", "command_id": "new-session-0004"})
-    assert status == 200 and out["spare_id"] == "S1"
+    # The page: the 「备用 N」 tile, no button in the header.
+    page = app.page("t" * 32)
+    assert 'id="new-task"' in page and "<span>备用</span>" in page
+    assert 'id="new-session"' not in page
+    assert "data-tile-st" not in page.split('id="new-task"')[1].split("</button>")[0]
+    words = "给 workdeck 门户加一个深色主题"
+    # The orchestrator is not running: nothing written, the words are kept on the page.
+    status, out = app.new_task({"text": words, "command_id": "new-task-0001"})
+    assert status == 409 and out["code"] == "not_running" and out["session_id"] == "orch-1"
+    spare(h, "s-1")
+    inboxes("s-1")
+    spare(h, "s-2")  # recorded, but the host does not run it
+    main = inboxes("orch-1")
+    assert [a["spare_id"] for a in app.spares()["available"]] == ["S1"]
+    # The tile counts what the dialog lists, not every recorded spare (PR #97 review).
+    assert "<b>1</b><span>备用</span>" in app.page("t" * 32)
+    status, out = app.new_task({"text": words, "command_id": "new-task-0002"})
+    assert status == 200 and out["state"] == "sent" and out["session_id"] == "orch-1"
+    assert out["href"] == "claude://claude.ai/epitaxy/orch-1"
+    assert [a["spare_id"] for a in out["pool"]["available"]] == ["S1"]
+    [sent] = main.wait(1)
+    assert sent["from"] == "tsw-dashboard"
+    assert sent["message"]["content"] == f"[TaskSteward Dashboard 新建任务 new-task-0002]\n{words}"
+    assert sent["message"]["content"] == tagged("new-task-0002", words)
+    # Nothing recorded and no spare claimed: the orchestrator takes it from here.
+    assert {r["status"] for r in h.query("SELECT status FROM spares")} == {"available"}
+    # The same submission again: answered from memory, written once.
+    status, again = app.new_task({"text": words, "command_id": "new-task-0002"})
+    assert status == 200 and again["duplicate"] is True
+    assert len(main.wait(2, timeout=1)) == 1
+    status, other = app.new_task({"text": "别的", "command_id": "new-task-0002"})
+    assert status == 409 and other["code"] == "command_reused"
+    # Too long, empty, or no command_id: refused before anything is written.
+    assert app.new_task({"text": "x" * 5000, "command_id": "new-task-0003"})[0] == 400
+    assert app.new_task({"text": "  ", "command_id": "new-task-0004"})[0] == 400
+    assert app.new_task({"text": "x"})[0] == 400
+    assert len(main.wait(2, timeout=1)) == 1
+
+
+@pytest.mark.use_case(NEW_TASK)
+def test_dashboard_new_task_without_an_orchestrator(home: Home) -> None:
+    h = Harness(home, YOUNG)
+    h.ledger.commit(lease.release("orch-1", machine=MACHINE, actor=ORCH.actor()))
+    app = StatusApp(home, token="t" * 32)
+    app.sessions_dir = session_inbox.sessions_dir()
+    status, out = app.new_task({"text": "开始一个任务", "command_id": "new-task-0005"})
+    assert status == 409 and out["code"] == "no_orchestrator"
+
+
+@pytest.mark.use_case(NEW_TASK)
+@pytest.mark.transition("G-USER")
+def test_the_orchestrator_takes_a_dashboard_request_in_a_turn_it_cannot_create_in(
+    home: Home, tmp_path: Path, inboxes: Callable[[str], FakeInbox]
+) -> None:
+    """M-T363-11: a task taken in where no session can be created is dispatched to a spare."""
+    h = Harness(home, {**YOUNG, "routine": {"enabled": False}})
+    h.register("T001")
+    h.plan("T001")
+    transcript = tmp_path / "orch.jsonl"
+    transcript.write_text("", encoding="utf-8")
+    words = tagged("new-task-0006", "给门户加深色主题")
+    # Begun by the Dashboard's message: not the user's turn, nothing to remind of.
+    started, stop = turn(h, "orch-1", transcript, "p-1", words, origin=DASHBOARD_ORIGIN)
+    assert stop is None
+    told = started["hookSpecificOutput"]["additionalContext"] if started else ""
+    assert "Dashboard 发来的新建任务" in told and "new-task-0006" in told
+    # Arriving in the middle of the user's own turn does not make that turn another's (review F1).
+    assert "标记不说明消息由谁输入" in told and "这一轮仍是用户的" in told
+    # Another session's message with the same tag is not the user's: no such hint.
+    quoted = f'<cross-session-message from="w">{words}</cross-session-message>'
+    assert hook(h, "orch-1", "UserPromptSubmit", home.root, prompt=quoted) is None
+    _, stop = turn(h, "orch-1", transcript, "p-2", "开始 T001", origin=HUMAN)
+    assert stop is not None and "T001" in stop["reason"]
+    # A request that arrives in the middle of the user's own turn leaves it the user's: still
+    # reminded to create sessions (review F1).
+    fields = begin(h, transcript, "p-3", "开始 T001", HUMAN)
+    wd.hook(h, "orch-1", "UserPromptSubmit", tagged("new-task-0008", "顺便做 X"), **fields)
+    injected(transcript, tagged("new-task-0008", "顺便做 X"), DASHBOARD_ORIGIN)
+    stop = wd.hook(h, "orch-1", "Stop", None, **fields)
+    assert stop is not None and "T001" in stop["reason"]
+    # The request becomes a task and goes to a spare in that same turn.
+    spare(h, "s-1")
+    inboxes("s-1")
+    quoted = "用户 2026-11-29 经 Dashboard「新建任务」发给主会话的原话：给门户加深色主题"
+    h.register("T002", goal=quoted)
+    h.plan("T002")
+    server = Server(home, {SESSION_ENV: "orch-1"}, home.root)
+    server.call("task_dispatch", {"task_id": "T002", "user_turn": False, "spare": True})
+    started = server.call(
+        "attempt_start",
+        {"task_id": "T002", "purpose": "dispatch", "user_turn": False, "spare": "auto"},
+    )
+    assert started["spare_id"] == "S1" and started["session_id"] == "s-1"
+    # A decision on those words names where they came in; only the main session's channel may.
+    h.complete("T003")
+    source = {
+        "channel": "main-session",
+        "principal": "session-owner",
+        "message_ref": "dashboard:new-task-0007",
+        "text": "T003 验收",
+        "via": "dashboard",
+        "target": ["T003", 1, "accept"],
+    }
+    accepted = h.run("user_accept", task_id="T003", user_source=source)
+    assert accepted["events"][0]["data"]["user_source"]["via"] == "dashboard"
+    h.complete("T004")
+    wrong = {**source, "channel": "in-session", "target": ["T004", 1, "accept"]}
+    assert reason_of(lambda: h.run("user_accept", task_id="T004", user_source=wrong)) == "g_user"
+    other = {**source, "via": "teams", "target": ["T004", 1, "accept"]}
+    assert reason_of(lambda: h.run("user_accept", task_id="T004", user_source=other)) == "g_user"
+
+
+@pytest.mark.use_case(CHAT)
+def test_spare_claim_checks_the_page_command_in_its_commit(home: Home) -> None:
+    """Review r4 F7 (kept with the tool, which no page calls since revision 2): one claim per
+    page submission, checked inside the claim's own commit."""
+    h = Harness(home)
+    spare(h, "s-1")
+    spare(h, "s-2")
+    user = Caller(role="user", session_id=None, machine=MACHINE)
+
+    def source(sid: str, ref: str) -> dict[str, Any]:
+        return {
+            "channel": "status-app",
+            "principal": "me",
+            "message_ref": ref,
+            "text": "开始",
+            "target": ["spare", sid, "chat"],
+        }
+
+    h.run(
+        "spare_claim", user, spare_id="S2", user_source=source("S2", "a"), page_command="page-twice"
+    )
+    with pytest.raises(TswError) as refused:
+        h.run(
+            "spare_claim",
+            user,
+            spare_id="S1",
+            user_source=source("S1", "b"),
+            page_command="page-twice",
+        )
+    assert refused.value.details.get("reason") == "page_command_claimed"
     statuses = {r["spare_id"]: r["status"] for r in h.query("SELECT spare_id, status FROM spares")}
-    assert statuses == {"S1": "claimed", "S2": "lost"}
-    assert alive.received
+    assert statuses == {"S1": "available", "S2": "claimed"}
 
 
 @pytest.mark.use_case(CHAT)
@@ -657,96 +755,3 @@ def test_retried_calls_give_back_what_to_send(
         listed = inbox_mod.inbox(conn, h.ledger.storage, h.config)
     found = [i for i in listed if i["type"] == "spare.moved"]
     assert found and found[0]["data"]["start_message"] == moved["start_message"]
-
-
-@pytest.mark.use_case(CHAT)
-def test_dashboard_retry_after_a_restart_and_a_race(
-    home: Home, inboxes: Callable[[str], FakeInbox], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """PR #95: the submission's command_id is kept with the claim, so a restarted Dashboard does
-    not claim or write again; a spare taken between choosing and claiming is skipped."""
-    h = Harness(home, YOUNG)
-    spare(h, "s-1")
-    spare(h, "s-2")
-    one, two = inboxes("s-1"), inboxes("s-2")
-    app = StatusApp(home, token="t" * 32)
-    app.sessions_dir = session_inbox.sessions_dir()
-    real = app.starter._claim
-    taken: list[str] = []
-
-    def racing(*args: Any) -> None:
-        if not taken:
-            # The orchestrator takes S2 (the newest) just before the Dashboard's claim.
-            taken.append("S2")
-            user = Caller(role="user", session_id=None, machine=MACHINE)
-            source = {
-                "channel": "status-app",
-                "principal": "me",
-                "message_ref": "status-app:race:1",
-                "text": "x",
-                "target": ["spare", "S2", "chat"],
-            }
-            h.run("spare_claim", user, spare_id="S2", user_source=source)
-        real(*args)
-
-    monkeypatch.setattr(app.starter, "_claim", racing)
-    status, out = app.new_session({"text": "看日志", "command_id": "new-session-race1"})
-    assert status == 200 and out["spare_id"] == "S1"
-    assert len(one.wait(1)) == 1 and not two.received
-    # A new Dashboard process (restarted): the same submission is found in the ledger.
-    restarted = StatusApp(home, token="u" * 32)
-    restarted.sessions_dir = session_inbox.sessions_dir()
-    status, again = restarted.new_session({"text": "看日志", "command_id": "new-session-race1"})
-    # Found, never delivered again, and not reported as delivered: this process did not see it.
-    assert status == 502 and again["state"] == "unknown" and again["spare_id"] == "S1"
-    assert again["duplicate"] is True and again["href"] == "claude://claude.ai/epitaxy/s-1"
-    assert len(one.wait(2, timeout=1)) == 1
-    # The same command_id with other words is refused (review r4 F6).
-    status, other = restarted.new_session({"text": "别的", "command_id": "new-session-race1"})
-    assert status == 409 and other["code"] == "command_reused"
-
-
-@pytest.mark.use_case(CHAT)
-def test_two_dashboards_claim_one_spare_per_submission(
-    home: Home, inboxes: Callable[[str], FakeInbox], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Review r4 F7: the submission's claim is checked inside the claim's own commit, so a second
-    Dashboard handling the same submission takes no second spare and writes nothing."""
-    h = Harness(home, YOUNG)
-    spare(h, "s-1")
-    spare(h, "s-2")
-    one, two = inboxes("s-1"), inboxes("s-2")
-    first = StatusApp(home, token="t" * 32)
-    second = StatusApp(home, token="u" * 32)
-    for app in (first, second):
-        app.sessions_dir = session_inbox.sessions_dir()
-    body = {"text": "开始", "command_id": "new-session-twice"}
-    status, out = first.new_session(body)
-    assert status == 200 and out["spare_id"] == "S2"
-    # The second one looked before the first had claimed (its lookup found nothing).
-    real = spares_mod.claimed_by_page
-    calls: list[str] = []
-
-    def missed_once(conn: Any, page_command: str) -> Any:
-        calls.append(page_command)
-        return None if len(calls) == 1 else real(conn, page_command)
-
-    monkeypatch.setattr(spares_mod, "claimed_by_page", missed_once)
-    status, again = second.new_session(body)
-    assert status == 502 and again["state"] == "unknown" and again["spare_id"] == "S2"
-    statuses = {r["spare_id"]: r["status"] for r in h.query("SELECT spare_id, status FROM spares")}
-    assert statuses == {"S1": "available", "S2": "claimed"}
-    assert len(two.wait(1)) == 1 and not one.received
-    with pytest.raises(TswError) as refused:
-        user = Caller(role="user", session_id=None, machine=MACHINE)
-        source = {
-            "channel": "status-app",
-            "principal": "me",
-            "message_ref": "status-app:x:9",
-            "text": "开始",
-            "target": ["spare", "S1", "chat"],
-        }
-        h.run(
-            "spare_claim", user, spare_id="S1", user_source=source, page_command="new-session-twice"
-        )
-    assert refused.value.details.get("reason") == "page_command_claimed"

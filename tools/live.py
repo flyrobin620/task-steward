@@ -1645,6 +1645,10 @@ def unwatched(cid: str, title: str, seen: str | None, good: str) -> dict[str, An
     return check(cid, title, seen == good, {"observed": seen, "evidence": "操作者在 app 中的观察"})
 
 
+# What the operator writes in the Dashboard's 「新建任务」 (spare-e2e, T363 revision 2).
+NEW_TASK_WORDS = "新建任务（live）"
+
+
 def spare_prepare(args: argparse.Namespace) -> int:
     return prepare("spare-e2e", args)
 
@@ -1652,7 +1656,8 @@ def spare_prepare(args: argparse.Namespace) -> int:
 def spare_verify(args: argparse.Namespace) -> int:
     """The spare-session pool (DN002 §5.9, T363): spares made in the user's turn while T002 gets
     a new session; T001 dispatched from a workdeck message to a spare that makes its worktree,
-    moves there and starts; a new conversation from the Dashboard."""
+    moves there and starts; a task the user asks for in the Dashboard's 「新建任务」, taken in by
+    the orchestrator and dispatched to the other spare."""
     run = Run.open(args.run_id)
     evs = events(run)
     marker = json.loads((run.home / "tsw-home.json").read_text(encoding="utf-8"))
@@ -1672,7 +1677,8 @@ def spare_verify(args: argparse.Namespace) -> int:
         *spare_checks(run, evs, drive_log(run)),
         unwatched(
             "O",
-            "操作者观察：T001 的会话由“[备用] S…”改为任务标题，Dashboard 开始的会话改了标题并回答",
+            "操作者观察：T001 与新任务的会话由“[备用] S…”改为任务标题，"
+            "窄屏时「新建任务」对话框居中",
             args.observed,
             "yes",
         ),
@@ -1680,8 +1686,8 @@ def spare_verify(args: argparse.Namespace) -> int:
     notes = [
         hook_summary(run),
         "备用会话由真实 app 建立，T001 的移动由真实 app 的 change_directory 完成；"
-        "「新建会话」由用户在"
-        "本运行的 Dashboard 中点击；drive 经本机 workdeck 替用户发“派发 T001”",
+        "「新建任务」由用户在本运行的 Dashboard 中点击，请求交给主会话；"
+        "drive 经本机 workdeck 替用户发“派发 T001”",
     ]
     return 0 if write_results(run, "spare-e2e", checks, notes) else 1
 
@@ -1721,14 +1727,32 @@ def spare_checks(
     place = worktree.replace("\\", "/").lower()
     # The worker records Git Bash's pwd (/c/…) on Windows (PR #95).
     bash_place = bash_path(Path(worktree)).lower()
-    chat = [
-        e
-        for e in evs
-        if e["type"] == "spare.claimed"
-        and e["data"].get("as") == "chat"
-        and e["data"].get("via") == "status-app"
-    ]
-    words = ((chat[0]["data"].get("source") or {}).get("text") if chat else None) or ""
+    # The Dashboard's 「新建任务」 (revision 2): a task the orchestrator took in after T001's
+    # dispatch, whose goal quotes the request, dispatched to a spare in that turn.
+    taken = next(
+        (
+            e
+            for e in after
+            if e["type"] == "task.registered"
+            and e["task_id"] not in ("T001", "T002")
+            and NEW_TASK_WORDS in json.dumps(e["data"], ensure_ascii=False)
+        ),
+        None,
+    )
+    new_id = taken["task_id"] if taken else None
+    new_start = first(after, "attempt.start_requested", new_id) if new_id else None
+    new_claim = next(
+        (
+            e
+            for e in after
+            if e["type"] == "spare.claimed"
+            and e["data"].get("as") == "task"
+            and e["data"].get("task_id") == new_id
+        ),
+        None,
+    )
+    new_bound = first(after, "attempt.bound", new_id) if new_id else None
+    chats = [e for e in evs if e["type"] == "spare.claimed" and e["data"].get("as") == "chat"]
     return [
         check(
             "P",
@@ -1769,10 +1793,22 @@ def spare_checks(
         ),
         check(
             "D",
-            "Dashboard：spare.claimed（as chat，渠道 status-app），"
-            "首条消息为“列出当前目录中的文件”",
-            bool(chat) and "列出当前目录中的文件" in words,
-            {"claims": len(chat), "text": words[:80]},
+            "Dashboard 新建任务：主会话登记的新任务引用原话，派给备用会话并绑定它；没有对话认领",
+            new_start is not None
+            and bool(new_start["data"].get("spare"))
+            and new_claim is not None
+            and new_bound is not None
+            and new_bound["data"].get("session_ref") == new_claim["data"].get("session_ref")
+            and not chats,
+            {
+                "task": new_id,
+                "spare": new_start and new_start["data"].get("spare"),
+                "claimed": new_claim and new_claim["sequence"],
+                "bound": new_bound is not None
+                and new_claim is not None
+                and new_bound["data"].get("session_ref") == new_claim["data"].get("session_ref"),
+                "chat_claims": len(chats),
+            },
         ),
     ]
 

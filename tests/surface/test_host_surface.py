@@ -227,7 +227,7 @@ def test_workdeck_words_and_host_notices_through_the_hook_process(
     by_id = {r["id"]: r for r in replies}
     tools = {t["name"]: t for t in by_id[1]["result"]["tools"]}
     via = tools["user_accept"]["inputSchema"]["properties"]["user_source"]["properties"]["via"]
-    assert via["enum"] == ["workdeck"]
+    assert via["enum"] == ["workdeck", "dashboard"]  # dashboard: 「新建任务」 (T363)
     notice = '[Cross-session idle notice] "t001-a1-g1" which you asked to be notified about'
     assert hook(home, "orch-9", "UserPromptSubmit", prompt=notice) is None
     assert hook(home, "orch-9", "Stop") is None
