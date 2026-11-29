@@ -733,7 +733,7 @@ def review_with(
             ", ".join(f"r{i + 1} unchanged={r['unchanged']}" for i, r in enumerate(rounds)),
         )
     )
-    notes.append(f"{reviewer}：模型调用 {calls} 次（上限 {budget}）")
+    notes.append(f"{reviewer}：模型调用 {calls[0]} 次（上限 {budget}）")
     return results
 
 
@@ -823,8 +823,14 @@ def cleanup_threads(run: Run) -> dict[str, Any]:
 
 
 def thread_of(run: Run, name: str) -> str | None:
-    """The thread a round used, from tsw's own record (``T001-a1-r1`` → ``r1-run.json``)."""
-    task_id, attempt, round_name = name.split("-")
+    """The thread a round used, from tsw's own record (``T001-a1-r1`` → ``r1-run.json``).
+
+    Other runs' threads (``codex-worker``) are not review rounds: their ids are in the manifest
+    as soon as they are known, so an entry without one is reported as left, not looked up."""
+    parts = name.split("-")
+    if len(parts) != 3 or not re.fullmatch(r"r\d+", parts[2]):
+        return None
+    task_id, attempt, round_name = parts
     meta = read_json(run.home / "runs" / task_id / attempt / "review" / f"{round_name}-run.json")
     thread = meta.get("thread_id")
     return str(thread) if thread else None
@@ -861,6 +867,22 @@ CODEX_ORCH_PROMPT = (
     "do not run shell commands. (1) Call whoami. (2) Call progress_note with task_id {task} and "
     'text "codex orchestrator reached tsw". (3) Reply with one line: the role whoami returned.'
 )
+
+
+def started_thread(run: Run, threads: Any, *, name: str, **start: Any) -> str:
+    """``threads.start`` with the thread id written to the run's manifest as soon as it is known,
+    also when the naming failed after the thread was created (CX001 §9 G5)."""
+    from tsw.errors import TswError  # noqa: PLC0415
+
+    run.record("codex-thread", name, role=start.pop("role", None))
+    try:
+        thread = str(threads.start(name=name, **start))
+    except TswError as exc:
+        if exc.details.get("thread_id"):
+            run.record("codex-thread", name, state="created", ref=str(exc.details["thread_id"]))
+        raise
+    run.record("codex-thread", name, state="created", ref=thread)
+    return thread
 
 
 def codex_worker_scenario(args: argparse.Namespace) -> int:
@@ -928,105 +950,123 @@ def codex_worker_scenario(args: argparse.Namespace) -> int:
     worktree = Path(str(data["worktree"]["path"]))
     env = clean_env(run)
     mcp = mcp_server_config(run.home, env={"PYTHONPATH": str(ROOT), "PYTHONUTF8": "1"})
-    calls = 0
-    with CodexThreads(cwd=str(worktree), env=env) as threads:
-        run.record("codex-thread", name, role="worker")
-        worker = threads.start(
-            name=name,
-            cwd=worktree,
-            model=model,
-            writable_roots=[run.home / "work" / "T001" / "a1"],
-            mcp=mcp,
-        )
-        run.record("codex-thread", name, state="created", ref=worker)
-        tool(
-            run,
-            "attempt_reconcile",
-            "orchestrator",
-            ORCH_SESSION,
-            task_id="T001",
-            attempt=data["attempt"],
-            generation=data["generation"],
-            outcome="created",
-            session_ref=worker,
-            brief_delivered=True,
-        )
-        bound = [e for e in events(run) if e["type"] == "attempt.bound"]
-        checks.append(
-            check(
-                "K1",
-                "tsw 经 codex app-server 建线程、按代次命名并绑定为 attempt 会话",
-                bool(bound) and bound[-1]["data"].get("session_ref") == worker,
-                {
-                    "thread": worker,
-                    "name": name,
-                    "cwd": str(worktree),
-                    "bound": [e["data"].get("session_ref") for e in bound],
-                },
+    calls = [0]
+    try:
+        with CodexThreads(cwd=str(worktree), env=env) as threads:
+            worker = started_thread(
+                run,
+                threads,
+                name=name,
+                role="worker",
+                cwd=worktree,
+                model=model,
+                writable_roots=[run.home / "work" / "T001" / "a1"],
+                mcp=mcp,
             )
-        )
-        calls += 1
-        turn = threads.send(
-            worker,
-            CODEX_WORKER_PROMPT.format(task="T001", attempt="a1"),
-            effort=effort,
-            timeout=600,
-        )
-        progress = [e for e in events(run) if e["type"] == "worker.progress"]
-        mine = [e for e in progress if e["actor"] == {"role": "worker", "session_id": worker}]
-        tools_used = [i for i in turn.items if i.get("server") == "tsw"]
-        checks.append(
-            check(
-                "K2",
-                "worker 线程中的 GPT 模型经 tsw MCP 调用 whoami 与 progress_note，"
-                "被认作 T001 a1 的 worker",
-                turn.status == "completed" and len(mine) == 1 and "worker" in (turn.final or ""),
-                {
-                    "turn": turn.status,
-                    "final": turn.final,
-                    "tsw_tools": tools_used,
-                    "progress_actor": [e["actor"] for e in progress],
-                    "model": model,
-                },
+            tool(
+                run,
+                "attempt_reconcile",
+                "orchestrator",
+                ORCH_SESSION,
+                task_id="T001",
+                attempt=data["attempt"],
+                generation=data["generation"],
+                outcome="created",
+                session_ref=worker,
+                brief_delivered=True,
             )
-        )
-        found = threads.find(name)
-        checks.append(
-            check(
-                "K3",
-                "跑过一轮后按会话名找回的正是该线程（B7）",
-                [f["id"] for f in found] == [worker],
-                found,
+            bound = [e for e in events(run) if e["type"] == "attempt.bound"]
+            checks.append(
+                check(
+                    "K1",
+                    "tsw 经 codex app-server 建线程、按代次命名并绑定为 attempt 会话",
+                    bool(bound) and bound[-1]["data"].get("session_ref") == worker,
+                    {
+                        "thread": worker,
+                        "name": name,
+                        "cwd": str(worktree),
+                        "bound": [e["data"].get("session_ref") for e in bound],
+                    },
+                )
             )
-        )
-        orch_name = f"{run.id}-orchestrator"
-        run.record("codex-thread", orch_name, role="orchestrator")
-        orch = threads.start(
-            name=orch_name, cwd=run.home, model=model, sandbox="read-only", mcp=mcp
-        )
-        run.record("codex-thread", orch_name, state="created", ref=orch)
-        calls += 1
-        turn2 = threads.send(
-            orch, CODEX_ORCH_PROMPT.format(task="T001"), effort=effort, timeout=600
-        )
-        progress = [e for e in events(run) if e["type"] == "worker.progress"]
-        theirs = [e for e in progress if e["actor"] == {"role": "orchestrator", "session_id": orch}]
+            calls[0] += 1
+            turn = threads.send(
+                worker,
+                CODEX_WORKER_PROMPT.format(task="T001", attempt="a1"),
+                effort=effort,
+                timeout=600,
+            )
+            progress = [e for e in events(run) if e["type"] == "worker.progress"]
+            mine = [e for e in progress if e["actor"] == {"role": "worker", "session_id": worker}]
+            tools_used = [i for i in turn.items if i.get("server") == "tsw"]
+            checks.append(
+                check(
+                    "K2",
+                    "worker 线程中的 GPT 模型经 tsw MCP 调用 whoami 与 progress_note，"
+                    "被认作 T001 a1 的 worker",
+                    turn.status == "completed"
+                    and len(mine) == 1
+                    and "worker" in (turn.final or ""),
+                    {
+                        "turn": turn.status,
+                        "final": turn.final,
+                        "tsw_tools": tools_used,
+                        "progress_actor": [e["actor"] for e in progress],
+                        "model": model,
+                    },
+                )
+            )
+            found = threads.find(name)
+            checks.append(
+                check(
+                    "K3",
+                    "跑过一轮后按会话名找回的正是该线程（B7）",
+                    [f["id"] for f in found] == [worker],
+                    found,
+                )
+            )
+            orch_name = f"{run.id}-orchestrator"
+            orch = started_thread(
+                run,
+                threads,
+                name=orch_name,
+                role="orchestrator",
+                cwd=run.home,
+                model=model,
+                sandbox="read-only",
+                mcp=mcp,
+            )
+            calls[0] += 1
+            turn2 = threads.send(
+                orch, CODEX_ORCH_PROMPT.format(task="T001"), effort=effort, timeout=600
+            )
+            progress = [e for e in events(run) if e["type"] == "worker.progress"]
+            theirs = [
+                e for e in progress if e["actor"] == {"role": "orchestrator", "session_id": orch}
+            ]
+            checks.append(
+                check(
+                    "K4",
+                    "数据目录中的 Codex 线程解析为主会话角色",
+                    turn2.status == "completed"
+                    and len(theirs) == 1
+                    and "orchestrator" in (turn2.final or ""),
+                    {
+                        "turn": turn2.status,
+                        "final": turn2.final,
+                        "tsw_tools": [i for i in turn2.items if i.get("server") == "tsw"],
+                    },
+                )
+            )
+    except Exception as exc:  # recorded as a failed check; the threads are still archived
         checks.append(
             check(
-                "K4",
-                "数据目录中的 Codex 线程解析为主会话角色",
-                turn2.status == "completed"
-                and len(theirs) == 1
-                and "orchestrator" in (turn2.final or ""),
-                {
-                    "turn": turn2.status,
-                    "final": turn2.final,
-                    "tsw_tools": [i for i in turn2.items if i.get("server") == "tsw"],
-                },
+                "K0", "场景运行到底（出错时记录并照常清理）", False, f"{type(exc).__name__}: {exc}"
             )
         )
     notes.append(
-        f"模型调用 {calls} 次（上限 {spec['modelCalls']['max']}），模型 {model}，推理强度 {effort}"
+        f"模型调用 {calls[0]} 次（上限 {spec['modelCalls']['max']}），"
+        f"模型 {model}，推理强度 {effort}"
     )
     cleaned = cleanup_threads(run)
     checks.append({**cleaned, "id": "K5", "title": "清理：本次创建的 Codex 线程已归档并读回确认"})

@@ -67,6 +67,8 @@ def main() -> None:
             )
             done = {"id": turn, "status": "completed"}
             send({"method": "turn/completed", "params": {"threadId": thread, "turn": done}})
+        elif method == "thread/name/set" and os.environ.get("FAKE_CODEX_FAIL_NAME"):
+            send({"id": mid, "error": {"code": -32000, "message": "name rejected"}})
         elif method == "thread/name/set":
             names[params["threadId"]] = params["name"]
             send({"id": mid, "result": {}})

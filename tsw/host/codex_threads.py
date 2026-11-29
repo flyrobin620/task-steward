@@ -142,7 +142,11 @@ class CodexThreads:
         writable_roots: Sequence[Path] = (),
         mcp: Mapping[str, Any] | None = None,
     ) -> str:
-        """Start a thread in ``cwd`` named ``name``; returns its id (known before any turn)."""
+        """Start a thread in ``cwd`` named ``name``; returns its id (known before any turn).
+
+        Record the id at once: until the thread has run a turn, ``thread/list`` cannot find it,
+        by name or by directory (CX001 §9 G5). A failed naming raises ``UNKNOWN`` with the id.
+        """
         config: dict[str, Any] = {}
         if mcp is not None:
             config["mcp_servers"] = {MCP_SERVER: dict(mcp)}
@@ -157,7 +161,18 @@ class CodexThreads:
         }
         started = self.server.call("thread/start", params, timeout=120)
         thread_id = str(started["thread"]["id"])
-        self.server.call("thread/name/set", {"threadId": thread_id, "name": name})
+        try:
+            self.server.call("thread/name/set", {"threadId": thread_id, "name": name})
+        except (TswError, TimeoutError) as exc:
+            # The thread exists but has no name, and before its first turn it cannot be listed
+            # (CX001 §9 G5): hand the id back so the caller can record or archive it.
+            raise TswError(
+                ErrorCode.UNKNOWN,
+                "Codex 线程已创建但命名失败",
+                reason="thread_unnamed",
+                thread_id=thread_id,
+                name=name,
+            ) from exc
         return thread_id
 
     def send(

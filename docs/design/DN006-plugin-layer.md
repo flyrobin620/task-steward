@@ -72,7 +72,7 @@
 
 T08（`attempt.bound`）要求两个阶段都有完成证据：**会话存在不等于启动完成**。
 
-关联标记：承载 worker 的会话适配器**必须**声明一种“只凭代次就能找回会话”的方式（能力 `find_by_name` 或 `correlation_tag`），这是 `interactive` 能力的准入条件。Claude app 与 Copilot app 用会话名。Codex App Server 的线程名可以写入，线程跑过第一轮之后才能按名称或目录列出（B7，T369 实测），所以 `codex-app-server` 以 `thread/start` 同步返回的线程 ID 登记，按名称对账只在第一轮之后可用（[CX001 §4.2](codex/CX001-sessions-and-hosts.md)）。因此创建结果未知时总能对账，并按 DN002 的 T09 / attempt 阶段规则收口。
+关联标记：承载 worker 的会话适配器**必须**声明一种“只凭代次就能找回会话”的方式（能力 `find_by_name` 或 `correlation_tag`），这是 `interactive` 能力的准入条件。Claude app 与 Copilot app 用会话名。Codex App Server 的线程名可以写入，但线程跑过第一轮之后才能按名称或目录列出（B7，T369 实测）：第一轮之前创建结果未知（例如取得线程 ID 后、登记之前进程退出）时不能按代次找回，所以 `codex-app-server` 还不满足这一条件，只是原型（[CX001 §4.2、§9 G5](codex/CX001-sessions-and-hosts.md)）。因此创建结果未知时总能对账，并按 DN002 的 T09 / attempt 阶段规则收口。
 
 预启动（DN002 §5.6）是同一个两阶段流程的提前执行：在用户 turn 中只完成“创建”（以待命说明启动会话），“投递 brief”推迟到派发时，可以在任何 turn 中进行。brief 在预启动时就按当前 revision 写出，需求变更时随之重写，派发时再按最新 revision 生成后投递（DN002 §5.1、§5.6）：任务的决定落在任务书里，不依赖主会话的上下文。
 
@@ -155,7 +155,7 @@ class HostIntegration(Protocol):
 | 实现 | 流程说明与工具注册 | 规则执行 | 规则强度 |
 | --- | --- | --- | --- |
 | `claude-code` | 插件：`.claude-plugin/plugin.json`、`.mcp.json`；数据目录：`CLAUDE.md`、主会话入口 skill `.claude/skills/orchestrate/SKILL.md`、主会话的 `handle-input`、`task-intake`（受理与写任务书）与渠道 skill、主会话与 worker 共用的 `gh-account`（按仓库选 gh 账号，CC006 §10），以及 worker 说明 `roles/worker.md`（`tsw host render` 生成） | PreToolUse / Stop / SessionStart hooks 调用 `tsw guard` | enforced |
-| `codex` | `AGENTS.md`、`.agents/skills/orchestrate`、Codex 插件（`.codex-plugin/plugin.json`，MCP 条目带 `TSW_HOST=codex`）（[CX001 §6](codex/CX001-sessions-and-hosts.md)） | Codex hooks（接受 Claude 格式的 `hooks.json`，须用户信任后才运行）；`workspace-write` 沙箱的可写根 | hooks 被信任时与 `claude-code` 同级，否则 advisory（T369） |
+| `codex` | `AGENTS.md`、`.agents/skills/orchestrate`、Codex 插件（`.codex-plugin/plugin.json`，MCP 条目带 `TSW_HOST=codex`）（[CX001 §6](codex/CX001-sessions-and-hosts.md)） | Codex hooks（接受 Claude 格式的 `hooks.json`，须用户信任后才运行）；`workspace-write` 沙箱的可写根 | 当前 advisory（T369）：hooks 未实际运行过，升级为 enforced 需按 CX001 §6 实测身份字段、工具拒绝与 Stop |
 | `copilot` | `.github/agents/task-worker.agent.md`、skill、Copilot MCP 配置 | 会话权限模式与允许的工具集 | advisory（待验证） |
 | `remote-hub` | 远程会话中枢的 controller 意图与 worker 指派模板 | 依所选会话宿主 | 依宿主 |
 
@@ -260,7 +260,7 @@ interactive 动作（`create`、`deliver_brief`、`send`、`stop`、`observe`、
 谁是哪个任务的 worker、谁是主会话，只由账本决定（`attempts.session_ref` 与调度租约的持有者），不依赖宿主的父子关系：宿主中的分组、Dashboard 与 workdeck 门户中的树都是账本的投影。主会话交接后 worker 仍挂在原主会话下（DN001 §6.4）已经说明宿主关系不可靠；Codex 的线程彼此平级，Copilot CLI 的会话也没有父会话。
 
 - 宿主有可编程的分组时（Codex 的线程分组与置顶），宿主集成为每个数据目录建一个分组，把 worker 会话放进去，主会话置顶；标题按 DN002 §5.8，基准中含任务 ID。
-- 门户需要树时，向 tsw 的标签接口（§8.10）取每个会话的父会话：worker 的父会话为当前持租主会话。宿主有自己的关系时以宿主为准。
+- 门户需要树时，向 tsw 的标签接口（§8.10）取每个会话的逻辑父会话：worker 的父会话为当前持租主会话；没有持租者时为最近一次让出租约的主会话，从未有人持租时为启动它的主会话。tsw 登记过的会话以这个关系为准，宿主自己的父子关系只用于 tsw 没有登记的会话。
 - 宿主各自的做法见实现文档（Codex：[CX001 §7](codex/CX001-sessions-and-hosts.md)）。
 
 ## 8. 用户输入、主会话判断与 P3 人类渠道

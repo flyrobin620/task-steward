@@ -84,7 +84,7 @@ tsw 自己经 `codex app-server` 建线程（`tsw/host/codex_threads.py`）：
 
 原型的边界：线程在 tsw 启动的 app-server 进程中运行，进程结束会中断正在运行的一轮。正式实现需要一个常驻的承载进程：用 Codex 自己的共享守护进程（`codex app-server daemon`，`codex agents` / `codex queue` 使用的那一个），或由 tsw 的常驻服务（与 Dashboard 服务同类）持有 app-server。线程保存在用户的 Codex 目录中，桌面 app 的线程列表能看到它们（与桌面 app 共用 `state_5.sqlite`）[推断：列表可见；运行中的进度是否实时显示在桌面 app 中未验证]。用户在桌面 app 中接着对话时，由桌面 app 自己的 app-server 续用线程；同一线程同时在两个进程中运行一轮会冲突，正式实现在投递前用 `thread/loaded/list` 与线程状态判断，或统一经 `codex queue` 投递。
 
-能力声明（原型）：`execution=direct`、`interactive=true`（B7 在第一轮后成立）、`find_by_name=true`、`user_direct_chat=true`（桌面 app 或 `codex resume`）、`wake=push`（`turn/completed`）、`dispatch_window=false`、`prestart=true`（建线程不跑轮次即为待命，但待命线程在第一轮前按名称找不到，对账用 `thread/start` 的同步返回值）、`open_existing_dir=true`、`timer`：见 §6。
+能力声明（原型）：`execution=direct`、`user_direct_chat=true`（桌面 app 或 `codex resume`）、`wake=push`（`turn/completed`）、`dispatch_window=false`、`open_existing_dir=true`、`timer`：见 §6。`interactive` 与 `prestart` **只部分满足**：DN006 §4.1 要求创建结果未知时能凭代次找回会话，而线程第一轮之前按名称与目录都列不出（G5）。原型在 `thread/start` 返回后立即记下线程 ID，命名失败时把 ID 随错误交回（`thread_unnamed`）；但取得 ID 之后、登记之前进程退出时，线程只能留作孤儿。正式实现前须补上可验证的恢复：例如建线程后先跑一个不调用工具的空轮次再登记（之后即可按名称找回），或在建线程前把预分配的标识写进线程（Codex 目前没有这样的参数）。
 
 ## 5. 角色解析：按每次调用的 `_meta`
 
@@ -98,7 +98,8 @@ Codex 启动 MCP server 时不给线程 ID，但每次 `tools/call` 的 `_meta.t
 ## 6. hooks、插件与护栏
 
 - 插件：在现有 `plugin/` 加 Codex 清单 `.codex-plugin/plugin.json`（指向同一 `.mcp.json` 与 `hooks/hooks.json`；MCP 条目加 `TSW_HOST=codex`），数据目录生成 `AGENTS.md` 与 `.agents/skills/orchestrate`。
-- hooks 的信任：Codex 不运行未信任的 hooks。安装时由用户在 Codex 中信任一次 tsw 插件的 hooks；未信任时 tsw 的规则强度为 advisory（DN006 §6.3），SessionStart 不注入说明，由主会话 skill 与 `whoami` 补足。
+- hooks 的信任：Codex 不运行未信任的 hooks。安装时由用户在 Codex 中信任一次 tsw 插件的 hooks；未信任时 SessionStart 不注入说明，由主会话 skill 与 `whoami` 补足。
+- 规则强度：**当前 advisory**（DN006 §6.3）。信任只是 hooks 运行的前提，T369 没有让任何 hook 实际运行。升级为 enforced 之前须实测：hook payload 中的会话字段（`session_id`）与 MCP `_meta.threadId` 是同一个线程 ID；PreToolUse 对 `apply_patch` 与 shell 返回拒绝时 Codex 确实不执行、理由回到模型；SessionStart / UserPromptSubmit 的注入格式；Stop 阻止一次的行为；hook 出错与超时时的失败方式。
 - block list（CC008 的 CC-B*）：Codex 的编辑工具为 `apply_patch`（补丁头含路径），命令工具为 shell；PreToolUse 的 matcher 与路径解析按 T277 对 Copilot 的同样做法。`permissionRequest` hook 可直接批准已把关的动作（合并命令），替代 Claude 的 auto 模式规则 [推断]。
 - 定时：heartbeat 自动化在目标线程中按 `rrule` 运行，提示带 `<scheduled-task>` 标记的要求（CC-B8）改为在自动化的 prompt 中带标记 [推断]。
 
@@ -122,7 +123,15 @@ workdeck 现在有 Claude Code 与 Copilot 两个会话提供器（workdeck DN00
    - 发消息：用 Codex 自己的命令 `codex queue --thread <id> --message <文本>`（[实测] 按名称或 UUID 投递，线程下次被加载时运行）；正在运行的线程能否立即收到，取决于持有它的客户端是否消费队列 [推断，未验证]；
    - 标题与归档：`codex archive`、app-server `thread/name/set`；
    - 提问卡片：Codex 的 `request_user_input` 与 tsw 的 `ask_user`。tsw 的问题在账本中，门户答复作为用户消息投递，由 worker 用 `user_answer` 登记（与 Copilot 相同）。
-2. **树由 tsw 给出**：标签接口的响应加一个可选字段 `parent`（会话 ID）。tsw 对 worker 会话给出当前持租主会话（或启动它的主会话），workdeck 在宿主没有父子关系时用它挂树；宿主有关系时以宿主为准、不一致时显示提示。这是接口的只增改动（workdeck DN009），对 Claude Code 与 Copilot 也有用（主会话交接后，门户可以把 worker 挂到新主会话下）。
+2. **树由 tsw 给出**：标签接口的响应加一个可选字段 `parent`（会话 ID），规则只有一条（DN006 §7.5）：worker 会话的逻辑父会话是当前持租主会话；没有持租者时是最近一次让出租约的主会话；从未有人持租时是启动它的主会话。tsw 给了 `parent` 的会话，workdeck 一律按它挂树，宿主自己的父子关系只用于 tsw 没有标注的会话（宿主关系与之不同时，在会话详情中注明宿主中的父会话）。这是接口的只增改动（workdeck DN009）。例：主会话 A 派发了 worker W，之后把租约交给主会话 B：
+
+   | 宿主 | 宿主中的关系 | 门户中 W 挂在 |
+   | --- | --- | --- |
+   | Claude Code | W 是 A 的侧栏子会话（不能改） | B（详情注明宿主中的父会话为 A） |
+   | Copilot app | `creator_session_id` = A | B（同上） |
+   | Codex | 没有 | B |
+
+   A 让出后 B 尚未领取时，W 挂在 A 下。
 3. **消息的来源**：经 `codex queue` 投递的消息在线程中是普通用户消息，没有来源标记 [推断]；tsw 的 UserPromptSubmit hook 无法区分门户消息与用户在 app 中输入的消息，按 DN006 §8.11 二者都是用户的话，无需区分。
 
 ## 8. 评审器：Copilot 的 Grok 与 MAI
@@ -137,7 +146,7 @@ workdeck 现在有 Claude Code 与 Copilot 两个会话提供器（workdeck DN00
 | G2 | hooks 须用户信任才运行 | 未信任时护栏只是 advisory | 安装流程中提示信任；`whoami` 报告 hooks 是否生效 |
 | G3 | direct 线程由 tsw 的进程承载 | 进程结束会中断运行中的一轮 | 常驻承载进程（§4.2） |
 | G4 | delegated 方式没有任意 `cwd`，每次调用要批准 | 派发需要用户参与 | 作为备选；登记项目或 app worktree 接管（同 T277 B1） |
-| G5 | 线程在第一轮之前列不出 | 待命线程不能按名称对账 | 以 `thread/start` 的同步返回值登记 |
+| G5 | 线程在第一轮之前列不出 | 创建结果未知（取得 ID 后、登记前进程退出）时不能按代次找回，DN006 §4.1 的关联标记只部分满足 | 原型立即登记同步返回的 ID、命名失败时随错误交回；正式实现前补恢复手段（§4.2） |
 | G6 | 桌面 app 是否实时显示由其他进程运行的线程、是否消费 `codex queue` | 用户与门户看到的状态可能滞后 | 正式实现前在桌面 app 中实测 |
 
 ## 10. 原型（T369）

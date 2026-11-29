@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 
 from tests.support import REPO_ROOT
+from tsw.errors import ErrorCode, TswError
 from tsw.host.codex_threads import CodexThreads, mcp_server_config
 
 pytestmark = pytest.mark.use_case("UC-CODEX-001")
@@ -85,3 +86,17 @@ def test_the_tsw_server_entry_can_leave_approval_to_the_user(tmp_path: Path) -> 
     entry = mcp_server_config(tmp_path, python="py.exe", approve=False)
     assert "default_tools_approval_mode" not in entry
     assert entry["env"] == {"TSW_HOST": "codex"}
+
+
+def test_a_thread_that_could_not_be_named_is_reported_with_its_id(
+    fake: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Before its first turn an unnamed thread cannot be found again (CX001 §9 G5): the id must
+    reach the caller so it can be recorded or archived."""
+    wrapper, _ = fake
+    monkeypatch.setenv("FAKE_CODEX_FAIL_NAME", "1")
+    with CodexThreads(str(wrapper)) as threads, pytest.raises(TswError) as raised:
+        threads.start(name="t001-a1-g1", cwd=tmp_path, model="gpt-6-luna")
+    assert raised.value.code is ErrorCode.UNKNOWN
+    assert raised.value.details["reason"] == "thread_unnamed"
+    assert raised.value.details["thread_id"] == "thread-1"
