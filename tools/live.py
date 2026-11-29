@@ -1645,8 +1645,9 @@ def unwatched(cid: str, title: str, seen: str | None, good: str) -> dict[str, An
     return check(cid, title, seen == good, {"observed": seen, "evidence": "操作者在 app 中的观察"})
 
 
-# What the operator writes in the Dashboard's 「新建任务」 (spare-e2e, T363 revision 2).
-NEW_TASK_WORDS = "新建任务（live）"
+# How a task taken in from the Dashboard's 「新建任务」 names its request in its goal (the
+# orchestrate skill, DN002 §5.9): the operator may write any request (T363 live).
+DASHBOARD_REF = "dashboard:"
 
 
 def spare_prepare(args: argparse.Namespace) -> int:
@@ -1727,30 +1728,25 @@ def spare_checks(
     place = worktree.replace("\\", "/").lower()
     # The worker records Git Bash's pwd (/c/…) on Windows (PR #95).
     bash_place = bash_path(Path(worktree)).lower()
-    # The Dashboard's 「新建任务」 (revision 2): a task the orchestrator took in after T001's
-    # dispatch, whose goal quotes the request, dispatched to a spare in that turn.
-    taken = next(
-        (
-            e
-            for e in after
-            if e["type"] == "task.registered"
-            and e["task_id"] not in ("T001", "T002")
-            and NEW_TASK_WORDS in json.dumps(e["data"], ensure_ascii=False)
-        ),
-        None,
-    )
-    new_id = taken["task_id"] if taken else None
+    # The Dashboard's 「新建任务」 (revision 2): tasks the orchestrator took in after T001's
+    # dispatch whose goal names the request (``dashboard:<command_id>``); one of them dispatched
+    # to a spare in the turn the request began. One the user went on with in the app (a
+    # question answered there) is the user's turn and gets a new session: it does not count.
+    taken = [
+        str(e["task_id"])
+        for e in after
+        if e["type"] == "task.registered"
+        and e["task_id"] not in ("T001", "T002")
+        and DASHBOARD_REF in json.dumps(e["data"], ensure_ascii=False)
+    ]
+    claims = {
+        str(e["data"].get("task_id")): e
+        for e in after
+        if e["type"] == "spare.claimed" and e["data"].get("as") == "task"
+    }
+    new_id = next((task for task in taken if task in claims), None)
     new_start = first(after, "attempt.start_requested", new_id) if new_id else None
-    new_claim = next(
-        (
-            e
-            for e in after
-            if e["type"] == "spare.claimed"
-            and e["data"].get("as") == "task"
-            and e["data"].get("task_id") == new_id
-        ),
-        None,
-    )
+    new_claim = claims.get(new_id) if new_id else None
     new_bound = first(after, "attempt.bound", new_id) if new_id else None
     chats = [e for e in evs if e["type"] == "spare.claimed" and e["data"].get("as") == "chat"]
     return [
@@ -1793,7 +1789,8 @@ def spare_checks(
         ),
         check(
             "D",
-            "Dashboard 新建任务：主会话登记的新任务引用原话，派给备用会话并绑定它；没有对话认领",
+            "Dashboard 新建任务：主会话登记的新任务注明请求编号，派给备用会话并绑定它；"
+            "没有对话认领",
             new_start is not None
             and bool(new_start["data"].get("spare"))
             and new_claim is not None
@@ -1801,6 +1798,7 @@ def spare_checks(
             and new_bound["data"].get("session_ref") == new_claim["data"].get("session_ref")
             and not chats,
             {
+                "dashboard_tasks": taken,
                 "task": new_id,
                 "spare": new_start and new_start["data"].get("spare"),
                 "claimed": new_claim and new_claim["sequence"],
@@ -3302,7 +3300,7 @@ def main(argv: list[str] | None = None) -> int:
     titled_ver.set_defaults(handler=title_verify)
     spared = sub.add_parser(
         "spare-e2e",
-        help="备用会话池：用户的 turn 中补充、workdeck 开始的一轮派给备用会话、Dashboard 新建会话"
+        help="备用会话池：用户的 turn 中补充、workdeck 开始的一轮派给备用会话、Dashboard 新建任务"
         "（需要用户在场）",
     )
     spared_steps = spared.add_subparsers(dest="step", required=True)
