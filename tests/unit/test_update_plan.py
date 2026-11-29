@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -315,12 +316,18 @@ def test_an_older_workdeck_manifest_is_found_whichever_commit_changed_it(tmp_pat
     machine = {"python": "python", "checkout": str(checkout), "home": str(home)}
     current = workdeck.digest(workdeck.manifest(home, python="python", checkout=checkout))
     added = {"workdeck": {"added": True, "digest": current}}
-    assert up.workdeck_stale(_Record(machine, added), tmp_path) is False
+    assert up.workdeck_stale(_Record(machine, added), tmp_path, connect=True) is False
     older = {"workdeck": {"added": True, "digest": "digest-of-the-manifest-without-files"}}
-    assert up.workdeck_stale(_Record(machine, older), tmp_path) is True
+    assert up.workdeck_stale(_Record(machine, older), tmp_path, connect=True) is True
     # Not added by the install script, or no machine recorded: nothing of ours to replace.
-    assert up.workdeck_stale(_Record(machine, {"workdeck": {"digest": "x"}}), tmp_path) is False
-    assert up.workdeck_stale(_Record({}, older), tmp_path) is False
+    assert (
+        up.workdeck_stale(_Record(machine, {"workdeck": {"digest": "x"}}), tmp_path, connect=True)
+        is False
+    )
+    assert up.workdeck_stale(_Record({}, older), tmp_path, connect=True) is False
+    # The user chose not to connect any more (or workdeck is gone): no reinstall that would skip
+    # the step and leave the old digest, and the plugin is not turned back on (review r8 F3).
+    assert up.workdeck_stale(_Record(machine, older), tmp_path, connect=False) is False
 
 
 def test_a_stale_workdeck_plugin_asks_for_a_reinstall_with_no_install_change() -> None:
@@ -332,3 +339,26 @@ def test_a_stale_workdeck_plugin_asks_for_a_reinstall_with_no_install_change() -
     assert "reinstall" not in {
         a["action"] for a in up.actions({}, config=DEFAULTS, state=fresh, to="new")
     }
+
+
+def test_the_saved_answer_and_the_workdeck_command_decide_whether_to_connect(
+    tmp_path: Path,
+) -> None:
+    """The same conditions as the install's workdeck step (review r8 F3)."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name in ("workdeck", "workdeck.cmd"):
+        command = bin_dir / name
+        command.write_text("@echo off\n", encoding="utf-8")
+        command.chmod(0o755)
+    env = {"TSW_STATE_DIR": str(tmp_path / "state"), "PATH": str(bin_dir), "PATHEXT": ".CMD"}
+    assert up.workdeck_wanted(env) is False  # no saved answers
+    answers = tmp_path / "state" / "setup-answers.json"
+    answers.parent.mkdir()
+    for saved, wanted in (({"workdeck": True}, True), ({"workdeck": False}, False), ({}, False)):
+        answers.write_text(json.dumps(saved), encoding="utf-8")
+        assert up.workdeck_wanted(env) is wanted, saved
+    answers.write_text(json.dumps({"workdeck": True}), encoding="utf-8")
+    assert up.workdeck_wanted({**env, "PATH": str(tmp_path / "none")}) is False
+    answers.write_text("not json", encoding="utf-8")
+    assert up.workdeck_wanted(env) is False

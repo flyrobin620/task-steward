@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import sqlite3
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
@@ -210,7 +211,22 @@ def missing_rules(allowed: Sequence[str], wanted: Sequence[str]) -> list[dict[st
     ]
 
 
-def workdeck_stale(record: Any, home_root: Path) -> bool:
+def workdeck_wanted(env: Mapping[str, str]) -> bool:
+    """Whether ``tsw setup install`` would add the Dashboard to workdeck now: the saved answer
+    ``workdeck`` is true (an older answers file without it means no) and the machine has the
+    ``workdeck`` command, as the install's own step checks (``tsw/setup/steps.py``)."""
+    from tsw.setup.record import answers_path  # noqa: PLC0415  (command line only)
+
+    try:
+        saved: Any = json.loads(answers_path(env).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if not isinstance(saved, dict) or cast("dict[str, Any]", saved).get("workdeck") is not True:
+        return False
+    return shutil.which("workdeck", path=env.get("PATH")) is not None
+
+
+def workdeck_stale(record: Any, home_root: Path, *, connect: bool) -> bool:
     """Whether the Dashboard plugin ``tsw setup`` added to workdeck is an older manifest than this
     code makes (T368 review r7 F2).
 
@@ -219,7 +235,14 @@ def workdeck_stale(record: Any, home_root: Path) -> bool:
     differs from the one it recorded. Comparing that digest with the manifest made now from the
     recorded interpreter, checkout and data directory finds the difference whichever commit
     introduced it, also on an installation that updated before this check existed.
+
+    ``connect`` is whether the install would add the plugin now (the saved answer and a
+    ``workdeck`` command, as its step decides): a user who chose not to connect any more, or a
+    machine without workdeck, is not asked for a reinstall that would skip the step and leave the
+    old digest, nor is the plugin turned back on (T368 review r8 F3).
     """
+    if not connect:
+        return False
     entry = record.step("workdeck")
     python, checkout = record.get("python"), record.get("checkout")
     if not entry.get("added") or not isinstance(python, str) or not isinstance(checkout, str):
@@ -567,7 +590,7 @@ def build(
         "status": record.get("status"),
         "user_settings": bool(record.step("user_settings")),
         "completed_at": record.get("completed_at"),
-        "workdeck_stale": workdeck_stale(record, home.root),
+        "workdeck_stale": workdeck_stale(record, home.root, connect=workdeck_wanted(env)),
     }
     rules = [] if allowed is None else missing_rules(allowed, AUTO_MODE_RULES)
     state: dict[str, Any] = {
