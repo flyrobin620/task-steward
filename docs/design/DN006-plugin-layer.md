@@ -993,11 +993,11 @@ class StorageBackend(Protocol):
 
 **步骤**（都是按需要才做：已满足的跳过）：
 
-1. **拉取**：默认与更新 skill 的拉取相同的门槛（原则 2）：检出没有本地改动且在主分支；`git fetch origin`；目标是 `origin/main` 的提交，与 `HEAD` 相同时不拉取；目标在主分支上的 CI 至少有一个运行、全部已结束、结论都是成功（`skipped` 不算失败）；只做快进（`git merge --ff-only`）。任一项不满足时停下，什么都不改，说明原因与可以怎样做，退出码非零。CI 结论由宿主的代码托管命令行读取（GitHub 为 `gh run list --commit`），账号按 `gh-account` 的规则选定：`--gh-user <账号>`，否则仓库 owner 与已登录账号同名时用它，否则用 gh 的活动账号；令牌只放进这一条子进程的环境，不进入参数与输出。两个选项放宽门槛（M-T367-1）：
+1. **拉取**：默认与更新 skill 的拉取相同的门槛（原则 2）：检出没有本地改动（已跟踪文件的改动；未跟踪的文件不算，合并会覆盖的仍使合并失败）且在主分支；配置无效时不运行；`git fetch origin`；目标是 `origin/main` 的提交，与 `HEAD` 相同时不拉取；目标在主分支上的 CI 至少有一个运行、全部已结束、结论都是成功（`skipped` 不算失败）；只做快进（`git merge --ff-only`）。任一项不满足时停下，什么都不改，说明原因与可以怎样做，退出码非零。CI 结论由宿主的代码托管命令行读取（GitHub 为 `gh run list --commit`），账号按 `gh-account` 的规则选定：`--gh-user <账号>`，否则仓库 owner 与已登录账号同名时用它，否则用 gh 的活动账号；令牌只放进这一条子进程的环境，不进入参数与输出。两个选项放宽门槛（M-T367-1）：
    - `--allow-ci-failure`：CI 失败、仍在运行、没有运行或读不到时也拉取（检出干净、在主分支与快进的要求不变），输出中写明 CI 的实际结论；
    - `--no-pull`：不拉取，也不做上面的任何检查：用户可以先在本地切到任意提交，甚至带着没有提交的本地改动，再直接用检出的现状更新。终点是检出的 `HEAD`；有未提交的改动时，即使提交没变也按工作区重新 render，render 记录标为 dirty（之后检出干净时再 render 一次），改动的分类只按提交计算，输出中提示未提交的改动不在其中（它们改了运行时代码时由用户自己决定是否重启宿主应用）。
 2. **用新版本继续**（原则 1）：拉取改变了 `HEAD` 时，命令以新的进程从检出重新运行自己（带 `--no-pull` 与拉取前后的提交），之后的步骤由新版本的代码执行。
-3. **计划**：与 `tsw host update-plan` 同一个计算。终端不知道各会话 MCP 实际载入的提交，起点取 render 记录（以及用户给出的 `--running`）；会话实际版本更旧时多出的重新加载，由主会话之后的验证发现（第 7 步）。显示起点、终点、类别与将要做的动作；需要确认的事（上文）在这里一次问完，之后不再停下。
+3. **计划**：与 `tsw host update-plan` 同一个计算。终端不知道各会话 MCP 实际载入的提交，起点取 render 记录（以及用户给出的 `--running`，和上一次终端更新还没有被主会话验证时它的起点：它列出的重启、`/compact` 可能还没做）；会话实际版本更旧时多出的重新加载，由主会话之后的验证发现（第 7 步）。显示起点、终点、类别与将要做的动作；需要确认的事（上文）在这里一次问完，之后不再停下。
 4. **按 `actions` 的顺序执行终端能做的动作**（计划中没有的动作不做）：
 
    | 动作 | 终端中的做法 |
@@ -1010,7 +1010,7 @@ class StorageBackend(Protocol):
    | `reread_skills`、`reload`、`instructions` | 终端做不了，列为剩余步骤（第 6 步） |
 
 5. **验证**：执行完以同一起点再算一次计划（render 已把记录前移到终点，起点不变才能看出仍要重新加载）。有动作失败时不算验证通过（`verified: false`）。`pending` 中应只剩终端做不了的 `reload` / `instructions`；还有别的时说明是哪一步没有完成、为什么。
-6. **记录与剩余步骤**：账本记一条 `maintenance.performed`（`kind: host_update`，与主会话 `update_record` 相同的字段：起点、终点、类别、已做的动作、`pending`、`user_steps`、`verified`、`notes`；另记 `via: terminal`，操作者为用户在终端，渠道 `user-cli`）；`tsw-home.json` 记 `updated`（账本序号、时间、起点、终点、经由、剩余步骤），`update-plan` 在 `state.last_update` 中报告它。结束时列出终端做不了的步骤：按 `update.reload` 重启宿主应用（`new_session` 时在主会话中说一句，由主会话建接班会话）；按 `update.instructions` 在主会话压缩上下文（或由主会话清空）；主会话重读已调用过的 skill；最后在主会话中说一句（例如“已在终端更新 tsw”）。
+6. **记录与剩余步骤**：账本记一条 `maintenance.performed`（`kind: host_update`，与主会话 `update_record` 相同的字段：起点、终点、类别、已做的动作、`pending`、`user_steps`、`verified`、`notes`；另记 `via: terminal`，操作者为用户在终端，渠道 `user-cli`）；`tsw-home.json` 记 `updated`（账本序号、时间、起点、终点、经由、剩余步骤、失败的动作、是否已验证），`update-plan` 在 `state.last_update` 中报告它；主会话以 `update_record` 记下验证通过时，把它标为已验证。账本拒绝记录时（例如数据目录已静止）命令报错，不写 `updated`。结束时列出终端做不了的步骤：按 `update.reload` 重启宿主应用（`new_session` 时在主会话中说一句，由主会话建接班会话）；按 `update.instructions` 在主会话压缩上下文（或由主会话清空）；主会话重读已调用过的 skill；最后在主会话中说一句（例如“已在终端更新 tsw”）。
 7. **主会话接上验证**：主会话按更新 skill，从 `update-plan` 的 `state.last_update` 得知终端已更新到哪个提交，跳过拉取与终端已做的动作，做剩下的生效步骤，再用 `--running` 运行 `update-plan` 验证（`pending` 为空），以 `update_record` 记最终结果（`notes` 引用终端记录的序号）。
 
 **选项**：

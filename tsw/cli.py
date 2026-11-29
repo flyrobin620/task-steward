@@ -653,6 +653,9 @@ def _cmd_host_update(args: argparse.Namespace) -> dict[str, Any]:
     """The self-update from a terminal in one command (DN006 §9.8.1, CC006 §11.5; T367)."""
     direct.require_outside_session(os.environ, "tsw host update ")
     home = _home(args)
+    # It writes the ledger and acts on the configuration (port, update modes): refused while the
+    # configuration is invalid, like every write command (DN003 §4).
+    load_config(home).require_valid()
     env = dict(os.environ)
 
     def say(line: str) -> None:
@@ -668,8 +671,11 @@ def _cmd_host_update(args: argparse.Namespace) -> dict[str, Any]:
             nonlocal confirmed
             try:
                 plan = current_update_plan(home, _ledger(args), env=env, to=target)
-            except TswError:
-                return  # the pulled version asks
+            except TswError as exc:
+                if exc.details.get("reason") != "from_unknown":
+                    raise  # before the merge: nothing has changed
+                # Never rendered: what changes between the checkout now and the target.
+                plan = current_update_plan(home, _ledger(args), env=env, to=target, start="HEAD")
             if "projection" in plan["categories"] or self_update.needs_rebuild(plan):
                 self_update.confirm_restart(_ask_yes_no, yes=args.yes)
                 confirmed = True

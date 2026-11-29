@@ -23,7 +23,7 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, cast
 
@@ -212,7 +212,7 @@ def pull(
     """Fast-forward the product checkout to ``origin/main`` under the CI gate (DN006 §9.8.1
     step 1). Stops (raises) before changing anything when a check fails; ``before_merge(target)``
     runs last before the merge and may stop it too."""
-    status = git(repo, "status", "--porcelain")
+    status = git(repo, "status", "--porcelain", "--untracked-files=no")
     if status is None:
         raise rejected("读不到产品检出的 git 状态", reason="git_failed", repo=str(repo))
     if status.strip():
@@ -220,6 +220,7 @@ def pull(
             "产品检出有本地改动，没有拉取：提交或撤销后再运行；要用检出的现状更新时加 --no-pull",
             reason="checkout_dirty",
             repo=str(repo),
+            changes=status.splitlines()[:10],
         )
     branch = (git(repo, "branch", "--show-current") or "").strip()
     if branch != MAIN_BRANCH:
@@ -348,7 +349,7 @@ def _session_steps(actions: Mapping[str, Mapping[str, Any]], *, rebuilt: bool) -
     reload = actions.get("reload")
     instructions = actions.get("instructions")
     for action in (reload, instructions):
-        if action is None:
+        if action is None or not (action.get("pending") or action.get("manual")):
             continue
         mode = action.get("mode")
         if rebuilt and mode in ("restart_host", "new_session"):
@@ -432,6 +433,7 @@ def run(
     repo: Path = REPO_ROOT,
 ) -> dict[str, Any]:
     """Steps 3–6 of DN006 §9.8.1 on the checkout as it is (after the pull, or ``--no-pull``)."""
+    options = replace(options, running=_running(home, options))
     plan = _plan(home, ledger, env, options, repo)
     target = str(plan["to"])
     actions = {str(a["action"]): a for a in cast("list[dict[str, Any]]", plan["actions"])}
@@ -496,11 +498,13 @@ def run(
         say(f"· {name}")
         try:
             results[name] = action()
-        except TswError as exc:
-            results[name] = {"error": exc.message, **exc.details}
+        except (TswError, OSError) as exc:
+            message = exc.message if isinstance(exc, TswError) else str(exc)
+            details = exc.details if isinstance(exc, TswError) else {}
+            results[name] = {"error": message, **details}
             failed.append(name)
-            steps.append(f"{step}（终端中失败：{exc.message}）")
-            say(f"  失败：{exc.message}")
+            steps.append(f"{step}（终端中失败：{message}）")
+            say(f"  失败：{message}")
             return False
         if results[name].get("ok") is False:  # ran, but its own check failed (setup's verify)
             failed.append(name)
@@ -584,6 +588,20 @@ def run(
     )
 
 
+def _running(home: Home, options: Options) -> list[str]:
+    """The running versions to plan from: the given ones, and the start of an earlier terminal
+    update the main session has not verified yet. Its session steps (a restart, ``/compact``)
+    may not have happened, and the render has moved its record on (PR #98 review)."""
+    running = [str(c) for c in options.running]
+    last: Any = read_marker(home.root).get("updated")
+    if isinstance(last, dict):
+        earlier = cast("dict[str, Any]", last)
+        start = earlier.get("from")
+        if not earlier.get("verified") and isinstance(start, str) and start not in running:
+            running.append(start)
+    return running
+
+
 def _plan(
     home: Home, ledger: Ledger, env: Mapping[str, str], options: Options, repo: Path
 ) -> dict[str, Any]:
@@ -630,9 +648,12 @@ def _finish(
     failed = [*failed, *(a for a in earlier if a in still and a not in done and a not in failed)]
     # From the same start: the render just moved its record to the target, and what the sessions
     # loaded is as old as before (a reload stays pending until the app restarts).
-    after = update_plan.current(
-        home, ledger, env=env, start=str(plan["from"]), running=(), repo=repo
-    )
+    if options.running:
+        after = update_plan.current(home, ledger, env=env, running=options.running, repo=repo)
+    else:
+        after = update_plan.current(
+            home, ledger, env=env, start=str(plan["from"]), running=(), repo=repo
+        )
     left = [str(p) for p in cast("list[Any]", after["pending"])]
     unexpected = [p for p in left if p not in ("reload", "instructions")]
     if unexpected and not failed:
@@ -660,6 +681,9 @@ def _finish(
         sequence = _record(ledger, data)
     except TswError as exc:
         # The projection cannot be read (a rebuild that failed): the terminal output is all.
+        # Any other refusal (a quiesced data directory, say) stops here, unrecorded.
+        if exc.details.get("reason") != "rebuild_required":
+            raise
         sequence = None
         data["notes"] = "；".join([*notes, f"没有记入账本：{exc.message}"])
     record_update(
@@ -674,6 +698,7 @@ def _finish(
             "pending": left,
             "failed": failed,
             "user_steps": steps,
+            "verified": data["verified"],
         },
     )
     out: dict[str, Any] = {**data, "sequence": sequence, "results": results}

@@ -90,6 +90,9 @@ class FakeGh:
         (folder / "gh.cmd").write_text(f'@"{sys.executable}" "{script}" %*\r\n', encoding="utf-8")
         self.config = tmp_path / "gh.json"
         self.log = tmp_path / "gh.log"
+        # Only the stand-in's fake tokens reach gh: none inherited from the machine (PR #98).
+        for key in ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"):
+            env.pop(key, None)
         env["FAKE_GH_CONFIG"] = str(self.config)
         env["FAKE_GH_LOG"] = str(self.log)
         env["PATH"] = os.pathsep.join([str(folder), env.get("PATH", "")])
@@ -574,3 +577,96 @@ def test_the_plan_sends_the_main_session_to_the_terminal_only_when_needed() -> N
     assert not up.terminal_advice(successor)["recommended"]
     assert not up.terminal_advice(installed_rules)["recommended"]
     assert up.terminal_advice([])["command"] == "tsw host update"
+
+
+@pytest.mark.use_case(UC)
+def test_untracked_files_do_not_block_a_pull_and_tracked_changes_are_listed(
+    remote: Remote, gh: FakeGh, env: dict[str, str]
+) -> None:
+    target = remote.push({"a.txt": "a\n"}, "second")
+    gh.set(_runs(target, "success"))
+    (remote.checkout / "tsw" / "__pycache__").mkdir()
+    (remote.checkout / "tsw" / "__pycache__" / "x.pyc").write_bytes(b"x")
+    (remote.checkout / "tsw" / "ledger.py").write_text("local\n", encoding="utf-8")
+    with pytest.raises(TswError) as dirty:
+        su.pull(remote.checkout, env)
+    assert dirty.value.details["changes"] == [" M tsw/ledger.py"]
+    _git(remote.checkout, "checkout", "-q", "--", ".")
+    assert su.pull(remote.checkout, env)["pulled"] and remote.head() == target
+
+
+@pytest.mark.use_case(UC)
+def test_an_invalid_configuration_or_a_quiesced_data_directory_stops_the_update(
+    h: Harness, product: tuple[Path, str, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    """PR #98 review: nothing acts on a broken configuration; a refused ledger record is not
+    reported as a verified update."""
+    from tsw.cli import main as cli_main  # noqa: PLC0415
+
+    repo, _, new = product
+    record_render(h.home, {"commit": new, "dirty": False, "at": "t"})
+    _settings(list(AUTO_MODE_RULES))
+    config = h.home.path("config/task-steward.json")
+    good = config.read_text(encoding="utf-8")
+    config.write_text(json.dumps({"version": 1, "unknown_key": 1}), encoding="utf-8")
+    code = cli_main(["--home", str(h.home.root), "host", "update", "--no-pull", "--json"])
+    assert code != 0 and "config" in capsys.readouterr().err
+    config.write_text(good, encoding="utf-8")
+    FsStorage(h.home).quiesce()
+    with pytest.raises(TswError):
+        _run(h, repo, Answers())
+    assert "updated" not in read_marker(h.home.root)
+    FsStorage(h.home).resume_writes()
+
+
+@pytest.mark.use_case(UC)
+def test_an_unverified_update_keeps_its_session_steps_until_the_main_session_verifies(
+    h: Harness, product: tuple[Path, str, str]
+) -> None:
+    """PR #98 review: a second run after the render moved on still lists the restart; once the
+    main session's update_record verifies it, the next run plans from the render again."""
+    from tests.machine_harness import MACHINE  # noqa: PLC0415
+    from tsw.host.maintenance import Maintenance  # noqa: PLC0415
+
+    repo, old, new = product
+    record_render(h.home, {"commit": old, "dirty": False, "at": "t"})
+    _settings(["TaskSteward Worker Merge: old text"])
+    first = _run(h, repo, Answers(False))
+    assert su.RESTART_STEP in first["user_steps"] and first["verified"] is False
+    second = _run(h, repo, Answers(True))
+    assert second["from"] == old and second["actions"] == ["host_rules"]
+    assert su.RESTART_STEP in second["user_steps"]
+    Maintenance(h.home, h.ledger, "orch-1", MACHINE).update_record(
+        {"from": old, "to": new, "verified": True}
+    )
+    assert read_marker(h.home.root)["updated"]["verified"] is True
+    third = _run(h, repo, Answers())
+    assert third["from"] == new and su.RESTART_STEP not in third["user_steps"]
+
+
+@pytest.mark.use_case(UC)
+def test_sessions_known_to_run_the_target_need_no_restart(
+    h: Harness, product: tuple[Path, str, str]
+) -> None:
+    repo, old, new = product
+    record_render(h.home, {"commit": old, "dirty": False, "at": "t"})
+    _settings(list(AUTO_MODE_RULES))
+    out = _run(h, repo, Answers(), running=[new])
+    assert out["actions"] == ["render"] and "reload" not in out["pending"]
+    assert su.RESTART_STEP not in out["user_steps"]
+
+
+@pytest.mark.use_case(UC)
+def test_a_file_system_error_is_a_failed_action_and_the_rest_still_runs(
+    h: Harness, product: tuple[Path, str, str]
+) -> None:
+    repo, _, new = product
+    record_render(h.home, {"commit": new, "dirty": False, "at": "t"})
+    settings = _settings(["TaskSteward Worker Merge: old text"])
+    state = Path(os.environ["TSW_STATE_DIR"])
+    state.mkdir(parents=True, exist_ok=True)
+    (state / "backups").write_text("not a folder", encoding="utf-8")  # the backup cannot go there
+    out = _run(h, repo, Answers(True))
+    assert out["failed"] == ["host_rules"] and out["verified"] is False and out["ok"] is False
+    assert "TaskSteward Worker Merge: old text" in settings.read_text(encoding="utf-8")
+    assert _events(h.home)[-1]["data"]["failed"] == ["host_rules"]

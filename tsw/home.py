@@ -226,6 +226,23 @@ def record_update(home: Home, updated: dict[str, Any]) -> None:
     _write_marker(home.root, marker)
 
 
+def mark_update_verified(home: Home, to: str, sequence: int | None) -> None:
+    """The main session verified the update to ``to`` (``update_record``): the terminal
+    update's record, when it is the one to that commit, says so (DN006 §9.8.1, T367)."""
+    path = home.root / MARKER
+    marker: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    updated: Any = marker.get("updated")
+    if not isinstance(updated, dict):
+        return
+    record = cast("dict[str, Any]", updated)
+    target = str(record.get("to") or "")
+    if not target or not (target.startswith(to) or to.startswith(target)):
+        return
+    record["verified"] = True
+    record["verified_sequence"] = sequence
+    _write_marker(home.root, marker)
+
+
 def claim_sessions(home: Home) -> None:
     """Let every session working inside this data directory use it (``claiming_home``)."""
     path = home.root / MARKER
