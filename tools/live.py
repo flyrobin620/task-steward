@@ -1650,6 +1650,48 @@ def unwatched(cid: str, title: str, seen: str | None, good: str) -> dict[str, An
 DASHBOARD_REF = "dashboard:"
 
 
+def dashboard_dispatch(after: list[dict[str, Any]]) -> dict[str, Any]:
+    """spare-e2e D's evidence: the tasks taken in from a Dashboard request (their goal names
+    ``dashboard:<command_id>``) and the first of them dispatched to a spare and bound to it.
+    Every one is checked in full, so an earlier claim that never bound does not hide a later
+    one that did (review r12 F2)."""
+    taken = [
+        str(e["task_id"])
+        for e in after
+        if e["type"] == "task.registered"
+        and e["task_id"] not in ("T001", "T002")
+        and DASHBOARD_REF in json.dumps(e["data"], ensure_ascii=False)
+    ]
+    for task in taken:
+        start = first(after, "attempt.start_requested", task)
+        claim = next(
+            (
+                e
+                for e in after
+                if e["type"] == "spare.claimed"
+                and e["data"].get("as") == "task"
+                and e["data"].get("task_id") == task
+            ),
+            None,
+        )
+        bound = first(after, "attempt.bound", task)
+        if (
+            start is not None
+            and start["data"].get("spare")
+            and claim is not None
+            and bound is not None
+            and bound["data"].get("session_ref") == claim["data"].get("session_ref")
+        ):
+            return {
+                "dashboard_tasks": taken,
+                "task": task,
+                "spare": start["data"].get("spare"),
+                "claimed": claim["sequence"],
+                "bound": True,
+            }
+    return {"dashboard_tasks": taken, "task": None, "spare": None, "claimed": None, "bound": False}
+
+
 def spare_prepare(args: argparse.Namespace) -> int:
     return prepare("spare-e2e", args)
 
@@ -1732,22 +1774,7 @@ def spare_checks(
     # dispatch whose goal names the request (``dashboard:<command_id>``); one of them dispatched
     # to a spare in the turn the request began. One the user went on with in the app (a
     # question answered there) is the user's turn and gets a new session: it does not count.
-    taken = [
-        str(e["task_id"])
-        for e in after
-        if e["type"] == "task.registered"
-        and e["task_id"] not in ("T001", "T002")
-        and DASHBOARD_REF in json.dumps(e["data"], ensure_ascii=False)
-    ]
-    claims = {
-        str(e["data"].get("task_id")): e
-        for e in after
-        if e["type"] == "spare.claimed" and e["data"].get("as") == "task"
-    }
-    new_id = next((task for task in taken if task in claims), None)
-    new_start = first(after, "attempt.start_requested", new_id) if new_id else None
-    new_claim = claims.get(new_id) if new_id else None
-    new_bound = first(after, "attempt.bound", new_id) if new_id else None
+    dashboard = dashboard_dispatch(after)
     chats = [e for e in evs if e["type"] == "spare.claimed" and e["data"].get("as") == "chat"]
     return [
         check(
@@ -1791,22 +1818,8 @@ def spare_checks(
             "D",
             "Dashboard 新建任务：主会话登记的新任务注明请求编号，派给备用会话并绑定它；"
             "没有对话认领",
-            new_start is not None
-            and bool(new_start["data"].get("spare"))
-            and new_claim is not None
-            and new_bound is not None
-            and new_bound["data"].get("session_ref") == new_claim["data"].get("session_ref")
-            and not chats,
-            {
-                "dashboard_tasks": taken,
-                "task": new_id,
-                "spare": new_start and new_start["data"].get("spare"),
-                "claimed": new_claim and new_claim["sequence"],
-                "bound": new_bound is not None
-                and new_claim is not None
-                and new_bound["data"].get("session_ref") == new_claim["data"].get("session_ref"),
-                "chat_claims": len(chats),
-            },
+            dashboard["task"] is not None and not chats,
+            {**dashboard, "chat_claims": len(chats)},
         ),
     ]
 
