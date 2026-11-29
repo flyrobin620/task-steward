@@ -15,14 +15,17 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import sqlite3
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, cast
 
+from tsw.config import DEFAULTS, load_config
 from tsw.config import get as config_get
-from tsw.errors import rejected
+from tsw.errors import TswError, rejected
 from tsw.home import Home, read_marker
+from tsw.host import dashboard_service, workdeck
 from tsw.host.claude_code import AUTO_MODE_RULES
 from tsw.host.plugin_copy import installed_copies
 from tsw.host.version import REPO_ROOT, commit_of, git
@@ -52,6 +55,7 @@ NOT_IN_MCP = frozenset(
         "tsw/host/status_app.py",
         "tsw/host/update_plan.py",
         "tsw/host/dashboard_service.py",
+        "tsw/host/self_update.py",
     }
 )
 # Files whose output ``host render`` writes into the data directory or the plugin copy.
@@ -75,6 +79,8 @@ SKILLS = {
     "tsw/host/demo_skill.md": "tsw-demo",
 }
 ACTIVE_PHASES = ("starting", "standby", "live")
+# The user's one-command update in a terminal (DN006 §9.8.1, T367).
+TERMINAL_COMMAND = "tsw host update"
 TASK_ID = re.compile(r"(?<![A-Za-z0-9_])T\d{3,6}(?![A-Za-z0-9_])")
 
 Git = Callable[..., "str | None"]
@@ -205,6 +211,48 @@ def missing_rules(allowed: Sequence[str], wanted: Sequence[str]) -> list[dict[st
     ]
 
 
+def workdeck_wanted(env: Mapping[str, str]) -> bool:
+    """Whether ``tsw setup install`` would add the Dashboard to workdeck now: the saved answer
+    ``workdeck`` is true (an older answers file without it means no) and the machine has the
+    ``workdeck`` command, as the install's own step checks (``tsw/setup/steps.py``)."""
+    from tsw.setup.record import answers_path  # noqa: PLC0415  (command line only)
+
+    try:
+        saved: Any = json.loads(answers_path(env).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    if not isinstance(saved, dict) or cast("dict[str, Any]", saved).get("workdeck") is not True:
+        return False
+    return shutil.which("workdeck", path=env.get("PATH")) is not None
+
+
+def workdeck_stale(record: Any, home_root: Path, *, connect: bool) -> bool:
+    """Whether the Dashboard plugin ``tsw setup`` added to workdeck is an older manifest than this
+    code makes (T368 review r7 F2).
+
+    workdeck keeps a copy of the manifest it was given, so a new field (``files``) reaches it only
+    when ``tsw setup install`` re-adds the plugin, which it does when the manifest's digest
+    differs from the one it recorded. Comparing that digest with the manifest made now from the
+    recorded interpreter, checkout and data directory finds the difference whichever commit
+    introduced it, also on an installation that updated before this check existed.
+
+    ``connect`` is whether the install would add the plugin now (the saved answer and a
+    ``workdeck`` command, as its step decides): a user who chose not to connect any more, or a
+    machine without workdeck, is not asked for a reinstall that would skip the step and leave the
+    old digest, nor is the plugin turned back on (T368 review r8 F3).
+    """
+    if not connect:
+        return False
+    entry = record.step("workdeck")
+    python, checkout = record.get("python"), record.get("checkout")
+    if not entry.get("added") or not isinstance(python, str) or not isinstance(checkout, str):
+        return False
+    home = record.get("home")
+    root = Path(home) if isinstance(home, str) and home else home_root
+    value = workdeck.manifest(root, python=python, checkout=Path(checkout))
+    return entry.get("digest") != workdeck.digest(value)
+
+
 def actions(
     categories: Mapping[str, Sequence[str]],
     *,
@@ -232,16 +280,28 @@ def actions(
                 "action": "ledger_rebuild",
                 "impact": "blocking",
                 "who": "user",
-                "how": "投影版本变了：新的命令行与 hooks 拒绝旧投影，旧的 MCP 拒绝重建后的投影。"
-                "先在旧投影可读时做生效前的记录（new_session 时先建接班会话并让出租约），再请用户"
-                "在会话外的终端运行 tsw ledger rebuild，然后重新加载会话，由新的 MCP 验证",
+                "how": "投影版本变了：新的命令行与 hooks 拒绝旧投影，旧的 MCP 拒绝重建后的投影，"
+                "重建之后必须重启 Claude app。请用户在会话外的终端运行 "
+                f"{TERMINAL_COMMAND}（它确认重启后重建投影并做完终端能做的其余步骤），"
+                "重启 app 后由新的 MCP 验证（DN006 §9.8.1）",
                 # Done once this (new) code reads the projection; unknown counts as not done.
                 "pending": projection != "readable",
             }
         )
     setup = cast("Mapping[str, Any]", state.get("setup") or {})
-    installed_by_setup = bool(setup.get("installed"))
-    if "install" in categories:
+    # An install that stopped halfway (``installing``) is still the install script's machine:
+    # rerunning it finishes the install (T367 r2 F7).
+    installed_by_setup = bool(setup.get("installed")) or setup.get("status") == "installing"
+    last = cast("Mapping[str, Any]", state.get("last_update") or {})
+    # A reinstall that the last terminal update could not do (T367 r1 F4): the render record has
+    # moved on, so the commits no longer show it; it stays pending until an install completes.
+    retry_install = "reinstall" in cast("list[Any]", last.get("failed") or []) and str(
+        setup.get("completed_at") or ""
+    ) < str(last.get("at") or "")
+    # The Dashboard plugin the install script added to workdeck is an older manifest: the
+    # portal does not get what it declares now (``files``, T368) until the install re-adds it.
+    stale_plugin = bool(setup.get("workdeck_stale"))
+    if "install" in categories or retry_install or stale_plugin:
         out.append(
             {
                 "action": "reinstall",
@@ -255,9 +315,16 @@ def actions(
                     else "重新运行 tsw setup install；仍用可编辑安装的开发者在产品仓库 "
                     f"{REPO_ROOT} 中重新运行 python -m pip install -e ."
                 ),
-                # No state shows a reinstall; the main session confirms it with the user.
-                "pending": False,
-                "manual": True,
+                # A failed reinstall and a stale workdeck plugin show in the state; anything
+                # else the main session confirms with the user.
+                "pending": retry_install or stale_plugin,
+                "manual": not (retry_install or stale_plugin),
+                **({"retry": "上次终端更新中重跑安装失败"} if retry_install else {}),
+                **(
+                    {"workdeck": "workdeck 中的 Dashboard 插件是旧的 manifest，重跑安装时替换"}
+                    if stale_plugin
+                    else {}
+                ),
             }
         )
     if {"rendered", "instructions", "plugin"} & set(categories) or not render_current:
@@ -309,7 +376,20 @@ def actions(
             }
         )
     rules = cast("list[Any]", state.get("host_rules") or [])
-    if rules:
+    if state.get("host_rules_readable") is False:
+        out.append(
+            {
+                "action": "host_rules",
+                "impact": "user",
+                "who": "user",
+                "how": "用户设置 settings.json 不是合法的 JSON，无法核对 auto 模式规则："
+                f"请用户修正它，再在终端运行 {TERMINAL_COMMAND}",
+                "readable": False,
+                "rules": [],
+                "pending": True,
+            }
+        )
+    elif rules:
         out.append(
             {
                 "action": "host_rules",
@@ -318,7 +398,8 @@ def actions(
                     "重新运行 tsw setup install：用户同意由安装脚本维护用户设置，它按规则名替换"
                     "旧文本（先备份，DN009 §7）"
                     if setup.get("user_settings")
-                    else "请用户按 tsw host install-hint 的文本更新用户设置中的 auto 模式规则"
+                    else f"请用户在会话外的终端运行 {TERMINAL_COMMAND}：它确认后先备份用户设置，"
+                    "只按规则名替换 TaskSteward 的 auto 模式规则（DN006 §9.8.1）"
                 ),
                 "who": "orchestrator" if setup.get("user_settings") else "user",
                 "rules": rules,
@@ -364,6 +445,29 @@ def actions(
     return out
 
 
+def needs_app_restart(planned: Sequence[Mapping[str, Any]]) -> list[str]:
+    """The pending actions that end with restarting the host app: a ledger rebuild (the old MCP
+    refuses the rebuilt projection) and a reload or instructions reload by restarting the app."""
+    return [
+        str(a["action"])
+        for a in planned
+        if a.get("pending") and (a["action"] == "ledger_rebuild" or a.get("mode") == "restart_host")
+    ]
+
+
+def terminal_advice(planned: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Whether the main session sends the user to ``tsw host update`` (DN006 §9.8.1, M-T367-1):
+    when the update ends with restarting the app, or the user's auto mode rules must change and
+    the install script does not maintain the user settings. Otherwise the main session does it."""
+    reasons = needs_app_restart(planned)
+    reasons += [
+        str(a["action"])
+        for a in planned
+        if a["action"] == "host_rules" and a.get("pending") and a.get("who") == "user"
+    ]
+    return {"recommended": bool(reasons), "reasons": reasons, "command": TERMINAL_COMMAND}
+
+
 # ---------------------------------------------------------------------- git and state
 
 
@@ -390,9 +494,12 @@ def _active_sessions(conn: sqlite3.Connection) -> dict[str, Any]:
 
 
 def user_auto_rules(env: Mapping[str, str]) -> list[str] | None:
-    """``autoMode.allow`` in the user's Claude Code settings, or None when unreadable."""
+    """``autoMode.allow`` in the user's Claude Code settings, or None when unreadable. No file
+    means no rules: every rule is missing (T367 r1 F5)."""
     config = env.get("CLAUDE_CONFIG_DIR")
     path = (Path(config).expanduser() if config else Path.home() / ".claude") / "settings.json"
+    if not path.exists():
+        return []
     try:
         data: Any = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -480,7 +587,10 @@ def build(
     record = InstallRecord.load(env)
     setup_state = {
         "installed": record.get("status") == "installed",
+        "status": record.get("status"),
         "user_settings": bool(record.step("user_settings")),
+        "completed_at": record.get("completed_at"),
+        "workdeck_stale": workdeck_stale(record, home.root, connect=workdeck_wanted(env)),
     }
     rules = [] if allowed is None else missing_rules(allowed, AUTO_MODE_RULES)
     state: dict[str, Any] = {
@@ -496,6 +606,9 @@ def build(
         "running": [s["commit"] for s in sources if s["source"] == "running"],
         "projection": "readable" if conn is not None else "rebuild_required",
         "setup": setup_state,
+        # The last update ``tsw host update`` made in a terminal (DN006 §9.8.1): the main
+        # session continues from it.
+        "last_update": marker.get("updated") if isinstance(marker.get("updated"), dict) else None,
     }
     planned = actions(categories, config=config, state=state, to=target)
     return {
@@ -509,7 +622,45 @@ def build(
         "actions": planned,
         "pending": [a["action"] for a in planned if a.get("pending")],
         "manual": [a["action"] for a in planned if a.get("manual")],
+        "terminal": terminal_advice(planned),
         "tasks": tasks,
         "sessions": _active_sessions(conn) if conn is not None else {"unavailable": True},
         "state": state,
     }
+
+
+def current(
+    home: Home,
+    ledger: Any,
+    *,
+    env: Mapping[str, str],
+    to: str | None = None,
+    start: str | None = None,
+    running: Sequence[str] = (),
+    repo: Path = REPO_ROOT,
+) -> dict[str, Any]:
+    """:func:`build` with this data directory's configuration, ledger and Dashboard service: what
+    ``tsw host update-plan`` prints and ``tsw host update`` acts on. ``ledger`` is a
+    :class:`tsw.ledger.Ledger`; an invalid configuration plans with the defaults and reports its
+    problems; a projection that needs a rebuild plans without the ledger (``ledger_rebuild``)."""
+    config = load_config(home)
+    port = int(config.get("dashboard.port")) if config.valid else int(DEFAULTS["dashboard"]["port"])
+    plan: dict[str, Any] = {
+        "env": env,
+        "config": config.values if config.valid else DEFAULTS,
+        "to": to,
+        "start": start,
+        "running": list(running),
+        "repo": repo,
+        "dashboard": dashboard_service.status(home, env, port),
+    }
+    problems = {} if config.valid else {"config_problems": config.problems}
+    try:
+        with ledger.view() as conn:
+            return {**build(home, conn=conn, **plan), **problems}
+    except TswError as exc:
+        # After pulling a new projection version the ledger cannot be read until it is rebuilt;
+        # the plan says so first (DN006 §9.8, ``projection``).
+        if exc.details.get("reason") != "rebuild_required":
+            raise
+    return {**build(home, conn=None, **plan), **problems}

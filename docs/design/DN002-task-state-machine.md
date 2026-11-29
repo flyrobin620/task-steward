@@ -177,7 +177,7 @@
 | G-SUBMIT | 以下均针对当前 revision 与当前提交周期：报告的 md 与 html 都存在；本周期至少完成一轮由 `roles.reviewer.session` 指定的只读评审器（默认 Codex `gpt-6-astra` / `medium`）给出的评审；最后一轮评审的 HEAD 等于提交 HEAD；最后的评审决定为 `finalize`；仓库授权 worker 合并的任务（§3.5，不看任务类型）已合并 PR，合并的 head 等于提交 HEAD，合并记录附主分支上合并提交的 CI 结果（运行的提交等于合并提交，结论为 `success`，带运行链接；未完成或失败时拒绝，并写明“等它完成”或“在本任务内修复或 revert”）与 live 说明（结果，或不需要、不能运行的原因），或以 `merge_skipped` 写明由他人合并的原因；未授权时不能带合并记录；每个阻断项都已处置：`fix`（已验证：worker 记录了验证说明，或本周期之后又完成了一轮增量评审）、有据 `reject`、主会话认定不成立（`review.finding_overruled`），或经主会话 / 用户批准延后（`review.defer_approved`，且列入报告“已知问题”）；工作树干净或差异已说明。评审默认为必经环节，主会话不能关闭；只有用户以配置关闭自评审（`review.self_review` 或该仓库的 `self_review` 为 `off`，DN004 §9）时，本条中关于评审的条件（评审轮次、最后评审 HEAD、`finalize`、阻断项处置）不检查，`worker.submitted` 记录评审模式与来源键 |
 | G-ACCEPT | 当前 revision；验收要求逐项为“已完成 / 用户明确替代”，并附证据；评审证据通过 G-SUBMIT 复核；G-DEP 复核通过；PR 与产出已登记；Git 状态与提交 SHA 已核对；需要集成的仓库已完成集成与组合验证；worker 已合并时，该 PR 已由主会话核验登记，并写明对 worker 所附证据（合并提交、CI 链接、live）的核对（§3.5）；无待答输入 |
 | G-CHANGE | worker 登记需求变更的来源（§5.1a）：调用者是任务当前 attempt 绑定的 live 会话；引用的每条消息都是宿主记录的 `input.session_message`，属于本任务、来自调用者自己的会话、记录于任务当前 revision；tsw 用记录的原文构造 `VerifiedSource`（渠道 `in-session`，决定对象 `[任务, revision, change]`）。用户经 workdeck 发到该会话的消息与在会话中输入的相同，同样被记录（DN006 §8.11）；宿主注入的其他消息不被记录，主会话的转述、worker 的推断都不满足 |
-| G-USER | 来源是统一的 `VerifiedSource`（DN006 §8.5）：渠道、已核实的用户身份、消息引用、用户原话、所答请求（可空）、决定对象（任务、revision、决定类别）。主会话消息、子会话消息、Teams 回复、Portal 提交都可以满足，只要身份核实为用户本人且决定对象与当前 revision 一致；用户在会话外的直接操作（终端的 `tsw task accept` / `reject` / `cancel` 与 Dashboard 应用的按钮，渠道 `user-cli` / `status-app`，DN006 §8.10）也满足，这两个渠道只能由会话外的 tsw 命令记录；用户经 workdeck 门户发到会话的消息与用户在该会话中输入的话相同（DN006 §8.11、DN008 §9 第 7 条）：主会话中记渠道 `main-session` 并注 `via: workdeck`，worker 会话中由宿主照常记录；主会话代答、worker 回执、主控自评、超时，以及其他会话转述的“用户说”都不满足 |
+| G-USER | 来源是统一的 `VerifiedSource`（DN006 §8.5）：渠道、已核实的用户身份、消息引用、用户原话、所答请求（可空）、决定对象（任务、revision、决定类别）。主会话消息、子会话消息、Teams 回复、Portal 提交都可以满足，只要身份核实为用户本人且决定对象与当前 revision 一致；用户在会话外的直接操作（终端的 `tsw task accept` / `reject` / `cancel` 与 Dashboard 应用的按钮，渠道 `user-cli` / `status-app`，DN006 §8.10）也满足，这两个渠道只能由会话外的 tsw 命令记录；用户经 workdeck 门户发到会话的消息与用户在该会话中输入的话相同（DN006 §8.11、DN008 §9 第 7 条）：主会话中记渠道 `main-session` 并注 `via: workdeck`，worker 会话中由宿主照常记录；用户经 Dashboard「新建任务」发到主会话的请求同样，注 `via: dashboard`（§5.9）；主会话代答、worker 回执、主控自评、超时，以及其他会话转述的“用户说”都不满足 |
 
 ## 5. 跨状态规则
 
@@ -455,9 +455,9 @@ worker 在任务被用户验收之后不能再记录：hook 在 `accepted` / `ca
 
 ### 5.9 备用会话池（T363）
 
-用户 2026-11-26 要求（T363）：“tsw准备空session备用，dashboard可以起新session，workdeck进来的对话如果要起新session就用这些备用session，平时app里对话不用”；目标工作流是“workdeck可以创建session，可以跟session对话，全程不需要我登录devbox”（M-T360-9）。
+用户 2026-11-26 要求（T363）：“tsw准备空session备用，dashboard可以起新session，workdeck进来的对话如果要起新session就用这些备用session，平时app里对话不用”；目标工作流是“workdeck可以创建session，可以跟session对话，全程不需要我登录devbox”（M-T360-9）。2026-11-29 用户修订（M-T363-9）：Dashboard 的“新建”是“可以新建一个task，正常走tsw的各种state machine和流程的”，不是普通对话（M-T363-10：“确认，不保留对话”）；并且“备用对话池应当可以也由主会话使用创建新task，如果当前turn不是用户的（比如是workdeck发过来的）但是又需要新建task”（M-T363-11）。
 
-起因：Claude 桌面 app 只在用户亲手输入的一轮中允许 `start_session`（G-WINDOW，CC001 §4），由 workdeck 消息开始的一轮里 `start_session` 被拒绝（T360 E-C4），所以用户只在手机上经 workdeck 与主会话对话时，需要新会话的任务停在“待启动”（§9）。预启动（§5.6）只为已登记的任务备好会话。**备用会话**不绑定任务：在用户亲手输入的一轮中预先建好，在自己的空目录中等待；之后在不能新建会话的场合被认领，移到任务的目录当 worker，或作为用户的新对话。
+起因：Claude 桌面 app 只在用户亲手输入的一轮中允许 `start_session`（G-WINDOW，CC001 §4），由 workdeck 消息开始的一轮里 `start_session` 被拒绝（T360 E-C4），所以用户只在手机上经 workdeck 与主会话对话时，需要新会话的任务停在“待启动”（§9）。预启动（§5.6）只为已登记的任务备好会话。**备用会话**不绑定任务：在用户亲手输入的一轮中预先建好，在自己的空目录中等待；之后在不能新建会话的一轮中被主会话认领，移到任务的目录当 worker；用户在 workdeck 中直接给它发消息时，它成为用户的对话。
 
 **备用会话与待命会话**
 
@@ -466,7 +466,7 @@ worker 在任务被用户验收之后不能再记录：hook 在 `accepted` / `ca
 | 绑定 | 建时绑定一个任务的 attempt | 不绑定，认领时才决定用途 |
 | 会话目录 | 该 attempt 的执行目录或仓库 worktree | 等待时为自己的空目录 `spares/S<n>`；派给任务时由它自己建好任务的 worktree 或执行目录，再移过去 |
 | 补充 | 用户的 turn 中，为 `needs_prestart` 中的任务 | 用户的 turn 中，补到 `scheduling.spare.count` 个 |
-| 使用 | 派发时投递任务书 | 不能新建会话的一轮中派发任务；Dashboard「新建会话」；用户在 workdeck 中直接给它发消息 |
+| 使用 | 派发时投递任务书 | 不能新建会话的一轮中派发任务（包括这一轮中新受理的任务，例如 workdeck 消息或 Dashboard「新建任务」交给主会话的请求）；用户在 workdeck 中直接给它发消息 |
 | 标题 | `[待命] <基准>` | `[备用] S<n>` |
 
 **目录：在空目录中等待，认领时移过去**
@@ -500,30 +500,29 @@ worker 在任务被用户验收之后不能再记录：hook 在 `accepted` / `ca
 - 每个用户的 turn 结束前，主会话在预启动之后补到目标大小：`spare_start`（`user_turn: true`）创建空目录 `spares/S<n>`，记录 `spare.start_requested`（编号 `S<n>` 递增，会话名 `spare-s<n>`，目录，标题，prompt），再 `start_session`（`roles.worker` 的模型、强度与权限模式，`cwd` 为该目录，`use_worktree: false`，`name` 与 `title` 用返回值），之后 `spare_reconcile`（`created` 与会话 ID，或 `not_created`）。结果未知时按会话名对账，不再次创建（与 §5.4 相同）。主会话的 Stop hook 在用户的 turn 结束前 `needs` 不为 0 时提醒一次（与 `needs_prestart` 合在同一条提示里）；非用户的一轮不提醒；刚安装、还没有任何任务有会话、池也从没有过会话时不提醒（不为还没用上 tsw 的用户建会话）。
 - 备用会话的 prompt 由 tsw 生成：它是 TaskSteward 的备用会话 S<n>；现在只回复“备用会话就绪”，然后结束这一轮；之后的第一条消息决定用途：主会话发来的、以 `[TaskSteward 派发]` 开头的消息派它做任务，照消息做；其他消息就是用户要和它对话：先用 `set_session_title` 把本会话的标题改成这条消息的简短概括（至多 30 字），再照常回答（会话给自己改标题已实测可行）。worker 说明不放进备用会话的 prompt（会话可能永远不当 worker）；派发后 worker 的 hook 发现会话没有附上说明，照常提示完整重读副本（CC001 §6）。
 
-**何时使用：只在不能新建会话的一轮与 Dashboard**
+**何时使用：只在不能新建会话的一轮**
 
 | 场合 | 需要新会话时 |
 | --- | --- |
 | 用户在 app 中亲手输入开始的一轮（满足 G-WINDOW） | 照旧 `start_session` 新建，**不用备用会话**：`attempt_start` 带 `spare` 而 `user_turn` 为 `true` 时拒绝（`spare_in_user_turn`） |
-| workdeck 消息、其他会话的消息、app 唤醒、例行会话转来的事项开始的一轮 | 有待命会话先用待命会话（§5.6）；否则认领一个备用会话；都没有时任务留在“待启动”，回复中告诉用户备用会话已用完，在 app 中说一句话才能补充 |
-| Dashboard「新建会话」（会话之外，渠道 `status-app`） | 认领一个备用会话作为用户的新对话 |
+| workdeck 消息、Dashboard「新建任务」的请求、其他会话的消息、app 唤醒、例行会话转来的事项开始的一轮 | 派发已有的任务与这一轮中新受理的任务都一样（M-T363-11）：有待命会话先用待命会话（§5.6）；否则认领一个备用会话；都没有时任务留在“待启动”，回复中告诉用户备用会话已用完，在 app 中说一句话才能补充 |
 | 用户在 workdeck 门户（或 app 侧栏）中直接给一个未认领的备用会话发消息 | 这个会话成为用户的对话（hook 记录认领） |
 
 派给任务（主会话，在任何一轮都可以：不创建会话，所以不受 G-WINDOW 约束）：
 
 1. `task_dispatch` 带 `spare: true`（T07）：不受 G-WINDOW 约束，但要有可用的备用会话（在运行、没有过期；没有时拒绝 `no_spare`，不记录事件，任务留在“待启动”）。
-2. `attempt_start`（`purpose: dispatch`，`user_turn: false`，`spare: "auto"` 或指定编号）：tsw 选一个可用的备用会话（在运行的、最新建立的优先），核对要进入的目录还不存在，按 CC006 §8.3 算出 worktree 的路径、分支与基线（先 `git fetch`；不建 worktree，也不建执行目录），写任务书，在同一批事件中记录 `attempt.start_requested`（带 `spare`、会话名为该会话的会话名、要由会话建的目录与命令）与 `spare.claimed`（`as: task`，任务与 attempt）。返回该会话的 ID、认领消息与基准标题。派发之后才发现不能认领时（这期间被 Dashboard 认领、过期、宿主已不运行它，或要进入的目录已存在），不拒绝，而是记录 `attempt.dispatch_abandoned`（T09，附原因）：任务回到 `ready`、释放名额与资源、列入“待启动”，结果写明 `abandoned` 与原因，不会停在 `dispatching`。
+2. `attempt_start`（`purpose: dispatch`，`user_turn: false`，`spare: "auto"` 或指定编号）：tsw 选一个可用的备用会话（在运行的、最新建立的优先），核对要进入的目录还不存在，按 CC006 §8.3 算出 worktree 的路径、分支与基线（先 `git fetch`；不建 worktree，也不建执行目录），写任务书，在同一批事件中记录 `attempt.start_requested`（带 `spare`、会话名为该会话的会话名、要由会话建的目录与命令）与 `spare.claimed`（`as: task`，任务与 attempt）。返回该会话的 ID、认领消息与基准标题。派发之后才发现不能认领时（这期间被用户直接发消息认领为对话、过期、宿主已不运行它，或要进入的目录已存在），不拒绝，而是记录 `attempt.dispatch_abandoned`（T09，附原因）：任务回到 `ready`、释放名额与资源、列入“待启动”，结果写明 `abandoned` 与原因，不会停在 `dispatching`。
 3. 主会话 `attempt_reconcile`（`outcome: created`，`session_ref` 为该会话，`brief_delivered: true`）完成绑定（T08），再用 `SendMessage` 发认领消息（tsw 生成，原样发送）：“[TaskSteward 派发] 你是任务 <任务> 的 worker（attempt <attempt>）。这一轮只做三步：① 运行 `git -C <检出> worktree add <路径> -b <分支> <基线>`（其他任务为 `mkdir -p <执行目录>`）；② 调用 `change_directory` 移到 <路径>；③ 调用 tsw 的 `spare_moved`，按返回的 `wake` 给主会话发消息，然后结束这一轮。下一条消息开始时你已在任务目录中：先完整阅读 <数据目录>/roles/worker.md，再调用 whoami，按任务书 runs/<任务>/<attempt>/brief.md 执行。”先绑定再发消息，所以会话收到消息时 `whoami` 已是 worker。
 4. `spare_moved`（worker）核对目录已建好（仓库任务：是所配置仓库的 worktree、在给定的分支上），记录 `spare.moved`（事件带开始消息），返回唤醒主会话的 `wake`；第 ① 或 ② 步失败或被拒时带 `outcome: failed` 与原文，同样唤醒主会话。`spare.moved` 不论配置都进入主会话的 inbox，主会话发完开始消息（或处理完失败）后 `inbox_ack`：没有主会话持有租约、唤醒没有发出时，接手的主会话也能从 inbox 处理。同一 `command_id` 的重试（`spare_start`、带 `spare` 的 `attempt_start`、`spare_moved`）从事件中返回原来的创建参数、认领消息与开始消息。
 5. 主会话收到后发“开始”消息：“[TaskSteward] 开始：按任务书 runs/<任务>/<attempt>/brief.md 执行。”。这时会话已空闲、移动已生效。万一消息在移动生效之前到达（会话目录仍是备用目录），worker 的 UserPromptSubmit hook 提示“目录还没移过去：直接结束这一轮，再调用 `spare_moved`”，主会话收到后再发一次。
 6. 失败：第 ①、② 步失败或会话已不在（发送失败）时，主会话按 §9“worker 子会话被归档或删除”处理（`attempt_update` 记 `lost`，T15）；已建出的 worktree 留在执行目录中，之后的 attempt 按 §5.5 接手（由用户的 turn 新建会话）。绑定之前发现会话已不在时，`attempt_reconcile`（`not_created`）同时记 `spare.lost`。
 7. 标题：`attempt.start_requested` 记下的创建时标题是备用会话的标题 `[备用] S<n>`，应有的标题是基准标题，§5.8 的 `attention.sessions` 随即列出改名，主会话同一轮执行（用户改过备用会话标题的照旧不动）。
 
-作为用户的对话（Dashboard「新建会话」，界面见 DN006 §8.10）：
+Dashboard「新建任务」（界面见 DN006 §8.10）：用户在 Dashboard 中写下一个任务请求，它交给主会话，按正常的 tsw 流程成为任务。Dashboard 不认领备用会话，也不记账。
 
-1. Dashboard 记录 `spare.claimed`（`as: chat`，渠道 `status-app`，来源为用户在页面上确认的首条消息原文），选会话的规则与上面相同。
-2. 再把首条消息原样写进该会话的 inbox（与 Dashboard 答复问题相同的写法，发送者 `tsw-dashboard`，CC001 §6.1）。写入还没开始就失败（会话不在运行）时记 `spare.lost`，换下一个，直到可用的都试过；写入开始后出错时结果未知，不重试，页面显示“结果未知”与会话链接。
-3. 会话按 prompt 改标题、回答。页面给出会话链接（带 `data-workdeck-session`），在 workdeck 门户中点开即可接着对话。
+1. Dashboard 把用户在页面上确认的话投递到主会话（持有或最后持有调度租约的会话）的 inbox：第一行是标记 `[TaskSteward Dashboard 新建任务 <command_id>]`，第二行起是原话，发送者 `tsw-dashboard`（与答复问题相同的写法，CC001 §6.1）。没有主会话或它不在运行时不投递，页面写明原因。
+2. 主会话把它当作用户在主会话中说的话（DN006 §8.11 第 3 条）：是不是用户的话按宿主写下的来源判断（不带其他会话的包装，与 workdeck 相同），标记只说明这是 Dashboard 的新建任务请求；其他会话发来的带同样标记的消息不是用户的话。主会话按 `orchestrate` 受理：目标的“用户原话”注明经 Dashboard「新建任务」与请求编号 `dashboard:<command_id>`，引用标记之后的原话；以这句话为依据的用户决定（`VerifiedSource`，例如答复、需求修改）记渠道 `main-session`、`via: "dashboard"`、`message_ref` 为 `dashboard:<command_id>`；有疑问时在主会话中问用户（用户在 workdeck 中打开主会话回答）；然后规划与派发。同一 `command_id` 再次到达（Dashboard 重启后的重试）不再受理：请求编号在任务目标中，接手的主会话也能查到。
+3. 由 Dashboard 的消息开始的一轮不是用户亲手输入的：派发需要新会话时按上一张表，有待命会话用待命会话，否则认领备用会话（上文“派给任务”）；都没有时任务留在“待启动”，主会话在回复中说明。请求在用户亲手输入的一轮中途到达时，这一轮仍是用户的 turn（按开始这一轮的消息判断，DN006 §8.11 第 4 条）：照常新建会话，不用备用会话。
 
 用户直接发消息（workdeck 门户或 app 侧栏）：未认领的备用会话的 UserPromptSubmit hook 遇到其他会话转来的消息之外的消息（不带 `<cross-session-message>` 包装，也不是建立时的 prompt）时，记录 `spare.claimed`（`as: chat`，`via: direct`，不记原文），之后这个会话就是用户的对话。
 
@@ -538,15 +537,17 @@ worker 在任务被用户验收之后不能再记录：hook 在 `accepted` / `ca
 **显示**
 
 - `attention.spares`：见上文；Stop hook 的提醒见上文“补充”。
-- Dashboard：页头「新建会话」按钮带可用数，对话框列出池的状态（DN006 §8.10）。静态 `views/STATUS.html` 没有这个按钮。
+- Dashboard：状态卡片一行末尾的「备用 N」卡片（N 为可用的备用会话数），点开是「新建任务」对话框，对话框列出池的状态（DN006 §8.10）。静态 `views/STATUS.html` 没有这张卡片。
 - workdeck 的会话标签（DN006 §8.10“会话标签端点”）：未认领的备用会话为 `spare S<n>`，作为对话的为 `chat S<n>`；派给任务的按 worker 标注。
 
 **事件**（不属于任何任务，不改变任务状态，与例行会话的事件一样记在账本中）：`spare.start_requested`、`spare.created`、`spare.not_created`、`spare.claimed`（`as: task | chat`，任务与 attempt，或来源）、`spare.moved`（派给任务的会话已移到任务目录，或移动失败）、`spare.lost`、`spare.closed`。派给任务时任务一侧照常是 `attempt.start_requested`（带 `spare`）与 `attempt.bound`。
 
+T363 第一版的 Dashboard「新建会话」（认领一个备用会话作为用户的普通对话，`spare.claimed` 的 `as: chat`、渠道 `status-app`）已由「新建任务」取代（用户 2026-11-29 确认不保留，M-T363-10）。为它加的 MCP 工具 `spare_claim` 与 `spare.claimed` 的 `page_command` 字段按只增不删保留，不再有调用方；已写入的这类事件照常归约。
+
 **与 T362、F-T360-2 的关系**
 
 - T362（workdeck 为 GitHub Copilot 新建会话）走 Copilot 的“经创建者会话”路线（T360 §3.1）：Copilot app 允许由消息开始的一轮建会话，不需要备用池，与本节互不影响。
-- F-T360-2（workdeck 门户自己的“新建会话”，含 Claude Code）：同一台机器上 Claude Code 的备用池只有这一个，由 tsw 维护。workdeck 以后为 Claude Code 实现 create 帧时复用本池：经插件代理调用 Dashboard 的 `POST /api/sessions/new`（准入与 Dashboard 的按钮相同），不另建第二个池。在那之前，用户在 workdeck 中打开 TaskSteward Dashboard 插件点「新建会话」，或在会话列表中直接给标着 `spare` 的会话发消息。
+- F-T360-2（workdeck 门户自己的“新建会话”，含 Claude Code）：同一台机器上 Claude Code 的备用池只有这一个，由 tsw 维护，只供主会话派发任务与用户直接发消息认领。要在手机上开始一个任务，用户在 workdeck 中打开 TaskSteward Dashboard 插件点「备用 N」卡片新建任务，或直接给主会话发消息；要一个普通对话，在会话列表中直接给标着 `spare` 的会话发消息。workdeck 以后为 Claude Code 实现 create 帧时不另建第二个池。
 
 ## 6. attempt 阶段（属性）
 
@@ -661,3 +662,5 @@ attempt 是一次执行尝试 `Txxx-aN`，绑定一个子会话和一个执行�
 | C | 按仓库预建：补充时为常用仓库各建一个 worktree 作为“槽”，会话建在槽中；认领时在槽中切到任务分支 | 要事先知道哪些仓库会用到、各备几个；执行目录不再是 `work/<任务>/<attempt>`，与接手原执行目录（§5.5）冲突；不是仓库任务与用户的对话还要另一种槽 |
 | D | 移到 tsw 建好的目录，由用户在设置中给 `change_directory` 加允许规则 | 要改用户的权限设置（会话不能代改）；没有规则时被拒（T363 实测，T360 E-C3）。方案 A 不需要任何设置 |
 | E | 不备会话，用计划任务启动器在需要时新建（T334） | 用户 2026-11-22 决定不采用（CC001 §7.1）：会话只能在建启动器时的目录中工作，不在普通会话列表中 |
+
+Dashboard 的入口（T363 第一版）：页头「新建会话」按钮认领一个备用会话作为用户的普通对话，把首条消息写进它的 inbox。用户 2026-11-29 改为「新建任务」（M-T363-9：“我要的新建会话是可以新建一个task，正常走tsw的各种state machine和流程的”），入口移到状态卡片一行，不保留普通对话（M-T363-10）。

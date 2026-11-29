@@ -28,7 +28,7 @@
     documents();
     preferenceForms(token);
     answers(token);
-    newSession(token);
+    newTask(token);
     document.addEventListener("input", event => {
       const box = event.target instanceof Element ? event.target.closest(".acts") : null;
       if (box && event.target.matches(".reason textarea")) { pending.add(box); hold(); }
@@ -665,7 +665,10 @@
       const path = decodeURIComponent(url.pathname).split("/").slice(-4).join("/");
       title.textContent = path;
       title.title = decodeURIComponent(url.pathname);
-      raw.href = address.href;
+      // the plain text: the address alone is the rendered page (DN006 §8.10 "Markdown 弹框" item 7)
+      const original = new URL(address.href);
+      original.searchParams.set("view", "raw");
+      raw.href = original.href;
       message("正在载入…");
       if (!dialog.open) dialog.showModal();
       document.documentElement.dataset.docOpen = "";
@@ -701,10 +704,11 @@
     });
   }
 
-  /* 「新建会话」 (DN006 §8.10, DN002 §5.9, T363): claim a spare session for a new conversation. */
-  function newSession(token) {
-    const button = document.getElementById("new-session");
-    if (!button) return;
+  /* 「新建任务」 (DN006 §8.10, DN002 §5.9, T363): the 「备用 N」 tile opens it; the request goes to
+     the orchestrator as the user's words, which takes it in like any other task. */
+  function newTask(token) {
+    const tile = document.getElementById("new-task");
+    if (!tile) return;
     let dialog = null;
     let body = null;
     let state = null;
@@ -721,10 +725,10 @@
     }
     function build() {
       dialog = el("dialog", "doc ns");
-      dialog.id = "new-session-dialog";
+      dialog.id = "new-task-dialog";
       dialog.setAttribute("aria-labelledby", "ns-title");
       const bar = el("div", "doc-bar");
-      const title = el("h2", "", "新建会话");
+      const title = el("h2", "", "新建任务");
       title.id = "ns-title";
       const close = el("button", "ghost doc-close", "关闭");
       close.type = "button";
@@ -749,6 +753,12 @@
       });
       document.body.append(dialog);
     }
+    function count(info) {
+      const n = (info.available || []).length;
+      const b = tile.querySelector("b");
+      if (b) b.textContent = String(n);
+      return n;
+    }
     function pool(info) {
       const box = el("div", "ns-pool");
       const free = info.available || [];
@@ -757,28 +767,23 @@
         const list = el("ul");
         for (const s of free) list.append(el("li", "", `${s.spare_id} · 建于 ${s.created_at || "—"}`));
         box.append(list);
+      } else if (info.enabled === false) {
+        box.append(el("p", "note warn", "备用会话池已关闭（scheduling.spare.enabled）：任务会留在“待启动”。"));
+      } else {
+        box.append(el("p", "note warn", `没有可用的备用会话：任务会留在“待启动”。${info.hint || ""}`));
       }
       return box;
     }
     function write(info, words) {
-      const free = (info.available || []).length;
       const area = el("textarea");
       area.id = "ns-text";
       area.rows = 4;
       area.maxLength = 4000;
-      area.placeholder = free ? "第一条消息…（Ctrl+Enter 发送）" : "没有可用的备用会话";
+      area.placeholder = "要做什么…（Ctrl+Enter 发送）";
       area.value = words || "";
-      area.disabled = !free;
-      const hint = el("p", "note", "新对话在自己的空目录中开始；要它在某个仓库中工作时告诉它，它会自己建 worktree 并移过去。");
-      const parts = [el("label", "", "第一条消息"), area, hint, pool(info)];
-      if (!free) {
-        const off = info.enabled === false;
-        parts.push(el("p", "note warn", off ? "备用会话池已关闭（scheduling.spare.enabled）。" : "没有可用的备用会话。"));
-        if (!off) parts.push(el("p", "note", info.hint || ""));
-      }
-      const go = el("button", "", "发送并开始");
+      const hint = el("p", "note", "这句话作为你的话发给主会话：它照常登记任务、有疑问时在主会话中问你、规划并派发。这一轮不是你在 app 中输入的，需要新会话时用备用会话。");
+      const go = el("button", "", "发送");
       go.type = "button";
-      go.disabled = !free;
       const cancel = el("button", "ghost", "取消");
       cancel.type = "button";
       cancel.addEventListener("click", shut);
@@ -792,8 +797,8 @@
       });
       const row = el("div", "ns-actions");
       row.append(cancel, go);
-      body.replaceChildren(...parts, row);
-      if (free) area.focus();
+      body.replaceChildren(el("label", "", "要做什么"), area, hint, pool(info), row);
+      area.focus();
     }
     function confirm(info, words) {
       const back = el("button", "ghost", "返回修改");
@@ -804,11 +809,11 @@
       send.addEventListener("click", () => post(info, words));
       const row = el("div", "ns-actions");
       row.append(back, send);
-      body.replaceChildren(el("p", "", "把这句话发给一个备用会话，开始一个新对话？"), el("div", "ns-quote", words), row);
+      body.replaceChildren(el("p", "", "把这句话发给主会话，新建一个任务？"), el("div", "ns-quote", words), row);
       send.focus();
     }
     function link(result) {
-      const a = el("a", "session", `打开会话 ${result.spare_id}`);
+      const a = el("a", "session", "打开主会话");
       if (result.href) a.href = result.href;
       a.dataset.workdeckSession = result.session_id;
       a.dataset.tswSession = result.session_id;
@@ -816,7 +821,7 @@
     }
     function commandId() {
       if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
-      return `ns-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      return `nt-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
     }
     async function post(info, words) {
       const mine = state;
@@ -825,7 +830,7 @@
       body.replaceChildren(el("p", "", "正在发送…"));
       let result;
       try {
-        const response = await fetch("/api/sessions/new", {
+        const response = await fetch("/api/tasks/new", {
           method: "POST",
           credentials: "same-origin",
           referrerPolicy: "same-origin",
@@ -846,24 +851,19 @@
       if (result.ok) {
         const again = result.duplicate ? "（之前已发出）" : "";
         const where = el("p", "");
-        where.append(link(result), document.createTextNode("（经 workdeck 时在门户中打开；会话随后按第一条消息改标题）"));
-        body.replaceChildren(el("p", "ok", `✓ 已在 ${result.spare_id} 开始新对话${again}`), where, row);
+        where.append(link(result), document.createTextNode("：主会话在那里受理，有疑问时在那里问你（经 workdeck 时在门户中打开）。任务登记后出现在看板上。"));
+        const parts = [el("p", "ok", `✓ 已发给主会话${again}`), where];
+        if (result.pool) { count(result.pool); parts.push(pool(result.pool)); }
+        body.replaceChildren(...parts, row);
         return;
       }
       if (result.state === "unknown") {
         const where = el("p", "");
-        if (result.session_id) where.append(link(result), document.createTextNode(" 看看是否已开始；不会自动重试。"));
+        if (result.session_id) where.append(link(result), document.createTextNode(" 看看是否已收到；不会自动重试。"));
         body.replaceChildren(el("p", "note warn", `结果未知：${result.message || ""}`), where, row);
         return;
       }
       mine.command = null;
-      if (result.code === "no_spare" || result.code === "spare_disabled") {
-        const fresh = await load();
-        if (state !== mine) return;
-        write({...fresh, hint: result.hint || fresh.hint}, words);
-        body.prepend(el("p", "note warn", result.message || "没有可用的备用会话"));
-        return;
-      }
       const back = el("button", "ghost", "返回修改");
       back.type = "button";
       back.addEventListener("click", () => write(info, words));
@@ -880,7 +880,7 @@
         return {available: [], target: 0, hint: `无法读取备用会话池（${error.message || error}）`};
       }
     }
-    button.addEventListener("click", async () => {
+    tile.addEventListener("click", async () => {
       if (!dialog) build();
       if (state && state.sending) { if (!dialog.open) dialog.showModal(); return; }
       const mine = {command: null, sending: false};
@@ -891,8 +891,7 @@
       document.documentElement.dataset.holdRefresh = "";
       const info = await load();
       if (state !== mine) return;
-      const count = button.querySelector(".n");
-      if (count) count.textContent = String((info.available || []).length);
+      count(info);
       write(info, "");
     });
   }

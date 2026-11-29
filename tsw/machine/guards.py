@@ -27,9 +27,10 @@ USER_CHANNELS = ("main-session", "in-session", "teams-chat", "hub-portal")
 DIRECT_CHANNELS = ("user-cli", "status-app")
 SOURCE_FIELDS = ("channel", "principal", "message_ref", "text")
 # Where the user's words came in, when not typed in the session itself (DN006 §8.11): a message
-# the user sent through the workdeck portal to the main session. Only the orchestrator's own
+# the user sent through the workdeck portal to the main session, or a task request from the
+# Dashboard's 「新建任务」 (DN006 §8.10, T363). Only the orchestrator's own
 # channel carries it; in a worker the host records such a message as typed in the session.
-SOURCE_VIA = {"workdeck": ("main-session",)}
+SOURCE_VIA = {"workdeck": ("main-session",), "dashboard": ("main-session",)}
 
 
 def g_plan(row: Mapping[str, Any], config: EffectiveConfig) -> str:
@@ -322,7 +323,7 @@ def verified_source(
     via = source.get("via")
     if via is not None and source["channel"] not in SOURCE_VIA.get(str(via), ()):
         raise rejected(
-            "用户来源的 via 无效：目前只有 workdeck，且只用于渠道 main-session",
+            "用户来源的 via 无效：只有 workdeck 与 dashboard，且只用于渠道 main-session",
             reason="g_user",
             via=via,
             channel=source["channel"],

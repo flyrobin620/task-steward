@@ -13,7 +13,8 @@ understand stays text.
 Safety does not depend on the page's Content-Security-Policy, although that policy also stays:
 every piece of text is escaped, raw HTML in the source is shown as text, a link keeps its target
 only when it is ``http``, ``https``, ``mailto``, relative or an anchor, and an image becomes a link
-to it. The output therefore contains only the elements and attributes written here.
+to it (the Markdown page shows a relative image inline, ``render_markdown(images=True)``). The
+output therefore contains only the elements and attributes written here.
 """
 
 from __future__ import annotations
@@ -22,8 +23,9 @@ import html
 import re
 from bisect import bisect_left, bisect_right
 from collections.abc import Callable
+from contextvars import ContextVar
 from dataclasses import dataclass
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 # Above this size the dialog offers the original file instead (DN006 §8.10).
 MAX_SOURCE_CHARS = 1_000_000
@@ -40,6 +42,10 @@ _DELIMITER_CELL = re.compile(r"^:?-+:?$")
 _TASK_BOX = re.compile(r"^\[([ xX])\][ \t]+")
 _SCHEME = re.compile(r"^([A-Za-z][A-Za-z0-9+.-]*):")
 _SAFE_SCHEMES = ("http", "https", "mailto")
+# Whether the document being rendered shows relative images inline (``render_markdown(images=)``).
+_IMAGES: ContextVar[bool] = ContextVar("markdown_images", default=False)
+# Whether the document is rendered as a whole page (``render_page``): headings keep plain ids.
+_PAGE: ContextVar[bool] = ContextVar("markdown_page", default=False)
 _LANG = re.compile(r"[^A-Za-z0-9_+#.-]")
 _BARE_URL = re.compile(r"https?://[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=%]+")
 _AUTOLINK = re.compile(
@@ -291,7 +297,10 @@ def inline(text: str, *, links: bool = True) -> str:
                     flush(i)
                     alt = text[i + 2 : close]
                     label = "图片" + (f"：{_e(alt)}" if alt else "")
-                    if links:
+                    shown = local_image(found[0]) if links and _IMAGES.get() else None
+                    if shown is not None:
+                        out.append(f'<img class="md-img" src="{_e(shown)}" alt="{_e(alt)}">')
+                    elif links:
                         out.append(_anchor(found[0], label, cls="img"))
                     else:
                         out.append(label)
@@ -378,7 +387,9 @@ def anchor_id(name: str) -> str:
     (lower case, spaces to ``-``, other punctuation dropped) behind a prefix, so the document's
     ids never meet the page's own."""
     slug = re.sub(r"[^\w\- ]", "", unquote(name).strip().lower()).replace(" ", "-")
-    return ANCHOR_PREFIX + slug
+    # A whole page has no ids of its own, so it keeps GitHub's plain slugs: `other.md#section`
+    # and an address with `#section` land on the heading (PR #101 review).
+    return slug if _PAGE.get() else ANCHOR_PREFIX + slug
 
 
 def _anchor(target: str, label: str, *, cls: str = "") -> str:
@@ -700,9 +711,70 @@ class _Blocks:
         return True
 
 
-def render_markdown(source: str) -> str:
-    """The document as an ``<article class="md">`` fragment."""
+def render_markdown(source: str, *, images: bool = False) -> str:
+    """The document as an ``<article class="md">`` fragment.
+
+    ``images``: an image whose target is a relative address (no scheme, not starting with ``/``,
+    ``\\`` or ``#``) is shown as an ``<img>``, resolved against the document's own address; any
+    other image stays a link. Only the Markdown page asks for it (DN006 \u00a78.10, the Markdown
+    dialog's item 7, T368): there the page's address is the file's, while the dialog's fragment
+    is put into another page, where a relative address would resolve against that page.
+    """
     text = source.replace("\r\n", "\n").replace("\r", "\n").replace("\t", "    ")
     if text.startswith("\ufeff"):
         text = text[1:]
-    return f'<article class="md">{_Blocks(text.split(chr(10))).run()}</article>'
+    token = _IMAGES.set(images)
+    try:
+        return f'<article class="md">{_Blocks(text.split(chr(10))).run()}</article>'
+    finally:
+        _IMAGES.reset(token)
+
+
+_PAGE_STYLE = (
+    "body{margin:0;font:16px/1.6 system-ui,-apple-system,'Segoe UI','Microsoft YaHei',sans-serif;"
+    "color:#1f2328;background:#fff}"
+    ".bar{position:sticky;top:0;display:flex;gap:1em;align-items:center;padding:.5em 1em;"
+    "background:#f6f8fa;border-bottom:1px solid #d0d7de;font-size:14px}"
+    ".bar .name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}"
+    ".md{max-width:960px;margin:0 auto;padding:1em}"
+    ".md img{max-width:100%;height:auto}"
+    ".md pre,.md table{display:block;overflow-x:auto}"
+    ".md pre,.md code{background:#f6f8fa;font-family:Consolas,monospace}.md pre{padding:.8em}"
+    ".md th,.md td{border:1px solid #d0d7de;padding:4px 8px}"
+    ".md blockquote{margin:0;padding:0 1em;color:#59636e;border-left:4px solid #d0d7de}"
+    "@media (prefers-color-scheme:dark){body{color:#e6edf3;background:#0d1117}"
+    ".bar,.md pre,.md code{background:#161b22}.bar,.md th,.md td{border-color:#30363d}"
+    "a{color:#4493f8}}"
+)
+
+
+def render_page(source: str, name: str) -> str:
+    """A Markdown file as a whole page (DN006 §8.10 "Markdown 弹框" item 7, T368): what a direct
+    request for a served ``.md`` gets. ``name`` is the file's name, for the title and the link to
+    the original (``?view=raw``); relative images are shown inline. The page has no script."""
+    raw = f"{quote(name)}?view=raw"
+    too_big = f'文件过大（{len(source)} 个字符），请打开<a href="{_e(raw)}">原文</a>。'
+    token = _PAGE.set(True)
+    try:
+        body = (
+            render_markdown(source, images=True)
+            if len(source) <= MAX_SOURCE_CHARS
+            else f'<p class="md">{too_big}</p>'
+        )
+    finally:
+        _PAGE.reset(token)
+    return (
+        '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        f"<title>{_e(name)}</title><style>{_PAGE_STYLE}</style></head><body>"
+        f'<header class="bar"><span class="name">{_e(name)}</span>'
+        f'<a href="{_e(raw)}">原文</a></header>{body}</body></html>'
+    )
+
+
+def local_image(target: str) -> str | None:
+    """The address of an image to show inline: a safe relative address, else None."""
+    href = safe_href(target)
+    if href is None or not href or href[0] in "/\\#?" or _SCHEME.match(href):
+        return None
+    return href

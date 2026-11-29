@@ -29,6 +29,9 @@ DEFAULT_ID = "tsw"
 NAME = "TaskSteward Dashboard"
 DESCRIPTION = "TaskSteward 的任务看板：任务、attempt 与会话，验收、退回与取消"
 LABELS_REFRESH_SECONDS = 10
+# The data directory's folders the Dashboard serves at /<folder>/ (status_app's WORK_DIR and
+# SERVED_DIRS), declared in the manifest's ``files`` (workdeck DN005 §11.5, T368).
+FILE_FOLDERS = ("work", "runs", "legacy")
 # workdeck's rule for a plugin id (DN005 §11.2): the mount name /plugins/<id>/.
 ID_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 
@@ -84,6 +87,13 @@ def manifest(
         },
         "auth": {"type": "query-token"},
         "labels": {"path": LABELS_PATH, "refreshSeconds": LABELS_REFRESH_SECONDS},
+        # The folders the Dashboard serves files of (work/ only registered outputs), so the portal
+        # turns links to them in session messages into links here (DN006 §8.10, workdeck DN005
+        # §11.5, T368).
+        "files": [
+            {"root": str(home_root.resolve() / folder), "path": f"/{folder}/"}
+            for folder in FILE_FOLDERS
+        ],
     }
 
 

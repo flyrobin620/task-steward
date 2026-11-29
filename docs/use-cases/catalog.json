@@ -1296,7 +1296,7 @@
       "id": "UC-HOST-009",
       "title": "自我更新按改动决定步骤：update-plan、render 记录、whoami runtime、update_record、接班主会话（T283，DN006 §9.8–§9.9，CC006 §11）",
       "actor": "主会话 / 用户",
-      "acceptance": "tsw host render 把产品仓库当时的 HEAD 记入 tsw-home.json 的 rendered（commit、dirty、at）；MCP server 启动时记下产品仓库的 HEAD 与 CLAUDE_PLUGIN_ROOT 的目录名，whoami 在 runtime 中返回；tsw host update-plan（只读，任何会话都可运行）以 --from 或 --running 与 render 记录中最旧的提交为起点（--running 可同时给出 MCP 的提交与会话加载的插件副本版本，不是提交的列为 unresolved；都没有时用可识别的插件副本版本，仍没有时以 from_unknown 拒绝）、--to（默认 HEAD）为终点，按文件把改动分为 docs / install / rendered / plugin / runtime / dashboard，按内容判定 projection（REDUCER_VERSION）、index（SCHEMA_VERSION）与 instructions（CLAUDE_MD 模板；claude_code.py 只有模板变化时不算 runtime），按顺序给出动作（ledger_rebuild、reinstall、render、plugin_copy、reread_skills、dashboard_restart、host_rules、reload 或 instructions），每项带 impact、who、how 与 pending；只有 MCP server 载入的运行时代码与插件包需要 reload（命令行专用模块的清单由测试核对 MCP server 不导入它们），reload 按 update.reload（restart_host 由用户、new_session 由主会话），只有 instructions 时按 update.instructions；列出提交标题中的任务及其报告、执行中的 worker attempt 与例行会话、render 记录、插件副本、Dashboard 服务与用户设置中缺少或过期的 auto 模式规则；重读 skill 与 compact / clear 是 manual（不进 pending）；render、需要重新加载的运行时与服务都是终点时 pending 为空；投影需要重建时仍输出计划、ledger_rebuild 在最前、会话列表不可用；update_record（主会话、持有租约）记 maintenance.performed（kind host_update）；主会话 start_session 的 cwd 就是数据目录本身时 CC-B9 放行（接班主会话），其他目录仍要求先 attempt_start；render 安装 tsw-update skill，orchestrate skill 引用它；ledger_rebuild 的 pending 按当前投影是否可读判定（可读即已重建），reinstall 为 manual；配置无效时按默认值计划并报告 config_problems",
+      "acceptance": "tsw host render 把产品仓库当时的 HEAD 记入 tsw-home.json 的 rendered（commit、dirty、at）；MCP server 启动时记下产品仓库的 HEAD 与 CLAUDE_PLUGIN_ROOT 的目录名，whoami 在 runtime 中返回；tsw host update-plan（只读，任何会话都可运行）以 --from 或 --running 与 render 记录中最旧的提交为起点（--running 可同时给出 MCP 的提交与会话加载的插件副本版本，不是提交的列为 unresolved；都没有时用可识别的插件副本版本，仍没有时以 from_unknown 拒绝）、--to（默认 HEAD）为终点，按文件把改动分为 docs / install / rendered / plugin / runtime / dashboard，按内容判定 projection（REDUCER_VERSION）、index（SCHEMA_VERSION）与 instructions（CLAUDE_MD 模板；claude_code.py 只有模板变化时不算 runtime），按顺序给出动作（ledger_rebuild、reinstall、render、plugin_copy、reread_skills、dashboard_restart、host_rules、reload 或 instructions），每项带 impact、who、how 与 pending；只有 MCP server 载入的运行时代码与插件包需要 reload（命令行专用模块的清单由测试核对 MCP server 不导入它们），reload 按 update.reload（restart_host 由用户、new_session 由主会话），只有 instructions 时按 update.instructions；列出提交标题中的任务及其报告、执行中的 worker attempt 与例行会话、render 记录、插件副本、Dashboard 服务与用户设置中缺少或过期的 auto 模式规则；重读 skill 与 compact / clear 是 manual（不进 pending）；render、需要重新加载的运行时与服务都是终点时 pending 为空；投影需要重建时仍输出计划、ledger_rebuild 在最前、会话列表不可用；update_record（主会话、持有租约）记 maintenance.performed（kind host_update）；主会话 start_session 的 cwd 就是数据目录本身时 CC-B9 放行（接班主会话），其他目录仍要求先 attempt_start；render 安装 tsw-update skill，orchestrate skill 引用它；ledger_rebuild 的 pending 按当前投影是否可读判定（可读即已重建），reinstall 为 manual；配置无效时按默认值计划并报告 config_problems；host_rules 由用户做时与 ledger_rebuild 都请用户在终端运行 tsw host update（不再要求手工复制 install-hint 的输出），terminal 在要重建投影、按 restart_host 重启或规则要由用户改时推荐终端，state.last_update 报告终端更新的记录（T367）",
       "surfaces": [
         "cli",
         "mcp",
@@ -1316,6 +1316,29 @@
       "omittedTiers": {
         "conformance": "不经过插件接口",
         "live": "按改动分类与动作由 unit / component / surface 覆盖；真实 app 中按新流程完成一次更新（重启 app 或接班主会话、auto 分类器是否放行接班会话）在合并后由主会话下一次更新时核对，作为任务证据"
+      }
+    },
+    {
+      "id": "UC-HOST-010",
+      "title": "终端一条命令的自我更新 tsw host update（T367，DN006 §9.8.1，CC006 §11.5）",
+      "actor": "用户（会话外的终端）",
+      "acceptance": "任何宿主会话中拒绝（host_session_cli）；拉取默认要求产品检出干净、在 main、目标 origin/main 的 CI（gh run list --commit，账号为 --gh-user 或与仓库 owner 同名的已登录账号，令牌只进子进程环境）至少一个运行、全部完成、结论为 success 或 skipped，只做 ff-only，任一项不满足时什么都不改、以 checkout_dirty / not_on_main / not_fast_forward / ci_not_passed 停下；--allow-ci-failure 在 CI 未通过时也拉取，--no-pull 不拉取也不检查、用检出现状（未提交的改动写入 notes）；拉取后以新进程从检出运行新版本（--no-pull、--pulled-from）；按 update-plan 只做需要的动作：ledger_rebuild（先确认需要重启 Claude app，默认是，非交互要 --yes，否则改动之前停下；新版本带 --restart-confirmed 不再问）、reinstall 与 setup 维护的 host_rules（重跑 tsw setup install）、render 与插件副本、dashboard_restart、未由安装脚本维护时 host_rules（确认后备份并只按规则名替换 TaskSteward 的 auto 模式规则，--no-rules 不改，非交互无 --yes 时列为剩余步骤）；以同一起点再算计划验证；账本记 maintenance.performed（kind host_update、via terminal、操作者 user-cli）、tsw-home.json 记 updated；结束时列出重启 Claude app、/compact、重读 skill 与回到主会话说一句；从未 render 的数据目录以检出 HEAD 为起点",
+      "surfaces": [
+        "cli"
+      ],
+      "claims": [
+        "cli:host update"
+      ],
+      "component": "host",
+      "status": "active",
+      "requiredTiers": [
+        "unit",
+        "component",
+        "surface"
+      ],
+      "omittedTiers": {
+        "conformance": "不经过插件接口",
+        "live": "gh 与 Claude app 由替身代替（模拟）；真实终端中的一次更新由用户在合并后实测，作为任务证据"
       }
     },
     {
@@ -1417,7 +1440,7 @@
       "id": "UC-DIRECT-010",
       "title": "Dashboard 只读提供执行目录 work/ 下已登记的产出（T341，DN006 §8.10）",
       "actor": "用户 / 经 workdeck gateway 访问 Dashboard 的浏览器",
-      "acceptance": "产出 ref 为 work/<任务>/... 且每段非空、不是 . 或 ..、不含反斜杠、冒号与控制字符时，看板卡片、单任务视图的产出与检索卡片链接到它（应用看板上为 work/...，单任务视图与静态 STATUS.html 上为 ../work/...；看板上的报告与任务书链接同样为 runs/...，经不改写链接的前缀代理也解析到前缀之下），其他写法为文字；Dashboard 应用对 /work/<路径> 只提供与某条产出 ref 逐字相同且在该产出所属任务 work/<任务>/ 之下的文件（任何类型，含 worker 登记的草稿），以及某条已登记产出所在目录或子目录中扩展名为 .css .png .jpg .jpeg .gif .webp .svg .ico .bmp .woff .woff2 .ttf .otf 的文件；解析符号链接与 junction 后须是普通文件且在 work/<任务>/（资源还须在产出目录，且真实文件的扩展名也是资源）的真实路径之下，响应类型按请求的文件名判断；其余（未登记的文件、同目录的其他页面与脚本、别的任务执行目录中的 ref、目录、不规范的路径、越界）404 且写明“不是已登记的产出”，已登记但文件不存在时 404“文件不存在（执行目录可能已清理）”；与 runs/ 相同核对令牌 cookie 与 Host，响应带 script-src 'none' 的 CSP、nosniff、no-store，.md 为纯文本、加 ?view=html 返回渲染的片段；worker 说明「问用户」要求提问依赖执行目录中的文件时先用 output_link 登记并在问题中写明产出编号",
+      "acceptance": "产出 ref 为 work/<任务>/... 且每段非空、不是 . 或 ..、不含反斜杠、冒号与控制字符时，看板卡片、单任务视图的产出与检索卡片链接到它（应用看板上为 work/...，单任务视图与静态 STATUS.html 上为 ../work/...；看板上的报告与任务书链接同样为 runs/...，经不改写链接的前缀代理也解析到前缀之下），其他写法为文字；Dashboard 应用对 /work/<路径> 只提供与某条产出 ref 逐字相同且在该产出所属任务 work/<任务>/ 之下的文件（任何类型，含 worker 登记的草稿），以及某条已登记产出所在目录或子目录中扩展名为 .css .png .jpg .jpeg .gif .webp .svg .ico .bmp .woff .woff2 .ttf .otf 的文件；解析符号链接与 junction 后须是普通文件且在 work/<任务>/（资源还须在产出目录，且真实文件的扩展名也是资源）的真实路径之下，响应类型按请求的文件名判断；其余（未登记的文件、同目录的其他页面与脚本、别的任务执行目录中的 ref、目录、不规范的路径、越界）404 且写明“不是已登记的产出”，已登记但文件不存在时 404“文件不存在（执行目录可能已清理）”；与 runs/ 相同核对令牌 cookie 与 Host，响应带 script-src 'none' 的 CSP、nosniff、no-store，.md 直接打开为渲染页面（UC-DIRECT-014）、加 ?view=raw 为纯文本、加 ?view=html 返回渲染的片段；worker 说明「问用户」要求提问依赖执行目录中的文件时先用 output_link 登记并在问题中写明产出编号",
       "surfaces": [
         "cli"
       ],
@@ -1497,6 +1520,27 @@
       "omittedTiers": {
         "conformance": "不经过插件接口",
         "live": "调用真实宿主的投递由任务报告中的本机运行记录（T357：临时会话探针，本机与经 workdeck gateway 的 Dashboard 各一次真实回答）"
+      }
+    },
+    {
+      "id": "UC-DIRECT-014",
+      "title": "会话消息中的文件链接经 workdeck 门户由 Dashboard 打开：manifest 声明 files、Markdown 页面与 worker 的链接规则（T368，DN006 §8.10）",
+      "actor": "用户 / 经 workdeck 门户（本机与 gateway）打开 worker 会话的浏览器",
+      "acceptance": "Dashboard 的 workdeck 插件 manifest（/.well-known/workdeck-plugin.json 与 tsw dashboard workdeck-manifest）带 files：数据目录下 work、runs、legacy 三个目录的绝对路径，挂载下的路径分别为 /work/、/runs/、/legacy/，workdeck 门户据此把会话消息中指向这些目录的本机路径链接改写到 Dashboard 的挂载下（workdeck DN005 §11.5）；直接请求应用只读提供的 .md（runs/、legacy/ 下的文件与 work/ 下已登记的产出）不带 view 时返回渲染后的完整 HTML 页面：标题为文件名，页首「原文」链接到同一文件加 ?view=raw（纯文本），相对地址（不带协议、不以 /、\\、# 开头）的图片以 img 显示、按 md 文件自己的地址解析，其他图片仍为链接，文本一律转义、不含脚本，响应带与 runs/ 相同的 CSP（script-src 'none'）；过大的文件只给原文链接；?view=html 的弹框片段不变（图片仍为链接），Dashboard 弹框的「打开原文」指向 ?view=raw；worker 说明「问用户」要求：要用户看执行目录中的文件时只给一个相对会话目录的链接、先 output_link 登记、仓库任务先 request_directory 加入执行目录、文档给 .md、提交后的报告链接指向执行目录中的草稿",
+      "surfaces": [
+        "cli"
+      ],
+      "claims": [],
+      "component": "host",
+      "status": "active",
+      "requiredTiers": [
+        "unit",
+        "component",
+        "surface"
+      ],
+      "omittedTiers": {
+        "conformance": "不经过插件接口",
+        "live": "不调用宿主与模型；真实 Claude app 与经 workdeck gateway 的门户中点击会话消息里的文件链接由任务报告中的本机实测记录（T368）"
       }
     },
     {
@@ -1685,11 +1729,10 @@
     },
     {
       "id": "UC-SPARE-003",
-      "title": "用户的新对话：Dashboard「新建会话」或直接给备用会话发消息（DN006 §8.10、DN002 §5.9，T363）",
-      "actor": "用户 / 本机或经 workdeck gateway 访问 Dashboard 的浏览器 / 备用会话",
-      "acceptance": "Dashboard 应用页头有「新建会话 N」；GET /api/spares 给出池的状态（只读）；POST /api/sessions/new（与验收按钮相同的准入，text 1–4000 字符，command_id）以 user 调用者 spare_claim 记录 spare.claimed（as chat，渠道 status-app，来源为首条消息原文），再把原话写进该会话的收件箱（from tsw-dashboard），返回会话链接；没有可用的为 409 no_spare（附在 app 中补充的提示）；写入没开始就失败的记 spare.lost 并换下一个；写入中途出错为 502 unknown，不重试；同一 command_id 的重试不再认领、不再写入；未认领的备用会话收到不是其他会话转来、不是建立时 prompt 的消息时，UserPromptSubmit hook 记 spare.claimed（via direct）并提示先改标题；之后它是 none 角色（claimed_as chat），hooks 不再限制；会话标签端点给出 spare S<n> 与 chat S<n>",
+      "title": "用户的新对话：直接给备用会话发消息（DN002 §5.9，T363）",
+      "actor": "用户（workdeck 门户或 app 侧栏）/ 备用会话",
+      "acceptance": "未认领的备用会话收到不是其他会话转来、不是建立时 prompt 的消息时，UserPromptSubmit hook 记 spare.claimed（as chat，via direct）并提示先改标题；之后它是 none 角色（claimed_as chat），hooks 不再限制，主会话不再派它做任务；会话标签端点给出 spare S<n> 与 chat S<n>；spare_claim（user 调用者，T363 第一版供 Dashboard 用，按只增不删保留）只接受 user 调用者，已认领的为 spare_unavailable，同一 page_command 在认领的提交中核对（page_command_claimed）",
       "surfaces": [
-        "cli",
         "hook",
         "mcp"
       ],
@@ -1700,11 +1743,33 @@
       "status": "active",
       "requiredTiers": [
         "component",
+        "surface"
+      ],
+      "omittedTiers": {
+        "unit": "由 component 与 surface 层级覆盖：逻辑在 hook 与账本的组合上",
+        "conformance": "不经过插件接口",
+        "live": "认领由 hook 按消息形式判断，hook 进程与宿主消息形式由 surface 层级与 T363 实测覆盖；live 场景 spare-e2e 覆盖派给任务与 Dashboard 新建任务"
+      }
+    },
+    {
+      "id": "UC-SPARE-004",
+      "title": "Dashboard「新建任务」：「备用 N」卡片把任务请求作为用户的话交给主会话（DN006 §8.10、DN002 §5.9，T363）",
+      "actor": "用户 / 本机或经 workdeck gateway 访问 Dashboard 的浏览器 / 主会话",
+      "acceptance": "Dashboard 应用的状态卡片一行末尾有「备用 N」卡片（N 为可用的备用会话数，不是状态筛选），页头没有新建按钮，静态 STATUS.html 没有它；点开是「新建任务」对话框（宽屏与窄屏都居中、高度随内容），列出 GET /api/spares 给出的池的状态（只读）；POST /api/tasks/new（与验收按钮相同的准入，text 1–4000 字符，command_id）不记账、不认领备用会话，把“[TaskSteward Dashboard 新建任务 <command_id>]”与原话写进主会话（持有或最后持有调度租约的会话）的收件箱（from tsw-dashboard），返回主会话链接与池的状态；没有主会话为 409 no_orchestrator，主会话不在运行为 409 not_running（不写入）；写入中途出错为 502 unknown，不重试；同一 command_id 的重试不再写入，换了话为 command_reused；以这句话为依据的用户决定以渠道 main-session、via dashboard、message_ref dashboard:<command_id> 记录（via dashboard 只用于 main-session）；主会话 Stop hook 认出这一轮由 tsw-dashboard 开始，不是用户的 turn，不提醒补充；派发需要新会话时认领备用会话",
+      "surfaces": [
+        "cli",
+        "mcp"
+      ],
+      "claims": [],
+      "component": "host",
+      "status": "active",
+      "requiredTiers": [
+        "component",
         "surface",
         "live"
       ],
       "omittedTiers": {
-        "unit": "由 component 与 surface 层级覆盖：逻辑都在 Dashboard 应用与账本的组合上",
+        "unit": "由 component 与 surface 层级覆盖：逻辑在 Dashboard 应用、收件箱与账本的组合上",
         "conformance": "不经过插件接口"
       }
     },

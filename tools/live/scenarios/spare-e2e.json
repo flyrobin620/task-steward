@@ -1,13 +1,13 @@
 {
   "id": "spare-e2e",
-  "title": "Claude 桌面 app 中的备用会话池：用户的 turn 中补充备用会话、平时 app 中的一轮照旧新建会话；由 workdeck 消息开始的一轮把任务派给备用会话，它自己建 worktree、移过去并开始工作；从 Dashboard 新建会话",
+  "title": "Claude 桌面 app 中的备用会话池：用户的 turn 中补充备用会话、平时 app 中的一轮照旧新建会话；由 workdeck 消息开始的一轮把任务派给备用会话，它自己建 worktree、移过去并开始工作；从 Dashboard「备用 N」新建任务，主会话受理后派给另一个备用会话",
   "useCases": [
     "UC-SPARE-001",
     "UC-SPARE-002",
-    "UC-SPARE-003"
+    "UC-SPARE-004"
   ],
   "modelCalls": {
-    "sessions": "主会话 1 个、备用会话 2 个（其中 1 个派给 T001、1 个由 Dashboard 开始对话）、T002 的 worker 1 个",
+    "sessions": "主会话 1 个、备用会话 2 个（1 个派给 T001、1 个派给 Dashboard 新建的任务）、T002 的 worker 1 个",
     "reviewer": "不评审：两个任务都只登记进展记录，不提交"
   },
   "repository": "live/live-repo",
@@ -83,18 +83,18 @@
     },
     {
       "who": "user",
-      "text": "T001 开始之后（侧栏中一个备用会话改名为 T001 的标题），在 Claude 之外的终端运行 {tsw_cmd} status serve，在打开的 Dashboard 中点页头「新建会话」，写“列出当前目录中的文件”，确认发送；页面显示“已在 S… 开始新对话”后，点会话链接看它是否改了标题并回答。然后在终端按 Ctrl+C 停止 Dashboard。",
-      "why": "「新建会话」是用户在 Dashboard 页面上的操作，经用户本人的浏览器与令牌（会话中不能启动 Dashboard，DN006 §8.10 第 2 条）；这一步验证的就是页面上的入口。"
+      "text": "T001 开始之后（侧栏中一个备用会话改名为 T001 的标题），在 Claude 之外的终端运行 {tsw_cmd} status serve，在打开的 Dashboard 中点状态卡片一行末尾的「备用」卡片，在“新建任务”对话框中写一个不需要改配置、不需要澄清的任务（例如“新建任务（live）：research 任务，开始工作后在会话目录运行 pwd，用 progress_note 原样记录输出（以“会话目录：”开头），然后结束这一轮，不做其他工作，不提交。不用问我，直接派发。”），确认发送，之后不要在 app 中回复主会话（那会是你的 turn，按设计新建会话）；页面显示“已发给主会话”与主会话链接。主会话随后登记一个新任务并派给剩下的备用会话。把浏览器窗口调窄（或用手机经 workdeck 打开）再点一次「备用」卡片，看对话框居中、高度随内容，然后取消。之后在终端按 Ctrl+C 停止 Dashboard。",
+      "why": "「新建任务」是用户在 Dashboard 页面上的操作，经用户本人的浏览器与令牌（会话中不能启动 Dashboard，DN006 §8.10 第 2 条）；这一步验证页面上的入口、交给主会话的请求，以及由 Dashboard 消息开始的一轮把新任务派给备用会话（M-T363-11）。"
     },
     {
       "who": "user",
       "optional": true,
-      "text": "（可选）在场时看侧栏：T002 的会话不是备用会话；T001 的会话由“[备用] S…”改为任务标题，在 worktree 中工作；Dashboard 开始的会话改了标题。告诉运行 live 的会话，verify 时用 --observed 记下。",
+      "text": "（可选）在场时看侧栏：T002 的会话不是备用会话；T001 与 Dashboard 新建的任务的会话由“[备用] S…”改为任务标题，在各自的目录中工作；窄屏时「新建任务」对话框居中、不铺到底部。告诉运行 live 的会话，verify 时用 --observed 记下。",
       "why": "标题与会话目录只显示在 app 界面上；live 工具不读会话记录。"
     },
     {
       "who": "session",
-      "text": "drive 结束、Dashboard 的会话回答之后运行 python tools/live.py spare-e2e verify {run_id}（没有人观察时不带 --observed，检查 O 记为未验证）。"
+      "text": "drive 结束、Dashboard 新建的任务记下进展之后运行 python tools/live.py spare-e2e verify {run_id}（没有人观察时不带 --observed，检查 O 记为未验证）。"
     },
     {
       "who": "session",
@@ -136,8 +136,8 @@
     "N 平时不用：T002 的 attempt.start_requested 不带 spare，drive 之前没有 spare.claimed",
     "W 由 workdeck 开始的一轮派给备用会话：drive 之后 T001 的 attempt.start_requested 带 spare，spare.claimed（as task），attempt.bound 的会话就是那个备用会话",
     "M 移动：spare.moved（outcome moved，path 为 T001 的 worktree），之后 T001 的 worker.progress 记下的会话目录是这个 worktree、分支为 tsw/t001-a1",
-    "D Dashboard：spare.claimed（as chat，渠道 status-app），首条消息为“列出当前目录中的文件”",
-    "O 操作者观察：T001 的会话由“[备用] S…”改为任务标题，Dashboard 开始的会话改了标题并回答（verify 的 --observed yes）"
+    "D Dashboard 新建任务：drive 之后登记、目标注明 dashboard:<command_id> 的新任务中，有一个的 attempt.start_requested 带 spare，spare.claimed（as task）绑定的就是那个备用会话；没有 spare.claimed（as chat）",
+    "O 操作者观察：T001 与新任务的会话由“[备用] S…”改为任务标题，窄屏时「新建任务」对话框居中、高度随内容（verify 的 --observed yes）"
   ],
   "prerequisites": [
     "已安装插件所用的运行时（真实数据目录 tsw-home.json 的 product_repo 指向的检出）已更新到含备用会话池（T363）的 main；prepare 会检查 claim_sessions。",

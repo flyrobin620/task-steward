@@ -127,6 +127,8 @@ def test_once_everything_runs_the_target_nothing_is_pending(
 ) -> None:
     repo, _, new = product
     record_render(h.home, {"commit": new, "dirty": False, "at": "t"})
+    settings = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "settings.json"
+    settings.write_text(json.dumps({"autoMode": {"allow": list(up.AUTO_MODE_RULES)}}), "utf-8")
     plan = _plan(h, repo, running=[new])
     assert plan["from"] == plan["to"] == new
     assert plan["changed"] == [] and plan["pending"] == []

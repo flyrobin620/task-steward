@@ -397,7 +397,7 @@ def test_the_dashboard_lets_its_own_requests_carry_a_referer(h: Harness, dashboa
     assert (status, sent["Referrer-Policy"], json.loads(raw)["ok"]) == (200, "same-origin", True)
     assert h.status("T001") == "accepted"
     # The task buttons, the preference page's forms, the answer panel (T357: its answer and
-    # the poll of its progress) and 「新建会话」 (T363: the pool and the new session) all send
+    # the poll of its progress) and 「新建任务」 (T363: the pool and the request) all send
     # with fetch and set the policy.
     calls = [call.split("});")[0] for call in APP_SCRIPT.split("await fetch(")[1:]]
     posts = [call for call in calls if 'method: "POST"' in call]
@@ -419,7 +419,7 @@ def test_the_status_app_serves_linked_reports_and_nothing_else(h: Harness, app: 
     assert "script-src 'none'" in headers["Content-Security-Policy"]
     brief = h.home.path("runs", "T009", "a1", "brief.md")
     brief.write_text("# 任务书", encoding="utf-8")
-    status, headers, body = app.request("GET", "/runs/T009/a1/brief.md")
+    status, headers, body = app.request("GET", "/runs/T009/a1/brief.md?view=raw")
     assert (status, headers["Content-Type"]) == (200, "text/plain; charset=utf-8")
     assert body.decode("utf-8") == "# 任务书"
     for path in ("/tsw-home.json", "/config/task-steward.json", "/runs/../tsw-home.json"):
@@ -532,7 +532,7 @@ def test_the_dashboard_renders_markdown_shows_references_and_the_index_card(
     assert html.startswith('<article class="md"><h1 id="md-任务书">任务书</h1>')
     assert "<table>" in html and "<li>链接</li>" in html
     assert "<script>" not in html and "&lt;script&gt;" in html and "javascript:" not in html
-    status, headers, body = dashboard.request("GET", "/runs/T003/a1/brief.md")
+    status, headers, body = dashboard.request("GET", "/runs/T003/a1/brief.md?view=raw")
     assert headers["Content-Type"] == "text/plain; charset=utf-8"
     assert body.decode("utf-8").startswith("# 任务书")
     # Rendering asks the same admission as the file.
@@ -716,8 +716,8 @@ def test_the_dashboard_serves_registered_work_outputs_only(h: Harness, dashboard
     assert (headers["X-Content-Type-Options"], headers["Cache-Control"]) == ("nosniff", "no-store")
     status, headers, _ = dashboard.request("GET", "/work/T001/a1/repo/docs/html/zh-CN/style.css")
     assert (status, headers["Content-Type"]) == (200, "text/css; charset=utf-8")
-    # Markdown: plain text, rendered and escaped for the dialog.
-    status, headers, body = dashboard.request("GET", "/work/T001/a1/drafts/design.md")
+    # Markdown: plain text on request, rendered and escaped for the dialog.
+    status, headers, body = dashboard.request("GET", "/work/T001/a1/drafts/design.md?view=raw")
     assert (status, headers["Content-Type"]) == (200, "text/plain; charset=utf-8")
     status, headers, body = dashboard.request("GET", "/work/T001/a1/drafts/design.md?view=html")
     html = body.decode("utf-8")
@@ -771,3 +771,44 @@ def test_a_linked_work_output_is_served_by_the_name_asked_for(h: Harness, dashbo
     # A link named like a style does not hand out the page it leads to.
     status, _, body = dashboard.request("GET", "/work/T001/a1/docs/style.css")
     assert (status, body.decode("utf-8")) == (404, "不是已登记的产出")
+
+
+@mark.use_case("UC-DIRECT-014")
+def test_a_markdown_file_opened_directly_is_a_page_with_its_images(
+    h: Harness, dashboard: App
+) -> None:
+    """What a link in a session message opens through workdeck (DN006 §8.10, T368): the .md as
+    a page, its relative image from beside it, and the plain text on request."""
+    h.register("T001")
+    folder = h.home.root / "work" / "T001" / "a1"
+    (folder / "img").mkdir(parents=True)
+    (folder / "result.md").write_text(
+        "# 结论\n\n![流程](img/flow.png)\n\n<script>alert(1)</script>\n", encoding="utf-8"
+    )
+    (folder / "img" / "flow.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    h.run(
+        "output_link",
+        task_id="T001",
+        output_id="O-T001-result",
+        type="report",
+        ref="work/T001/a1/result.md",
+        evidence=["test"],
+        verified_at="2026-11-29T00:00:00Z",
+    )
+    handed_back(h)
+    dashboard.cookie = f"tsw_status_{dashboard.port}={dashboard.token}"
+    status, headers, body = dashboard.request("GET", "/work/T001/a1/result.md")
+    page = body.decode("utf-8")
+    assert (status, headers["Content-Type"]) == (200, "text/html; charset=utf-8")
+    assert "script-src 'none'" in headers["Content-Security-Policy"]
+    assert "<title>result.md</title>" in page and '<a href="result.md?view=raw">原文</a>' in page
+    assert '<img class="md-img" src="img/flow.png" alt="流程">' in page
+    assert "<script>" not in page
+    # The image resolves beside the file and is served as one of the output's resources.
+    status, headers, body = dashboard.request("GET", "/work/T001/a1/img/flow.png")
+    assert (status, headers["Content-Type"], body) == (200, "image/png", b"\x89PNG\r\n\x1a\n")
+    status, headers, body = dashboard.request("GET", "/work/T001/a1/result.md?view=raw")
+    assert (status, headers["Content-Type"]) == (200, "text/plain; charset=utf-8")
+    assert body.decode("utf-8").startswith("# 结论")
+    # The same admission as every file: no cookie, no page.
+    assert dashboard.request("GET", "/work/T001/a1/result.md", headers={"Cookie": ""})[0] == 403

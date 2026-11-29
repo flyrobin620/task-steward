@@ -847,7 +847,8 @@
       } else return;
       render();
     });
-    for (const tile of document.querySelectorAll("button.tile")) {
+    // The 「备用」 tile (T363) opens its own dialog; only the status and archive tiles filter.
+    for (const tile of document.querySelectorAll("button.tile[data-tile-st]")) {
       tile.addEventListener("click", () => {
         if (tile.dataset.tileArchived) {
           state = {...parse(""), sort: state.sort, group: state.group, view: "flow", arch: true,
