@@ -246,7 +246,9 @@ def actions(
             }
         )
     setup = cast("Mapping[str, Any]", state.get("setup") or {})
-    installed_by_setup = bool(setup.get("installed"))
+    # An install that stopped halfway (``installing``) is still the install script's machine:
+    # rerunning it finishes the install (T367 r2 F7).
+    installed_by_setup = bool(setup.get("installed")) or setup.get("status") == "installing"
     last = cast("Mapping[str, Any]", state.get("last_update") or {})
     # A reinstall that the last terminal update could not do (T367 r1 F4): the render record has
     # moved on, so the commits no longer show it; it stays pending until an install completes.
@@ -533,6 +535,7 @@ def build(
     record = InstallRecord.load(env)
     setup_state = {
         "installed": record.get("status") == "installed",
+        "status": record.get("status"),
         "user_settings": bool(record.step("user_settings")),
         "completed_at": record.get("completed_at"),
     }

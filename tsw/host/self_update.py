@@ -397,20 +397,20 @@ def _setup_install(env: Mapping[str, str], *, rules: bool = True) -> dict[str, A
     """``tsw setup install`` with the saved answers (DN009 §10); without ``rules`` (``--no-rules``)
     it leaves the user settings alone this time."""
     from tsw.setup import steps as setup_steps  # noqa: PLC0415  (only on an install machine)
-    from tsw.setup.record import answers_path, load_answers  # noqa: PLC0415
+    from tsw.setup.record import answers_path  # noqa: PLC0415
 
-    path = answers_path(env)
-    if not path.is_file():
+    if not answers_path(env).is_file():
         raise rejected(
             "没有保存的安装答案：请在终端运行 tsw setup install --interactive",
             reason="invalid_input",
         )
-    answers = load_answers(path)
-    if not rules:
-        answers = {**answers, "user_settings": False}
-    ctx = setup_steps.context(env, answers=answers, require_answers=True)
+    # The saved answers as the installer loads them (an older file's answers migrated, T367 r2
+    # F6); --no-rules then only changes this run's choice, not the saved file.
+    ctx = setup_steps.context(env, require_answers=True)
     if ctx.problems:
         raise rejected("安装答案有问题", reason="setup_preconditions", problems=ctx.problems)
+    if not rules:
+        ctx.answers["user_settings"] = False
     return setup_steps.install(ctx, open_browser=False)
 
 
@@ -453,7 +453,8 @@ def run(
     if rebuild and not options.restart_confirmed:
         confirm_restart(ask, yes=options.yes)
     setup = cast("Mapping[str, Any]", plan["state"].get("setup") or {})
-    setup_managed = bool(setup.get("installed")) and bool(setup.get("user_settings"))
+    by_setup = bool(setup.get("installed")) or setup.get("status") == "installing"
+    setup_managed = by_setup and bool(setup.get("user_settings"))
     rules = actions.get("host_rules")
     steps: list[str] = []
     apply_rules = False
@@ -534,7 +535,7 @@ def run(
     # it from touching the user settings there too (T367 r1 F1).
     rules_by_setup = rules is not None and readable and setup_managed and options.rules
     if "reinstall" in actions or rules_by_setup:
-        if setup.get("installed"):
+        if by_setup:
             ran = attempt(
                 "reinstall",
                 lambda: _setup_install(env, rules=options.rules),
@@ -622,6 +623,11 @@ def _finish(
     """Verify with a new plan, record, and list what is left (DN006 §9.8.1 steps 5–6)."""
     done, failed, notes, results = outcome.done, outcome.failed, outcome.notes, outcome.results
     steps = outcome.steps
+    # A failure of an earlier run that this run did not get to stays recorded (T367 r2 F7).
+    last = cast("Mapping[str, Any]", plan["state"].get("last_update") or {})
+    earlier = [str(a) for a in cast("list[Any]", last.get("failed") or [])]
+    still = set(cast("list[Any]", plan.get("pending") or []))
+    failed = [*failed, *(a for a in earlier if a in still and a not in done and a not in failed)]
     # From the same start: the render just moved its record to the target, and what the sessions
     # loaded is as old as before (a reload stays pending until the app restarts).
     after = update_plan.current(

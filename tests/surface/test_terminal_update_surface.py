@@ -20,11 +20,13 @@ import pytest
 from tests.component.test_terminal_update import FakeGh
 from tests.setup_harness import (
     fake_claude,
+    fake_workdeck,
     git,
     make_product,
     run_setup,
     settings,
     setup_env,
+    workdeck_calls,
     write_answers,
 )
 from tests.support import child_env
@@ -153,3 +155,96 @@ def test_no_host_session_may_run_it(tmp_path: Path) -> None:
     error = json.loads(proc.stderr.strip().splitlines()[-1])
     assert error["details"]["reason"] == "host_session_cli"
     assert "终端" in error["message"]
+
+
+def _answers_file(env: dict[str, str]) -> Path:
+    return Path(env["TSW_STATE_DIR"]) / "setup-answers.json"
+
+
+def _passing(gh: FakeGh, target: str) -> None:
+    gh.set({target: [{"name": "CI", "status": "completed", "conclusion": "success", "url": "u"}]})
+
+
+def _old_rule(env: dict[str, str]) -> str:
+    """One TaskSteward rule in the user settings set back to an older text."""
+    path = Path(env["CLAUDE_CONFIG_DIR"]) / "settings.json"
+    data = settings(env)
+    allow = data["autoMode"]["allow"]
+    allow[0] = allow[0].split(":")[0] + ": old text"
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path.read_text(encoding="utf-8")
+
+
+@pytest.mark.use_case(UC)
+def test_the_rerun_install_keeps_the_saved_choices_and_no_rules(
+    installed: tuple[Path, Path, dict[str, str], str], tmp_path: Path
+) -> None:
+    """r2 F6: the saved answers are read as the installer reads them (an older file without the
+    workdeck answer does not wire workdeck, an old reviewer is migrated); r1 F1: --no-rules
+    leaves the user settings alone while the install reruns."""
+    product, home, env, target = installed
+    answers = json.loads(_answers_file(env).read_text(encoding="utf-8"))
+    answers.pop("workdeck", None)
+    answers["reviewer"] = "claude-subagent"
+    _answers_file(env).write_text(json.dumps(answers), encoding="utf-8")
+    fake_workdeck(tmp_path, env)
+    before = _old_rule(env)
+    _passing(FakeGh(tmp_path, env), target)
+    code, found, text = _tsw(
+        product,
+        "--home",
+        str(home),
+        "host",
+        "update",
+        "--no-rules",
+        "--json",
+        env=env,
+        cwd=tmp_path,
+    )
+    result = found[-1]
+    assert code != 0 and "host_rules" in result["pending"], text  # left for the user: not ok
+    assert "reinstall" in result["actions"] and "host_rules" not in result["actions"], text
+    assert "failed" not in result, text
+    assert (Path(env["CLAUDE_CONFIG_DIR"]) / "settings.json").read_text("utf-8") == before
+    assert not [c for c in workdeck_calls(tmp_path) if "plugin add" in c]
+    assert any("--no-rules" in s for s in result["user_steps"])
+
+
+@pytest.mark.use_case(UC)
+def test_a_reinstall_that_did_not_finish_is_retried_by_the_next_update(
+    installed: tuple[Path, Path, dict[str, str], str], tmp_path: Path
+) -> None:
+    """r1 F4, r2 F7: the failure stays recorded and pending after the render moved on, an
+    install left ``installing`` is rerun, and a successful rerun clears it."""
+    product, home, env, target = installed
+    _passing(FakeGh(tmp_path, env), target)
+    saved = _answers_file(env).read_text(encoding="utf-8")
+    _answers_file(env).unlink()
+    code, found, text = _tsw(
+        product, "--home", str(home), "host", "update", "--json", env=env, cwd=tmp_path
+    )
+    first = found[-1]
+    assert first["failed"] == ["reinstall"] and first["verified"] is False, text
+    assert git(product, "rev-parse", "HEAD") == target
+    # As an install interrupted halfway leaves it; the answers are back.
+    record_path = Path(env["TSW_STATE_DIR"]) / "install.json"
+    record = json.loads(record_path.read_text(encoding="utf-8"))
+    record["status"] = "installing"
+    record_path.write_text(json.dumps(record), encoding="utf-8")
+    code, found, text = _tsw(
+        product, "--home", str(home), "host", "update-plan", "--json", env=env, cwd=tmp_path
+    )
+    assert code == 0 and "reinstall" in found[-1]["pending"], text  # not in the commits now
+    _answers_file(env).write_text(saved, encoding="utf-8")
+    code, found, text = _tsw(
+        product, "--home", str(home), "host", "update", "--no-pull", "--json", env=env, cwd=tmp_path
+    )
+    second = found[-1]
+    assert "reinstall" in second["actions"] and "failed" not in second, text
+    assert json.loads(record_path.read_text(encoding="utf-8"))["status"] == "installed"
+    marker = json.loads((home / "tsw-home.json").read_text(encoding="utf-8"))
+    assert marker["updated"]["failed"] == []
+    code, found, text = _tsw(
+        product, "--home", str(home), "host", "update-plan", "--json", env=env, cwd=tmp_path
+    )
+    assert code == 0 and "reinstall" not in found[-1]["pending"], text
