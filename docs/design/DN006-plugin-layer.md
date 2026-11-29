@@ -970,7 +970,7 @@ class StorageBackend(Protocol):
 | `instructions` | 数据目录的主会话说明文件（Claude Code 为 `CLAUDE.md`）的内容 | `render` 后按 `update.instructions` 让主会话重新载入 | 有（清掉或压缩主会话上下文） |
 | `plugin` | 宿主插件包中的注册与启动器（hooks 的事件与匹配、MCP 注册、启动器） | `render`（更新插件副本）后重新加载会话 | 有（`reload`） |
 | `host_rules` | 写在宿主用户设置中的宿主规则（Claude Code 的 auto 模式规则） | 用户同意由安装脚本维护时重跑 `tsw setup install`（DN009 §7、§10），否则请用户在终端运行 `tsw host update`（§9.8.1，先备份、只替换 TaskSteward 的规则；T367 前为用户按 install hint 手工更新）；`update-plan` 直接核对用户设置中是否已有当前文本 | 用户动作或重跑安装 |
-| `install` | 包元数据（命令入口、依赖）、垫片模板与安装步骤 | 重新运行 `tsw setup install`（DN009 §10；仍用可编辑安装的开发者重新运行它） | 用户动作或主会话重跑安装 |
+| `install` | 包元数据（命令入口、依赖）、垫片模板与安装步骤，以及安装步骤写到别处的内容：workdeck 插件 manifest（`tsw/host/workdeck.py`，重跑安装时 manifest 有变化就重新 `workdeck plugin add`，T368） | 重新运行 `tsw setup install`（DN009 §10；仍用可编辑安装的开发者重新运行它） | 用户动作或主会话重跑安装 |
 | `projection` | 投影归约版本（DN007） | 用新运行时执行 `ledger rebuild`：拉取后旧投影即被新的命令行与 hooks 拒绝，要先于其他动作 | 有（重建前写入被拒绝） |
 | `index` | 检索索引版本 | 无：下次检索时自动重建（DN007 §5.4） | 无 |
 | `dashboard` | Dashboard 页面与服务 | 重启 Dashboard 服务（已托管时，§8.10） | 无 |

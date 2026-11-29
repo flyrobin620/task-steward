@@ -27,6 +27,8 @@ CLAUDE_CODE_NEW = 'X = 2\nCLAUDE_MD = """# 数据目录\n- 先读 tsw-update。\
         ("pyproject.toml", ["install"]),
         ("setup.ps1", ["install"]),
         ("tsw/setup/steps.py", ["install"]),
+        # The workdeck plugin manifest: setup re-adds it (T368), the Dashboard serves it.
+        ("tsw/host/workdeck.py", ["install", "runtime", "dashboard"]),
         ("plugin/setup/prereq.ps1", ["plugin"]),
         ("plugin/skills/setup/SKILL.md", ["plugin"]),
         ("plugin/roles/worker.md", ["rendered"]),

@@ -64,6 +64,9 @@ CLAUDE_CODE = "tsw/host/claude_code.py"
 # MCP server never imports ``tsw/setup/`` (checked with NOT_IN_MCP's test), so no reload.
 INSTALL_FILES = frozenset({"pyproject.toml", "setup.ps1"})
 INSTALL_PREFIXES = ("tsw/setup/",)
+# Runtime modules whose output an install step writes elsewhere: the workdeck plugin manifest
+# (``tsw setup install`` hands it to ``workdeck plugin add`` when its digest changed; T368).
+INSTALL_INPUTS = frozenset({"tsw/host/workdeck.py"})
 PROJECTION = "tsw/projection.py"
 INDEX = "tsw/context/index.py"
 DOC_SUFFIXES = (".md", ".html")
@@ -109,6 +112,8 @@ def classify(path: str) -> list[str]:
             return ["rendered"]
         if path in RENDER_SOURCES:
             found.append("rendered")
+        if path in INSTALL_INPUTS:
+            found.append("install")
         found.append("runtime")
         found.append("dashboard")
         return found
