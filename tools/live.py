@@ -1645,8 +1645,65 @@ def unwatched(cid: str, title: str, seen: str | None, good: str) -> dict[str, An
     return check(cid, title, seen == good, {"observed": seen, "evidence": "操作者在 app 中的观察"})
 
 
-# What the operator writes in the Dashboard's 「新建任务」 (spare-e2e, T363 revision 2).
-NEW_TASK_WORDS = "新建任务（live）"
+# How a task taken in from the Dashboard's 「新建任务」 names its request in its goal (the
+# orchestrate skill, DN002 §5.9): the operator may write any request (T363 live). Only the goal
+# counts, and only with a command_id (PR #103 review).
+DASHBOARD_REF = re.compile(r"dashboard:[A-Za-z0-9_-]{8,64}")
+
+
+def dashboard_dispatch(after: list[dict[str, Any]]) -> dict[str, Any]:
+    """spare-e2e D's evidence: the tasks taken in from a Dashboard request (their goal names
+    ``dashboard:<command_id>``) and the first of them dispatched to a spare and bound to it.
+    Every one is checked in full, so an earlier claim that never bound does not hide a later
+    one that did (review r12 F2)."""
+    taken = [
+        str(e["task_id"])
+        for e in after
+        if e["type"] == "task.registered"
+        and e["task_id"] not in ("T001", "T002")
+        and DASHBOARD_REF.search(str(e["data"].get("goal") or ""))
+    ]
+    for task in taken:
+        # A task may be dispatched again after a claim that never bound (T09, or lost before
+        # the bind): each bind is matched with the claim of the same session and the start
+        # that named that spare (review r13 F3).
+        for bound in (e for e in after if e["type"] == "attempt.bound" and e["task_id"] == task):
+            ref = bound["data"].get("session_ref")
+            claim = next(
+                (
+                    e
+                    for e in after
+                    if e["type"] == "spare.claimed"
+                    and e["data"].get("as") == "task"
+                    and e["data"].get("task_id") == task
+                    and e["data"].get("session_ref") == ref
+                    and e["sequence"] < bound["sequence"]
+                ),
+                None,
+            )
+            if claim is None:
+                continue
+            spare = claim["data"].get("spare_id")
+            start = next(
+                (
+                    e
+                    for e in after
+                    if e["type"] == "attempt.start_requested"
+                    and e["task_id"] == task
+                    and e["data"].get("spare") == spare
+                    and e["sequence"] <= claim["sequence"]
+                ),
+                None,
+            )
+            if start is not None:
+                return {
+                    "dashboard_tasks": taken,
+                    "task": task,
+                    "spare": spare,
+                    "claimed": claim["sequence"],
+                    "bound": True,
+                }
+    return {"dashboard_tasks": taken, "task": None, "spare": None, "claimed": None, "bound": False}
 
 
 def spare_prepare(args: argparse.Namespace) -> int:
@@ -1727,31 +1784,11 @@ def spare_checks(
     place = worktree.replace("\\", "/").lower()
     # The worker records Git Bash's pwd (/c/…) on Windows (PR #95).
     bash_place = bash_path(Path(worktree)).lower()
-    # The Dashboard's 「新建任务」 (revision 2): a task the orchestrator took in after T001's
-    # dispatch, whose goal quotes the request, dispatched to a spare in that turn.
-    taken = next(
-        (
-            e
-            for e in after
-            if e["type"] == "task.registered"
-            and e["task_id"] not in ("T001", "T002")
-            and NEW_TASK_WORDS in json.dumps(e["data"], ensure_ascii=False)
-        ),
-        None,
-    )
-    new_id = taken["task_id"] if taken else None
-    new_start = first(after, "attempt.start_requested", new_id) if new_id else None
-    new_claim = next(
-        (
-            e
-            for e in after
-            if e["type"] == "spare.claimed"
-            and e["data"].get("as") == "task"
-            and e["data"].get("task_id") == new_id
-        ),
-        None,
-    )
-    new_bound = first(after, "attempt.bound", new_id) if new_id else None
+    # The Dashboard's 「新建任务」 (revision 2): tasks the orchestrator took in after T001's
+    # dispatch whose goal names the request (``dashboard:<command_id>``); one of them dispatched
+    # to a spare in the turn the request began. One the user went on with in the app (a
+    # question answered there) is the user's turn and gets a new session: it does not count.
+    dashboard = dashboard_dispatch(after)
     chats = [e for e in evs if e["type"] == "spare.claimed" and e["data"].get("as") == "chat"]
     return [
         check(
@@ -1793,22 +1830,10 @@ def spare_checks(
         ),
         check(
             "D",
-            "Dashboard 新建任务：主会话登记的新任务引用原话，派给备用会话并绑定它；没有对话认领",
-            new_start is not None
-            and bool(new_start["data"].get("spare"))
-            and new_claim is not None
-            and new_bound is not None
-            and new_bound["data"].get("session_ref") == new_claim["data"].get("session_ref")
-            and not chats,
-            {
-                "task": new_id,
-                "spare": new_start and new_start["data"].get("spare"),
-                "claimed": new_claim and new_claim["sequence"],
-                "bound": new_bound is not None
-                and new_claim is not None
-                and new_bound["data"].get("session_ref") == new_claim["data"].get("session_ref"),
-                "chat_claims": len(chats),
-            },
+            "Dashboard 新建任务：主会话登记的新任务注明请求编号，派给备用会话并绑定它；"
+            "没有对话认领",
+            dashboard["task"] is not None and not chats,
+            {**dashboard, "chat_claims": len(chats)},
         ),
     ]
 
@@ -3302,7 +3327,7 @@ def main(argv: list[str] | None = None) -> int:
     titled_ver.set_defaults(handler=title_verify)
     spared = sub.add_parser(
         "spare-e2e",
-        help="备用会话池：用户的 turn 中补充、workdeck 开始的一轮派给备用会话、Dashboard 新建会话"
+        help="备用会话池：用户的 turn 中补充、workdeck 开始的一轮派给备用会话、Dashboard 新建任务"
         "（需要用户在场）",
     )
     spared_steps = spared.add_subparsers(dest="step", required=True)

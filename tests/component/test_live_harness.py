@@ -1536,3 +1536,72 @@ def test_retire_routine_says_when_the_deletion_was_not_confirmed(
     assert live.retire_routine(args(wait=True)) == 0
     out = capsys.readouterr().out
     assert "没有得到确认" in out and "已归档" in out
+
+
+@pytest.mark.use_case("UC-SPARE-004")
+def test_spare_e2e_d_finds_any_dashboard_task_dispatched_to_a_spare() -> None:
+    """Review r12 F2: the user writes their own request; a Dashboard task whose spare claim
+    never bound does not hide a later one that did."""
+    goal = "## 用户原话\n经 Dashboard「新建任务」（`dashboard:{}`）发给主会话的原话"
+    evs = [
+        ev(1, "task.registered", "T003", goal=goal.format("aaaaaaaa")),
+        ev(2, "attempt.start_requested", "T003", spare="S1"),
+        ev(
+            3,
+            "spare.claimed",
+            "T003",
+            spare_id="S1",
+            task_id="T003",
+            session_ref="s-1",
+            **{"as": "task"},
+        ),
+        ev(4, "task.registered", "T004", goal=goal.format("bbbbbbbb")),
+        ev(5, "attempt.start_requested", "T004", spare="S3"),
+        ev(
+            6,
+            "spare.claimed",
+            "T004",
+            spare_id="S3",
+            task_id="T004",
+            session_ref="s-3",
+            **{"as": "task"},
+        ),
+        ev(7, "attempt.bound", "T004", session_ref="s-3"),
+        ev(8, "task.registered", "T005", goal="不是 Dashboard 的任务"),
+        # Not from the Dashboard though its title names it, and dispatched to a spare: no count.
+        ev(9, "task.registered", "T006", title="看 dashboard:abcdefgh", goal="普通任务"),
+        ev(10, "attempt.start_requested", "T006", spare="S4"),
+        ev(
+            11,
+            "spare.claimed",
+            "T006",
+            spare_id="S4",
+            task_id="T006",
+            session_ref="s-4",
+            **{"as": "task"},
+        ),
+        ev(12, "attempt.bound", "T006", session_ref="s-4"),
+    ]
+    found = live.dashboard_dispatch(evs)
+    assert found["task"] == "T004" and found["spare"] == "S3" and found["bound"] is True
+    assert found["dashboard_tasks"] == ["T003", "T004"]
+    # Only the claim that never bound: nothing to show; the title alone does not count.
+    assert live.dashboard_dispatch(evs[:3])["task"] is None
+    assert live.dashboard_dispatch([*evs[:3], *evs[8:]])["task"] is None
+    # The same task dispatched again after a claim that never bound (review r13 F3).
+    again = [
+        *evs[:3],
+        ev(4, "attempt.start_requested", "T003", spare="S3"),
+        ev(
+            5,
+            "spare.claimed",
+            "T003",
+            spare_id="S3",
+            task_id="T003",
+            session_ref="s-3",
+            **{"as": "task"},
+        ),
+        ev(6, "attempt.bound", "T003", session_ref="s-3"),
+    ]
+    found = live.dashboard_dispatch(again)
+    assert (found["task"], found["spare"], found["claimed"]) == ("T003", "S3", 5)
