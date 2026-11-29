@@ -146,8 +146,34 @@ def test_a_codex_thread_is_answered_by_its_portal_id_with_its_parent(
     assert got["thread-w"] == got["codex:thread-w"]
 
 
+def parent_of(conn: sqlite3.Connection, session: str) -> str | None:
+    return all_labels(conn)[session][0].get("parent")
+
+
 @mark.use_case("UC-DIRECT-008")
-def test_without_a_lease_holder_a_worker_has_no_parent(conn: sqlite3.Connection) -> None:
+@mark.use_case("UC-CODEX-001")
+def test_a_worker_follows_the_lease_through_a_handover(conn: sqlite3.Connection) -> None:
+    """A holds, A gives the lease up, B takes it: W hangs under A, A, then B (DN001 §6.4)."""
+    attempt(conn, "T001", "a1", "live", "W")
+    lease(conn, "scheduler", "A")
+    assert parent_of(conn, "W") == "A"
+    conn.execute("UPDATE leases SET holder_session = NULL WHERE name = 'scheduler'")
+    conn.execute(
+        "INSERT INTO lease_stood_down(session_id, via, stood_down_at, source_seq) "
+        "VALUES ('A', 'release', 't', 5)"
+    )
+    assert parent_of(conn, "W") == "A"
+    conn.execute("UPDATE leases SET holder_session = 'B' WHERE name = 'scheduler'")
+    assert parent_of(conn, "W") == "B"
+
+
+@mark.use_case("UC-DIRECT-008")
+def test_without_any_holder_the_starter_is_the_parent(conn: sqlite3.Connection) -> None:
     attempt(conn, "T001", "a1", "live", "w-1")
+    attempt(conn, "T002", "a1", "live", "w-2")
+    conn.execute("UPDATE attempts SET controller = 'orch-0' WHERE task_id = 'T001'")
+    conn.execute("UPDATE attempts SET controller = 'w-2' WHERE task_id = 'T002'")
     lease(conn, "scheduler", None)
-    assert all_labels(conn) == {"w-1": [worker("T001", "a1", "live")]}
+    assert parent_of(conn, "w-1") == "orch-0"
+    # never its own parent; nothing else known: no parent
+    assert all_labels(conn)["w-2"] == [worker("T002", "a1", "live")]

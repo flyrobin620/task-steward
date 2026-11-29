@@ -21,7 +21,9 @@ ref``
 A worker's label also names its ``parent``: the session the portal hangs it under when the host
 records no parent (Codex threads are peers; T369 POC, CX001 §7.1, DN006 §7.5). It is the session
 holding the scheduling lease, the orchestrator that controls the attempt (DN001 §6.4); with no
-holder, or when the worker holds it itself, the label has no ``parent``. An id the portal prefixes
+holder, the session that last gave the lease up (``lease_stood_down``); when nobody ever held it,
+the orchestrator that started the attempt (``attempts.controller``). A worker is never its own
+parent. An id the portal prefixes
 with its provider (``codex:<thread>``) is answered for the bare id tsw recorded.
 
 The spare pool's sessions (DN002 §5.9, T363) are labelled while they wait and once the user
@@ -99,20 +101,16 @@ def all_labels(conn: sqlite3.Connection) -> dict[str, list[Label]]:
         if session:
             out.setdefault(str(session), []).append(label)
 
-    holders = [
-        str(r["holder_session"])
-        for r in conn.execute(
-            "SELECT holder_session FROM leases WHERE holder_session IS NOT NULL ORDER BY rowid"
-        )
-    ]
+    controllers = _controllers(conn)
     for row in conn.execute(
-        "SELECT task_id, attempt, phase, session_ref FROM attempts "
+        "SELECT task_id, attempt, phase, session_ref, controller FROM attempts "
         "WHERE session_ref IS NOT NULL ORDER BY rowid"
     ):
         task, attempt = str(row["task_id"]), str(row["attempt"])
         detail = (("task", task), ("attempt", attempt), ("phase", row["phase"]), ("role", "worker"))
         label = _label(f"{task} · {attempt} · worker", _title(detail), "/" + task_href(task))
-        parent = next((h for h in holders if h != str(row["session_ref"])), None)
+        candidates = [*controllers, row["controller"]]
+        parent = next((str(c) for c in candidates if c and str(c) != str(row["session_ref"])), None)
         if parent is not None:
             label["parent"] = parent
         add(row["session_ref"], label)
@@ -140,6 +138,24 @@ def all_labels(conn: sqlite3.Connection) -> dict[str, list[Label]]:
             row["session_ref"], _label(f"{'chat' if chat else 'spare'} {sid}", _title(detail), None)
         )
     return out
+
+
+def _controllers(conn: sqlite3.Connection) -> list[str]:
+    """Who controls the attempts now, in order of preference (DN001 §6.4): the lease holder, else
+    the session that last gave the lease up. Empty when nobody ever held it."""
+    held = [
+        str(r["holder_session"])
+        for r in conn.execute(
+            "SELECT holder_session FROM leases WHERE holder_session IS NOT NULL ORDER BY rowid"
+        )
+    ]
+    try:
+        last = conn.execute(
+            "SELECT session_id FROM lease_stood_down ORDER BY source_seq DESC LIMIT 1"
+        ).fetchone()
+    except sqlite3.OperationalError:  # a projection from before the table
+        last = None
+    return [*held, *([str(last["session_id"])] if last else [])]
 
 
 def answer(conn: sqlite3.Connection, ids: Iterable[str]) -> dict[str, Any]:
