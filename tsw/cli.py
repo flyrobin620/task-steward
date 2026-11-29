@@ -14,7 +14,7 @@ import sys
 import webbrowser
 from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from tsw import __version__, confedit, direct, lease, preferences
 from tsw.config import DEFAULTS, EffectiveConfig, lease_minutes, load_config
@@ -32,7 +32,7 @@ from tsw.home import (
     remember_home,
     resolve_home,
 )
-from tsw.host import claude_install, dashboard_service, workdeck
+from tsw.host import claude_install, dashboard_service, self_update, workdeck
 from tsw.host.claude_code import install_hint, render_instructions
 from tsw.host.guard import run as run_guard
 from tsw.host.identity import (
@@ -47,7 +47,7 @@ from tsw.host.mcp import serve
 from tsw.host.plugin_copy import RENDER_RESTART
 from tsw.host.plugin_copy import update as update_plugin
 from tsw.host.status_app import serve_hosted, serve_status
-from tsw.host.update_plan import build as build_update_plan
+from tsw.host.update_plan import current as current_update_plan
 from tsw.host.version import head as product_head
 from tsw.host.version import render_record
 from tsw.importer import renumber
@@ -626,29 +626,91 @@ def _cmd_host_render(args: argparse.Namespace) -> dict[str, Any]:
 
 def _cmd_host_update_plan(args: argparse.Namespace) -> dict[str, Any]:
     """Read-only: the self-update's categories and actions (DN006 §9.8, CC006 §11.3)."""
+    return current_update_plan(
+        _home(args),
+        _ledger(args),
+        env=os.environ,
+        to=args.to,
+        start=getattr(args, "from"),
+        running=args.running or [],
+    )
+
+
+def _ask_yes_no(prompt: str, default: bool) -> bool | None:
+    """A yes or no on the terminal (the prompt on stderr, so ``--json`` stays clean); None when
+    nobody can answer."""
+    if not sys.stdin.isatty():
+        return None
+    print(f"{prompt} {'[Y/n]' if default else '[y/N]'} ", end="", file=sys.stderr, flush=True)
+    line = sys.stdin.readline()
+    if not line:
+        return None
+    answer = line.strip().lower()
+    return default if not answer else answer in ("y", "yes", "是")
+
+
+def _cmd_host_update(args: argparse.Namespace) -> dict[str, Any]:
+    """The self-update from a terminal in one command (DN006 §9.8.1, CC006 §11.5; T367)."""
+    direct.require_outside_session(os.environ, "tsw host update ")
     home = _home(args)
-    config = load_config(home)
-    port = _dashboard_port(home, strict=False)
-    dashboard = dashboard_service.status(home, os.environ, port)
-    plan: dict[str, Any] = {
-        "env": os.environ,
-        # An invalid configuration plans with the defaults; its problems are reported.
-        "config": config.values if config.valid else DEFAULTS,
-        "to": args.to,
-        "start": getattr(args, "from"),
-        "running": args.running or [],
-        "dashboard": dashboard,
-    }
-    problems = {} if config.valid else {"config_problems": config.problems}
-    try:
-        with _ledger(args).view() as conn:
-            return {**build_update_plan(home, conn=conn, **plan), **problems}
-    except TswError as exc:
-        # After pulling a new projection version the ledger cannot be read until it is rebuilt;
-        # the plan says so first (DN006 §9.8, ``projection``).
-        if exc.details.get("reason") != "rebuild_required":
-            raise
-    return {**build_update_plan(home, conn=None, **plan), **problems}
+    env = dict(os.environ)
+
+    def say(line: str) -> None:
+        if not args.json:
+            print(line, flush=True)
+
+    confirmed = bool(args.restart_confirmed)
+    if not args.no_pull:
+
+        def before_merge(target: str) -> None:
+            # A new projection version means a rebuild and restarting Claude app: asked before
+            # the pull, which already breaks the old projection for the command line and hooks.
+            nonlocal confirmed
+            try:
+                plan = current_update_plan(home, _ledger(args), env=env, to=target)
+            except TswError:
+                return  # the pulled version asks
+            if "projection" in plan["categories"] or self_update.needs_rebuild(plan):
+                self_update.confirm_restart(_ask_yes_no, yes=args.yes)
+                confirmed = True
+
+        pulled = self_update.pull(
+            REPO_ROOT,
+            env,
+            allow_ci_failure=args.allow_ci_failure,
+            gh_user=args.gh_user,
+            before_merge=before_merge,
+            say=say,
+        )
+        if pulled["pulled"]:
+            forwarded = ["--pulled-from", pulled["from"]]
+            ci = cast("dict[str, Any]", pulled.get("ci") or {})
+            if ci.get("conclusion"):
+                forwarded += ["--pulled-ci", str(ci["conclusion"])]
+            forwarded += ["--yes"] if args.yes else []
+            forwarded += ["--no-rules"] if args.no_rules else []
+            forwarded += ["--restart-confirmed"] if confirmed else []
+            forwarded += ["--json"] if args.json else []
+            for commit in cast("list[str]", args.running or []):
+                forwarded += ["--running", commit]
+            say("用拉取后的新版本继续")
+            code = self_update.rerun(
+                REPO_ROOT, env, self_update.rerun_command(home.root, forwarded)
+            )
+            return {"_silent": True, "ok": code == 0}
+    options = self_update.Options(
+        yes=args.yes,
+        rules=not args.no_rules,
+        running=args.running or [],
+        restart_confirmed=confirmed,
+        pulled=({"from": args.pulled_from, "ci": args.pulled_ci} if args.pulled_from else None),
+    )
+    result = self_update.run(
+        home, _ledger(args), env=env, options=options, ask=_ask_yes_no, say=say
+    )
+    if args.json:
+        return result
+    return {"_silent": True, "ok": bool(result.get("ok", True))}
 
 
 def _cmd_host_install_hint(args: argparse.Namespace) -> dict[str, Any]:
@@ -1069,6 +1131,33 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="COMMIT",
         help="主会话运行时（whoami 的 runtime.commit）的提交，可重复",
     )
+    update = add(
+        host,
+        "update",
+        _cmd_host_update,
+        "在会话外的终端一条命令完成自我更新：拉取（CI 门槛）、重跑安装、render、插件副本、"
+        "Dashboard 与 auto 模式规则（DN006 §9.8.1）",
+    )
+    update.add_argument(
+        "--no-pull", action="store_true", help="不拉取、不做拉取的检查，用检出的现状更新"
+    )
+    update.add_argument(
+        "--allow-ci-failure", action="store_true", help="目标提交的 CI 没有通过时也拉取"
+    )
+    update.add_argument(
+        "--yes",
+        action="store_true",
+        help="非交互运行时同意改 auto 模式规则与重建投影（需要重启 Claude app）",
+    )
+    update.add_argument("--no-rules", action="store_true", help="不改用户设置中的 auto 模式规则")
+    update.add_argument("--gh-user", help="读 CI 结论用的 gh 账号（默认与仓库 owner 同名的账号）")
+    update.add_argument(
+        "--running", action="append", metavar="COMMIT", help="已知的会话运行时提交，可重复"
+    )
+    # Passed by the first process to the pulled version it runs (DN006 §9.8.1 step 2).
+    update.add_argument("--restart-confirmed", action="store_true", help=argparse.SUPPRESS)
+    update.add_argument("--pulled-from", help=argparse.SUPPRESS)
+    update.add_argument("--pulled-ci", help=argparse.SUPPRESS)
 
     setup = sub.add_parser("setup", help="安装脚本（DN009）").add_subparsers(
         dest="setup_command", required=True, metavar="<setup command>"

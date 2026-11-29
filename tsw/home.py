@@ -217,6 +217,15 @@ def record_render(home: Home, rendered: dict[str, Any] | None) -> None:
     _write_marker(home.root, marker)
 
 
+def record_update(home: Home, updated: dict[str, Any]) -> None:
+    """Remember the last ``tsw host update`` run in a terminal (DN006 §9.8.1, T367): where the
+    main session's verification continues. Optional; ``update-plan`` reports it."""
+    path = home.root / MARKER
+    marker: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    marker["updated"] = updated
+    _write_marker(home.root, marker)
+
+
 def claim_sessions(home: Home) -> None:
     """Let every session working inside this data directory use it (``claiming_home``)."""
     path = home.root / MARKER

@@ -1,0 +1,496 @@
+"""``tsw host update`` on real git, ledger and files (DN006 §9.8.1, CC006 §11.5; T367).
+
+``gh`` is the stand-in ``tests/fixtures/fake_gh.py`` (simulated); git, the ledger, the data
+directory and the user settings are real, in the test's directories.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from tests.machine_harness import Harness
+from tsw.errors import TswError
+from tsw.home import Home, read_marker, record_render
+from tsw.host import dashboard_service as ds
+from tsw.host import self_update as su
+from tsw.host import update_plan as up
+from tsw.host.claude_code import AUTO_MODE_RULES
+from tsw.storage.fs import FsStorage
+
+UC = "UC-HOST-010"
+FIXTURES = Path(__file__).resolve().parent.parent / "fixtures"
+GIT_ENV = {
+    "GIT_AUTHOR_NAME": "t",
+    "GIT_AUTHOR_EMAIL": "t@example.com",
+    "GIT_COMMITTER_NAME": "t",
+    "GIT_COMMITTER_EMAIL": "t@example.com",
+}
+SLUG = "https://github.com/acme/product.git"
+
+
+def _git(repo: Path, *args: str) -> str:
+    proc = subprocess.run(
+        ["git", "-C", str(repo), "-c", "commit.gpgsign=false", *args],
+        capture_output=True,
+        text=True,
+        env={**os.environ, **GIT_ENV},
+        check=True,
+    )
+    return proc.stdout.strip()
+
+
+def _commit(repo: Path, files: dict[str, str], subject: str) -> str:
+    for rel, text in files.items():
+        path = repo / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-q", "-m", subject)
+    return _git(repo, "rev-parse", "HEAD")
+
+
+class Remote:
+    """A bare ``origin`` reached as ``github.com/acme/product`` (``insteadOf``), a checkout of it
+    on ``main`` and a second clone that pushes new commits upstream."""
+
+    def __init__(self, tmp_path: Path) -> None:
+        self.bare = tmp_path / "origin.git"
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(self.bare)], check=True)
+        self.upstream = tmp_path / "upstream"
+        subprocess.run(["git", "clone", "-q", str(self.bare), str(self.upstream)], check=True)
+        _git(self.upstream, "checkout", "-q", "-b", "main")
+        self.first = _commit(self.upstream, {"tsw/ledger.py": "x = 1\n"}, "first")
+        _git(self.upstream, "push", "-q", "origin", "main")
+        self.checkout = tmp_path / "checkout"
+        subprocess.run(["git", "clone", "-q", str(self.bare), str(self.checkout)], check=True)
+        _git(self.checkout, "config", "remote.origin.url", SLUG)
+        _git(self.checkout, "config", f"url.{self.bare.as_posix()}.insteadOf", SLUG)
+
+    def push(self, files: dict[str, str], subject: str) -> str:
+        commit = _commit(self.upstream, files, subject)
+        _git(self.upstream, "push", "-q", "origin", "main")
+        return commit
+
+    def head(self) -> str:
+        return _git(self.checkout, "rev-parse", "HEAD")
+
+
+class FakeGh:
+    def __init__(self, tmp_path: Path, env: dict[str, str]) -> None:
+        folder = tmp_path / "gh-bin"
+        folder.mkdir()
+        script = FIXTURES / "fake_gh.py"
+        (folder / "gh.cmd").write_text(f'@"{sys.executable}" "{script}" %*\r\n', encoding="utf-8")
+        self.config = tmp_path / "gh.json"
+        self.log = tmp_path / "gh.log"
+        env["FAKE_GH_CONFIG"] = str(self.config)
+        env["FAKE_GH_LOG"] = str(self.log)
+        env["PATH"] = os.pathsep.join([str(folder), env.get("PATH", "")])
+        self.set()
+
+    def set(
+        self,
+        runs: dict[str, list[dict[str, Any]]] | None = None,
+        *,
+        active: str = "work_user",
+        fail: str | None = None,
+    ) -> None:
+        hosts = {
+            "github.com": [
+                {"login": "work_user", "active": active == "work_user", "state": "success"},
+                {"login": "acme", "active": active == "acme", "state": "success"},
+            ]
+        }
+        config: dict[str, Any] = {
+            "hosts": hosts,
+            "tokens": {"acme": "tok-acme", "other": "tok-other"},
+        }
+        config["runs"] = runs or {}
+        if fail:
+            config["fail"] = fail
+        self.config.write_text(json.dumps(config), encoding="utf-8")
+
+    def calls(self) -> list[dict[str, Any]]:
+        if not self.log.is_file():
+            return []
+        return [json.loads(line) for line in self.log.read_text("utf-8").splitlines()]
+
+
+def _runs(commit: str, *conclusions: str, status: str = "completed") -> dict[str, Any]:
+    return {
+        commit: [
+            {"name": f"CI {n}", "status": status, "conclusion": c, "url": f"https://x/{n}"}
+            for n, c in enumerate(conclusions)
+        ]
+    }
+
+
+@pytest.fixture
+def env() -> dict[str, str]:
+    return dict(os.environ)
+
+
+@pytest.fixture
+def remote(tmp_path: Path) -> Remote:
+    return Remote(tmp_path)
+
+
+@pytest.fixture
+def gh(tmp_path: Path, env: dict[str, str]) -> FakeGh:
+    return FakeGh(tmp_path, env)
+
+
+# ---------------------------------------------------------------------- pulling
+
+
+@pytest.mark.use_case(UC)
+def test_pull_fast_forwards_once_the_targets_ci_passed(
+    remote: Remote, gh: FakeGh, env: dict[str, str]
+) -> None:
+    target = remote.push({"tsw/ledger.py": "x = 2\n"}, "second")
+    gh.set(_runs(target, "success", "skipped"))
+    seen: list[str] = []
+    pulled = su.pull(remote.checkout, env, before_merge=seen.append)
+    assert pulled["pulled"] and (pulled["from"], pulled["to"]) == (remote.first, target)
+    assert pulled["ci"]["ok"] and pulled["ci"]["repository"] == "github.com/acme/product"
+    assert seen == [target] and remote.head() == target
+    # The owner's account reads the CI; its token only went into that one gh call (gh-account).
+    run_list = [c for c in gh.calls() if c["args"][:2] == ["run", "list"]]
+    assert run_list[0]["args"][-4:-2] == ["-R", "github.com/acme/product"]
+    assert run_list[0]["token"] == "tok-acme"
+
+
+@pytest.mark.use_case(UC)
+def test_the_active_or_given_account_reads_the_ci(
+    remote: Remote, gh: FakeGh, env: dict[str, str]
+) -> None:
+    target = remote.push({"a.txt": "a\n"}, "second")
+    gh.set(_runs(target, "success"), active="acme")
+    assert su.ci_state(remote.checkout, env, target)["ok"]
+    assert gh.calls()[-1]["token"] is None  # the active account: no token passed
+    assert su.ci_state(remote.checkout, env, target, gh_user="other")["ok"]
+    assert gh.calls()[-1]["token"] == "tok-other"
+    su.ci_state(remote.checkout, env, target, gh_user="nobody")
+    assert gh.calls()[-1]["token"] == "none"  # fails rather than falls back to the active one
+
+
+@pytest.mark.use_case(UC)
+@pytest.mark.parametrize(
+    "case",
+    [
+        ([("failure",)], None, "failure"),
+        ([("success",), ("cancelled",)], None, "failure"),
+        ([("success", "in_progress")], None, "in_progress"),
+        ([], None, "none"),
+        ([], "HTTP 404: Not Found", "unknown"),
+    ],
+)
+def test_pull_stops_unless_the_ci_passed(
+    remote: Remote,
+    gh: FakeGh,
+    env: dict[str, str],
+    case: tuple[list[tuple[str, ...]], str | None, str],
+) -> None:
+    runs, fail, conclusion = case
+    target = remote.push({"a.txt": "a\n"}, "second")
+    found: list[dict[str, Any]] = []
+    for n, item in enumerate(runs):
+        status = "completed" if len(item) == 1 else item[1]
+        found.append({"name": f"r{n}", "status": status, "conclusion": item[0], "url": "u"})
+    gh.set({target: found}, fail=fail)
+    with pytest.raises(TswError) as stopped:
+        su.pull(remote.checkout, env)
+    assert stopped.value.details["reason"] == "ci_not_passed"
+    assert stopped.value.details["ci"]["conclusion"] == conclusion
+    assert "--allow-ci-failure" in stopped.value.message
+    assert remote.head() == remote.first  # nothing changed
+    # --allow-ci-failure pulls anyway (the other checks stay).
+    pulled = su.pull(remote.checkout, env, allow_ci_failure=True)
+    assert pulled["pulled"] and remote.head() == target
+    assert pulled["ci"]["conclusion"] == conclusion
+
+
+@pytest.mark.use_case(UC)
+def test_pull_without_gh_stops_and_names_the_ways_out(
+    remote: Remote, env: dict[str, str], tmp_path: Path
+) -> None:
+    remote.push({"a.txt": "a\n"}, "second")
+    empty = tmp_path / "empty-bin"
+    empty.mkdir()
+    git_dir = Path(
+        subprocess.run(
+            ["where", "git"], capture_output=True, text=True, check=True
+        ).stdout.splitlines()[0]
+    ).parent
+    no_gh = {**env, "PATH": os.pathsep.join([str(empty), str(git_dir)])}
+    with pytest.raises(TswError) as stopped:
+        su.pull(remote.checkout, no_gh)
+    assert stopped.value.details["ci"]["error"] == "找不到 gh 命令"
+    assert "--gh-user" in stopped.value.message and remote.head() == remote.first
+
+
+@pytest.mark.use_case(UC)
+def test_pull_stops_on_a_dirty_checkout_another_branch_or_no_fast_forward(
+    remote: Remote, gh: FakeGh, env: dict[str, str]
+) -> None:
+    target = remote.push({"a.txt": "a\n"}, "second")
+    gh.set(_runs(target, "success"))
+    (remote.checkout / "tsw" / "ledger.py").write_text("local\n", encoding="utf-8")
+    with pytest.raises(TswError) as dirty:
+        su.pull(remote.checkout, env)
+    assert dirty.value.details["reason"] == "checkout_dirty"
+    assert "--no-pull" in dirty.value.message
+    _git(remote.checkout, "checkout", "-q", "--", ".")
+    _git(remote.checkout, "checkout", "-q", "-b", "topic")
+    with pytest.raises(TswError) as branch:
+        su.pull(remote.checkout, env)
+    assert branch.value.details["reason"] == "not_on_main"
+    _git(remote.checkout, "checkout", "-q", "main")
+    _commit(remote.checkout, {"b.txt": "local\n"}, "local only")
+    with pytest.raises(TswError) as diverged:
+        su.pull(remote.checkout, env)
+    assert diverged.value.details["reason"] == "not_fast_forward"
+    assert not [c for c in gh.calls() if c["args"][:2] == ["run", "list"]]
+
+
+@pytest.mark.use_case(UC)
+def test_an_up_to_date_checkout_is_not_pulled_and_before_merge_can_stop_a_pull(
+    remote: Remote, gh: FakeGh, env: dict[str, str]
+) -> None:
+    assert su.pull(remote.checkout, env) == {
+        "pulled": False,
+        "from": remote.first,
+        "to": remote.first,
+    }
+    assert gh.calls() == []
+    target = remote.push({"a.txt": "a\n"}, "second")
+    gh.set(_runs(target, "success"))
+
+    def decline(commit: str) -> None:
+        raise su.rejected("没有确认", reason="not_confirmed", commit=commit)
+
+    with pytest.raises(TswError):
+        su.pull(remote.checkout, env, before_merge=decline)
+    assert remote.head() == remote.first
+
+
+@pytest.mark.use_case(UC)
+def test_remote_slugs() -> None:
+    assert su.remote_slug("https://github.com/acme/x.git") == ("github.com", "acme", "x")
+    assert su.remote_slug("github.com:acme/x.git") == ("github.com", "acme", "x")  # scp-like
+    assert su.remote_slug("ssh://ghe.example:22/acme/x") == ("ghe.example", "acme", "x")
+    assert su.remote_slug("C:/repos/x") is None
+
+
+# ---------------------------------------------------------------------- the update
+
+
+@pytest.fixture
+def h(home: Home) -> Harness:
+    return Harness(home)
+
+
+@pytest.fixture
+def product(tmp_path: Path) -> tuple[Path, str, str]:
+    """A product repository rendered at ``old``; ``new`` changes a skill and runtime code."""
+    repo = tmp_path / "product"
+    repo.mkdir()
+    _git(repo, "init", "-q", "-b", "main")
+    old = _commit(repo, {"tsw/ledger.py": "x = 1\n", "docs/a.md": "a\n"}, "first")
+    new = _commit(
+        repo,
+        {"tsw/ledger.py": "x = 2\n", "tsw/host/orchestrate_skill.md": "skill\n"},
+        "T901 change",
+    )
+    return repo, old, new
+
+
+class Answers:
+    """The user at the terminal: each prompt is recorded and answered in turn."""
+
+    def __init__(self, *answers: bool | None) -> None:
+        self.answers = list(answers)
+        self.prompts: list[str] = []
+
+    def __call__(self, prompt: str, default: bool) -> bool | None:
+        self.prompts.append(prompt)
+        return self.answers.pop(0) if self.answers else default
+
+
+def _settings(rules: list[str]) -> Path:
+    path = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "settings.json"
+    data = {"env": {"KEEP": "1"}, "autoMode": {"allow": rules}, "theme": "dark"}
+    path.write_text(json.dumps(data), encoding="utf-8")
+    return path
+
+
+def _events(home: Home, kind: str = "host_update") -> list[dict[str, Any]]:
+    return [
+        {"data": e.data, "actor": e.actor}
+        for e in FsStorage(home).read()
+        if e.type == su.EVENT and e.data.get("kind") == kind
+    ]
+
+
+def _run(h: Harness, repo: Path, ask: Answers, **options: Any) -> dict[str, Any]:
+    return su.run(
+        h.home,
+        h.ledger,
+        env=dict(os.environ),
+        options=su.Options(**options),
+        ask=ask,
+        repo=repo,
+    )
+
+
+@pytest.mark.use_case(UC)
+def test_the_update_renders_updates_the_rules_records_and_lists_what_is_left(
+    h: Harness, product: tuple[Path, str, str]
+) -> None:
+    repo, old, new = product
+    record_render(h.home, {"commit": old, "dirty": False, "at": "t"})
+    settings = _settings(["TaskSteward Worker Merge: old text", "Mine: keep me"])
+    ask = Answers(True)
+    out = _run(h, repo, ask)
+    # One question: the rules (no rebuild); nothing else asked.
+    assert len(ask.prompts) == 1 and "TaskSteward Worker Merge" in ask.prompts[0]
+    assert out["actions"] == ["render", "host_rules"]
+    assert read_marker(h.home.root)["rendered"]["commit"] == new
+    # Only TaskSteward's rules changed, after a backup; the rest of the settings untouched.
+    data = json.loads(settings.read_text(encoding="utf-8"))
+    assert data["env"] == {"KEEP": "1"} and data["theme"] == "dark"
+    assert up.missing_rules(data["autoMode"]["allow"], AUTO_MODE_RULES) == []
+    assert "Mine: keep me" in data["autoMode"]["allow"]
+    backup = Path(out["results"]["host_rules"]["backup"])
+    assert json.loads(backup.read_text(encoding="utf-8"))["autoMode"]["allow"][0].endswith(
+        "old text"
+    )
+    # Runtime code changed: the app restarts; the skill is reread; then the main session.
+    assert out["pending"] == ["reload"] and out["verified"] is False
+    steps = out["user_steps"]
+    assert any("重新打开 Claude app" in s for s in steps)
+    assert any("orchestrate" in s for s in steps)
+    assert steps[-1] == su.TELL_MAIN_SESSION
+    # The ledger record and the marker the main session continues from.
+    [event] = _events(h.home)
+    assert event["actor"]["channel"] == "user-cli" and event["actor"]["role"] == "user"
+    assert event["data"]["via"] == "terminal" and event["data"]["to"] == new
+    assert event["data"]["actions"] == ["render", "host_rules"]
+    with h.ledger.view() as conn:
+        plan = up.build(
+            h.home, env=os.environ, config=h.config.values, conn=conn, repo=repo, running=[new]
+        )
+    assert plan["state"]["last_update"]["sequence"] == out["sequence"]
+    assert plan["state"]["last_update"]["to"] == new
+    assert plan["pending"] == []  # the main session's verification after the restart
+
+
+@pytest.mark.use_case(UC)
+def test_rules_are_left_alone_when_declined_non_interactive_or_no_rules(
+    h: Harness, product: tuple[Path, str, str]
+) -> None:
+    repo, _, new = product
+    record_render(h.home, {"commit": new, "dirty": False, "at": "t"})
+    settings = _settings(["TaskSteward Worker Merge: old text"])
+    before = settings.read_text(encoding="utf-8")
+    declined = _run(h, repo, Answers(False))
+    assert "host_rules" not in declined["actions"]
+    assert any("auto 模式规则" in s for s in declined["user_steps"])
+    unattended = _run(h, repo, Answers(None))
+    assert any("--yes" in s for s in unattended["user_steps"])
+    ask = Answers()
+    skipped = _run(h, repo, ask, rules=False)
+    assert ask.prompts == [] and any("--no-rules" in s for s in skipped["user_steps"])
+    assert settings.read_text(encoding="utf-8") == before
+    assert "host_rules" in skipped["pending"] and skipped.get("ok") is False
+    # --yes answers for an unattended run.
+    approved = _run(h, repo, Answers(None), yes=True)
+    assert approved["actions"] == ["host_rules"] and approved["pending"] == []
+
+
+@pytest.mark.use_case(UC)
+def test_a_rebuild_is_confirmed_as_a_restart_before_anything_changes(
+    h: Harness, product: tuple[Path, str, str]
+) -> None:
+    repo, _, new = product
+    record_render(h.home, {"commit": new, "dirty": False, "at": "t"})
+    with h.ledger.view() as conn:
+        conn.execute("UPDATE meta SET value = '999' WHERE key = 'reducer_version'")
+        conn.commit()
+    for answer in (False, None):
+        with pytest.raises(TswError) as stopped:
+            _run(h, repo, Answers(answer))
+        assert stopped.value.details["reason"] == "not_confirmed"
+    assert "updated" not in read_marker(h.home.root)
+    ask = Answers(True)
+    out = _run(h, repo, ask)
+    assert len(ask.prompts) == 1 and "重启 Claude app" in ask.prompts[0]
+    assert out["actions"] == ["ledger_rebuild"]
+    assert out["results"]["ledger_rebuild"]["projected_seq"] >= 1
+    with h.ledger.view() as conn:  # readable again
+        conn.execute("SELECT 1 FROM tasks").fetchall()
+    assert _events(h.home)[-1]["data"]["actions"] == ["ledger_rebuild"]
+    # The pulled version is told the restart was confirmed: no second question.
+    with h.ledger.view() as conn:
+        conn.execute("UPDATE meta SET value = '999' WHERE key = 'reducer_version'")
+        conn.commit()
+    again = Answers()
+    assert _run(h, repo, again, restart_confirmed=True)["actions"] == ["ledger_rebuild"]
+    assert again.prompts == []
+
+
+@pytest.mark.use_case(UC)
+def test_an_installed_dashboard_is_restarted(h: Harness, product: tuple[Path, str, str]) -> None:
+    repo, _, new = product
+    record_render(h.home, {"commit": new, "dirty": False, "at": "t"})
+    env = dict(os.environ)
+    ds.install(h.home, env, int(h.config.get("dashboard.port")))
+    fake = Path(env[ds.STATE_ENV]) / "fake-schtasks.json"
+    before = len(json.loads(fake.read_text("utf-8"))["calls"])
+    out = _run(h, repo, Answers())
+    assert out["actions"] == ["dashboard_restart"]
+    calls = [c[0] for c in json.loads(fake.read_text("utf-8"))["calls"][before:]]
+    assert calls.index("/End") < calls.index("/Run")  # the status queries come around them
+
+
+@pytest.mark.use_case(UC)
+def test_a_never_rendered_data_directory_is_rendered_at_the_checkout(
+    h: Harness, product: tuple[Path, str, str]
+) -> None:
+    repo, _, new = product
+    out = _run(h, repo, Answers())
+    assert out["from"] == out["to"] == new and out["actions"] == ["render"]
+    assert out["pending"] == [] and out["verified"] is True
+
+
+@pytest.mark.use_case(UC)
+def test_uncommitted_changes_are_named_in_the_notes(
+    h: Harness, product: tuple[Path, str, str]
+) -> None:
+    repo, _, new = product
+    record_render(h.home, {"commit": new, "dirty": False, "at": "t"})
+    (repo / "tsw" / "ledger.py").write_text("local build\n", encoding="utf-8")
+    out = _run(h, repo, Answers())
+    assert "未提交的改动" in out["notes"]
+
+
+@pytest.mark.use_case(UC)
+def test_the_plan_sends_the_main_session_to_the_terminal_only_when_needed() -> None:
+    rebuild = [{"action": "ledger_rebuild", "pending": True}]
+    restart = [{"action": "reload", "mode": "restart_host", "pending": True}]
+    successor = [{"action": "reload", "mode": "new_session", "pending": True}]
+    rules = [{"action": "host_rules", "who": "user", "pending": True}]
+    installed_rules = [{"action": "host_rules", "who": "orchestrator", "pending": True}]
+    assert up.terminal_advice(rebuild)["recommended"]
+    assert up.terminal_advice(restart)["reasons"] == ["reload"]
+    assert up.terminal_advice(rules)["reasons"] == ["host_rules"]
+    assert not up.terminal_advice(successor)["recommended"]
+    assert not up.terminal_advice(installed_rules)["recommended"]
+    assert up.terminal_advice([])["command"] == "tsw host update"

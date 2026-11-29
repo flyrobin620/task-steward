@@ -278,7 +278,8 @@ def test_update_plan_reruns_the_install_for_a_setup_install() -> None:
         for a in up.actions({"install": ["setup.ps1"]}, config=DEFAULTS, state=manual, to="new")
     }
     assert planned["reinstall"]["who"] == "user"
-    assert "install-hint" in planned["host_rules"]["how"]
+    # T367: the user runs the terminal command instead of copying install-hint's output.
+    assert "tsw host update" in planned["host_rules"]["how"]
 
 
 @pytest.mark.use_case(GATE)

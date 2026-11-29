@@ -85,7 +85,7 @@ claude plugin install task-steward@task-steward
 
 **装好之后**：完全退出并重新打开 Claude app，在数据目录中新建一个会话，输入 `/orchestrate` 开始主会话（以后每次开主会话都这样；换主会话时先在旧主会话中交接调度租约，否则新会话只读）。新环境里主会话先给你导览，并提议一个示例任务（之后随时说“开始示例任务”）：主会话登记一个示例任务并派发给 worker，worker 写一份记录这个任务自己执行过程的报告（状态机、向你提问与超时转交、与评审器的互动、follow-up），最后引导你在 Dashboard 中看报告并验收。
 
-两条路径做的事相同（`tsw setup install`）：在 `%LOCALAPPDATA%\TaskSteward\bin` 放 `tsw` 垫片并加入用户级 PATH、把插件来源指向本机检出、建好数据目录与基础配置、在 Claude Code 用户设置中写入数据目录位置（`env.TSW_HOME`）、插件使用的解释器（`env.TSW_PYTHON`）与 tsw 的 auto 模式规则（先备份）、生成主会话的说明与 skill、按你的选择登记 Dashboard 常驻服务。安装记录在 `%LOCALAPPDATA%\TaskSteward\install.json`；重跑任一路径只做缺少或不一致的部分。要管理的仓库不在安装中配置：重启后在主会话中告诉它要管理哪些仓库，由主会话逐个加入配置。之后的更新在主会话中说“更新 tsw”。卸载用 `tsw setup uninstall`：它把安装脚本改动的东西恢复原样（Dashboard 服务、用户设置、`tsw` 垫片与 PATH；插件与市场回到安装前的状态，安装前就已装好的插件保留），数据目录与产品检出永远不删。要从干净的环境重装，再删除数据目录与 `%LOCALAPPDATA%\TaskSteward`，并在 app 退出时运行 `claude plugin uninstall task-steward@task-steward` 与 `claude plugin marketplace remove task-steward`。
+两条路径做的事相同（`tsw setup install`）：在 `%LOCALAPPDATA%\TaskSteward\bin` 放 `tsw` 垫片并加入用户级 PATH、把插件来源指向本机检出、建好数据目录与基础配置、在 Claude Code 用户设置中写入数据目录位置（`env.TSW_HOME`）、插件使用的解释器（`env.TSW_PYTHON`）与 tsw 的 auto 模式规则（先备份）、生成主会话的说明与 skill、按你的选择登记 Dashboard 常驻服务。安装记录在 `%LOCALAPPDATA%\TaskSteward\install.json`；重跑任一路径只做缺少或不一致的部分。要管理的仓库不在安装中配置：重启后在主会话中告诉它要管理哪些仓库，由主会话逐个加入配置。之后的更新在主会话中说“更新 tsw”，或在终端运行 `tsw host update`（需要重启 Claude app 的更新，主会话会请你这样做）。卸载用 `tsw setup uninstall`：它把安装脚本改动的东西恢复原样（Dashboard 服务、用户设置、`tsw` 垫片与 PATH；插件与市场回到安装前的状态，安装前就已装好的插件保留），数据目录与产品检出永远不删。要从干净的环境重装，再删除数据目录与 `%LOCALAPPDATA%\TaskSteward`，并在 app 退出时运行 `claude plugin uninstall task-steward@task-steward` 与 `claude plugin marketplace remove task-steward`。
 
 开发者也可以在本仓库中用可编辑安装代替垫片：`python -m pip install -e .`，再 `tsw init --home <数据目录> --remember`（把数据目录记在本仓库的 `.local/tsw-home`，终端不必设置 `TSW_HOME`）；插件与用户设置的安装步骤见 `tsw host install-hint`。
 
@@ -94,7 +94,7 @@ claude plugin install task-steward@task-steward
 - **运行时**（tsw 的代码）在产品检出中：安装后 PATH 中的 `tsw` 垫片运行检出中的启动器，在任何目录都找得到它。Claude Code 的会话通过插件里的启动器运行 tsw。
 - **数据目录**（账本、任务书、报告）按顺序定位：当前目录所在的、声明了 `claim_sessions` 的数据目录（只用于 live 测试隔离）→ 环境变量 `TSW_HOME` → 本仓库的 `.local/tsw-home` → `~/.tsw`。`tsw home` 显示找到的目录和依据。
 - **当前目录**只影响两件事：上面的 `claim_sessions`，以及 `tsw review run`（在 worker 的 worktree 中评审当前 HEAD）。其他命令在哪个目录运行都一样；`backup`、`restore` 的相对路径按当前目录解析。
-- 这些命令由你在**会话外的终端**中运行。Claude 会话中只能运行只读命令，写操作经 tsw MCP 工具；验收、退回、取消和 Dashboard 应用在任何会话中都会被拒绝，以免会话替你做决定（[DN006 §8.10](docs/design/DN006-plugin-layer.md)）。例外是自我更新：你在主会话中说“更新 tsw”，主会话按 `tsw-update` skill 拉取、运行 `tsw host update-plan` 与 `tsw host render`、重启 Dashboard 常驻服务（`tsw dashboard restart`），再按配置 `update` 请你重启 Claude app（或换到接班主会话、输入 `/compact`）；其他会话运行这些命令会被拒绝（[DN006 §9.8](docs/design/DN006-plugin-layer.md)）。安装脚本 `tsw setup install` / `uninstall` 也可以在还没有绑定数据目录的会话（第一次安装）与主会话中运行，worker 与例行会话会被拒绝（[DN009 §8](docs/design/DN009-distribution-and-install.md)）。
+- 这些命令由你在**会话外的终端**中运行。Claude 会话中只能运行只读命令，写操作经 tsw MCP 工具；验收、退回、取消和 Dashboard 应用在任何会话中都会被拒绝，以免会话替你做决定（[DN006 §8.10](docs/design/DN006-plugin-layer.md)）。例外是自我更新：你在主会话中说“更新 tsw”，主会话按 `tsw-update` skill 拉取、运行 `tsw host update-plan` 与 `tsw host render`、重启 Dashboard 常驻服务（`tsw dashboard restart`），再按配置 `update` 请你重启 Claude app（或换到接班主会话、输入 `/compact`）；其他会话运行这些命令会被拒绝（[DN006 §9.8](docs/design/DN006-plugin-layer.md)）。需要重启 Claude app 或要改用户设置中的 auto 模式规则时，主会话请你在终端运行 `tsw host update`：它一条命令做完终端能做的部分，只在改规则与需要重启时问你，结束后你重启 app、回主会话说一句即可（[DN006 §9.8.1](docs/design/DN006-plugin-layer.md)）。安装脚本 `tsw setup install` / `uninstall` 也可以在还没有绑定数据目录的会话（第一次安装）与主会话中运行，worker 与例行会话会被拒绝（[DN009 §8](docs/design/DN009-distribution-and-install.md)）。
 
 ### 需要你运行的命令
 
@@ -108,6 +108,9 @@ tsw host install-hint                        显示手工安装的步骤（与 t
 tsw host render                              更新主会话的 CLAUDE.md、skill、worker 说明与插件副本（产品更新后；
                                              主会话经你确认后也可以运行）
 tsw host update-plan                         自我更新要做什么：从运行中的版本到 HEAD 的改动类别与动作（只读）
+tsw host update                              一条命令更新：拉取（CI 通过、只快进）、重跑安装、render、插件副本、
+                                             重启 Dashboard、更新 auto 模式规则（先备份），最后列出要你做的事；
+                                             --no-pull 用检出现状，--allow-ci-failure 不看 CI
 tsw dashboard                                打开 TaskSteward Dashboard：浏览器中查看任务，一键验收、退回、取消
                                              （与 tsw status serve 相同）
 tsw dashboard install  /  uninstall          把 Dashboard 装成登录时启动的常驻服务（Windows，固定端口）/ 删除

@@ -20,9 +20,11 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, cast
 
+from tsw.config import DEFAULTS, load_config
 from tsw.config import get as config_get
-from tsw.errors import rejected
+from tsw.errors import TswError, rejected
 from tsw.home import Home, read_marker
+from tsw.host import dashboard_service
 from tsw.host.claude_code import AUTO_MODE_RULES
 from tsw.host.plugin_copy import installed_copies
 from tsw.host.version import REPO_ROOT, commit_of, git
@@ -52,6 +54,7 @@ NOT_IN_MCP = frozenset(
         "tsw/host/status_app.py",
         "tsw/host/update_plan.py",
         "tsw/host/dashboard_service.py",
+        "tsw/host/self_update.py",
     }
 )
 # Files whose output ``host render`` writes into the data directory or the plugin copy.
@@ -75,6 +78,8 @@ SKILLS = {
     "tsw/host/demo_skill.md": "tsw-demo",
 }
 ACTIVE_PHASES = ("starting", "standby", "live")
+# The user's one-command update in a terminal (DN006 §9.8.1, T367).
+TERMINAL_COMMAND = "tsw host update"
 TASK_ID = re.compile(r"(?<![A-Za-z0-9_])T\d{3,6}(?![A-Za-z0-9_])")
 
 Git = Callable[..., "str | None"]
@@ -232,9 +237,10 @@ def actions(
                 "action": "ledger_rebuild",
                 "impact": "blocking",
                 "who": "user",
-                "how": "投影版本变了：新的命令行与 hooks 拒绝旧投影，旧的 MCP 拒绝重建后的投影。"
-                "先在旧投影可读时做生效前的记录（new_session 时先建接班会话并让出租约），再请用户"
-                "在会话外的终端运行 tsw ledger rebuild，然后重新加载会话，由新的 MCP 验证",
+                "how": "投影版本变了：新的命令行与 hooks 拒绝旧投影，旧的 MCP 拒绝重建后的投影，"
+                "重建之后必须重启 Claude app。请用户在会话外的终端运行 "
+                f"{TERMINAL_COMMAND}（它确认重启后重建投影并做完终端能做的其余步骤），"
+                "重启 app 后由新的 MCP 验证（DN006 §9.8.1）",
                 # Done once this (new) code reads the projection; unknown counts as not done.
                 "pending": projection != "readable",
             }
@@ -318,7 +324,8 @@ def actions(
                     "重新运行 tsw setup install：用户同意由安装脚本维护用户设置，它按规则名替换"
                     "旧文本（先备份，DN009 §7）"
                     if setup.get("user_settings")
-                    else "请用户按 tsw host install-hint 的文本更新用户设置中的 auto 模式规则"
+                    else f"请用户在会话外的终端运行 {TERMINAL_COMMAND}：它确认后先备份用户设置，"
+                    "只按规则名替换 TaskSteward 的 auto 模式规则（DN006 §9.8.1）"
                 ),
                 "who": "orchestrator" if setup.get("user_settings") else "user",
                 "rules": rules,
@@ -362,6 +369,29 @@ def actions(
             }
         )
     return out
+
+
+def needs_app_restart(planned: Sequence[Mapping[str, Any]]) -> list[str]:
+    """The pending actions that end with restarting the host app: a ledger rebuild (the old MCP
+    refuses the rebuilt projection) and a reload or instructions reload by restarting the app."""
+    return [
+        str(a["action"])
+        for a in planned
+        if a.get("pending") and (a["action"] == "ledger_rebuild" or a.get("mode") == "restart_host")
+    ]
+
+
+def terminal_advice(planned: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Whether the main session sends the user to ``tsw host update`` (DN006 §9.8.1, M-T367-1):
+    when the update ends with restarting the app, or the user's auto mode rules must change and
+    the install script does not maintain the user settings. Otherwise the main session does it."""
+    reasons = needs_app_restart(planned)
+    reasons += [
+        str(a["action"])
+        for a in planned
+        if a["action"] == "host_rules" and a.get("pending") and a.get("who") == "user"
+    ]
+    return {"recommended": bool(reasons), "reasons": reasons, "command": TERMINAL_COMMAND}
 
 
 # ---------------------------------------------------------------------- git and state
@@ -496,6 +526,9 @@ def build(
         "running": [s["commit"] for s in sources if s["source"] == "running"],
         "projection": "readable" if conn is not None else "rebuild_required",
         "setup": setup_state,
+        # The last update ``tsw host update`` made in a terminal (DN006 §9.8.1): the main
+        # session continues from it.
+        "last_update": marker.get("updated") if isinstance(marker.get("updated"), dict) else None,
     }
     planned = actions(categories, config=config, state=state, to=target)
     return {
@@ -509,7 +542,45 @@ def build(
         "actions": planned,
         "pending": [a["action"] for a in planned if a.get("pending")],
         "manual": [a["action"] for a in planned if a.get("manual")],
+        "terminal": terminal_advice(planned),
         "tasks": tasks,
         "sessions": _active_sessions(conn) if conn is not None else {"unavailable": True},
         "state": state,
     }
+
+
+def current(
+    home: Home,
+    ledger: Any,
+    *,
+    env: Mapping[str, str],
+    to: str | None = None,
+    start: str | None = None,
+    running: Sequence[str] = (),
+    repo: Path = REPO_ROOT,
+) -> dict[str, Any]:
+    """:func:`build` with this data directory's configuration, ledger and Dashboard service: what
+    ``tsw host update-plan`` prints and ``tsw host update`` acts on. ``ledger`` is a
+    :class:`tsw.ledger.Ledger`; an invalid configuration plans with the defaults and reports its
+    problems; a projection that needs a rebuild plans without the ledger (``ledger_rebuild``)."""
+    config = load_config(home)
+    port = int(config.get("dashboard.port")) if config.valid else int(DEFAULTS["dashboard"]["port"])
+    plan: dict[str, Any] = {
+        "env": env,
+        "config": config.values if config.valid else DEFAULTS,
+        "to": to,
+        "start": start,
+        "running": list(running),
+        "repo": repo,
+        "dashboard": dashboard_service.status(home, env, port),
+    }
+    problems = {} if config.valid else {"config_problems": config.problems}
+    try:
+        with ledger.view() as conn:
+            return {**build(home, conn=conn, **plan), **problems}
+    except TswError as exc:
+        # After pulling a new projection version the ledger cannot be read until it is rebuilt;
+        # the plan says so first (DN006 §9.8, ``projection``).
+        if exc.details.get("reason") != "rebuild_required":
+            raise
+    return {**build(home, conn=None, **plan), **problems}

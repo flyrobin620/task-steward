@@ -272,3 +272,23 @@ def test_a_rebuilt_projection_and_a_reinstall_are_not_pending() -> None:
 def test_the_demo_skill_is_a_rendered_skill() -> None:
     assert up.classify("tsw/host/demo_skill.md") == ["rendered"]
     assert up.SKILLS["tsw/host/demo_skill.md"] == "tsw-demo"
+
+
+@pytest.mark.use_case("UC-HOST-010")
+def test_the_users_own_steps_point_at_the_terminal_command_not_at_copying_a_hint() -> None:
+    """T367: rules and a rebuild go to ``tsw host update``; nobody copies install-hint by hand."""
+    state = _state(
+        projection="rebuild_required",
+        render={"commit": "new"},
+        host_rules=[{"rule": "TaskSteward Worker Merge", "state": "outdated"}],
+        running=["new"],
+    )
+    planned = {a["action"]: a for a in up.actions({}, config=DEFAULTS, state=state, to="new")}
+    for name in ("ledger_rebuild", "host_rules"):
+        assert "tsw host update" in planned[name]["how"]
+        assert "install-hint" not in planned[name]["how"]
+    assert planned["host_rules"]["who"] == "user"
+    skill = (up.REPO_ROOT / "tsw" / "host" / "update_skill.md").read_text(encoding="utf-8")
+    assert "不要让用户手工复制 `tsw host install-hint` 的输出" in skill
+    assert "`terminal.recommended` 为 true" in skill
+    assert "`tsw host update`（一条命令完成拉取" in skill  # the workdeck turn's way out
