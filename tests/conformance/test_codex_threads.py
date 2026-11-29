@@ -127,3 +127,16 @@ def test_a_late_item_of_an_earlier_turn_is_not_this_turns(
         turn = threads.send(thread, "call whoami", timeout=10)
     assert (turn.status, turn.final) == ("completed", "worker T001 a1")
     assert turn.items == [{"type": "agentMessage"}]
+
+
+def test_find_wants_the_exact_name(fake: tuple[Path, Path], tmp_path: Path) -> None:
+    """``searchTerm`` matches any title containing the name; a generation's name is unique only
+    within one data directory (T369 live K3: another data directory's ``t001-a1-g1 · …``)."""
+    wrapper, _ = fake
+    with CodexThreads(str(wrapper)) as threads:
+        mine = threads.start(name="t001-a1-g1", cwd=tmp_path, model="gpt-6-luna")
+        threads.start(name="t001-a1-g1 · T001 POC worker", cwd=tmp_path, model="gpt-6-luna")
+        found = threads.find("t001-a1-g1")
+        outside = threads.find("t001-a1-g1", under=tmp_path / "elsewhere")
+    assert [f["id"] for f in found] == [mine]
+    assert outside == []  # the stand-in records no folder: nothing is inside another one

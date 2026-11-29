@@ -38,7 +38,7 @@ from types import TracebackType
 from typing import Any
 
 from tsw.errors import ErrorCode, TswError
-from tsw.host.identity import HOST_ENV
+from tsw.host.identity import HOST_ENV, within
 from tsw.review.codex import AppServer, resolve_executable
 
 CLIENT_NAME = "tsw_codex_threads"  # recorded as the thread's originator
@@ -76,6 +76,11 @@ class TurnResult:
     final: str | None
     items: list[dict[str, Any]] = field(default_factory=lambda: [])
     error: str | None = None
+
+
+def _plain(path: str) -> str:
+    r"""Codex records Windows folders with the extended-length prefix (``\\?\C:\...``)."""
+    return path[4:] if path.startswith("\\\\?\\") else path
 
 
 def _summary(item: Mapping[str, Any]) -> dict[str, Any]:
@@ -227,13 +232,21 @@ class CodexThreads:
                     str(error) if error else None,
                 )
 
-    def find(self, name: str) -> list[dict[str, Any]]:
-        """Threads whose title contains ``name`` (``thread/list`` ``searchTerm``)."""
+    def find(self, name: str, *, under: Path | None = None) -> list[dict[str, Any]]:
+        """Threads named exactly ``name``, inside ``under`` when given.
+
+        ``thread/list``'s ``searchTerm`` matches any title containing it, and a generation's name
+        (``t001-a1-g1``) is unique only within one data directory: both are narrowed here.
+        """
         found = self.server.call("thread/list", {"searchTerm": name}, timeout=60)
-        return [
-            {k: t.get(k) for k in ("id", "name", "cwd", "source")}
-            for t in (found or {}).get("data", [])
-        ]
+        out: list[dict[str, Any]] = []
+        for t in (found or {}).get("data", []):
+            if t.get("name") != name:
+                continue
+            if under is not None and not within(Path(_plain(str(t.get("cwd") or ""))), under):
+                continue
+            out.append({k: t.get(k) for k in ("id", "name", "cwd", "source")})
+        return out
 
     def archive(self, thread_id: str) -> None:
         try:

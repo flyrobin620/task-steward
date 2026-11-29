@@ -1016,7 +1016,7 @@ def codex_worker_scenario(args: argparse.Namespace) -> int:
                     },
                 )
             )
-            found = threads.find(name)
+            found = threads.find(name, under=run.home)
             checks.append(
                 check(
                     "K3",

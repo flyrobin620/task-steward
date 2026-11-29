@@ -40,6 +40,7 @@ def main() -> None:
     log = Path(os.environ["FAKE_CODEX_LOG"])
     turns = 0
     names: dict[str, str] = {}  # thread/name/set, listed by thread/list (T369)
+    started = 0
     for line in sys.stdin:
         if not line.strip():
             continue
@@ -50,7 +51,9 @@ def main() -> None:
             continue
         method, params, mid = message["method"], message.get("params") or {}, message["id"]
         if method in ("thread/start", "thread/resume"):
-            thread = params.get("threadId", "thread-1")
+            if method == "thread/start":
+                started += 1
+            thread = params.get("threadId", f"thread-{started}")
             send({"id": mid, "result": {"thread": {"id": thread}, "model": params["model"]}})
         elif method == "turn/start":
             turns += 1
