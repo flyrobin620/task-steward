@@ -1,8 +1,9 @@
 """A stand-in for ``codex app-server`` over stdio, for surface tests of the reviewer adapter.
 
-Answers the requests ``tsw.review.codex`` sends. The review answer comes from the file named by
-``FAKE_CODEX_ANSWERS`` (a JSON list, one entry per turn; ``"echo-pass"`` passes the head named
-in the prompt); every request is appended to ``FAKE_CODEX_LOG`` as one JSON line.
+Answers the requests ``tsw.review.codex`` and ``tsw.host.codex_threads`` send. The review answer
+comes from the file named by ``FAKE_CODEX_ANSWERS`` (a JSON list, one entry per turn;
+``"echo-pass"`` passes the head named in the prompt); every request is appended to
+``FAKE_CODEX_LOG`` as one JSON line.
 """
 
 import json
@@ -38,6 +39,7 @@ def next_answer(prompt: str) -> str:
 def main() -> None:
     log = Path(os.environ["FAKE_CODEX_LOG"])
     turns = 0
+    names: dict[str, str] = {}  # thread/name/set, listed by thread/list (T369)
     for line in sys.stdin:
         if not line.strip():
             continue
@@ -65,6 +67,17 @@ def main() -> None:
             )
             done = {"id": turn, "status": "completed"}
             send({"method": "turn/completed", "params": {"threadId": thread, "turn": done}})
+        elif method == "thread/name/set":
+            names[params["threadId"]] = params["name"]
+            send({"id": mid, "result": {}})
+        elif method == "thread/list":
+            term = params.get("searchTerm") or ""
+            data = [
+                {"id": t, "name": n, "cwd": None, "source": "vscode"}
+                for t, n in names.items()
+                if term in n
+            ]
+            send({"id": mid, "result": {"data": data, "nextCursor": None}})
         else:  # initialize, thread/unarchive, thread/archive, turn/interrupt
             send({"id": mid, "result": {}})
 

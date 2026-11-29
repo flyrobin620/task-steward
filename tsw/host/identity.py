@@ -21,12 +21,18 @@ import sqlite3
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from tsw.home import Home, workdir_path
 from tsw.machine.model import row_dict
 
 SESSION_ENV = "CLAUDE_CODE_HOST_SESSION_ID"
+# Hosts that name the calling session in every MCP call instead of in the server's environment
+# (T369 prototype, CX001 §5): the Codex app-server puts the thread in each ``tools/call``'s
+# ``_meta`` and starts MCP servers without it. Set ``TSW_HOST`` to one of these in the MCP
+# registration; without it the server keeps reading ``SESSION_ENV`` only.
+HOST_ENV = "TSW_HOST"
+META_HOSTS = frozenset({"codex"})
 WORKER_PHASES = frozenset({"live", "standby", "stopped"})
 # The only ``tsw`` commands a host session may run on the command line; everything that writes
 # the ledger goes through the MCP server, where the caller is the session itself (DN001 §7.1).
@@ -244,6 +250,65 @@ def resolve(conn: sqlite3.Connection, home: Home, env: Mapping[str, str], cwd: P
             pending_role="worker",
         )
     return Identity(role="none", session_id=session, cwd=cwd)
+
+
+def session_from_meta(env: Mapping[str, str], meta: Any) -> str | None:
+    """The calling session a host names in an MCP call's ``_meta`` (T369, CX001 §5).
+
+    Only for a server registered with ``TSW_HOST=codex`` and started without ``SESSION_ENV``:
+    Codex puts the thread id in ``_meta.threadId`` (and in ``x-codex-turn-metadata.thread_id``)
+    of every ``tools/call``. The host writes ``_meta``, not the model, so it is as trustworthy as
+    the environment variable is for Claude Code. Anything else yields ``None``.
+    """
+    if env.get(SESSION_ENV) or env.get(HOST_ENV) not in META_HOSTS or not isinstance(meta, dict):
+        return None
+    fields = cast("dict[str, Any]", meta)
+    candidates: list[Any] = [fields.get("threadId")]
+    turn: Any = fields.get("x-codex-turn-metadata")
+    if isinstance(turn, dict):
+        candidates.append(cast("dict[str, Any]", turn).get("thread_id"))
+    for value in candidates:
+        if isinstance(value, str) and value.strip() and len(value) <= 128:
+            return value.strip()
+    return None
+
+
+def listing_identity(conn: sqlite3.Connection, home: Home, cwd: Path) -> Identity:
+    """Who a meta-host session most likely is, for ``tools/list`` only (T369, CX001 §5).
+
+    Codex lists an MCP server's tools when the thread starts, before any call names the thread,
+    so the list follows the place: the data directory lists the orchestrator's tools, an
+    attempt's directory (starting or bound) the worker's, the routine folder the routine
+    session's. Calls never use this: each call is resolved from the session in its ``_meta``.
+    """
+    if _norm(cwd) == _norm(home.root):
+        return Identity(role="orchestrator", session_id=None, cwd=cwd)
+    for row in conn.execute(
+        "SELECT * FROM attempts WHERE phase IN ('starting', 'live', 'standby', 'stopped') "
+        "AND generation_valid = 1 ORDER BY rowid DESC"
+    ):
+        found = row_dict(row)
+        assert found is not None
+        roots = [home.root / "work" / str(found["task_id"]) / str(found["attempt"])]
+        if found["workdir"]:
+            roots.append(workdir_path(home, str(found["workdir"])))
+        if any(within(cwd, root) for root in roots):
+            return Identity(
+                role="none",
+                session_id=None,
+                cwd=cwd,
+                task_id=str(found["task_id"]),
+                attempt=str(found["attempt"]),
+                phase=str(found["phase"]),
+                pending=True,
+                pending_role="worker",
+            )
+    routine = row_dict(
+        conn.execute("SELECT * FROM routine_sessions ORDER BY generation DESC LIMIT 1").fetchone()
+    )
+    if routine is not None and within(cwd, home.root / str(routine["workdir"])):
+        return Identity(role="none", session_id=None, cwd=cwd, pending=True, pending_role="routine")
+    return Identity(role="none", session_id=None, cwd=cwd)
 
 
 def _spare_of(conn: sqlite3.Connection, session: str) -> dict[str, Any] | None:

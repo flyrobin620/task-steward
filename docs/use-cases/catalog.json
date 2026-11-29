@@ -1707,6 +1707,27 @@
         "unit": "由 component 与 surface 层级覆盖：逻辑都在 Dashboard 应用与账本的组合上",
         "conformance": "不经过插件接口"
       }
+    },
+    {
+      "id": "UC-CODEX-001",
+      "title": "Codex 线程经 tsw MCP 承担角色（T369 原型，CX001）",
+      "actor": "Codex 中的 worker / 主会话线程",
+      "acceptance": "以 TSW_HOST=codex 注册、环境中没有 CLAUDE_CODE_HOST_SESSION_ID 的 MCP server 从每次 tools/call 的 _meta.threadId（或 x-codex-turn-metadata.thread_id）取得调用者：已绑定为 attempt 会话的线程是该 attempt 的 worker，数据目录中的线程是主会话，绑定前的线程按 not_bound 拒绝，_meta 中没有线程的调用按未知会话拒绝；tools/list 在还没有调用指明线程时按目录列出（数据目录为主会话、attempt 执行目录为 worker、例行目录为例行会话），只影响列表、不写账本；不设 TSW_HOST 或环境中已有会话变量时行为与此前相同（忽略 _meta）；tsw.host.codex_threads 经 codex app-server 在指定目录建线程（workspace-write、approval never、按线程注册 tsw MCP 并放行其工具）、按代次命名、发一轮并等待完成、按名称找回与归档",
+      "surfaces": [
+        "mcp"
+      ],
+      "component": "host",
+      "status": "active",
+      "claims": [],
+      "requiredTiers": [
+        "surface",
+        "conformance",
+        "live"
+      ],
+      "omittedTiers": {
+        "unit": "身份解析依赖投影，由 surface 经真实进程覆盖",
+        "component": "不涉及并发与崩溃恢复，surface 已经过真实文件系统与账本"
+      }
     }
   ]
 }

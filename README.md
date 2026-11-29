@@ -32,6 +32,7 @@
 | CC007 Claude Code 中的任务上下文 | [md](docs/design/claude-code/CC007-context.md) | [html](docs/design/claude-code/CC007-context.html) | 任务结束时由子代理搜集偏好候选：启动方式、说明来源、worker 与主会话的步骤、用户确认 |
 | CC008 Claude Code 上的护栏 | [md](docs/design/claude-code/CC008-guardrails.md) | [html](docs/design/claude-code/CC008-guardrails.html) | block list 规则与 escape、现有校验逐项归类、允许规则 |
 | CC009 Claude Code 上的安装 | [md](docs/design/claude-code/CC009-install.md) | [html](docs/design/claude-code/CC009-install.html) | 一步安装插件、改指本机检出、`/task-steward:setup`、用户设置与 auto 模式规则、Windows 入口与垫片 |
+| CX001 Codex 上的会话与角色 | [md](docs/design/codex/CX001-sessions-and-hosts.md) | [html](docs/design/codex/CX001-sessions-and-hosts.html) | 没有 Claude 时的角色组合、Codex 宿主能力对照、worker 线程与聚合显示（T369，原型） |
 | CX004 Codex 评审器 | [md](docs/design/codex/CX004-reviewer.md) | [html](docs/design/codex/CX004-reviewer.html) | `codex-app-server` 一次性线程与 `codex-exec` 回退 |
 | CP004 Copilot CLI 评审器 | [md](docs/design/copilot/CP004-reviewer.md) | [html](docs/design/copilot/CP004-reviewer.html) | `copilot-cli`：`copilot -p` 一次性只读评审 |
 
