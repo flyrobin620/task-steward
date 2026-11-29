@@ -26,7 +26,7 @@ description: "TaskSteward 主会话流程：受理（细则见 task-intake）、
 - 登记来源时照主会话的写法引用原话，另加 `"via": "workdeck"`：`{"channel": "main-session", "principal": "session-owner", "message_ref": "workdeck:<whoami 的 session_id>:<收到时的 UTC 时间>", "text": <消息原文>, "via": "workdeck", "target": …}`。`via` 只用于 `main-session`。
 - 宿主不允许由这类消息促成的事仍做不到：
   - 新建会话：这一轮不调用 `start_session`，`attempt_start` 与 `routine_start` 的 `user_turn` 填 `false`；要派发的任务用待命会话或备用会话，见“预启动与派发”第 4 步。用户要开一个新的对话（不是任务）时，告诉用户在 workdeck 的会话列表中直接给标着 `spare` 的会话发消息。
-  - 改写宿主的设置与说明：`tsw host render`（`tsw-update` skill）、`tsw setup install` / `uninstall` 会改写 `CLAUDE.md` 与权限设置，用户经 workdeck 确认后，仍请用户在 app 中说一句确认或在终端运行。
+  - 改写宿主的设置与说明：`tsw host render`（`tsw-update` skill）、`tsw setup install` / `uninstall` 会改写 `CLAUDE.md` 与权限设置，用户经 workdeck 确认后，仍请用户在 app 中说一句确认，或在会话外的终端运行（自我更新可以一条命令 `tsw host update` 做完，`tsw-update` skill）。
   - 只能在终端运行的命令照旧。
 - Stop hook 在一轮结束时从宿主的记录读出这一轮由 workdeck 消息开始的，不会提醒预启动或启动例行会话；读不出时仍可能照常提醒：说明这一轮由 workdeck 消息开始、不能创建会话，然后直接结束。
 

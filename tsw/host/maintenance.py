@@ -19,7 +19,7 @@ from tsw.commands import Command, CommitContext, CommitResult
 from tsw.context import ContextService
 from tsw.errors import rejected
 from tsw.events import EventDraft, digest, utc_now
-from tsw.home import Home
+from tsw.home import Home, mark_update_verified
 from tsw.host.identity import within
 from tsw.importer import renumber
 from tsw.importer.orchestrator_agent import run_import
@@ -116,7 +116,12 @@ class Maintenance:
         notes = args.get("notes")
         if isinstance(notes, str) and notes.strip():
             out["notes"] = notes.strip()
-        return {**out, "sequence": self._record(out)}
+        sequence = self._record(out)
+        if out["verified"]:
+            # A terminal update (``tsw host update``, T367) to this commit is now verified: the
+            # next one no longer plans from its start.
+            mark_update_verified(self.home, commits["to"], sequence)
+        return {**out, "sequence": sequence}
 
     def import_orchestrator_agent(self, args: Mapping[str, Any]) -> dict[str, Any]:
         self._require_lease()

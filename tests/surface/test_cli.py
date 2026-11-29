@@ -229,6 +229,7 @@ def test_command_inventory_is_known() -> None:
             "home",
             "host install-hint",
             "host render",
+            "host update",
             "host update-plan",
             "import orchestrator-agent",
             "init",
