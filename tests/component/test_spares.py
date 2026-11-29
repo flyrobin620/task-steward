@@ -16,7 +16,8 @@ from typing import Any
 
 import pytest
 
-from tests.component.test_workdeck_source import HUMAN, turn
+from tests.component import test_workdeck_source as wd
+from tests.component.test_workdeck_source import HUMAN, begin, injected, turn
 from tests.component.test_workspace import checkout, git
 from tests.fixtures.fake_inbox import FakeInbox
 from tests.machine_harness import MACHINE, ORCH, Harness
@@ -569,10 +570,19 @@ def test_the_orchestrator_takes_a_dashboard_request_in_a_turn_it_cannot_create_i
     assert stop is None
     told = started["hookSpecificOutput"]["additionalContext"] if started else ""
     assert "Dashboard 发来的新建任务" in told and "new-task-0006" in told
+    # Arriving in the middle of the user's own turn does not make that turn another's (review F1).
+    assert "中途到达时，这一轮仍是用户的" in told
     # Another session's message with the same tag is not the user's: no such hint.
     quoted = f'<cross-session-message from="w">{words}</cross-session-message>'
     assert hook(h, "orch-1", "UserPromptSubmit", home.root, prompt=quoted) is None
     _, stop = turn(h, "orch-1", transcript, "p-2", "开始 T001", origin=HUMAN)
+    assert stop is not None and "T001" in stop["reason"]
+    # A request that arrives in the middle of the user's own turn leaves it the user's: still
+    # reminded to create sessions (review F1).
+    fields = begin(h, transcript, "p-3", "开始 T001", HUMAN)
+    wd.hook(h, "orch-1", "UserPromptSubmit", tagged("new-task-0008", "顺便做 X"), **fields)
+    injected(transcript, tagged("new-task-0008", "顺便做 X"), DASHBOARD_ORIGIN)
+    stop = wd.hook(h, "orch-1", "Stop", None, **fields)
     assert stop is not None and "T001" in stop["reason"]
     # The request becomes a task and goes to a spare in that same turn.
     spare(h, "s-1")

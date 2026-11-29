@@ -655,7 +655,7 @@ Dashboard 应用：
      | 同一次提交的重试（同一 `command_id`） | 不再投递，显示第一次的结果，注明“之前已发出”；同一 `command_id` 带不同的话时拒绝。`command_id` 只记在 Dashboard 进程的内存中（与答复问题相同，第 5 项）：服务重启后的重试可能再投递一次，主会话按标记中的 `command_id` 不再受理（DN002 §5.9） |
 
   4. 接口：`GET /api/spares`（只读：目标大小、可用的备用会话、是否开启）与 `POST /api/tasks/new`（请求体 `{"text", "command_id"}`，`text` 1–4000 个字符）。准入与「验收」按钮相同（回环地址、令牌 cookie、请求头中的页面令牌、`Host` 与 `Origin`）；会话不能触发它（上方第 2 条）。应用不记账：把原话写进主会话（`orchestrator_session`：持有或最后持有调度租约的会话）的 inbox，第一行为标记 `[TaskSteward Dashboard 新建任务 <command_id>]`，第二行起是原话，发送者 `tsw-dashboard`（与“在 Dashboard 中回答问题”第 4 项同一实现）。
-  5. 主会话的处理（DN002 §5.9、`orchestrate` skill）：按用户在主会话中说的话处理（§8.11 第 3 条）：任务目标的“用户原话”注明经 Dashboard；以它为依据的用户决定（`VerifiedSource`）注 `via: "dashboard"`，`message_ref` 为 `dashboard:<command_id>`。主会话的 Stop hook 读出这一轮由 `tsw-dashboard` 的消息开始，不按用户的 turn 提醒预启动与补充备用会话（§8.11 第 4 条）。
+  5. 主会话的处理（DN002 §5.9、`orchestrate` skill）：按用户在主会话中说的话处理（§8.11 第 3 条）：任务目标的“用户原话”注明经 Dashboard；以它为依据的用户决定（`VerifiedSource`）注 `via: "dashboard"`，`message_ref` 为 `dashboard:<command_id>`。主会话的 Stop hook 读出这一轮由 `tsw-dashboard` 的消息开始时，不按用户的 turn 提醒预启动与补充备用会话（§8.11 第 4 条）；请求在用户亲手输入的一轮中途到达时不改变这一轮由谁开始，照常新建会话。
   6. T363 第一版的「新建会话」（页头按钮，认领一个备用会话作为普通对话，`POST /api/sessions/new`）由本项取代，不保留（M-T363-10）；要普通对话时在 workdeck 中直接给标着 `spare` 的会话发消息（DN002 §5.9）。
 - 任务书：每张卡片（STATUS.html 与 Dashboard 应用都是）有可展开的当前 revision 的任务书（目标、验收，以及 worker 的 `brief.md` 链接）；Dashboard 应用还从账本列出可展开的历史任务书：之前每个 revision 的目标与验收，以及它从何而来（登记、需求变更附用户原话、退回附理由）。过长的问题与暂停说明在卡片内滚动，卡片不随之变长。
 - 单任务视图（用户 2026-11-11 要求，T266）：Dashboard 应用为每个任务提供一个只读的详细页，地址是应用根下的 `tasks/<任务 ID>`（任务 ID 按 URL 路径段编码，例如 `/tasks/T266`）。地址稳定，可以从其他页面或嵌入方直接链接。看板卡片上的「详情」进入，详细页顶部的「返回看板」回到看板并定位到这张卡片。已归档的任务不在看板上，但详细页仍可打开；不存在的任务返回 404，页面上给出返回看板的链接。详细页上的验收、退回、取消按钮与卡片相同，可用性判断与校验也相同。详细页依次展示：

@@ -1804,7 +1804,8 @@ def spare_checks(
                 "task": new_id,
                 "spare": new_start and new_start["data"].get("spare"),
                 "claimed": new_claim and new_claim["sequence"],
-                "bound": bool(new_bound and new_claim)
+                "bound": new_bound is not None
+                and new_claim is not None
                 and new_bound["data"].get("session_ref") == new_claim["data"].get("session_ref"),
                 "chat_claims": len(chats),
             },
