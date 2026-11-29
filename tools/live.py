@@ -733,7 +733,7 @@ def review_with(
             ", ".join(f"r{i + 1} unchanged={r['unchanged']}" for i, r in enumerate(rounds)),
         )
     )
-    notes.append(f"{reviewer}：模型调用 {calls[0]} 次（上限 {budget}）")
+    notes.append(f"{reviewer}：模型调用 {calls} 次（上限 {budget}）")
     return results
 
 
@@ -1058,17 +1058,24 @@ def codex_worker_scenario(args: argparse.Namespace) -> int:
                     },
                 )
             )
-    except Exception as exc:  # recorded as a failed check; the threads are still archived
+    except (Exception, SystemExit) as exc:  # a failed tsw command exits: record it, clean up
         checks.append(
             check(
                 "K0", "场景运行到底（出错时记录并照常清理）", False, f"{type(exc).__name__}: {exc}"
             )
         )
-    notes.append(
-        f"模型调用 {calls[0]} 次（上限 {spec['modelCalls']['max']}），"
-        f"模型 {model}，推理强度 {effort}"
-    )
-    cleaned = cleanup_threads(run)
+    finally:
+        notes.append(
+            f"模型调用 {calls[0]} 次（上限 {spec['modelCalls']['max']}），"
+            f"模型 {model}，推理强度 {effort}"
+        )
+        try:
+            cleaned = cleanup_threads(run)
+        except (Exception, SystemExit) as exc:  # report what is left; never lose the results
+            left = [e["name"] for e in run.manifest()["entries"] if e["kind"] == "codex-thread"]
+            cleaned = check(
+                "K5", "清理", False, f"清理失败：{type(exc).__name__}: {exc}；未确认 {left}"
+            )
     checks.append({**cleaned, "id": "K5", "title": "清理：本次创建的 Codex 线程已归档并读回确认"})
     return 0 if write_results(run, "codex-worker", checks, notes) else 1
 
