@@ -421,6 +421,7 @@ def test_a_rebuild_is_confirmed_as_a_restart_before_anything_changes(
 ) -> None:
     repo, _, new = product
     record_render(h.home, {"commit": new, "dirty": False, "at": "t"})
+    _settings(list(AUTO_MODE_RULES))
     with h.ledger.view() as conn:
         conn.execute("UPDATE meta SET value = '999' WHERE key = 'reducer_version'")
         conn.commit()
@@ -437,6 +438,8 @@ def test_a_rebuild_is_confirmed_as_a_restart_before_anything_changes(
     with h.ledger.view() as conn:  # readable again
         conn.execute("SELECT 1 FROM tasks").fetchall()
     assert _events(h.home)[-1]["data"]["actions"] == ["ledger_rebuild"]
+    # Nothing in the commits asks for a reload, but a rebuild always ends with the app (r1 F3).
+    assert out["user_steps"] == [su.REBUILT_STEP, su.TELL_MAIN_SESSION]
     # The pulled version is told the restart was confirmed: no second question.
     with h.ledger.view() as conn:
         conn.execute("UPDATE meta SET value = '999' WHERE key = 'reducer_version'")
@@ -450,6 +453,7 @@ def test_a_rebuild_is_confirmed_as_a_restart_before_anything_changes(
 def test_an_installed_dashboard_is_restarted(h: Harness, product: tuple[Path, str, str]) -> None:
     repo, _, new = product
     record_render(h.home, {"commit": new, "dirty": False, "at": "t"})
+    _settings(list(AUTO_MODE_RULES))
     env = dict(os.environ)
     ds.install(h.home, env, int(h.config.get("dashboard.port")))
     fake = Path(env[ds.STATE_ENV]) / "fake-schtasks.json"
@@ -465,20 +469,96 @@ def test_a_never_rendered_data_directory_is_rendered_at_the_checkout(
     h: Harness, product: tuple[Path, str, str]
 ) -> None:
     repo, _, new = product
+    _settings(list(AUTO_MODE_RULES))
     out = _run(h, repo, Answers())
     assert out["from"] == out["to"] == new and out["actions"] == ["render"]
     assert out["pending"] == [] and out["verified"] is True
 
 
 @pytest.mark.use_case(UC)
-def test_uncommitted_changes_are_named_in_the_notes(
+def test_a_local_build_is_rendered_from_the_work_tree_and_again_once_clean(
     h: Harness, product: tuple[Path, str, str]
 ) -> None:
+    """--no-pull on uncommitted changes (r1 F2): rendered although the commit is the same."""
     repo, _, new = product
     record_render(h.home, {"commit": new, "dirty": False, "at": "t"})
-    (repo / "tsw" / "ledger.py").write_text("local build\n", encoding="utf-8")
+    _settings(list(AUTO_MODE_RULES))
+    (repo / "tsw" / "host" / "orchestrate_skill.md").write_text("local\n", encoding="utf-8")
     out = _run(h, repo, Answers())
-    assert "未提交的改动" in out["notes"]
+    assert "未提交的改动" in out["notes"] and out["actions"] == ["render"]
+    rendered = read_marker(h.home.root)["rendered"]
+    assert (rendered["commit"], rendered["dirty"]) == (new, True)
+    _git(repo, "checkout", "-q", "--", ".")
+    again = _run(h, repo, Answers())  # the dirty record is replaced by a clean render
+    assert again["actions"] == ["render"]
+    assert read_marker(h.home.root)["rendered"]["dirty"] is False
+    assert _run(h, repo, Answers())["actions"] == []
+
+
+@pytest.mark.use_case(UC)
+def test_missing_settings_get_the_rules_and_unreadable_ones_are_left_to_the_user(
+    h: Harness, product: tuple[Path, str, str]
+) -> None:
+    """r1 F5: no settings.json means every rule is missing; a broken one is not verified."""
+    repo, _, new = product
+    record_render(h.home, {"commit": new, "dirty": False, "at": "t"})
+    settings = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "settings.json"
+    assert not settings.exists()
+    out = _run(h, repo, Answers(None), yes=True)
+    assert out["actions"] == ["host_rules"] and out["verified"] is True
+    allow = json.loads(settings.read_text(encoding="utf-8"))["autoMode"]["allow"]
+    assert up.missing_rules(allow, AUTO_MODE_RULES) == []
+    settings.write_text("{not json", encoding="utf-8")
+    ask = Answers()
+    broken = _run(h, repo, ask, yes=True)
+    assert ask.prompts == [] and broken["actions"] == []
+    assert broken["pending"] == ["host_rules"] and broken["verified"] is False
+    assert any("不是合法的 JSON" in s for s in broken["user_steps"])
+    assert settings.read_text(encoding="utf-8") == "{not json"
+
+
+def _install_record(completed_at: str = "2026-01-01T00:00:00Z") -> None:
+    """An ``install.json`` saying ``tsw setup`` installed this machine and keeps the user
+    settings (no saved answers: rerunning the install fails)."""
+    path = Path(os.environ["TSW_STATE_DIR"]) / "install.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    record: dict[str, Any] = {"version": 1, "status": "installed", "completed_at": completed_at}
+    record["steps"] = {"user_settings": {"state": "done", "rules": []}}
+    path.write_text(json.dumps(record), encoding="utf-8")
+
+
+@pytest.mark.use_case(UC)
+def test_no_rules_holds_on_a_setup_machine_and_a_failed_reinstall_is_retried(
+    h: Harness, product: tuple[Path, str, str]
+) -> None:
+    """r1 F1: --no-rules keeps the install script away too; r1 F4: a reinstall that failed is
+    not verified and stays pending although the render moved on."""
+    repo, _, new = product
+    record_render(h.home, {"commit": new, "dirty": False, "at": "t"})
+    settings = _settings(["TaskSteward Worker Merge: old text"])
+    before = settings.read_text(encoding="utf-8")
+    _install_record()
+    skipped = _run(h, repo, Answers(), rules=False)
+    assert skipped["actions"] == [] and "failed" not in skipped
+    assert any("--no-rules" in s for s in skipped["user_steps"])
+    assert settings.read_text(encoding="utf-8") == before
+    # With the rules: the install script reruns (it keeps them here) but has no saved answers.
+    failed = _run(h, repo, Answers())
+    assert failed["failed"] == ["reinstall"] and failed["verified"] is False
+    assert any("tsw setup install --interactive" in s for s in failed["user_steps"])
+    assert read_marker(h.home.root)["updated"]["failed"] == ["reinstall"]
+
+    def pending() -> list[str]:
+        with h.ledger.view() as conn:
+            plan = up.build(
+                h.home, env=os.environ, config=h.config.values, conn=conn, repo=repo, running=[new]
+            )
+        return list(plan["pending"])
+
+    # Nothing in the commits shows it any more; the record does, until an install completes.
+    assert "reinstall" in pending()
+    _install_record(completed_at="2999-01-01T00:00:00Z")
+    assert "reinstall" not in pending()
 
 
 @pytest.mark.use_case(UC)

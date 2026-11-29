@@ -247,7 +247,13 @@ def actions(
         )
     setup = cast("Mapping[str, Any]", state.get("setup") or {})
     installed_by_setup = bool(setup.get("installed"))
-    if "install" in categories:
+    last = cast("Mapping[str, Any]", state.get("last_update") or {})
+    # A reinstall that the last terminal update could not do (T367 r1 F4): the render record has
+    # moved on, so the commits no longer show it; it stays pending until an install completes.
+    retry_install = "reinstall" in cast("list[Any]", last.get("failed") or []) and str(
+        setup.get("completed_at") or ""
+    ) < str(last.get("at") or "")
+    if "install" in categories or retry_install:
         out.append(
             {
                 "action": "reinstall",
@@ -262,8 +268,9 @@ def actions(
                     f"{REPO_ROOT} 中重新运行 python -m pip install -e ."
                 ),
                 # No state shows a reinstall; the main session confirms it with the user.
-                "pending": False,
-                "manual": True,
+                "pending": retry_install,
+                "manual": not retry_install,
+                **({"retry": "上次终端更新中重跑安装失败"} if retry_install else {}),
             }
         )
     if {"rendered", "instructions", "plugin"} & set(categories) or not render_current:
@@ -315,7 +322,20 @@ def actions(
             }
         )
     rules = cast("list[Any]", state.get("host_rules") or [])
-    if rules:
+    if state.get("host_rules_readable") is False:
+        out.append(
+            {
+                "action": "host_rules",
+                "impact": "user",
+                "who": "user",
+                "how": "用户设置 settings.json 不是合法的 JSON，无法核对 auto 模式规则："
+                f"请用户修正它，再在终端运行 {TERMINAL_COMMAND}",
+                "readable": False,
+                "rules": [],
+                "pending": True,
+            }
+        )
+    elif rules:
         out.append(
             {
                 "action": "host_rules",
@@ -420,9 +440,12 @@ def _active_sessions(conn: sqlite3.Connection) -> dict[str, Any]:
 
 
 def user_auto_rules(env: Mapping[str, str]) -> list[str] | None:
-    """``autoMode.allow`` in the user's Claude Code settings, or None when unreadable."""
+    """``autoMode.allow`` in the user's Claude Code settings, or None when unreadable. No file
+    means no rules: every rule is missing (T367 r1 F5)."""
     config = env.get("CLAUDE_CONFIG_DIR")
     path = (Path(config).expanduser() if config else Path.home() / ".claude") / "settings.json"
+    if not path.exists():
+        return []
     try:
         data: Any = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -511,6 +534,7 @@ def build(
     setup_state = {
         "installed": record.get("status") == "installed",
         "user_settings": bool(record.step("user_settings")),
+        "completed_at": record.get("completed_at"),
     }
     rules = [] if allowed is None else missing_rules(allowed, AUTO_MODE_RULES)
     state: dict[str, Any] = {

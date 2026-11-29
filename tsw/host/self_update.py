@@ -334,17 +334,28 @@ def _rule_names(action: Mapping[str, Any]) -> list[str]:
     ]
 
 
-def _session_steps(actions: Mapping[str, Mapping[str, Any]]) -> list[str]:
-    """What only the app or the main session can do, in the plan's terms (CC006 §11.5)."""
-    steps: list[str] = []
+RESTART_STEP = "完全退出并重新打开 Claude app（新的 tsw 运行时与插件在重新打开后才生效）"
+REBUILT_STEP = (
+    "完全退出并重新打开 Claude app（账本投影已重建：旧的 tsw MCP 读不了新投影，重新打开后各会话"
+    "才能继续写入）"
+)
+
+
+def _session_steps(actions: Mapping[str, Mapping[str, Any]], *, rebuilt: bool) -> list[str]:
+    """What only the app or the main session can do, in the plan's terms (CC006 §11.5). After a
+    rebuild the app restarts whatever ``update.reload`` says (T367 r1 F3)."""
+    steps: list[str] = [REBUILT_STEP] if rebuilt else []
     reload = actions.get("reload")
     instructions = actions.get("instructions")
     for action in (reload, instructions):
         if action is None:
             continue
         mode = action.get("mode")
+        if rebuilt and mode in ("restart_host", "new_session"):
+            continue  # the restart above reloads every session
         if mode == "restart_host":
-            steps.append("完全退出并重新打开 Claude app（新的 tsw 运行时与插件在重新打开后才生效）")
+            if RESTART_STEP not in steps:
+                steps.append(RESTART_STEP)
         elif mode == "new_session":
             steps.append("在主会话中说“已在终端更新 tsw”，主会话创建接班主会话并让出调度租约")
         elif mode == "compact":
@@ -366,24 +377,38 @@ def _render(home: Home, env: Mapping[str, str], repo: Path) -> dict[str, Any]:
     return {"written": len(written), "plugin": update_plugin(env)}
 
 
-def _render_current(home: Home, env: Mapping[str, str], target: str) -> bool:
+def _render_current(home: Home, env: Mapping[str, str], target: str, *, dirty: bool) -> bool:
+    """Rendered at ``target`` from a clean checkout and the plugin copies current. A checkout
+    with uncommitted changes (``--no-pull`` on a local build) always renders again, and so does
+    the next run after one (T367 r1 F2)."""
+    if dirty:
+        return False
     rendered: Any = read_marker(home.root).get("rendered")
-    commit = cast("dict[str, Any]", rendered).get("commit") if isinstance(rendered, dict) else None
+    found = cast("dict[str, Any]", rendered) if isinstance(rendered, dict) else {}
     copies = installed_copies(env)
-    return commit == target and all(c.get("current") for c in copies)
+    return (
+        found.get("commit") == target
+        and not found.get("dirty")
+        and all(c.get("current") for c in copies)
+    )
 
 
-def _setup_install(env: Mapping[str, str]) -> dict[str, Any]:
-    """``tsw setup install`` with the saved answers (DN009 §10)."""
+def _setup_install(env: Mapping[str, str], *, rules: bool = True) -> dict[str, Any]:
+    """``tsw setup install`` with the saved answers (DN009 §10); without ``rules`` (``--no-rules``)
+    it leaves the user settings alone this time."""
     from tsw.setup import steps as setup_steps  # noqa: PLC0415  (only on an install machine)
-    from tsw.setup.record import answers_path  # noqa: PLC0415
+    from tsw.setup.record import answers_path, load_answers  # noqa: PLC0415
 
-    if not answers_path(env).is_file():
+    path = answers_path(env)
+    if not path.is_file():
         raise rejected(
             "没有保存的安装答案：请在终端运行 tsw setup install --interactive",
             reason="invalid_input",
         )
-    ctx = setup_steps.context(env, require_answers=True)
+    answers = load_answers(path)
+    if not rules:
+        answers = {**answers, "user_settings": False}
+    ctx = setup_steps.context(env, answers=answers, require_answers=True)
     if ctx.problems:
         raise rejected("安装答案有问题", reason="setup_preconditions", problems=ctx.problems)
     return setup_steps.install(ctx, open_browser=False)
@@ -432,7 +457,15 @@ def run(
     rules = actions.get("host_rules")
     steps: list[str] = []
     apply_rules = False
-    if rules is not None and not setup_managed:
+    readable = rules is None or rules.get("readable") is not False
+    if rules is not None and not readable:
+        steps.append(str(rules["how"]))  # an unreadable settings.json: the user fixes it first
+    elif rules is not None and setup_managed and not options.rules:
+        steps.append(
+            f"更新用户设置中的 auto 模式规则（{'、'.join(_rule_names(rules))}）："
+            "不加 --no-rules 运行 tsw host update"
+        )
+    elif rules is not None and not setup_managed:
         names = "、".join(_rule_names(rules))
         settings = claude_install.settings_path(env)
         if not options.rules:
@@ -497,16 +530,22 @@ def run(
                 say=say,
             )
 
-    install_needed = "reinstall" in actions or (rules is not None and setup_managed)
-    if install_needed:
+    # The install script keeps the rules on a machine it maintains (DN009 §7); --no-rules keeps
+    # it from touching the user settings there too (T367 r1 F1).
+    rules_by_setup = rules is not None and readable and setup_managed and options.rules
+    if "reinstall" in actions or rules_by_setup:
         if setup.get("installed"):
-            ran = attempt("reinstall", lambda: _setup_install(env), "重新运行 tsw setup install")
-            if ran and rules is not None and setup_managed:
+            ran = attempt(
+                "reinstall",
+                lambda: _setup_install(env, rules=options.rules),
+                "重新运行 tsw setup install",
+            )
+            if ran and rules_by_setup:
                 done.append("host_rules")
         elif "reinstall" in actions:
             steps.append(str(actions["reinstall"]["how"]))
 
-    if ("render" in actions or "plugin_copy" in actions) and not _render_current(home, env, target):
+    if not _render_current(home, env, target, dirty=bool(dirty)):
         attempt("render", lambda: _render(home, env, repo), "在终端运行 tsw host render")
         report: Any = cast("dict[str, Any]", results.get("render") or {}).get("plugin")
         follow: Any = (
@@ -531,7 +570,7 @@ def run(
             "更新用户设置中的 auto 模式规则：修正 settings.json 后再运行 tsw host update",
         )
 
-    steps += _session_steps(actions)
+    steps += _session_steps(actions, rebuilt="ledger_rebuild" in done)
     return _finish(
         home,
         ledger,
@@ -603,7 +642,7 @@ def _finish(
         "actions": done,
         "pending": left,
         "user_steps": steps,
-        "verified": not left,
+        "verified": not left and not failed,
     }
     if pulled:
         data["pulled"] = {k: pulled.get(k) for k in ("from", "to", "ci") if pulled.get(k)}
@@ -627,6 +666,7 @@ def _finish(
             "to": data["to"],
             "actions": done,
             "pending": left,
+            "failed": failed,
             "user_steps": steps,
         },
     )
