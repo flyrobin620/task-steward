@@ -43,6 +43,7 @@ from tsw.machine import routine as routine_mod
 from tsw.machine import session_titles as session_titles_mod
 from tsw.machine import spares as spares_mod
 from tsw.machine.ask_user import (
+    dashboard_task,
     handoff_due,
     is_automated,
     session_message,
@@ -891,8 +892,19 @@ class Guard:
         if who.role == "orchestrator":
             # Appended, not replaced: a message injected while the turn runs fires this hook too
             # (T334 probe C1) and must not change who began the turn (CC008 CC-S6, F-T338-1).
-            self._note_prompt(who, prompt, None, user_turn=not is_automated(prompt))
-            return None
+            automated = is_automated(prompt)
+            self._note_prompt(who, prompt, None, user_turn=not automated)
+            command_id = None if automated else dashboard_task(user_words(prompt))
+            if command_id is None:
+                return None
+            # A task request from the Dashboard's 「新建任务」 (DN002 §5.9, T363).
+            return context(
+                "UserPromptSubmit",
+                f"这是用户在 Dashboard「新建任务」中写下的任务请求（command_id {command_id}）："
+                "按 orchestrate skill 的“Dashboard 发来的新建任务”受理（标记之后是用户原话；"
+                "同一 command_id 已受理过的不再受理）。"
+                "这一轮不是用户在 app 中输入的，不能新建会话：派发用待命会话或备用会话。",
+            )
         if who.role != "worker":
             return None
         notes: list[str] = []

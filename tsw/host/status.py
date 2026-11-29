@@ -680,6 +680,24 @@ def tiles(*, statuses: list[tuple[str, int]], archived: int) -> str:
     return f'<div class="tile-group states" aria-label="状态">{"".join(states)}</div>'
 
 
+# The 「备用」 tile's colour: none of the statuses use it.
+SPARE_COLOR = "#0d9488"
+
+
+def spare_tile(available: int) -> str:
+    """The 「备用 N」 tile at the end of the tiles row (Dashboard app only; DN006 §8.10, T363).
+
+    N is the number of spare sessions waiting. It looks like the status tiles but filters
+    nothing: it opens the 「新建任务」 dialog, which hands the user's request to the
+    orchestrator (DN002 §5.9). It has no ``data-tile-st``, so the tiles' filter clicks skip it.
+    """
+    return (
+        f'<button type="button" class="tile spare-tile" id="new-task" style="--c:{SPARE_COLOR}" '
+        f'aria-haspopup="dialog" title="新建任务：交给主会话受理；可用的备用会话 {available} 个">'
+        f"<b>{available}</b><span>备用</span></button>"
+    )
+
+
 def quick_picks(running: int, with_follow_ups: int) -> str:
     """Two short picks after the kinds (T273 revision 3); a pick with no task is hidden.
 
@@ -910,11 +928,9 @@ def render(conn: sqlite3.Connection, app: AppView | None = None) -> str:
         prefs_link = (
             '<a class="ghost" id="prefs" href="preferences" title="查看与管理长期偏好">'
             f"长期偏好 {in_force}</a>\n"
-            # A new conversation in a spare session (DN006 §8.10, T363).
-            '<button type="button" class="ghost" id="new-session" '
-            'title="开始一个新的对话会话（认领一个备用会话）">新建会话'
-            f'<span class="n">{_spare_count(conn)}</span></button>\n'
         )
+        # A new task through the orchestrator, from the tiles row (DN006 §8.10, T363).
+        tiles_html += spare_tile(_spare_count(conn))
     else:
         prefs_link = ""
         footer = (
