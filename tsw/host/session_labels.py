@@ -151,7 +151,10 @@ def _controllers(conn: sqlite3.Connection) -> list[str]:
     ]
     try:
         last = conn.execute(
-            "SELECT session_id FROM lease_stood_down ORDER BY source_seq DESC LIMIT 1"
+            # only sessions that gave the lease up: ``setup`` marks install sessions that never
+            # held it (tsw/setup/steps.py), which are nobody's orchestrator
+            "SELECT session_id FROM lease_stood_down WHERE via IN ('release', 'takeover') "
+            "ORDER BY source_seq DESC LIMIT 1"
         ).fetchone()
     except sqlite3.OperationalError:  # a projection from before the table
         last = None

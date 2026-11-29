@@ -177,3 +177,21 @@ def test_without_any_holder_the_starter_is_the_parent(conn: sqlite3.Connection) 
     assert parent_of(conn, "w-1") == "orch-0"
     # never its own parent; nothing else known: no parent
     assert all_labels(conn)["w-2"] == [worker("T002", "a1", "live")]
+
+
+@mark.use_case("UC-DIRECT-008")
+def test_an_install_session_standing_down_is_nobodys_parent(conn: sqlite3.Connection) -> None:
+    """``via: setup`` records an install session that never held the lease (T369 review r5)."""
+    attempt(conn, "T001", "a1", "live", "W")
+    conn.execute("UPDATE attempts SET controller = 'starter'")
+    lease(conn, "scheduler", None)
+    conn.execute(
+        "INSERT INTO lease_stood_down(session_id, via, stood_down_at, source_seq) "
+        "VALUES ('S', 'setup', 't', 9)"
+    )
+    assert parent_of(conn, "W") == "starter"
+    conn.execute(
+        "INSERT INTO lease_stood_down(session_id, via, stood_down_at, source_seq) "
+        "VALUES ('A', 'release', 't', 5)"
+    )
+    assert parent_of(conn, "W") == "A"
