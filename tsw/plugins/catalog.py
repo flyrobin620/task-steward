@@ -72,17 +72,22 @@ SESSIONS: dict[str, SessionCaps] = {
         reuse_session=True,
         open_existing_dir=True,
     ),
+    # Reviewer (one read-only thread per round, CX004) and, with the ``codex`` host integration,
+    # orchestrator and worker (CX006 §5): tsw starts the worker's thread itself
+    # (``session_launch``), writes the thread to a recovery file before its first turn runs and
+    # finds an unrecorded thread again by its directory and the first line of its first message
+    # (the correlation tag ``tsw-session: <session name>``, CX006 §5.3).
     "codex-app-server": SessionCaps(
         host="codex",
         execution="direct",
-        interactive=False,  # B7: threads cannot be found again in time; reviewer only
+        interactive=True,
         oneshot=True,
         read_only_enforced=True,
         incremental=True,
-        user_direct_chat=True,
-        wake="push",
+        user_direct_chat=True,  # the Codex desktop app, or ``codex resume``
+        wake="push",  # session_send (CX006 §5.4)
         dispatch_window=False,
-        prestart=False,
+        prestart=True,  # a standby thread runs one turn first; session_send delivers the brief
         reuse_session=True,
         open_existing_dir=True,
     ),
@@ -128,8 +133,16 @@ CHANNELS: dict[str, ChannelCaps] = {
     ),
 }
 
-HOST_INTEGRATIONS = ("claude-code",)
-# Neutral permission modes (DN003 §3.1) as each host names them (CC006 §3).
+HOST_INTEGRATIONS = ("claude-code", "codex")
+# How firmly each host integration enforces tsw's rules (DN006 §6.3): ``codex`` is enforced once
+# the user trusted the plugin's hooks (CX006 §4.3); a session whose hooks never ran
+# (``whoami.hooks`` is ``unseen``) is treated as advisory whatever the host declares.
+HOST_ENFORCEMENT: dict[str, Literal["enforced", "advisory"]] = {
+    "claude-code": "enforced",
+    "codex": "enforced",
+}
+# Neutral permission modes (DN003 §3.1) as each host names them (CC006 §3, CX006 §6). For
+# ``codex`` the name is the thread's sandbox; ``CODEX_APPROVALS`` gives its approval policy.
 PERMISSION_NAMES: dict[str, dict[str, str]] = {
     "claude-code": {
         "ask": "default",
@@ -137,5 +150,19 @@ PERMISSION_NAMES: dict[str, dict[str, str]] = {
         "auto": "auto",
         "full": "bypassPermissions",
     },
+    "codex": {
+        "ask": "read-only",
+        "edits": "workspace-write",
+        # The user's decision (F-T369-3): the Windows workspace-write sandbox cannot run shell
+        # commands, so a worker runs unsandboxed and tsw's hooks keep it in bounds (CX006 §4.4).
+        "auto": "danger-full-access",
+        "full": "danger-full-access",
+    },
+}
+CODEX_APPROVALS: dict[str, str] = {
+    "ask": "on-request",
+    "edits": "never",
+    "auto": "never",
+    "full": "never",
 }
 STORAGE_BACKENDS = ("fs",)

@@ -1793,6 +1793,76 @@
         "unit": "身份解析依赖投影，由 surface 经真实进程覆盖",
         "component": "不涉及并发与崩溃恢复，surface 已经过真实文件系统与账本"
       }
+    },
+    {
+      "id": "UC-CODEX-002",
+      "title": "Codex 为主宿主的 render、配置校验与能力声明（CX006 §2、§3、§6）",
+      "actor": "用户 / 主会话 / tsw CLI",
+      "acceptance": "plugins.host_integration 为 codex 时 roles.orchestrator.session 与 roles.worker.session 须为 codex-app-server、routine.enabled 须为 false，为 claude-code 时 worker 不能用 codex-app-server；codex-app-server 声明 interactive、prestart、wake push、无 dispatch_window；中性权限映射为沙箱与批准策略（ask→read-only+on-request，edits→workspace-write+never，auto/full→danger-full-access+never）；tsw host render 只为配置的主宿主生成：codex 时写 AGENTS.md、.agents/skills（orchestrate、handle-input、task-intake、gh-account、tsw-update、tsw-demo）、Codex 版 roles/worker.md 与本地 marketplace codex/marketplace（插件 .mcp.json 为运行 render 的 Python 与检出中 tsw_launch.py 的绝对路径、env TSW_HOST=codex 与 TSW_REPO、不带 --home；hooks 命令不加引号并带 --host codex；路径含空格时拒绝且不写任何文件）；切换主宿主时只删除另一宿主的 render 记在 tsw-home.json 的文件；skill、worker 说明与 CLAUDE.md 由同一来源的宿主块展开，Claude Code 的产物与改动前逐字节相同；attempt_start 按配置的主宿主核对 worker 说明副本，Codex worker 的 prompt 首行为关联标记 tsw-session: <会话名>",
+      "surfaces": [
+        "cli",
+        "plugin"
+      ],
+      "component": "host",
+      "status": "active",
+      "claims": [],
+      "requiredTiers": [
+        "unit",
+        "component"
+      ],
+      "omittedTiers": {
+        "surface": "render 的命令行入口 cli:host render 由 UC-HOST-004 认领并经独立进程测试；这里是同一入口按配置选择的生成内容",
+        "conformance": "不经过会话适配器接口",
+        "live": "Codex 插件的安装与信任是 CX006 S3（tsw setup），在单独数据目录中由用户验收"
+      }
+    },
+    {
+      "id": "UC-CODEX-003",
+      "title": "Codex hooks 经 tsw guard --host codex 执行护栏（CX006 §4）",
+      "actor": "Codex 宿主",
+      "acceptance": "tsw guard <事件> --host codex 从 hook 输入的 session_id 取会话（忽略环境中的 CLAUDE_CODE_HOST_SESSION_ID）；PreToolUse 对 Bash 与 Claude 相同，对 apply_patch 解析补丁头中 Add File、Update File、Delete File、Move to 的路径（相对 payload 的 cwd），按与 Edit / Write 相同的规则拒绝写入 tsw 管理的目录、权限设置与 worker 可写路径之外，并拦截令牌目录；输出格式与 Claude 相同；SessionStart 记 cache/hooks-seen/<会话>，whoami 增加 host 与 hooks（active / unseen）；UserPromptSubmit 把首行带 tsw-session-message 标记且摘要相符的消息当作其他会话的消息，不登记为用户的话；不带 --host 时 Claude 的行为不变",
+      "surfaces": [
+        "hook",
+        "cli",
+        "mcp"
+      ],
+      "component": "host",
+      "status": "active",
+      "claims": [],
+      "requiredTiers": [
+        "unit",
+        "component",
+        "surface"
+      ],
+      "omittedTiers": {
+        "conformance": "不经过插件接口",
+        "live": "真实 Codex 的 hooks 输入已在 CX006 §9 M2 实测；live 场景 codex-dispatch 中的 worker 线程只在 hooks 被信任后经过它们，信任是 CX006 S3 的用户验收"
+      }
+    },
+    {
+      "id": "UC-CODEX-004",
+      "title": "codex-app-server 承载 worker：session_launch、session_send、session_apply（CX006 §5、§7）",
+      "actor": "Codex 中的主会话 / worker 线程",
+      "acceptance": "session_launch 只在主宿主为 codex、attempt 为当前有效代次的 starting 时运行：先读恢复文件 cache/codex-launch/<会话名>.json，没有时在 attempt 目录的线程中找第一条消息首行为 tsw-session: <会话名> 的线程，都没有时经短命的 codex app-server thread/start（cwd、模型、按权限映射的沙箱与批准、不按线程注册 MCP）、写恢复文件、thread/name/set 为 attempt_start 的标题、移入数据目录的侧栏分组（cache/codex-section.json，分组没了重建）；第一轮由分离启动的 codex exec resume <线程> --json -c … - 运行（prompt 从标准输入），--json 输出出现 turn.started 为接受，active writer 时改用 codex queue；接受后经 attempt_reconcile 记 attempt.bound（派发）或 attempt.prestarted（预启动），不接受或超时时记 not_created 并删除恢复文件；同参数重试不再建线程；session_send 只允许 worker 发给持租主会话、主会话发给本数据目录的 worker 与备用会话，消息首行为 <tsw-session-message id from> 并在 cache/session-messages 记摘要，结果未知时不重发；session_apply 以 thread/read 的当前标题经 session_check / session_record 改名或归档，用户改过的标题不动；三个工具只在 codex 数据目录列出；Codex 数据目录中 worker 工具结果的 wake 指向 session_send；Dashboard 中 codex-app-server 会话显示线程 ID 与 codex resume 命令",
+      "surfaces": [
+        "mcp"
+      ],
+      "component": "host",
+      "status": "active",
+      "claims": [
+        "mcp:session_launch",
+        "mcp:session_send",
+        "mcp:session_apply"
+      ],
+      "requiredTiers": [
+        "component",
+        "surface",
+        "conformance",
+        "live"
+      ],
+      "omittedTiers": {
+        "unit": "流程依赖账本与子进程，由 component 与 conformance 覆盖"
+      }
     }
   ]
 }

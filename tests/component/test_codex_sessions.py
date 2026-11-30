@@ -1,0 +1,347 @@
+"""The ``codex-app-server`` worker adapter on a real data directory (CX006 §5, §7).
+
+``session_launch``, ``session_send`` and ``session_apply`` run in process against the real
+ledger, with the stand-in ``codex`` (``tests/fixtures/fake_codex.py``) first on ``PATH``: thread
+creation through ``codex app-server``, the detached ``codex exec resume`` turn, ``codex queue``
+for a thread the app holds. The order and the recovery are what is tested: the recovery file is
+written before the first turn, a retry continues instead of starting another thread, a thread
+whose launch left no record is found by its folder and correlation tag, a refused first turn
+closes the generation.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from tests.codex_harness import FakeCodex, codex_harness, wait_done
+from tests.machine_harness import MACHINE, ORCH, Harness
+from tsw.errors import ErrorCode, TswError
+from tsw.home import Home
+from tsw.host import session_messages
+from tsw.host.codex_sessions import LAUNCH_DIR, SECTION_FILE, CodexSessions
+from tsw.host.guard import Guard, host_env
+from tsw.host.identity import Identity
+from tsw.ledger import Ledger
+from tsw.machine.base import Caller
+
+pytestmark = pytest.mark.use_case("UC-CODEX-004")
+
+
+@pytest.fixture
+def fake(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> FakeCodex:
+    codex = FakeCodex(tmp_path / "fake-codex")
+    for key, value in codex.env().items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setenv("PATH", codex.path(os.environ["PATH"]))
+    return codex
+
+
+@pytest.fixture
+def h(home: Home) -> Harness:
+    return codex_harness(home)
+
+
+def sessions(h: Harness, caller: Caller = ORCH, accept: float = 30) -> CodexSessions:
+    return CodexSessions(
+        h.home, h.ledger, h.config, caller, dict(os.environ), accept_seconds=accept
+    )
+
+
+def started(h: Harness, task_id: str = "T001", purpose: str = "dispatch") -> dict[str, Any]:
+    h.register(task_id)
+    h.plan(task_id)
+    if purpose == "dispatch":
+        h.run("task_dispatch", task_id=task_id, user_turn=True)
+    out = h.run("attempt_start", task_id=task_id, purpose=purpose, user_turn=True)
+    data = out["events"][0]["data"]
+    return {"task_id": task_id, "attempt": data["attempt"], "generation": data["generation"]}
+
+
+def hook(h: Harness, event: str, payload: dict[str, Any]) -> dict[str, Any] | None:
+    """A Codex hook (``tsw guard <event> --host codex``) on the harness's machine."""
+    g = Guard(h.home, host_env(dict(os.environ), payload, "codex"), payload)
+    g.machine = MACHINE
+    g.ledger = Ledger(h.home, clock=h.clock, machine=MACHINE)
+    return g.run(event)
+
+
+def attempt_row(h: Harness, task_id: str = "T001") -> dict[str, Any]:
+    return h.query("SELECT * FROM attempts WHERE task_id = ?", task_id)[-1]
+
+
+def test_a_dispatch_starts_names_groups_and_binds_the_worker_thread(
+    h: Harness, fake: FakeCodex
+) -> None:
+    args = started(h)
+    out = sessions(h).launch(args)
+    assert out["outcome"] == "launched" and out["recorded"] == "attempt.bound"
+    thread = out["thread_id"]
+    row = attempt_row(h)
+    assert (row["phase"], row["session_ref"]) == ("live", thread)
+    # thread/start: the attempt's folder, the worker's model, unsandboxed and never asking
+    # (auto, CX006 §4.4), and no per-thread MCP: the plugin's server serves every client.
+    start = fake.requests("thread/start")[0]
+    assert start["cwd"] == os.path.realpath(h.home.root / "work" / "T001" / "a1")
+    assert (start["model"], start["sandbox"], start["approvalPolicy"]) == (
+        "gpt-6-astra",
+        "danger-full-access",
+        "never",
+    )
+    assert "config" not in start
+    assert fake.requests("thread/name/set")[0] == {"threadId": thread, "name": out["title"]}
+    section = json.loads((h.home.root / SECTION_FILE).read_text(encoding="utf-8"))
+    assert section["name"] == f"TaskSteward · {h.home.root.name}"
+    assert fake.requests("thread/section/move")[0] == {
+        "threadId": thread,
+        "sectionId": section["id"],
+    }
+    # The first turn: codex exec resume, the prompt on stdin, starting with the correlation tag.
+    wait_done(h.home)
+    turn = fake.execs()[0]
+    assert turn["argv"][:4] == ["exec", "resume", thread, "--json"]
+    assert 'sandbox_mode="danger-full-access"' in turn["argv"]
+    assert 'approval_policy="never"' in turn["argv"]
+    assert 'model_reasoning_effort="low"' in turn["argv"]
+    assert turn["argv"][-1] == "-"
+    assert turn["stdin"].startswith(f"tsw-session: {row['session_name']}\n")
+    assert "先调用 whoami，再按任务书 runs/T001/a1/brief.md 执行。" in turn["stdin"]
+    bound = h.query("SELECT receipt FROM attempts WHERE task_id = 'T001'")[-1]
+    assert json.loads(bound["receipt"])["via"] == "exec"
+
+
+def test_the_recovery_file_is_written_before_the_first_turn(
+    h: Harness, fake: FakeCodex, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """§5.1 step 4: whatever runs the thread comes after its id is on disk."""
+    from tsw.host import codex_sessions  # noqa: PLC0415
+
+    args = started(h)
+    seen: list[dict[str, Any]] = []
+    real = codex_sessions.start_turn
+
+    def spy(thread_id: str, prompt: str, **kw: Any) -> Any:
+        files = list((h.home.root / LAUNCH_DIR).glob("*.json"))
+        seen.extend(json.loads(f.read_text(encoding="utf-8")) for f in files)
+        return real(thread_id, prompt, **kw)
+
+    monkeypatch.setattr(codex_sessions, "start_turn", spy)
+    out = sessions(h).launch(args)
+    assert [r["thread_id"] for r in seen] == [out["thread_id"]]
+    assert seen[0]["generation"] == args["generation"] and "turn" not in seen[0]
+
+
+def test_a_retry_continues_and_never_starts_another_thread(h: Harness, fake: FakeCodex) -> None:
+    args = started(h)
+    first = sessions(h).launch(args)
+    again = sessions(h).launch(args)
+    assert again["outcome"] == "already" and again["thread_id"] == first["thread_id"]
+    assert len(fake.requests("thread/start")) == 1
+    wait_done(h.home)
+    assert len(fake.execs()) == 1
+
+
+def test_a_thread_recorded_before_its_turn_is_continued(
+    h: Harness, fake: FakeCodex, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The result was unknown after the recovery file and before the turn: the retry runs the
+    turn on the recorded thread instead of creating one."""
+    from tsw.host import codex_sessions  # noqa: PLC0415
+
+    args = started(h)
+
+    def lost(*_: Any, **__: Any) -> Any:
+        raise TimeoutError("the main session was interrupted")
+
+    real = codex_sessions.start_turn
+    monkeypatch.setattr(codex_sessions, "start_turn", lost)
+    with pytest.raises(TimeoutError):
+        sessions(h).launch(args)
+    monkeypatch.setattr(codex_sessions, "start_turn", real)
+    out = sessions(h).launch(args)
+    assert out["outcome"] == "launched"
+    assert len(fake.requests("thread/start")) == 1
+    assert attempt_row(h)["session_ref"] == out["thread_id"]
+
+
+def test_an_unrecorded_thread_that_ran_is_bound_by_its_tag(h: Harness, fake: FakeCodex) -> None:
+    """§5.3 step 2: no recovery file, the thread ran its first turn: it is found by its folder
+    and the first line of its first message, and bound without another turn."""
+    args = started(h)
+    row = attempt_row(h)
+    cwd = os.path.realpath(h.home.root / "work" / "T001" / "a1")
+    state = {
+        "started": 7,
+        "sections": [],
+        "threads": {
+            "thread-7": {
+                "name": "T001 任务 T001",
+                "cwd": cwd,
+                "preview": f"tsw-session: {row['session_name']}\n\n# TaskSteward worker",
+                "archived": False,
+            },
+            "thread-other": {
+                "name": "x",
+                "cwd": cwd,
+                "preview": f"tsw-session: {row['session_name']}9\n",
+                "archived": False,
+            },
+        },
+    }
+    fake.state.write_text(json.dumps(state), encoding="utf-8")
+    out = sessions(h).launch(args)
+    assert out["thread_id"] == "thread-7" and out["recorded"] == "attempt.bound"
+    assert not fake.requests("thread/start") and not fake.execs()
+    assert fake.requests("thread/list")[0] == {"cwd": cwd}
+
+
+def test_a_thread_the_app_holds_gets_the_turn_through_the_queue(
+    h: Harness, fake: FakeCodex, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_CODEX_EXEC", "writer")
+    args = started(h)
+    out = sessions(h).launch(args)
+    assert out["recorded"] == "attempt.bound" and out["turn"]["via"] == "queue"
+    queued = fake.queued()[0]["argv"]
+    assert queued[:4] == ["queue", "--thread", out["thread_id"], "--message"]
+    assert queued[4].startswith("tsw-session: ")
+
+
+def test_a_refused_first_turn_closes_the_generation(
+    h: Harness, fake: FakeCodex, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_CODEX_EXEC", "reject")
+    args = started(h)
+    out = sessions(h).launch(args)
+    assert out["outcome"] == "not_created" and out["reason"] == "exited"
+    assert "model is not available" in out["output"]
+    types = [e["type"] for e in out["events"]]
+    assert types == ["attempt.not_created", "attempt.dispatch_abandoned"]
+    assert not list((h.home.root / LAUNCH_DIR).glob("*.json"))
+    assert h.status("T001") == "ready"
+
+
+def test_a_turn_that_never_starts_is_ended_and_not_created(
+    h: Harness, fake: FakeCodex, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("FAKE_CODEX_EXEC", "hang")
+    args = started(h)
+    out = sessions(h, accept=3).launch(args)
+    assert (out["outcome"], out["reason"]) == ("not_created", "timeout")
+
+
+def test_a_prestart_runs_the_standby_turn_and_records_it(h: Harness, fake: FakeCodex) -> None:
+    args = started(h, purpose="prestart")
+    out = sessions(h).launch(args)
+    assert out["recorded"] == "attempt.prestarted"
+    assert attempt_row(h)["phase"] == "standby"
+    wait_done(h.home)
+    assert "预启动待命会话" in fake.execs()[0]["stdin"]
+    assert fake.requests("thread/name/set")[0]["name"].startswith("[待命] ")
+
+
+def test_only_a_codex_data_directory_launches(home: Home, fake: FakeCodex) -> None:
+    claude = Harness(home)
+    claude.register("T001")
+    claude.plan("T001")
+    with pytest.raises(TswError) as raised:
+        sessions(claude).launch({"task_id": "T001", "attempt": "a1", "generation": 1})
+    assert raised.value.code is ErrorCode.UNSUPPORTED
+
+
+@pytest.mark.use_case("UC-CODEX-003")
+def test_session_send_marks_the_message_and_the_hook_knows_it(h: Harness, fake: FakeCodex) -> None:
+    """§5.4: a worker wakes the main session holding the lease; the message carries tsw's
+    marker and a record, so the main session's hook does not take it for the user's words."""
+    args = started(h)
+    launched = sessions(h).launch(args)
+    wait_done(h.home)
+    worker = Caller(role="worker", session_id=launched["thread_id"], machine=MACHINE)
+    who = Identity(role="worker", session_id=launched["thread_id"], cwd=h.home.root)
+    with pytest.raises(TswError) as raised:
+        sessions(h, worker).send(who, {"to": "someone-else", "message": "hi"})
+    assert raised.value.details["reason"] == "recipient_denied"
+    out = sessions(h, worker).send(who, {"to": "orch-1", "message": "TaskSteward 回传"})
+    assert out["delivered"] == "accepted"
+    wait_done(h.home, count=2)
+    text = fake.execs()[-1]["stdin"]
+    assert text.startswith(f'<tsw-session-message id="{out["id"]}" from="{who.session_id}">\n')
+    assert text.endswith("TaskSteward 回传")
+    # The main session keeps its own settings: no overrides on its turn.
+    assert not any(a.startswith(("sandbox_mode", "model")) for a in fake.execs()[-1]["argv"])
+    assert session_messages.delivered(h.home, text) == {"id": out["id"], "from": who.session_id}
+    # A user typing the same marker without the recorded text is still the user.
+    assert session_messages.delivered(h.home, text + " changed") is None
+
+
+def test_the_main_session_sends_only_to_its_own_sessions(h: Harness, fake: FakeCodex) -> None:
+    args = started(h)
+    launched = sessions(h).launch(args)
+    wait_done(h.home)
+    who = Identity(role="orchestrator", session_id="orch-1", cwd=h.home.root)
+    with pytest.raises(TswError):
+        sessions(h).send(who, {"to": "thread-unknown", "message": "x"})
+    out = sessions(h).send(who, {"to": launched["thread_id"], "message": "任务书已更新"})
+    assert out["delivered"] == "accepted"
+    wait_done(h.home, count=2)
+    assert 'sandbox_mode="danger-full-access"' in fake.execs()[-1]["argv"]
+
+
+@pytest.mark.use_case("UC-CODEX-003")
+def test_a_delivered_message_is_not_recorded_as_the_users_words(
+    h: Harness, fake: FakeCodex
+) -> None:
+    args = started(h)
+    launched = sessions(h).launch(args)
+    wait_done(h.home)
+    thread = launched["thread_id"]
+    who = Identity(role="orchestrator", session_id="orch-1", cwd=h.home.root)
+    sent = sessions(h).send(who, {"to": thread, "message": "主会话：继续"})
+    wait_done(h.home, count=2)
+    text = fake.execs()[-1]["stdin"]
+    cwd = str(h.home.root / "work" / "T001" / "a1")
+    payload = {"session_id": thread, "cwd": cwd, "prompt": text, "hook_event_name": "x"}
+    assert hook(h, "UserPromptSubmit", payload) is None
+    out = hook(h, "UserPromptSubmit", {**payload, "prompt": "用户：我改主意了"})
+    assert out is not None
+    assert "已记录为 M-" in out["hookSpecificOutput"]["additionalContext"]
+    recorded = [m["text"] for m in h.query("SELECT text FROM session_messages")]
+    assert recorded == ["用户：我改主意了"]
+    assert sent["id"].startswith("SM-")
+
+
+def standby_then_dispatched(h: Harness) -> str:
+    """T001 prestarted on a Codex thread, then dispatched to it: its title is due."""
+    args = started(h, purpose="prestart")
+    launched = sessions(h).launch(args)
+    wait_done(h.home)
+    h.run("task_dispatch", task_id="T001", user_turn=True)
+    h.run("attempt_deliver", task_id="T001")
+    return str(launched["thread_id"])
+
+
+def test_session_apply_renames_the_title_tsw_gave(h: Harness, fake: FakeCodex) -> None:
+    """§5.5: the title follows the ledger through the app-server, recorded like Claude's."""
+    thread = standby_then_dispatched(h)
+    out = sessions(h).apply({"task_id": "T001", "attempt": "a1", "action": "title"})
+    assert out["done"] is True and not out["title"].startswith("[待命]")
+    assert fake.threads()[thread]["name"] == out["title"]
+    assert fake.requests("thread/read")[0] == {"threadId": thread}
+    again = sessions(h).apply({"task_id": "T001", "attempt": "a1", "action": "title"})
+    assert again["done"] is False and again["action"] == "none"
+
+
+def test_session_apply_leaves_a_title_the_user_set(h: Harness, fake: FakeCodex) -> None:
+    thread = standby_then_dispatched(h)
+    state = json.loads(fake.state.read_text(encoding="utf-8"))
+    state["threads"][thread]["name"] = "我的线程"
+    fake.state.write_text(json.dumps(state), encoding="utf-8")
+    kept = sessions(h).apply({"task_id": "T001", "attempt": "a1", "action": "title"})
+    assert kept["done"] is False and kept["action"] == "none"
+    assert kept["check"]["outcome"] == "user_title"
+    assert fake.threads()[thread]["name"] == "我的线程"
+    assert not fake.requests("thread/name/set")[1:]  # only the name given at launch

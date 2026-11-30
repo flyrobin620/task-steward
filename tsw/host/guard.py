@@ -25,13 +25,16 @@ from tsw.config import EffectiveConfig, lease_minutes, load_config, resolve_repo
 from tsw.events import EventDraft, utc_now
 from tsw.home import Home
 from tsw.host import inbox as inbox_mod
-from tsw.host import shell
+from tsw.host import session_messages, shell
 from tsw.host.dashboard_service import SECRET_DIR
 from tsw.host.identity import (
     HOST_CLI_COMMANDS,
+    HOST_ENV,
     MAIN_SESSION_CLI_COMMANDS,
+    SESSION_ENV,
     SETUP_CLI_COMMANDS,
     Identity,
+    hooks_seen_path,
     resolve,
     within,
 )
@@ -61,6 +64,13 @@ WRITE_TOOLS = {
     "MultiEdit": "file_path",
     "NotebookEdit": "notebook_path",
 }
+# Codex's edit tool (CX006 §4.1, measured M2): ``tool_input.command`` is the whole patch, and the
+# files it writes are named in the patch's headers, relative to the session's folder.
+APPLY_PATCH = "apply_patch"
+EDIT_TOOLS = frozenset({*WRITE_TOOLS, APPLY_PATCH})
+_PATCH_HEADER = re.compile(
+    r"^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+?)[ \t]*$", re.MULTILINE
+)
 START_SESSION = "mcp__ccd_session__start_session"
 SESSION_ACTIONS = {"title": "改标题", "archive": "归档"}  # DN002 §5.8
 # The host's session-scheduling tools, and the tag every scheduled prompt of a session carries.
@@ -171,6 +181,11 @@ def touches_secret(tool: str, tool_input: Mapping[str, Any]) -> bool:
     separator); a word merely naming it, such as a search term, is not refused.
     """
     marker = SECRET_DIR.lower()
+    if tool == APPLY_PATCH:
+        return any(
+            marker in [part.lower() for part in path.replace("\\", "/").split("/")]
+            for path in patch_paths(str(tool_input.get("command") or ""))
+        )
     if tool in ("Bash", "PowerShell"):
         for word in _command_words(str(tool_input.get("command") or "")):
             lowered = word.lower()
@@ -185,6 +200,11 @@ def touches_secret(tool: str, tool_input: Mapping[str, Any]) -> bool:
             if marker in parts:
                 return True
     return False
+
+
+def patch_paths(patch: str) -> list[str]:
+    """The files an ``apply_patch`` patch adds, updates, deletes or moves to, as written."""
+    return [m.group(1) for m in _PATCH_HEADER.finditer(patch.replace("\r\n", "\n"))]
 
 
 def deny(event: str, reason: str) -> dict[str, Any]:
@@ -560,13 +580,35 @@ class Guard:
         self.machine = lease.this_machine()
         self.config: EffectiveConfig = load_config(home)
         self.ledger = Ledger(home, machine=self.machine)
+        # The host that runs this hook: Codex names it with ``--host codex`` (CX006 §4.2).
+        self.codex = env.get(HOST_ENV) == "codex"
 
     def identity(self) -> Identity:
         with self.ledger.view() as conn:
             return resolve(conn, self.home, self.env, self.cwd)
 
+    def _note_hooks_seen(self, who: Identity) -> None:
+        """Remember that the host ran tsw's hooks for this session (``whoami.hooks``, CX006
+        §3.3): a cache marker, never a ledger fact."""
+        if not who.session_id:
+            return
+        try:
+            atomic_write(hooks_seen_path(self.home, who.session_id), b"")
+        except OSError as exc:  # a missing marker only makes whoami say "unseen"
+            print(f"tsw guard: hooks marker not written: {exc}", file=sys.stderr)
+
+    def _from_session(self, prompt: str) -> bool:
+        """A message another session sent through tsw's ``session_send`` (CX006 §5.4): never
+        the user's words. Only with the marker and a matching record; otherwise the user's."""
+        try:
+            return session_messages.delivered(self.home, prompt) is not None
+        except Exception:  # a broken record makes it the user's, never a lost message
+            return False
+
     def run(self, event: str) -> dict[str, Any] | None:
         who = self.identity()
+        if event == "SessionStart":
+            self._note_hooks_seen(who)
         if who.role == "spare" or (who.pending and who.pending_role == "spare"):
             return self._spare(event, who)
         if who.role == "none":
@@ -580,7 +622,7 @@ class Guard:
                     )
                 if event == "PreToolUse":
                     tool = str(self.payload.get("tool_name") or "")
-                    if tool in WRITE_TOOLS or tool in ("Bash", "PowerShell", START_SESSION):
+                    if tool in EDIT_TOOLS or tool in ("Bash", "PowerShell", START_SESSION):
                         return deny(
                             "PreToolUse", "CC-B10 例行会话还没有绑定：等主会话完成绑定后再操作"
                         )
@@ -596,7 +638,7 @@ class Guard:
                 )
             if who.pending and event == "PreToolUse":
                 tool = str(self.payload.get("tool_name") or "")
-                if tool in WRITE_TOOLS or tool in ("Bash", "PowerShell", START_SESSION):
+                if tool in EDIT_TOOLS or tool in ("Bash", "PowerShell", START_SESSION):
                     return deny(
                         "PreToolUse",
                         "本会话还没有绑定到 attempt：等主会话完成绑定、whoami 返回 worker 后再操作",
@@ -617,7 +659,7 @@ class Guard:
             )
         if event == "PreToolUse":
             tool = str(self.payload.get("tool_name") or "")
-            if tool in WRITE_TOOLS or tool in ("Bash", "PowerShell", START_SESSION):
+            if tool in EDIT_TOOLS or tool in ("Bash", "PowerShell", START_SESSION):
                 # CC-B10: nothing is done before the session is claimed.
                 return deny(
                     "PreToolUse",
@@ -626,7 +668,7 @@ class Guard:
             return None
         if event == "UserPromptSubmit" and not who.pending and who.session_id:
             prompt = str(self.payload.get("prompt") or "")
-            if is_automated(prompt):
+            if is_automated(prompt) or self._from_session(prompt):
                 return None  # its first prompt, or another session's message: not the user's
             session_id = who.session_id
 
@@ -760,14 +802,14 @@ class Guard:
         if touches_secret(tool, tool_input):
             return deny("PreToolUse", SECRET_REASON)
         if who.role == "revoked":
-            if tool in WRITE_TOOLS or tool in ("Bash", "PowerShell", START_SESSION):
+            if tool in EDIT_TOOLS or tool in ("Bash", "PowerShell", START_SESSION):
                 return deny(
                     "PreToolUse",
                     f"本会话绑定的 {_bound_name(who)} 已{who.phase}，不能再写入；请回到主会话",
                 )
             return None
         if who.role == "routine" and (
-            tool in WRITE_TOOLS or tool in ("Bash", "PowerShell", START_SESSION)
+            tool in EDIT_TOOLS or tool in ("Bash", "PowerShell", START_SESSION)
         ):
             # CC-B11 (CC008 §3): the routine session runs the routine board and nothing else.
             return deny(
@@ -775,7 +817,7 @@ class Guard:
                 "CC-B11 例行会话只执行例行表（routine_board）中的例行项：不编辑文件、不运行命令、"
                 "不建会话；其余事项发消息交主会话。确属需要时请用户自己执行",
             )
-        if who.role == "worker" and not who.cwd_consistent and tool in (*WRITE_TOOLS, "Bash"):
+        if who.role == "worker" and not who.cwd_consistent and tool in (*EDIT_TOOLS, "Bash"):
             command = str(tool_input.get("command") or "") if tool == "Bash" else ""
             if not self._returns_to_root(command, who):
                 return deny(
@@ -784,21 +826,15 @@ class Guard:
                     f"{'、'.join(str(p) for p in who.writable_roots)}",
                 )
         if tool in WRITE_TOOLS:
-            target = Path(str(tool_input.get(WRITE_TOOLS[tool]) or ""))
-            if not target.is_absolute():
-                target = self.cwd / target
-            top = owned_top(self.home, target)
-            if top is not None:
-                return deny("PreToolUse", owned_reason(top))
-            if who.role == "worker" and not any(
-                within(target, root) for root in who.writable_roots
-            ):
-                if is_memory_file(target):
-                    return deny("PreToolUse", MEMORY_REASON)
-                return deny(
-                    "PreToolUse",
-                    f"只能写入本任务的可写路径：{'、'.join(str(p) for p in who.writable_roots)}",
-                )
+            problem = self._write_problem(who, str(tool_input.get(WRITE_TOOLS[tool]) or ""))
+            return None if problem is None else deny("PreToolUse", problem)
+        if tool == APPLY_PATCH:
+            # Codex's edit tool: every file the patch writes is checked like Edit's target
+            # (CX006 §4.4), relative to the session's folder.
+            for written in patch_paths(str(tool_input.get("command") or "")):
+                problem = self._write_problem(who, written)
+                if problem is not None:
+                    return deny("PreToolUse", problem)
             return None
         if tool == "Bash":
             push_allowed = pr_allowed = merge_allowed = False
@@ -868,6 +904,21 @@ class Guard:
                 )
         return None
 
+    def _write_problem(self, who: Identity, written: str) -> str | None:
+        """Why an edit tool may not write ``written`` (relative to the session's folder), or
+        None: tsw's own folders, the permission settings, outside a worker's writable paths."""
+        target = Path(written)
+        if not target.is_absolute():
+            target = self.cwd / target
+        top = owned_top(self.home, target)
+        if top is not None:
+            return owned_reason(top)
+        if who.role == "worker" and not any(within(target, root) for root in who.writable_roots):
+            if is_memory_file(target):
+                return MEMORY_REASON
+            return f"只能写入本任务的可写路径：{'、'.join(str(p) for p in who.writable_roots)}"
+        return None
+
     def on_PostToolUse(self, who: Identity) -> dict[str, Any] | None:
         """The routine session fetched data for a routine job: tsw keeps the tool result for
         ``routine_run``, so the session does not copy it (CC006 §6.2, T286)."""
@@ -889,10 +940,11 @@ class Guard:
 
     def on_UserPromptSubmit(self, who: Identity) -> dict[str, Any] | None:
         prompt = str(self.payload.get("prompt") or "")
+        from_session = self._from_session(prompt)
         if who.role == "orchestrator":
             # Appended, not replaced: a message injected while the turn runs fires this hook too
             # (T334 probe C1) and must not change who began the turn (CC008 CC-S6, F-T338-1).
-            automated = is_automated(prompt)
+            automated = is_automated(prompt) or from_session
             self._note_prompt(who, prompt, None, user_turn=not automated)
             command_id = None if automated else dashboard_task(user_words(prompt))
             if command_id is None:
@@ -910,7 +962,10 @@ class Guard:
         if who.role != "worker":
             return None
         notes: list[str] = []
-        recorded = self._record_answer(who, prompt) if self.config.valid else None
+        # A message another session sent through tsw is not the user's: never recorded.
+        recorded = (
+            self._record_answer(who, prompt) if self.config.valid and not from_session else None
+        )
         # Where the message came from can be read only at Stop (CC001 §6.1). Every prompt of
         # the turn is noted, recorded or not, so Stop can pair them with the turn's entries in
         # order; a message injected while the turn runs (T334) joins the earlier ones.
@@ -936,10 +991,11 @@ class Guard:
             notes.append(moved)
         # Only the user asks for a report: an injected message (another session, the worker's own
         # first prompt, which quotes the instructions about ``[report]``) never does.
-        if "[report]" in prompt and not is_automated(prompt):
+        if "[report]" in prompt and not is_automated(prompt) and not from_session:
+            send = "tsw 的 session_send" if self.codex else "mcp__ccd_session_mgmt__send_message"
             notes.append(
                 "用户要求回传（[report]）：先用 progress_note 记录用户决定、已做动作与影响范围，"
-                "再用 mcp__ccd_session_mgmt__send_message 通知主会话："
+                f"再用 {send} 通知主会话："
                 f"{self._wake_hint()}"
             )
         return context("UserPromptSubmit", "".join(notes)) if notes else None
@@ -971,8 +1027,9 @@ class Guard:
                 "的 inbox：在回复中告诉用户这次回传还没有送达主会话，等新主会话领取租约后"
                 "（whoami 的 orchestrator_session 不为 null）再发给它。"
             )
+        field = "to" if self.codex else "session_id"
         return (
-            f"session_id 为 {target}（当前持有调度租约的主会话，whoami 的 orchestrator_session；"
+            f"{field} 为 {target}（当前持有调度租约的主会话，whoami 的 orchestrator_session；"
             '不要发给 "parent"）。'
         )
 
@@ -1099,12 +1156,18 @@ class Guard:
                     f"{item['task_id']} {item['attempt']}（{SESSION_ACTIONS[item['action']]}）"
                     for item in sessions
                 )
-                reasons.append(
-                    "有 worker 会话的标题或归档还没跟上任务状态（attention 的 sessions）："
-                    f"{names}。"
-                    "按 orchestrate skill 逐个处理：get_session → session_check → 按返回改名"
+                steps = (
+                    "按 orchestrate skill 逐个调用 session_apply（task_id、attempt、action），"
+                    "由 tsw 改 Codex 线程的标题或归档并记录。用户改过的标题 tsw 会直接跳过，"
+                    "不要自己改名。"
+                    if self.codex
+                    else "按 orchestrate skill 逐个处理：get_session → session_check → 按返回改名"
                     "（set_session_title）或归档（archive_session）→ session_record。"
                     "用户改过的标题 session_check 会直接跳过，不要自己改名。"
+                )
+                reasons.append(
+                    "有 worker 会话的标题或归档还没跟上任务状态（attention 的 sessions）："
+                    f"{names}。{steps}"
                 )
             if state == "missing" and user_turn:
                 reasons.append(
@@ -1112,7 +1175,16 @@ class Guard:
                     "按 orchestrate skill 启动：routine_start（user_turn: true）→ start_session → "
                     "routine_bind。用户关闭了例行会话时说明原因后直接结束。"
                 )
-            if prestart:
+            if prestart and self.codex:
+                # No dispatch window on Codex (CX006 §6): any turn can start a thread.
+                names = "、".join(str(item["task_id"]) for item in prestart)
+                reasons.append(
+                    f"{names} 还没有会话（attention 的 needs_prestart）。"
+                    "按 orchestrate skill 为它们预启动：attempt_start（purpose: prestart）→ "
+                    "session_launch。确实不该现在预启动时（例如用户要求先不开始），说明原因后"
+                    "直接结束。"
+                )
+            elif prestart:
                 names = "、".join(str(item["task_id"]) for item in prestart)
                 reasons.append(
                     f"这是用户的 turn，结束后就不能再创建会话：{names} 还没有会话（attention 的 "
@@ -1134,7 +1206,8 @@ class Guard:
                 )
             # Only once tsw is in use (a task has a session, or the pool had one): a fresh
             # install's first turns are not held up for spares nobody asked for yet.
-            needs = int(spare.get("needs") or 0) if user_turn and in_use else 0
+            # A Codex data directory needs no spares: any turn can start a thread (CX006 §6).
+            needs = int(spare.get("needs") or 0) if user_turn and in_use and not self.codex else 0
             if needs:
                 reasons.append(
                     f"这是用户的 turn，结束后就不能再创建会话：备用会话池还差 {needs} 个"
@@ -1143,7 +1216,11 @@ class Guard:
                     "start_session → spare_reconcile，逐个进行。用户关闭了备用会话池时说明原因后"
                     "直接结束。"
                 )
-            if (prestart or needs or (state == "missing" and user_turn)) and known is None:
+            if (
+                (prestart or needs or (state == "missing" and user_turn))
+                and known is None
+                and not self.codex
+            ):
                 reasons.append(WORKDECK_TURN)
             return {"decision": "block", "reason": "".join(reasons)} if reasons else None
         if who.role == "routine":
@@ -1414,14 +1491,35 @@ def _turn_ended(who: Identity) -> Command:
     )
 
 
-def run(event: str, home: Home, env: Mapping[str, str], stdin: str) -> str:
-    """Run one hook; returns what to print on stdout (possibly empty)."""
+def host_env(env: Mapping[str, str], payload: Any, host: str | None) -> dict[str, str]:
+    """The environment a hook resolves its session from.
+
+    Without ``host`` (Claude Code) it is the process's own. ``codex`` (CX006 §4.2): the session
+    is the payload's ``session_id``, the thread id; the process inherits Codex's environment,
+    which carries ``CLAUDE_CODE_HOST_SESSION_ID`` when Codex was started from a Claude session,
+    so that variable is ignored.
+    """
+    found = dict(env)
+    if host != "codex":
+        return found
+    found.pop(SESSION_ENV, None)
+    found[HOST_ENV] = "codex"
+    fields = cast("dict[str, Any]", payload) if isinstance(payload, dict) else {}
+    session = fields.get("session_id")
+    if isinstance(session, str) and session.strip() and len(session) <= 128:
+        found[SESSION_ENV] = session.strip()
+    return found
+
+
+def run(event: str, home: Home, env: Mapping[str, str], stdin: str, host: str | None = None) -> str:
+    """Run one hook; returns what to print on stdout (possibly empty). ``host`` is the host
+    that runs the hooks when it is not Claude Code (``codex``, CX006 §4)."""
     try:
         payload = json.loads(stdin) if stdin.strip() else {}
     except json.JSONDecodeError:
         payload = {}
     try:
-        output = Guard(home, env, payload).run(event)
+        output = Guard(home, host_env(env, payload, host), payload).run(event)
     except Exception as exc:  # a broken hook must not break the session
         print(f"tsw guard {event}: {exc}", file=sys.stderr)
         return ""

@@ -59,7 +59,15 @@ NOT_IN_MCP = frozenset(
     }
 )
 # Files whose output ``host render`` writes into the data directory or the plugin copy.
-RENDER_SOURCES = frozenset({"tsw/host/claude_code.py", "tsw/roles.py"})
+RENDER_SOURCES = frozenset(
+    {
+        "tsw/host/claude_code.py",
+        "tsw/host/codex_host.py",
+        "tsw/host/host_blocks.py",
+        "tsw/host/render.py",
+        "tsw/roles.py",
+    }
+)
 CLAUDE_CODE = "tsw/host/claude_code.py"
 # The install script and its entries (DN009 §10): a change reruns ``tsw setup install``. The
 # MCP server never imports ``tsw/setup/`` (checked with NOT_IN_MCP's test), so no reload.

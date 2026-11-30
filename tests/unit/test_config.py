@@ -211,7 +211,7 @@ def test_session_roles_need_loaded_adapters_with_the_right_capabilities(home: Ho
     assert (
         "roles.reviewer.fallback_session: 必须是 plugins.sessions 中已加载的会话适配器" in problems
     )
-    problems = _problems(home, {"roles": {"worker": {"session": "codex-app-server"}}})
+    problems = _problems(home, {"roles": {"worker": {"session": "codex-exec"}}})
     assert any("不能承载 worker" in p for p in problems)
 
 

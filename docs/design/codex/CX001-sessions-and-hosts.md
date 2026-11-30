@@ -1,6 +1,6 @@
 # CX001 Codex 上的会话、角色与 worker 的聚合显示
 
-- 状态：用户已确认（2026-11-29，T369）；§4.2 与 §5 有原型实现，§7.1 有 POC（workdeck 一侧在 workdeck 仓库的本机分支，未合并），正式实现的设计见 [CX006](CX006-host-integration.md)（T371，提议）
+- 状态：用户已确认（2026-11-29，T369）；§4.2 与 §5 有原型实现，§7.1 有 POC（workdeck 一侧在 workdeck 仓库的本机分支，未合并），正式实现的设计见 [CX006](CX006-host-integration.md)（T371，已确认并实现 S2）
 - 日期：2026-11-29
 - 实现：[DN001 总体架构](../DN001-architecture.md) · [DN006 插件层](../DN006-plugin-layer.md)
 - 相关：[CX006 Codex 宿主集成](CX006-host-integration.md) · [CX004 Codex 评审器](CX004-reviewer.md) · [CP004 Copilot CLI 评审器](../copilot/CP004-reviewer.md) · Claude Code 的对应文档 [CC001](../claude-code/CC001-sessions-and-hooks.md)

@@ -18,10 +18,13 @@ from pathlib import Path
 from typing import Any
 
 from tsw.config import DEFAULTS, EFFORTS, MODEL_ID, VERSION
-from tsw.plugins.catalog import CHANNELS, HOST_INTEGRATIONS
+from tsw.plugins.catalog import CHANNELS
 from tsw.review import models as reviewer_models
 from tsw.review.models import ModelList
 
+# The hosts ``tsw setup`` installs: the Codex install (plugin, hooks trust) is CX006 S3, so a
+# Codex data directory is set up by hand until then (``plugins.host_integration: codex``).
+SETUP_HOSTS = ("claude-code",)
 # Reviewers without a fallback (DN006 §10.2, §10.2a): ``claude -p`` and Copilot CLI started by
 # tsw. Codex keeps the configuration's default fallback.
 NO_FALLBACK = frozenset({"claude-headless", "copilot-cli"})
@@ -305,8 +308,8 @@ def questions(env: Mapping[str, str], checkout: Path) -> list[Question]:
             "宿主",
             "choice",
             "plugins.host_integration、plugins.sessions",
-            default=HOST_INTEGRATIONS[0],
-            choices=HOST_INTEGRATIONS,
+            default=SETUP_HOSTS[0],
+            choices=SETUP_HOSTS,
             note="只有一个已实现的宿主时直接选定，不必问",
         ),
         Question(

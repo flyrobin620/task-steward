@@ -1,6 +1,6 @@
 # CX006 Codex 宿主集成：插件、render、hooks、worker 承载与派发
 
-- 状态：用户已确认（2026-11-30，T371，M-T371-1）；§9 的实测已完成，结果写在各节。正式实现 [CX001](CX001-sessions-and-hosts.md) §4.2、§6、§7 的原型与设计（F-T369-1）；workdeck 一侧（F-T369-2）的设计在 workdeck 仓库的 DN016
+- 状态：用户已确认（2026-11-30，T371，M-T371-1）；§9 的实测已完成，结果写在各节；S2 与 S3 中 render / 插件的部分已实现（T371，与本文不同之处见 §13）。正式实现 [CX001](CX001-sessions-and-hosts.md) §4.2、§6、§7 的原型与设计（F-T369-1）；workdeck 一侧（F-T369-2）的设计在 workdeck 仓库的 DN016
 - 日期：2026-11-30
 - 实现：[DN006 插件层](../DN006-plugin-layer.md)
 - 相关：[CX001 Codex 上的会话与角色](CX001-sessions-and-hosts.md) · [CX004 Codex 评审器](CX004-reviewer.md) · Claude Code 的对应文档 [CC006](../claude-code/CC006-plugins.md)、[CC008](../claude-code/CC008-guardrails.md)
@@ -254,3 +254,22 @@ S2、S3 可以合并为一个 PR；workdeck 的阶段见 DN016，W1（列表、�
 | Codex 的协议与命令行变化（实验性的 app-server） | 替身录制自实测；live 场景在每次升级 Codex 后运行；实测版本写进本文 |
 | G6 让用户以为 worker 没有建成 | 结果与汇报写明需要重启；workdeck 立即可见 |
 | 用户级 MCP 让所有 Codex 线程都启动 tsw | 与 T369 POC 相同：未知会话只开放 `whoami`，不写任何东西 |
+
+## 13. 实现记录（T371，S2）
+
+实现按本文进行，下面是实现中确定的细节与和正文不同之处：
+
+| 位置 | 实现 | 理由 |
+| --- | --- | --- |
+| §3.2 worker 说明 | 数据目录只有一份 `roles/worker.md`，为配置的主宿主展开；`attempt_start` 的一致性检查比较副本与来源按该宿主展开的内容 | 一个数据目录只有一个主宿主（§2），不需要每个宿主一份 |
+| §3.2 skill | Codex 得到 `orchestrate`、`handle-input`、`task-intake`、`gh-account`、`tsw-update`、`tsw-demo`；`teams-chat` 不生成 | Teams 渠道经例行会话收回答复，Codex 上的例行会话尚未实现（§1） |
+| §2 切换主宿主 | render 把自己写的文件记在 `tsw-home.json` 的 `host_files`，切换后的 render 只删除另一宿主记下的文件；`.claude/settings.json`（与用户的规则合在一起）与 `roles/worker.md` 不删 | 本改动之前 render 的数据目录没有记录，切换时不删任何旧文件 |
+| §3.1 `update_plugin` | Codex 的插件缓存中已有 `task-steward-local` 的副本时才运行 `codex plugin add task-steward@task-steward-local`；没有时只报告，安装留给 `tsw setup`（S3） | `tsw setup` 的主宿主选项仍只有 `claude-code`，Codex 的安装是 S3 |
+| §3.1 marketplace 与插件清单 | 字段按 Codex 插件格式写出（`marketplace.json` 的 `plugins[].source` 为本地路径，插件 `.mcp.json` 带 `default_tools_approval_mode: approve`）；格式没有在本机实测之外再核对 | S3 的安装与用户验收核对 |
+| §4.1 Stop | Codex 数据目录的主会话 Stop hook 不提醒补充备用会话与例行会话，也不提示“由 workdeck 消息开始的一轮不能建会话”；预启动的提醒指向 `session_launch` | Codex 没有派发窗口（§6），不需要备用会话池 |
+| §5.1 第 3 步 | 侧栏分组按 `cache/codex-section.json` 中的 ID 先用 `threadSection/list` 核对，列不出时重建；移动失败（分组已删）时重建一次 | 协议的分组列表方法没有实测 |
+| §5.2 承载 | `codex exec resume` 由一个分离启动的小脚本（`tsw/host/codex_turn.py`）运行，它等 Codex 结束后写 `.done`；Windows 上分离并脱离作业对象（不允许时只分离） | `.done` 需要在 tsw 进程退出后由别的进程写；脚本不启动任何常驻服务 |
+| §5.4 `session_send` | worker 发给主会话的一轮不带 `-c` 覆盖（沿用主会话线程自己的模型与权限）；主会话发给 worker 的一轮带 worker 的模型与权限 | §4.4：主会话线程不使用 `danger-full-access` |
+| §5.5 `session_apply` | 先 `session_check`（`thread/read` 的当前标题），再按结果改名或归档并 `session_record`；`action` 与 `session_check` 给出的下一步不同时不动，返回下一步 | 与 Claude 主会话的步骤一致，记账走同一组工具 |
+| §6 Dashboard | `codex-app-server` 会话在 Dashboard 显示会话名、线程 ID 与 `codex resume <ID>` 文本，没有链接 | Codex 桌面 app 没有深链接（CX001 §7） |
+| §10 live | `codex-dispatch` 的前提是 Codex 中已安装本检出 render 出的插件（S3）；worker 线程经插件得到 tsw MCP | live 工具不写 `~/.codex` |

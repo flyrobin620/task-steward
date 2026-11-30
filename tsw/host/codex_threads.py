@@ -1,10 +1,14 @@
-"""Codex threads that carry a tsw role, started directly through ``codex app-server`` (T369).
+"""Codex threads that carry a tsw role, started directly through ``codex app-server``.
 
-A prototype slice of the Codex host (CX001): tsw itself starts a Codex thread for a worker (or any
-session that should reach the tsw MCP server), names it after the attempt's generation, gives it
-the tsw MCP server for this data directory and sends it turns. It is not wired into dispatch yet:
-the live scenario ``codex-worker`` (``tools/live.py``) drives it, and the orchestrator binds the
-thread with ``attempt_reconcile`` like any other session.
+T369's prototype (CX001 §4.2) and CX006's worker hosting (§5): tsw itself starts a Codex thread
+for a worker in a short-lived ``codex app-server`` (``thread/start``, ``thread/name/set``, the
+sidebar section, ``thread/read``, ``thread/list``, ``thread/archive``), and runs each turn in a
+``codex exec resume`` process of its own, started detached so that it runs to its end whatever
+becomes of the tsw process that started it (:func:`start_turn`, CX006 §5.2). A thread the desktop
+app holds refuses ``exec resume`` ("active writer"): the turn then goes through ``codex queue``,
+which the app runs as its next turn. The prototype's per-thread MCP registration
+(:func:`mcp_server_config`) stays for the live scenario ``codex-worker``; the formal path uses
+the tsw plugin's MCP server, which every client of the thread loads (CX006 §3.1).
 
 What it relies on, measured on codex-cli 0.163.0 (CX001 §2):
 
@@ -29,7 +33,13 @@ Standard library only.
 
 from __future__ import annotations
 
+import contextlib
+import json
+import os
+import signal
+import subprocess
 import sys
+import threading
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -43,6 +53,16 @@ from tsw.review.codex import AppServer, resolve_executable
 
 CLIENT_NAME = "tsw_codex_threads"  # recorded as the thread's originator
 MCP_SERVER = "tsw"
+# The script that runs one turn and notes its end (detached from tsw, CX006 §5.2).
+TURN_SCRIPT = Path(__file__).resolve().with_name("codex_turn.py")
+ACCEPT_SECONDS = 120.0  # how long a turn may take to start before it counts as not accepted
+QUEUE_SECONDS = 60.0
+ACTIVE_WRITER = "active writer"  # what ``exec resume`` says when the app holds the thread
+OUTPUT_CHARS = 2000
+# DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP, and CREATE_BREAKAWAY_FROM_JOB to outlive a job
+# that kills its members when it is closed (Windows only).
+DETACHED = 0x00000008 | 0x00000200
+BREAKAWAY = 0x01000000
 
 
 def mcp_server_config(
@@ -232,6 +252,70 @@ class CodexThreads:
                     str(error) if error else None,
                 )
 
+    def create(self, *, cwd: Path, model: str | None, sandbox: str, approval: str = "never") -> str:
+        """``thread/start`` only: a thread in ``cwd`` with no per-thread configuration (the tsw
+        plugin gives every client of it the tsw MCP server, CX006 §3.1); returns its id."""
+        params: dict[str, Any] = {
+            "cwd": str(cwd),
+            "sandbox": sandbox,
+            "approvalPolicy": approval,
+            **({"model": model} if model else {}),
+        }
+        started = self.server.call("thread/start", params, timeout=120)
+        return str(started["thread"]["id"])
+
+    def set_name(self, thread_id: str, name: str) -> None:
+        self.server.call("thread/name/set", {"threadId": thread_id, "name": name}, timeout=60)
+
+    def read(self, thread_id: str) -> dict[str, Any] | None:
+        """The thread as ``thread/read`` gives it (``name``, ``archived`` when known), or None
+        when Codex does not know it."""
+        try:
+            found = self.server.call("thread/read", {"threadId": thread_id}, timeout=60)
+        except TswError:
+            return None
+        thread = found.get("thread") if isinstance(found, dict) else None
+        return dict(thread) if isinstance(thread, dict) else None
+
+    def listed_in(self, cwd: Path) -> list[dict[str, Any]]:
+        """The threads Codex lists for the folder ``cwd`` (only threads that ran a turn are
+        listed, CX006 §5.3), with their first user message (``preview``)."""
+        found = self.server.call("thread/list", {"cwd": str(cwd)}, timeout=60)
+        out: list[dict[str, Any]] = []
+        for t in (found or {}).get("data", []):
+            where = str(t.get("cwd") or "")
+            if where and not within(Path(_plain(where)), cwd):
+                continue
+            out.append({k: t.get(k) for k in ("id", "name", "cwd", "preview")})
+        return out
+
+    def section(self, name: str, known: str | None) -> tuple[str, bool]:
+        """The sidebar section named ``name``: ``known`` while Codex still has it, else a new
+        one. Returns its id and whether it was created (CX006 §7.1)."""
+        if known:
+            try:
+                listed = self.server.call("threadSection/list", {}, timeout=60)
+            except TswError:
+                listed = None
+            sections = listed.get("data") if isinstance(listed, dict) else None
+            if not isinstance(sections, list) or any(
+                isinstance(x, dict) and x.get("id") == known for x in sections
+            ):
+                return known, False  # still there, or no way to tell: the move will say
+        made = self.server.call("threadSection/create", {"name": name}, timeout=60)
+        made = made if isinstance(made, dict) else {}
+        section = made.get("section")
+        found = section.get("id") if isinstance(section, dict) else None
+        found = found or made.get("id") or made.get("sectionId")
+        if not found:
+            raise TswError(ErrorCode.UNAVAILABLE, "创建线程分组失败", reason="section_failed")
+        return str(found), True
+
+    def move(self, thread_id: str, section_id: str) -> None:
+        self.server.call(
+            "thread/section/move", {"threadId": thread_id, "sectionId": section_id}, timeout=60
+        )
+
     def find(self, name: str, *, under: Path | None = None) -> list[dict[str, Any]]:
         """Threads named exactly ``name``, inside ``under`` when given.
 
@@ -255,3 +339,237 @@ class CodexThreads:
             raise TswError(
                 ErrorCode.UNAVAILABLE, "归档 Codex 线程失败", reason="archive_failed"
             ) from exc
+
+
+# ---------------------------------------------------------------------- turns (CX006 §5.2)
+
+
+def config_args(*, model: str | None, effort: str | None, sandbox: str, approval: str) -> list[str]:
+    """The ``-c`` overrides of one ``codex exec resume`` turn."""
+    out: list[str] = []
+    for key, value in (
+        ("model", model),
+        ("model_reasoning_effort", effort),
+        ("sandbox_mode", sandbox),
+        ("approval_policy", approval),
+    ):
+        if value:
+            out += ["-c", f'{key}="{value}"']
+    return out
+
+
+def _stamp() -> str:
+    return time.strftime("%Y%m%dT%H%M%S", time.gmtime()) + f"-{os.getpid()}-{time.monotonic_ns()}"
+
+
+def _tail(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")[-OUTPUT_CHARS:]
+    except OSError:
+        return ""
+
+
+def _started(path: Path) -> bool:
+    """Whether the turn's ``--json`` output shows ``turn.started`` (measured M3)."""
+    try:
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return False
+    for line in lines:
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(event, dict) and event.get("type") == "turn.started":
+            return True
+    return False
+
+
+def _spawn(
+    command: list[str], *, env: Mapping[str, str] | None, cwd: Path
+) -> subprocess.Popen[bytes]:
+    """Start ``command`` detached from this process: its own process group, no console and no
+    pipe of ours but its standard input, so it outlives us (on Windows, our job too)."""
+    environ = dict(env) if env is not None else None
+    if sys.platform == "win32":
+        try:
+            return subprocess.Popen(
+                command,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                cwd=str(cwd),
+                env=environ,
+                creationflags=DETACHED | BREAKAWAY,
+            )
+        except OSError:  # the job does not allow breaking away: detached is the most we get
+            return subprocess.Popen(
+                command,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                cwd=str(cwd),
+                env=environ,
+                creationflags=DETACHED,
+            )
+    return subprocess.Popen(
+        command,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        cwd=str(cwd),
+        env=environ,
+        start_new_session=True,
+    )
+
+
+def _end_tree(pid: int) -> None:
+    """End a turn tsw started and gave up on (it never started), with its children."""
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        if sys.platform == "win32":
+            subprocess.run(
+                ["taskkill", "/PID", str(pid), "/T", "/F"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=30,
+                check=False,
+            )
+        else:
+            os.killpg(pid, signal.SIGTERM)
+
+
+@dataclass
+class TurnStart:
+    """How the start of one turn went (CX006 §5.2): ``accepted`` once Codex took it."""
+
+    accepted: bool
+    via: str  # exec | queue
+    log: str | None = None  # the turn's output, relative to the data directory
+    pid: int | None = None
+    reason: str | None = None  # not accepted: exited | timeout | queue_failed | unavailable
+    output: str = ""
+
+    def receipt(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"via": self.via, "accepted": self.accepted}
+        for key in ("log", "reason"):
+            value = getattr(self, key)
+            if value is not None:
+                out[key] = value
+        return out
+
+
+def queue_turn(
+    thread_id: str,
+    text: str,
+    *,
+    cwd: Path,
+    executable: str | None = None,
+    env: Mapping[str, str] | None = None,
+) -> TurnStart:
+    """Leave ``text`` in Codex's queue for the thread: the client holding it (the desktop app)
+    runs it as its next turn (CX006 §5.2)."""
+    try:
+        codex = resolve_executable(executable)
+        proc = subprocess.run(
+            [codex, "queue", "--thread", thread_id, "--message", text],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=dict(env) if env is not None else None,
+            cwd=str(cwd),
+            timeout=QUEUE_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired, TswError) as exc:
+        return TurnStart(False, "queue", reason="queue_failed", output=str(exc)[-OUTPUT_CHARS:])
+    output = f"{proc.stdout}\n{proc.stderr}".strip()[-OUTPUT_CHARS:]
+    if proc.returncode != 0:
+        return TurnStart(False, "queue", reason="queue_failed", output=output)
+    return TurnStart(True, "queue", output=output)
+
+
+def start_turn(
+    thread_id: str,
+    prompt: str,
+    *,
+    home_root: Path,
+    cwd: Path,
+    model: str | None,
+    effort: str | None,
+    sandbox: str,
+    approval: str,
+    executable: str | None = None,
+    env: Mapping[str, str] | None = None,
+    accept_seconds: float | None = None,
+) -> TurnStart:
+    """Run one turn of ``thread_id`` with ``prompt`` in a detached ``codex exec resume``.
+
+    Accepted once its ``--json`` output shows ``turn.started`` in time. A thread the desktop
+    app holds refuses ("active writer"): the prompt then goes through ``codex queue``. A turn
+    that exits without starting, or does not start in time, is not accepted (one still running
+    is ended). The output goes to ``cache/codex-turns/<thread>/<stamp>.jsonl`` and its end to
+    ``<stamp>.done`` next to it.
+    """
+    try:
+        codex = resolve_executable(executable)
+    except TswError as exc:
+        return TurnStart(False, "exec", reason="unavailable", output=exc.message)
+    safe = "".join(c if c.isalnum() or c in "-_." else "_" for c in thread_id)
+    folder = home_root / "cache" / "codex-turns" / safe
+    folder.mkdir(parents=True, exist_ok=True)
+    stamp = _stamp()
+    out, err, done = (folder / f"{stamp}{suffix}" for suffix in (".jsonl", ".stderr", ".done"))
+    command = [
+        sys.executable,
+        "-X",
+        "utf8",
+        str(TURN_SCRIPT),
+        str(done),
+        str(out),
+        str(err),
+        "--",
+        codex,
+        "exec",
+        "resume",
+        thread_id,
+        "--json",
+        *config_args(model=model, effort=effort, sandbox=sandbox, approval=approval),
+        "-",
+    ]
+    log = out.relative_to(home_root).as_posix()
+    try:
+        proc = _spawn(command, env=env, cwd=cwd)
+    except OSError as exc:
+        return TurnStart(False, "exec", log=log, reason="unavailable", output=str(exc))
+    # Reap it when it ends while this process still runs (it outlives us otherwise): the turn is
+    # meant to keep running after this function returns.
+    threading.Thread(target=proc.wait, name="codex-turn-reaper", daemon=True).start()
+    stdin = proc.stdin
+    assert stdin is not None
+
+    def feed() -> None:
+        # In a thread: a turn that never reads its input must not hold up the deadline.
+        with contextlib.suppress(OSError, ValueError):
+            stdin.write(prompt.encode("utf-8"))
+            stdin.close()
+
+    threading.Thread(target=feed, name="codex-turn-input", daemon=True).start()
+    wait = ACCEPT_SECONDS if accept_seconds is None else accept_seconds
+    deadline = time.monotonic() + wait
+    while True:
+        finished = done.exists()  # read before the output: a turn that started wrote it first
+        if _started(out):
+            return TurnStart(True, "exec", log=log, pid=proc.pid)
+        if finished:
+            said = f"{_tail(out)}\n{_tail(err)}".strip()
+            if ACTIVE_WRITER in said.lower():
+                queued = queue_turn(thread_id, prompt, cwd=cwd, executable=codex, env=env)
+                queued.log = log
+                return queued
+            return TurnStart(False, "exec", log=log, pid=proc.pid, reason="exited", output=said)
+        if time.monotonic() >= deadline:
+            _end_tree(proc.pid)
+            said = f"{_tail(out)}\n{_tail(err)}".strip()
+            return TurnStart(False, "exec", log=log, pid=proc.pid, reason="timeout", output=said)
+        time.sleep(0.1)

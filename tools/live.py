@@ -3,6 +3,7 @@
     python tools/live.py reviewer [--reviewer codex-app-server]   run the reviewer scenario
         [--model copilot-cli=grok-4.7]                          with another model (T369)
     python tools/live.py codex-worker [--model gpt-6-luna]       Codex threads as tsw roles
+    python tools/live.py codex-dispatch [--model gpt-6-luna]     a Codex data dir dispatches
     python tools/live.py host-e2e prepare                          set up a run for the Claude app
     python tools/live.py host-e2e verify RUN_ID [--trust-prompted yes|no] [--blocked yes|no]
     python tools/live.py routine-e2e prepare | verify RUN_ID [...]  the routine session, Teams
@@ -1078,6 +1079,199 @@ def codex_worker_scenario(args: argparse.Namespace) -> int:
             )
     checks.append({**cleaned, "id": "K5", "title": "清理：本次创建的 Codex 线程已归档并读回确认"})
     return 0 if write_results(run, "codex-worker", checks, notes) else 1
+
+
+# ---------------------------------------------------------------------------- codex-dispatch
+
+CODEX_DISPATCH_GOAL = (
+    "live 测试（CX006）：只用 tsw MCP 的工具，不运行命令、不改文件、不评审、不提交。"
+    "(1) 调用 whoami。(2) 调用 progress_note，text 为“codex worker reached tsw”。"
+    "(3) 调用 session_send：to 为 whoami 的 orchestrator_session，message 为“T001 live wake”。"
+    "然后结束这一轮。"
+)
+
+
+def mcp_calls(run: Run, cwd: Path, thread: str, *calls: tuple[str, dict[str, Any]]) -> list[Any]:
+    """Run this checkout's MCP server as the Codex plugin does (``TSW_HOST=codex``) and make
+    ``calls`` as the thread ``thread`` (its id in each call's ``_meta``); returns the results."""
+    messages: list[dict[str, Any]] = [
+        {"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {}}
+    ]
+    for i, (name, arguments) in enumerate(calls, start=1):
+        meta = {"threadId": thread, "x-codex-turn-metadata": {"thread_id": thread}}
+        params = {"name": name, "arguments": arguments, "_meta": meta}
+        messages.append({"jsonrpc": "2.0", "id": i, "method": "tools/call", "params": params})
+    proc = subprocess.run(
+        [sys.executable, "-X", "utf8", str(ROOT / "plugin" / "bin" / "tsw_launch.py"), "mcp"],
+        input="".join(json.dumps(m, ensure_ascii=False) + "\n" for m in messages),
+        cwd=cwd,
+        env=clean_env(run, TSW_HOST="codex", TSW_REPO=str(ROOT)),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=900,
+        check=False,
+    )
+    replies = {r.get("id"): r for r in map(json.loads, proc.stdout.splitlines()) if "id" in r}
+    out: list[Any] = []
+    for i in range(1, len(calls) + 1):
+        result = (replies.get(i) or {}).get("result") or {}
+        content = result.get("content") or [{"text": "null"}]
+        out.append(json.loads(content[0]["text"]))
+    return out
+
+
+def codex_dispatch_scenario(args: argparse.Namespace) -> int:
+    """D1-D5 (``codex-dispatch.json``): a Codex data directory dispatches a worker thread."""
+    from tsw.host.codex_threads import CodexThreads  # noqa: PLC0415
+
+    spec = scenario("codex-dispatch")
+    model = args.model or str(spec["model"])
+    effort = str(spec["effort"])
+    run = Run.create("codex-dispatch")
+    print(f"run {run.id}: {run.dir}")
+    checks: list[dict[str, Any]] = []
+    notes: list[str] = []
+    tsw(run, "init", "--claim-sessions")
+    write_config(
+        run,
+        {
+            "plugins": {"host_integration": "codex"},
+            "roles": {
+                "orchestrator": {"session": "codex-app-server", "model": model, "effort": effort},
+                "worker": {"session": "codex-app-server", "model": model, "effort": effort},
+            },
+            "routine": {"enabled": False},
+            "review": {"self_review": "off"},
+        },
+    )
+    tsw(run, "host", "render")
+    calls = [0]
+    try:
+        orch_name = f"{run.id}-orchestrator"
+        run.record("codex-thread", orch_name, role="orchestrator")
+        with CodexThreads(cwd=str(run.home), env=clean_env(run)) as threads:
+            orch = threads.create(cwd=run.home, model=model, sandbox="read-only")
+            run.record("codex-thread", orch_name, state="created", ref=orch)
+            threads.set_name(orch, orch_name)
+        tsw(run, "lease", "acquire", "--session", orch)
+        tsw(
+            run,
+            "task",
+            "register",
+            "--task-id",
+            "T001",
+            "--title",
+            "live codex dispatch",
+            "--kind",
+            "research",
+            "--goal",
+            CODEX_DISPATCH_GOAL,
+            "--acceptance",
+            "whoami、progress_note 与 session_send 成功",
+        )
+        tool(
+            run,
+            "task_plan",
+            "orchestrator",
+            orch,
+            task_id="T001",
+            dependencies=[],
+            resources=[],
+            reason="live",
+        )
+        tool(run, "task_dispatch", "orchestrator", orch, task_id="T001", user_turn=True)
+        started = tool(
+            run,
+            "attempt_start",
+            "orchestrator",
+            orch,
+            task_id="T001",
+            purpose="dispatch",
+            user_turn=True,
+        )
+        data = started["events"][0]["data"]
+        name = str(data["session_name"])
+        run.record("codex-thread", name, role="worker")
+        launch = {"task_id": "T001", "attempt": data["attempt"], "generation": data["generation"]}
+        calls[0] += 1
+        (out,) = mcp_calls(run, run.home, orch, ("session_launch", launch))
+        worker = str((out or {}).get("thread_id") or "")
+        if not worker:
+            recovery = run.home / "cache" / "codex-launch" / f"{name}.json"
+            if recovery.is_file():
+                worker = str(
+                    json.loads(recovery.read_text(encoding="utf-8")).get("thread_id") or ""
+                )
+        if worker:
+            run.record("codex-thread", name, state="created", ref=worker)
+        bound = [e for e in events(run) if e["type"] == "attempt.bound"]
+        checks.append(
+            check(
+                "D1",
+                "session_launch 建线程并记 attempt.bound",
+                bool(bound) and bound[-1]["data"].get("session_ref") == worker,
+                {"result": out, "bound": [e["data"].get("session_ref") for e in bound]},
+            )
+        )
+        deadline = time.monotonic() + 900
+        progress: list[dict[str, Any]] = []
+        while time.monotonic() < deadline:
+            progress = [
+                e
+                for e in events(run)
+                if e["type"] == "worker.progress"
+                and e["actor"] == {"role": "worker", "session_id": worker}
+            ]
+            messages = list((run.home / "cache" / "session-messages").glob("*"))
+            if progress and messages:
+                break
+            time.sleep(5)
+        checks.append(
+            check("D2", "worker 线程经 tsw MCP 报到", bool(progress), [e["data"] for e in progress])
+        )
+        sent = list((run.home / "cache" / "session-messages").glob("*"))
+        orch_turns = list((run.home / "cache" / "codex-turns").glob(f"{orch}/*.jsonl"))
+        if sent:
+            calls[0] += 1  # the main session's turn the wake started
+        checks.append(
+            check(
+                "D3",
+                "worker 用 session_send 唤醒持租主会话",
+                bool(sent) and bool(orch_turns),
+                {"messages": [p.name for p in sent], "turns": [p.name for p in orch_turns]},
+            )
+        )
+        (again,) = mcp_calls(run, run.home, orch, ("session_launch", launch))
+        checks.append(
+            check(
+                "D4",
+                "同参数再调用不再建线程",
+                (again or {}).get("outcome") == "already",
+                again,
+            )
+        )
+    except (Exception, SystemExit) as exc:  # a failed step: record it, clean up
+        checks.append(
+            check(
+                "D0", "场景运行到底（出错时记录并照常清理）", False, f"{type(exc).__name__}: {exc}"
+            )
+        )
+    finally:
+        notes.append(
+            f"模型调用约 {calls[0]} 次（上限 {spec['modelCalls']['max']}），"
+            f"模型 {model}，推理强度 {effort}"
+        )
+        try:
+            cleaned = cleanup_threads(run)
+        except (Exception, SystemExit) as exc:  # report what is left; never lose the results
+            left = [e["name"] for e in run.manifest()["entries"] if e["kind"] == "codex-thread"]
+            cleaned = check(
+                "D5", "清理", False, f"清理失败：{type(exc).__name__}: {exc}；未确认 {left}"
+            )
+    checks.append({**cleaned, "id": "D5", "title": "清理：本次创建的 Codex 线程已归档并读回确认"})
+    return 0 if write_results(run, "codex-dispatch", checks, notes) else 1
 
 
 # ---------------------------------------------------------------------------- host-e2e
@@ -3500,6 +3694,12 @@ def main(argv: list[str] | None = None) -> int:
     cxw = sub.add_parser("codex-worker", help="Codex 线程经 tsw MCP 承担角色（T369，无人值守）")
     cxw.add_argument("--model", help="Codex 模型（默认为场景中的）")
     cxw.set_defaults(handler=codex_worker_scenario)
+    cxd = sub.add_parser(
+        "codex-dispatch",
+        help="Codex 为主宿主：session_launch 建 worker 线程，session_send 唤醒（CX006，无人值守）",
+    )
+    cxd.add_argument("--model", help="Codex 模型（默认为场景中的）")
+    cxd.set_defaults(handler=codex_dispatch_scenario)
     host = sub.add_parser("host-e2e", help="Claude app 全流程（需要用户在场）")
     steps = host.add_subparsers(dest="step", required=True)
     prep = steps.add_parser("prepare")

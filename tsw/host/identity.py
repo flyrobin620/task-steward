@@ -76,6 +76,16 @@ MAIN_SESSION_CLI_COMMANDS = frozenset({"host render", "dashboard restart"})
 SETUP_CLI_COMMANDS = frozenset({"setup install", "setup uninstall"})
 
 
+# Under the data directory's cache/: one empty file per session whose SessionStart hook ran, so
+# ``whoami`` can tell whether the host runs tsw's hooks for it (CX006 §3.3).
+HOOKS_SEEN = "hooks-seen"
+
+
+def hooks_seen_path(home: Home, session_id: str) -> Path:
+    name = "".join(c if c.isalnum() or c in "-_." else "_" for c in session_id)
+    return home.cache_dir / HOOKS_SEEN / name
+
+
 def _norm(path: Path) -> str:
     return os.path.normcase(str(path.expanduser().resolve()))
 

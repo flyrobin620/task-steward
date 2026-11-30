@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="tsw-source-sha256" content="ef8c98b3345d74f86bcb47b1cf2f3ef0536bd8f76ee22df1f25031e26a22d2c1">
+<meta name="tsw-source-sha256" content="ffe2c121f5e06fe381860b82ff1e494c2cc902a2e1a958b3b337e0301800edd4">
 <title>CX001 Codex 上的会话、角色与 worker 的聚合显示</title>
 <style>
 :root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
@@ -45,7 +45,7 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 <nav class="toc"><h2>目录</h2><a class="l2" href="#1-范围">1. 范围</a><a class="l2" href="#2-codex-的宿主能力与-claude-code-对照">2. Codex 的宿主能力与 Claude Code 对照</a><a class="l2" href="#3-没有-claude-时的角色组合">3. 没有 Claude 时的角色组合</a><a class="l2" href="#4-worker-会话的两种适配器">4. worker 会话的两种适配器</a><a class="l3" href="#41-codex-appdelegated经桌面-app-的工具">4.1 codex-app（delegated，经桌面 app 的工具）</a><a class="l3" href="#42-codex-app-serverdirectt369-原型">4.2 codex-app-server（direct，T369 原型）</a><a class="l2" href="#5-角色解析按每次调用的-_meta">5. 角色解析：按每次调用的 _meta</a><a class="l2" href="#6-hooks插件与护栏">6. hooks、插件与护栏</a><a class="l2" href="#7-worker-会话的组织与聚合显示">7. worker 会话的组织与聚合显示</a><a class="l3" href="#71-workdeck-需要做什么">7.1 workdeck 需要做什么</a><a class="l2" href="#8-评审器copilot-的-grok-与-mai">8. 评审器：Copilot 的 Grok 与 MAI</a><a class="l2" href="#9-缺口与风险">9. 缺口与风险</a><a class="l2" href="#10-原型t369">10. 原型（T369）</a></nav>
 <main>
 <h1>CX001 Codex 上的会话、角色与 worker 的聚合显示</h1>
-<ul><li>状态：用户已确认（2026-11-29，T369）；§4.2 与 §5 有原型实现，§7.1 有 POC（workdeck 一侧在 workdeck 仓库的本机分支，未合并），正式实现的设计见 <a href="CX006-host-integration.html">CX006</a>（T371，提议）</li><li>日期：2026-11-29</li><li>实现：<a href="../DN001-architecture.html">DN001 总体架构</a> · <a href="../DN006-plugin-layer.html">DN006 插件层</a></li><li>相关：<a href="CX006-host-integration.html">CX006 Codex 宿主集成</a> · <a href="CX004-reviewer.html">CX004 Codex 评审器</a> · <a href="../copilot/CP004-reviewer.html">CP004 Copilot CLI 评审器</a> · Claude Code 的对应文档 <a href="../claude-code/CC001-sessions-and-hooks.html">CC001</a></li></ul>
+<ul><li>状态：用户已确认（2026-11-29，T369）；§4.2 与 §5 有原型实现，§7.1 有 POC（workdeck 一侧在 workdeck 仓库的本机分支，未合并），正式实现的设计见 <a href="CX006-host-integration.html">CX006</a>（T371，已确认并实现 S2）</li><li>日期：2026-11-29</li><li>实现：<a href="../DN001-architecture.html">DN001 总体架构</a> · <a href="../DN006-plugin-layer.html">DN006 插件层</a></li><li>相关：<a href="CX006-host-integration.html">CX006 Codex 宿主集成</a> · <a href="CX004-reviewer.html">CX004 Codex 评审器</a> · <a href="../copilot/CP004-reviewer.html">CP004 Copilot CLI 评审器</a> · Claude Code 的对应文档 <a href="../claude-code/CC001-sessions-and-hooks.html">CC001</a></li></ul>
 <h2 id="1-范围">1. 范围</h2>
 <p>本文回答：没有 Claude Code 与 Claude 模型、只有 OpenAI GPT 系列（经 Codex）以及 GitHub Copilot 提供的 Grok、MAI Code 等模型时，tsw 的各角色由哪个宿主承担，Codex 上缺什么、用什么代替，以及 Codex 没有“子会话”时 worker 会话怎样组织与聚合显示。与宿主无关的规则见 DN001、DN006；Copilot app 作为宿主的研究见 T277 报告（<code>docs/design/copilot/</code> 尚无 CP001）。</p>
 <p>证据标记：<strong>[实测]</strong> 本机运行得到（T369，codex-cli 0.163.0，Codex 桌面 app 26.1023，Copilot CLI 1.0.117）；<strong>[静态]</strong> 读已安装程序的内置文本、协议 schema 或本机数据库结构（只读副本，不读会话正文）；<strong>[推断]</strong> 由以上推出、没有直接验证。</p>

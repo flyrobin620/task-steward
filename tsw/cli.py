@@ -33,7 +33,8 @@ from tsw.home import (
     resolve_home,
 )
 from tsw.host import claude_install, dashboard_service, self_update, workdeck
-from tsw.host.claude_code import install_hint, render_instructions
+from tsw.host import render as host_render
+from tsw.host.claude_code import install_hint
 from tsw.host.guard import run as run_guard
 from tsw.host.identity import (
     HOST_CLI_COMMANDS,
@@ -45,7 +46,6 @@ from tsw.host.identity import (
 from tsw.host.identity import resolve as resolve_identity
 from tsw.host.mcp import serve
 from tsw.host.plugin_copy import RENDER_RESTART
-from tsw.host.plugin_copy import update as update_plugin
 from tsw.host.status_app import serve_hosted, serve_status
 from tsw.host.update_plan import current as current_update_plan
 from tsw.host.version import head as product_head
@@ -603,7 +603,9 @@ def _cmd_guard(args: argparse.Namespace) -> dict[str, Any]:
     root = Path(args.home) if args.home else resolve_home(repo_root=REPO_ROOT)
     if not (root / "tsw-home.json").is_file():
         return {"_silent": True}  # the plugin is installed but this machine has no data directory
-    output = run_guard(args.event, open_home(root), dict(os.environ), sys.stdin.read())
+    output = run_guard(
+        args.event, open_home(root), dict(os.environ), sys.stdin.read(), host=args.host
+    )
     if output:
         print(output)
     return {"_silent": True}
@@ -612,16 +614,21 @@ def _cmd_guard(args: argparse.Namespace) -> dict[str, Any]:
 def _cmd_host_render(args: argparse.Namespace) -> dict[str, Any]:
     home = _home(args)
     with FsStorage(home).writer():
-        written = render_instructions(home)
+        # For the configured main host only (CX006 §2): the other host's files go.
+        rendered = host_render.render(home)
         # The commit now rendered: where the next self-update starts (DN006 §9.9).
         record_render(home, render_record())
-    # Keeping the host current is part of rendering for it: the plugin is Claude Code's cached
-    # copy, which only Claude Code's own update replaces (T247; idempotent).
-    return {
-        "written": [str(p) for p in written],
-        "plugin": update_plugin(os.environ),
-        "restart": RENDER_RESTART,
+    host = str(rendered["host"])
+    # Keeping the host current is part of rendering for it: the plugin is the host's cached
+    # copy, which only the host's own command replaces (T247; idempotent).
+    result: dict[str, Any] = {
+        "written": [str(p) for p in rendered["written"]],
+        "plugin": host_render.update_plugin(home, os.environ, host),
+        "restart": host_render.restart_note(home, RENDER_RESTART, host),
     }
+    if host != "claude-code" or rendered["removed"]:
+        result |= {"host": host, "removed": rendered["removed"]}
+    return result
 
 
 def _cmd_host_update_plan(args: argparse.Namespace) -> dict[str, Any]:
@@ -1112,6 +1119,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     guard.add_argument(
         "event", choices=["SessionStart", "PreToolUse", "PostToolUse", "UserPromptSubmit", "Stop"]
+    )
+    guard.add_argument(
+        "--host",
+        choices=["codex"],
+        help="hooks 来自 Codex（CX006 §4.2）：会话取自 payload 的 session_id，"
+        "忽略环境中的 CLAUDE_CODE_HOST_SESSION_ID",
     )
     host = sub.add_parser("host", help="宿主集成").add_subparsers(
         dest="host_command", required=True, metavar="<host command>"
