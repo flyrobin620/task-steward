@@ -61,7 +61,7 @@ HOST_CLI_COMMANDS = frozenset(
         "setup models",
         "reviewer models",
         # The reviewers' unarchived Codex threads (T372, DN004 §3.5): listing only reads; its
-        # ``--archive`` is refused by the command itself outside the main session.
+        # ``--archive`` is refused by the command itself in every session (T379: the user's own).
         "review threads",
     }
 )

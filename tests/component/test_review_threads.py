@@ -15,6 +15,7 @@ import pytest
 
 from tests.machine_harness import Harness
 from tsw.config import load_config
+from tsw.direct import SESSION_MARKERS
 from tsw.errors import TswError
 from tsw.home import Home
 from tsw.host.identity import SESSION_ENV
@@ -402,8 +403,8 @@ def test_review_threads_says_when_the_reviewer_has_no_archive(h: Harness) -> Non
     assert out["supported"] is False
 
 
-def test_any_session_may_list_review_threads_but_only_the_main_session_archives(
-    home: Home, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_any_session_may_list_review_threads_but_only_the_terminal_archives(
+    home: Home, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     from tests.component.test_host import guard, worker_task  # noqa: PLC0415
     from tsw.cli import main as cli_main  # noqa: PLC0415
@@ -420,13 +421,69 @@ def test_any_session_may_list_review_threads_but_only_the_main_session_archives(
         return {}
 
     monkeypatch.setattr(threads, "sweep", sweep)
+    for marker in SESSION_MARKERS:
+        monkeypatch.delenv(marker, raising=False)
     monkeypatch.setenv(SESSION_ENV, session)
     monkeypatch.chdir(workdir)
     home_arg = ["--home", str(h.home.root)]
+    archive = [*home_arg, "review", "threads", "--archive", "--thread", "t", "--json"]
     assert cli_main([*home_arg, "review", "threads", "--json"]) == 0
-    assert cli_main([*home_arg, "review", "threads", "--archive", "--thread", "t", "--json"]) != 0
+    assert cli_main(archive) != 0
     assert calls == [False]  # the worker's archive was refused before any thread was touched
+    # The main session lists, but archiving is the user's own in a terminal (T379, CC008 §5.7).
     monkeypatch.setenv(SESSION_ENV, "orch-1")
     monkeypatch.chdir(h.home.root)
-    assert cli_main([*home_arg, "review", "threads", "--archive", "--thread", "t", "--json"]) == 0
-    assert calls == [False, True]
+    assert cli_main([*home_arg, "review", "threads", "--json"]) == 0
+    capsys.readouterr()
+    assert cli_main(archive) != 0
+    refused = json.loads(capsys.readouterr().err.strip().splitlines()[-1])
+    assert refused["details"]["reason"] == "host_session_cli"
+    terminal = refused["details"]["terminal_command"]
+    assert terminal.startswith("tsw review threads --archive --home ")
+    assert terminal.endswith("--thread t")
+    assert calls == [False, False]
+    # A session that only says it is one (no session ID) is refused as well; a terminal runs it.
+    monkeypatch.delenv(SESSION_ENV)
+    monkeypatch.setenv("CLAUDECODE", "1")
+    assert cli_main(archive) != 0
+    monkeypatch.delenv("CLAUDECODE")
+    assert cli_main(archive) == 0
+    assert calls == [False, False, True]
+
+
+def test_the_terminal_command_reads_back_unchanged_in_powershell(tmp_path: Path) -> None:
+    # Real PowerShell (the app's Run button types into it; CI runs on Windows): a stand-in
+    # ``tsw`` function prints the arguments it received, one per line.
+    import shutil  # noqa: PLC0415
+    import subprocess  # noqa: PLC0415
+
+    from tsw.cli import archive_terminal_command  # noqa: PLC0415
+
+    shell = shutil.which("pwsh") or shutil.which("powershell")
+    assert shell is not None, "PowerShell is required for this test"
+    home = tmp_path / "A&B $HOME"
+    listing = tmp_path / "it's;1.json"
+    # PowerShell also takes the typographic single quotes for quotes (PR #109 review).
+    threads_ = ["t-1", "a,b", "@x", "`(1)", "user’s list", "‘x’", "a‚b‛c"]
+    command = archive_terminal_command(home, str(listing), threads_, powershell=True)
+    script = (
+        "[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
+        "function tsw { foreach ($a in $args) { [Console]::Out.WriteLine($a) } }; " + command
+    )
+    out = (
+        subprocess.run(
+            [shell, "-NoProfile", "-NonInteractive", "-Command", script],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=120,
+            check=True,
+        )
+        .stdout.lstrip("﻿")  # a UTF-8 BOM PowerShell may write first
+        .splitlines()
+    )
+    assert out == [
+        *["review", "threads", "--archive", "--home", str(home.resolve())],
+        *["--from", str(listing.resolve())],
+        *[w for t in threads_ for w in ("--thread", t)],
+    ]
