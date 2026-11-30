@@ -498,6 +498,16 @@ class TurnFiles:
     done: Path
     log: str  # ``out`` relative to the data directory: what records keep
 
+    @property
+    def claim(self) -> Path:
+        """Taken by the one runner that runs Codex for this delivery, or ``void`` by tsw."""
+        return self.done.with_suffix(".claim")
+
+    @property
+    def lost(self) -> Path:
+        """Process ids of runners that found the delivery claimed and ran nothing."""
+        return self.done.with_suffix(".lost")
+
 
 def turn_files(home_root: Path, thread_id: str) -> TurnFiles:
     """New files for a turn of ``thread_id`` (``cache/codex-turns/<thread>/<stamp>.*``): named
@@ -516,17 +526,43 @@ def files_of(home_root: Path, log: str) -> TurnFiles:
     return TurnFiles(out, out.with_suffix(".stderr"), out.with_suffix(".done"), log)
 
 
+def claim_holder(files: TurnFiles) -> str | None:
+    """Who holds the delivery's claim: a runner's process id, ``void``, or None (nobody yet)."""
+    try:
+        return files.claim.read_text(encoding="utf-8").strip() or "?"
+    except FileNotFoundError:
+        return None
+    except OSError:
+        return "?"  # there, not readable yet: held
+
+
+def void_claim(files: TurnFiles) -> bool:
+    """Give the delivery up while no runner holds it: a runner starting later runs nothing.
+    False when a runner holds it already (T371 review r2 F8)."""
+    try:
+        fd = os.open(files.claim, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        return False
+    with os.fdopen(fd, "w", encoding="utf-8") as held:
+        held.write("void\n")
+    return True
+
+
 def turn_state(files: TurnFiles) -> str:
-    """What a turn's files say: ``started`` (Codex accepted it), ``writer`` (it ended, refused
-    because the app holds the thread), ``ended`` (it ended without starting), ``running`` (the
-    runner wrote something and nothing is decided yet), ``absent`` (no runner wrote anything)."""
+    """What a delivery's files say: ``started`` (Codex accepted the turn), ``writer`` (it
+    ended, refused because the app holds the thread), ``ended`` (it ended without starting),
+    ``void`` (tsw gave it up before any runner claimed it: Codex never ran), ``running`` (a
+    runner holds the claim and nothing is decided yet), ``absent`` (no runner claimed it)."""
     finished = files.done.exists()  # before the output: a turn that started wrote it first
     if _started(files.out):
         return "started"
     if finished:
         said = f"{_tail(files.out)}\n{_tail(files.err)}".lower()
         return "writer" if ACTIVE_WRITER in said else "ended"
-    return "running" if files.out.exists() or files.err.exists() else "absent"
+    holder = claim_holder(files)
+    if holder == "void":
+        return "void"
+    return "absent" if holder is None else "running"
 
 
 def turn_output(files: TurnFiles) -> str:
@@ -538,7 +574,7 @@ def wait_state(files: TurnFiles, seconds: float) -> str:
     deadline = time.monotonic() + seconds
     while True:
         state = turn_state(files)
-        if state in ("started", "writer", "ended") or time.monotonic() >= deadline:
+        if state in ("started", "writer", "ended", "void") or time.monotonic() >= deadline:
             return state
         time.sleep(0.1)
 
@@ -601,9 +637,13 @@ def start_turn(
     Accepted once its ``--json`` output shows ``turn.started`` in time. A thread the desktop
     app holds refuses ("active writer"): the prompt then goes through ``codex queue``
     (``before_queue`` runs first, so the caller can record that a queue command may follow). A
-    turn that exits without starting, or does not start in time, is not accepted (one still
-    running is ended). The output goes to ``files`` (by default new ones under
-    ``cache/codex-turns/<thread>/``), its end to the ``.done`` next to it.
+    turn that exits without starting is not accepted (``exited``). One that does not start in
+    time is not accepted when tsw can still give the delivery up before any runner claimed it
+    (``timeout``: Codex never runs for it); once a runner holds the claim its outcome is
+    unknown (``unsettled``; tsw's own runner is ended). The output goes to ``files`` (by
+    default new ones under ``cache/codex-turns/<thread>/``), its end to the ``.done`` next to
+    it; given ``files`` of an earlier delivery, a runner is started again for that same
+    delivery, and only the one holding its claim runs Codex (T371 review r2 F8).
     """
     try:
         codex = resolve_executable(executable)
@@ -641,9 +681,14 @@ def start_turn(
 
     def feed() -> None:
         # In a thread: a turn that never reads its input must not hold up the deadline.
-        with contextlib.suppress(OSError, ValueError):
-            stdin.write(prompt.encode("utf-8"))
-            stdin.close()
+        # A runner that lost the delivery's claim exits without reading: the pipe is closed
+        # whatever the write did.
+        try:
+            with contextlib.suppress(OSError, ValueError):
+                stdin.write(prompt.encode("utf-8"))
+        finally:
+            with contextlib.suppress(OSError, ValueError):
+                stdin.close()
 
     threading.Thread(target=feed, name="codex-turn-input", daemon=True).start()
     state = wait_state(turn, ACCEPT_SECONDS if accept_seconds is None else accept_seconds)
@@ -658,6 +703,11 @@ def start_turn(
     if state == "ended":
         said = turn_output(turn)
         return TurnStart(False, "exec", log=log, pid=proc.pid, reason="exited", output=said)
+    if state == "void" or void_claim(turn):
+        # Nobody ran Codex for this delivery, and from now on nobody will.
+        return TurnStart(False, "exec", log=log, pid=proc.pid, reason="timeout")
+    # Our runner is ended (it holds the claim, or it lost it and has exited already); whether
+    # the turn reached Codex before that is not known.
     _end_tree(proc.pid)
     said = turn_output(turn)
-    return TurnStart(False, "exec", log=log, pid=proc.pid, reason="timeout", output=said)
+    return TurnStart(False, "exec", log=log, pid=proc.pid, reason="unsettled", output=said)

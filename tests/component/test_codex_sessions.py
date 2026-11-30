@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from pathlib import Path
 from typing import Any
 
@@ -228,13 +229,80 @@ def test_a_refused_first_turn_closes_the_generation(
     assert h.status("T001") == "ready"
 
 
-def test_a_turn_that_never_starts_is_ended_and_not_created(
+def test_a_running_turn_that_never_starts_is_unknown(
     h: Harness, fake: FakeCodex, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Codex ran for the delivery (its runner holds the claim) but no turn started in time: the
+    outcome is unknown, the recovery file stays and the generation is not closed (r2 F8)."""
     monkeypatch.setenv("FAKE_CODEX_EXEC", "hang")
     args = started(h)
     out = sessions(h, accept=3).launch(args)
+    assert (out["outcome"], out["reason"]) == ("unknown", "unsettled")
+    assert attempt_row(h)["phase"] == "starting"
+    assert list((h.home.root / LAUNCH_DIR).glob("*.json"))
+
+
+def lost_runners(lost: Path, timeout: float = 30) -> list[str]:
+    """The process ids a delivery's losing runners wrote, once one has been written whole."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        try:
+            text = lost.read_text(encoding="utf-8")
+        except OSError:
+            text = ""
+        if text.endswith(chr(10)):
+            return text.split()
+        time.sleep(0.1)
+    raise AssertionError("no runner gave the delivery up in time")
+
+
+def test_a_delivery_no_runner_claimed_in_time_is_given_up(
+    h: Harness, fake: FakeCodex, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """r2 F8: no runner claimed the delivery before the deadline: tsw voids the claim, so the
+    late runner runs nothing, and the generation is closed (not_created)."""
+    monkeypatch.setenv("TSW_TEST_FAULTS", "codex_turn.slow_claim")
+    monkeypatch.setenv("TSW_TEST_CLAIM_DELAY", "4")
+    args = started(h)
+    out = sessions(h, accept=1).launch(args)
     assert (out["outcome"], out["reason"]) == ("not_created", "timeout")
+    lost = next((h.home.root / "cache" / "codex-turns").rglob("*.claim")).with_suffix(".lost")
+    assert len(lost_runners(lost)) == 1
+    assert fake.execs() == []
+
+
+def test_a_slow_runner_and_the_retrys_runner_run_codex_once(
+    h: Harness, fake: FakeCodex, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """r2 F8, fault injection: the parent started the runner and was interrupted before any
+    evidence; the runner is slow to claim. The retry starts a runner for the same delivery: one
+    of the two claims it and runs Codex, the other runs nothing."""
+    from tsw.host import codex_threads  # noqa: PLC0415
+
+    monkeypatch.setenv("TSW_TEST_FAULTS", "codex_turn.slow_claim")
+    monkeypatch.setenv("TSW_TEST_CLAIM_DELAY", "3")
+    args = started(h)
+    real = codex_threads.wait_state
+
+    def interrupted(*_: Any, **__: Any) -> str:
+        raise SystemExit("tsw stopped right after starting the runner")
+
+    monkeypatch.setattr(codex_threads, "wait_state", interrupted)
+    with pytest.raises(SystemExit):
+        sessions(h).launch(args)
+    record = json.loads(next((h.home.root / LAUNCH_DIR).glob("*.json")).read_text("utf-8"))
+    assert record["turn"]["delivery"] == Path(record["turn"]["log"]).stem
+    monkeypatch.setattr(codex_threads, "wait_state", real)
+    out = sessions(h).launch(args)
+    assert out["recorded"] == "attempt.bound"
+    again = json.loads(next((h.home.root / LAUNCH_DIR).glob("*.json")).read_text("utf-8"))
+    assert again["turn"]["log"] == record["turn"]["log"]  # the same delivery, not a new one
+    files = list((h.home.root / "cache" / "codex-turns").rglob("*.jsonl"))
+    assert len(files) == 1
+    lost = files[0].with_suffix(".lost")
+    wait_done(h.home)
+    assert len(lost_runners(lost)) == 1  # the other runner ran nothing
+    assert len(fake.execs()) == 1
 
 
 def test_a_prestart_runs_the_standby_turn_and_records_it(h: Harness, fake: FakeCodex) -> None:

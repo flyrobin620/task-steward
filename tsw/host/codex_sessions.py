@@ -39,6 +39,7 @@ from tsw.host import session_messages
 from tsw.host.codex_threads import (
     ACCEPT_SECONDS,
     CodexThreads,
+    TurnFiles,
     TurnStart,
     files_of,
     queue_turn,
@@ -64,9 +65,6 @@ SECTION_FILE = Path("cache") / "codex-section.json"
 SECTION_PREFIX = "TaskSteward · "
 SEND_ROLES = ("orchestrator", "worker")
 APPLY_ACTIONS = ("title", "archive")
-# How long a retry waits for a runner that left no file at all before taking it as never
-# started (it writes its files as it starts).
-ABSENT_SECONDS = 3.0
 # What the main session tells the user about a new worker thread (G6, CX006 §7.3).
 OPEN_HINT = (
     "Codex app 运行中看不到其他进程新建的线程：重启 Codex app 后在侧栏分组中看到它；也可以在终端"
@@ -310,12 +308,14 @@ class CodexSessions:
     ) -> TurnStart:
         """Deliver the first turn once (T371 review r1 F1).
 
-        Where the turn writes is recorded before it starts, and that a queue command may run
-        before it runs. A retry reads what the earlier delivery left: a turn Codex started is
-        accepted; one that ended without starting (refused by the app: through the queue now)
-        or never ran is delivered anew; a queue command that may have run, or a turn still
-        undecided, is accepted only once the thread shows the correlation tag, and is otherwise
-        unknown: it is never delivered twice.
+        The delivery (its id and the files its runner writes) is recorded before it starts,
+        and that a queue command may run before it runs. Only the runner that claims the
+        delivery runs Codex (``codex_turn.py``, review r2 F8). A retry reads what the delivery
+        left: a turn Codex started is accepted; one that ended without starting is not (refused
+        by the app: through the queue, once); a delivery no runner has claimed yet gets another
+        runner for the same delivery, never a new delivery; a queue command that may have run,
+        or a runner still undecided, is accepted only once the thread shows the correlation tag
+        and is otherwise unknown.
         """
         model, effort, sandbox, approval = settings
         thread_id = str(record["thread_id"])
@@ -326,6 +326,22 @@ class CodexSessions:
         def save_turn(**fields: Any) -> None:
             record["turn"] = {**dict(record.get("turn") or {}), **fields}
             _write_json(path, record)
+
+        def deliver(files: TurnFiles) -> TurnStart:
+            return start_turn(
+                thread_id,
+                prompt,
+                home_root=self.home.root,
+                cwd=cwd,
+                model=model,
+                effort=effort,
+                sandbox=sandbox,
+                approval=approval,
+                env=self.env,
+                accept_seconds=self.accept_seconds,
+                files=files,
+                before_queue=lambda: save_turn(queue=True),
+            )
 
         def queue() -> TurnStart:
             save_turn(queue=True)
@@ -341,9 +357,14 @@ class CodexSessions:
                 return TurnStart(False, "queue", log=log, reason="queue_unconfirmed")
             files = files_of(self.home.root, log)
             state = turn_state(files)
-            if state in ("running", "absent"):
-                # A runner that never wrote anything was never started: wait a moment only.
-                state = wait_state(files, wait if state == "running" else ABSENT_SECONDS)
+            if state == "absent":
+                # No runner holds it yet (it may be on its way): another runner for the SAME
+                # delivery; whichever claims it runs Codex, the other runs nothing.
+                return deliver(files)
+            if state == "running":
+                state = wait_state(files, wait)
+            if state == "void":
+                return TurnStart(False, "exec", log=log, reason="timeout")
             if state == "started":
                 return TurnStart(True, "exec", log=log)
             if state == "writer":
@@ -356,21 +377,9 @@ class CodexSessions:
                 return TurnStart(False, "exec", log=log, reason="unsettled")
         files = turn_files(self.home.root, thread_id)
         log = files.log
-        save_turn(log=log, accepted=False)  # before the turn can start
-        return start_turn(
-            thread_id,
-            prompt,
-            home_root=self.home.root,
-            cwd=cwd,
-            model=model,
-            effort=effort,
-            sandbox=sandbox,
-            approval=approval,
-            env=self.env,
-            accept_seconds=self.accept_seconds,
-            files=files,
-            before_queue=lambda: save_turn(queue=True),
-        )
+        # The delivery before anything can run it.
+        save_turn(delivery=Path(log).stem, log=log, accepted=False)
+        return deliver(files)
 
     @staticmethod
     def _unknown(
@@ -526,7 +535,7 @@ class CodexSessions:
         )
         if started.accepted:
             state = "queued" if started.via == "queue" else "accepted"
-        elif started.unknown or started.reason == "timeout":
+        elif started.unknown:
             state = "unknown"
         else:
             state = "failed"
