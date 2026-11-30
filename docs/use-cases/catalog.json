@@ -485,7 +485,7 @@
       "id": "UC-REVIEW-005",
       "title": "评审线程的归档：worker 提交时归档本 attempt 的评审线程，tsw review threads 列出并清理漏网与历史线程（DN004 §3.5，T372）",
       "actor": "worker / 用户 / 主会话",
-      "acceptance": "submit 记账之后（MCP 与 tsw tool run 相同）tsw 按提交记录中的 attempt 与轮次，归档各轮 rK-run.json 记下的、只用于这次提交及更早轮次且还没归档的线程（重放的提交不碰之后新周期的线程）：oneshot_archive 的评审器（codex-app-server）用它自己的命令行 thread/archive，记 archived，宿主没有未归档记录时记 not_found，失败记 failed 与原因，没有归档概念的评审器记 none；结果写入 runs/<任务>/<attempt>/review/threads.json 并在 submit 的返回中给出 review_threads；归档失败或异常不影响提交，再次提交只重试失败的；读不到任务状态时 tsw review threads 报错不列出；续用已归档的线程前先取消归档；tsw review threads 默认只列出 originator 为 tsw-review 的未归档 Codex 线程（逐页 thread/list），按本数据目录的任务（rK-run.json 中的线程或 work/<任务>/<attempt>/ 下的目录）与其他目录分组，跳过评审锁被占用、所属任务尚未提交且是当前 attempt 的线程，以及其他目录中最近 timeout_seconds+10 分钟内更新过的线程；--archive 只归档用户确认过的清单（--from 列出时保存的 JSON 或 --thread）中现在仍可归档的线程，不加入新候选，并以已归档列表读回确认",
+      "acceptance": "submit 记账之后（MCP 与 tsw tool run 相同）tsw 按提交记录中的 attempt 与轮次，归档各轮 rK-run.json 记下的、只用于这次提交及更早轮次且还没归档的线程（重放的提交不碰之后新周期的线程）：oneshot_archive 的评审器（codex-app-server）用它自己的命令行 thread/archive，记 archived，宿主没有未归档记录时记 not_found，失败记 failed 与原因，没有归档概念的评审器记 none；结果写入 runs/<任务>/<attempt>/review/threads.json 并在 submit 的返回中给出 review_threads；归档失败或异常不影响提交，再次提交只重试失败的；读不到任务状态时 tsw review threads 报错不列出；续用已归档的线程前先取消归档；tsw review threads 默认只列出 originator 为 tsw-review 的未归档 Codex 线程（逐页 thread/list），按本数据目录的任务（rK-run.json 中的线程或 work/<任务>/<attempt>/ 下的目录）与其他目录分组，跳过评审锁被占用、所属任务尚未提交且是当前 attempt 的线程，以及其他目录中最近 timeout_seconds+10 分钟内更新过的线程；--archive 只归档用户确认过的清单（--from 列出时保存的 JSON 或 --thread）中现在仍可归档的线程，不加入新候选，并以已归档列表读回确认；--archive 只由用户本人在会话外的终端运行，任何会话中（包括主会话）都以 host_session_cli 拒绝，details.terminal_command 给出可复制的终端命令（T379）",
       "surfaces": [
         "cli",
         "mcp"
@@ -1724,9 +1724,9 @@
     },
     {
       "id": "UC-SPARE-001",
-      "title": "备用会话池：在用户的 turn 中补充，按运行状态、年龄与目标退役（DN002 §5.9，T363）",
+      "title": "备用会话池：在用户的 turn 中补充，进程停了的核对后保留，按已归档或删除、年龄与目标退役（DN002 §5.9，T363、T380）",
       "actor": "主会话 / 备用会话 / tsw",
-      "acceptance": "spare_start 只在用户本人的 turn（g_window）、池开启（spare_disabled）且未满 scheduling.spare.count（spare_pool_full）时记录 spare.start_requested（编号 S<n>、会话名 spare-s<n>、空目录 spares/S<n>、标题“[备用] S<n>”、prompt），返回 start_session 的 cwd、name、title、prompt、background、model、effort 与宿主权限模式；建立中的会话 whoami 为 pending（pending_role spare）；spare_reconcile 记 spare.created（会话已绑定其他角色时 session_in_use）或 spare.not_created（删除空目录）；之后 whoami 为 spare，MCP 只列 whoami，hooks 提示等待并拦下编辑、命令与建会话（CC-B10）；attention.spares 给出目标、在运行的可用会话、要补充的个数（needs）与要退役的会话（retire：not_running / age / surplus / disabled）；主会话 Stop hook 在用户的 turn 提醒补充、在任何一轮提醒退役；spare_close 记 spare.closed（archived / missing 删除空目录，failed 为 retire_failed，不再提醒、不再认领）",
+      "acceptance": "spare_start 只在用户本人的 turn（g_window）、池开启（spare_disabled）且未满 scheduling.spare.count（spare_pool_full）时记录 spare.start_requested（编号 S<n>、会话名 spare-s<n>、空目录 spares/S<n>、标题“[备用] S<n>”、prompt），返回 start_session 的 cwd、name、title、prompt、background、model、effort 与宿主权限模式；建立中的会话 whoami 为 pending（pending_role spare）；spare_reconcile 记 spare.created（会话已绑定其他角色时 session_in_use）或 spare.not_created（删除空目录）；之后 whoami 为 spare，MCP 只列 whoami，hooks 提示等待并拦下编辑、命令与建会话（CC-B10）；attention.spares 给出目标、可用的会话（running 与 host：running / checked / unverified）、待核对的会话（verify：不在会话登记中、没有核对过）、要补充的个数（needs）与要退役的会话（retire：age / surplus / disabled）；不在登记中的不退役、仍算在池中（app 重启后的情形，T380）；spare_check 记核对结果：present 为 spare.checked（host 变为 checked，不再列入 verify），archived / missing 为 spare.closed（outcome missing、reason gone、host 为核对结果，删除空目录）；只核对还在等待的备用会话（invalid_spare）；主会话 Stop hook 在用户的 turn 提醒补充、在任何一轮提醒核对（get_session 后 spare_check，不归档）与退役；spare_close 记 spare.closed（archived / missing 删除空目录，failed 为 retire_failed，不再提醒、不再认领）",
       "surfaces": [
         "mcp",
         "hook"
@@ -1734,7 +1734,8 @@
       "claims": [
         "tool:spare_start",
         "tool:spare_reconcile",
-        "tool:spare_close"
+        "tool:spare_close",
+        "tool:spare_check"
       ],
       "component": "machine",
       "status": "active",
@@ -1752,7 +1753,7 @@
       "id": "UC-SPARE-002",
       "title": "不能新建会话的一轮中把任务派给备用会话：会话自己建 worktree 并移过去（DN002 §5.9，T363）",
       "actor": "主会话 / 备用会话（worker）/ tsw",
-      "acceptance": "task_dispatch 带 spare（user_turn false）在池开启且有可用备用会话时不受 G-WINDOW 约束（用户的 turn 为 spare_in_user_turn，没有为 no_spare）；attempt_start 带 spare（auto 由 MCP 选在运行的、最新的）记录 attempt.start_requested（spare、spare_target、worktree.by_session、创建时标题为备用会话的标题）与 spare.claimed（as task、target、target_branch），不建 worktree，返回会话 ID、认领消息（git worktree add 或 mkdir、change_directory、spare_moved）与基准标题，并改写任务书（由备用会话认领）；接手原 worktree 时 spare_dir_exists；attempt_reconcile 只接受该备用会话（spare_session_mismatch），not_created 时同时记 spare.lost；绑定后 whoami 为 worker，会话目录仍在备用目录也算一致、可写路径不含它；spare_moved 核对目录（worktree 在任务分支上）后记 spare.moved，结果的 wake 把开始消息交给持租主会话；开始消息在移动生效前到达时 hook 提示结束这一轮再登记；§5.8 随后列出从“[备用] S<n>”改为基准标题",
+      "acceptance": "task_dispatch 带 spare（user_turn false）在池开启且有可用备用会话时不受 G-WINDOW 约束（用户的 turn 为 spare_in_user_turn，没有为 no_spare，还有待核对的时结果列出 unverified）；attempt_start 带 spare（auto 由 MCP 选在运行的优先、其次核对过仍在的，各按最新；没有核对过、不在运行的不认领，指定编号也为 no_spare 并放弃派发；结果的 running 说明它是否在运行）记录 attempt.start_requested（spare、spare_target、worktree.by_session、创建时标题为备用会话的标题）与 spare.claimed（as task、target、target_branch），不建 worktree，返回会话 ID、认领消息（git worktree add 或 mkdir、change_directory、spare_moved）与基准标题，并改写任务书（由备用会话认领）；接手原 worktree 时 spare_dir_exists；attempt_reconcile 只接受该备用会话（spare_session_mismatch），not_created 时同时记 spare.lost；绑定后 whoami 为 worker，会话目录仍在备用目录也算一致、可写路径不含它；spare_moved 核对目录（worktree 在任务分支上）后记 spare.moved，结果的 wake 把开始消息交给持租主会话；开始消息在移动生效前到达时 hook 提示结束这一轮再登记；§5.8 随后列出从“[备用] S<n>”改为基准标题",
       "surfaces": [
         "mcp",
         "hook"

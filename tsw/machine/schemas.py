@@ -503,6 +503,17 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         reason={**S, "description": "退役原因：attention.spares.retire 给出的 reason"},
         result={**S, "description": "archive_session 返回的原文"},
     ),
+    "spare_check": schema(
+        ["spare_id", "outcome"],
+        spare_id={**S, "description": "attention.spares.verify 中的编号"},
+        outcome={
+            "enum": ["present", "archived", "missing"],
+            "description": "get_session 返回它且 isArchived 为 false 为 present（保留、仍可认领）；"
+            "isArchived 为 true 为 archived；报告找不到为 missing（后两种退役）。调用出错但不是找"
+            "不到时不记录，下一轮再核对",
+        },
+        result={**S, "description": "get_session 返回的原文（或找不到时的报错原文）"},
+    ),
     "spare_claim": schema(
         ["spare_id", "user_source"],
         spare_id=S,

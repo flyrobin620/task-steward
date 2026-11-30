@@ -208,12 +208,16 @@ def spare_attention(
     directory: Any = None,
 ) -> list[dict[str, Any]]:
     """The spare pool when there is one or one is wanted (DN002 §5.9): its target size, the
-    sessions waiting (with whether the host runs them), how many to add in the user's turn
-    (``needs``) and which to retire (``retire``: not running, too old, surplus, pool off)."""
+    sessions waiting (with whether the host runs them and how it holds them), those whose process
+    is not running and that the main session has not checked yet (``verify``), how many to add in
+    the user's turn (``needs``) and which to retire (``retire``: too old, surplus, pool off). A
+    session whose process stopped (the app restarted) stays: the claim message wakes it (T380)."""
     enabled = bool(config.get("scheduling.spare.enabled"))
     target = int(config.get("scheduling.spare.count")) if enabled else 0
     when = now or utc_now()
+    found = spares_mod.checked(conn)
     waiting: list[dict[str, Any]] = []
+    verify: list[dict[str, Any]] = []
     retire: list[dict[str, Any]] = []
     starting = 0
     kept = 0
@@ -227,12 +231,11 @@ def spare_attention(
             "session_id": row["session_ref"],
             "created_at": row["created_at"],
             "running": running,
+            "host": spares_mod.host_state(running, str(row["spare_id"]), found),
         }
         reason = None
         if not enabled:
             reason = "disabled"
-        elif not running:
-            reason = "not_running"
         elif spares_mod.expired(row, config, when):
             reason = "age"
         elif kept + starting >= target:
@@ -240,6 +243,8 @@ def spare_attention(
         if reason is None:
             kept += 1
             waiting.append(item)
+            if item["host"] == spares_mod.UNVERIFIED:
+                verify.append(item)
         else:
             retire.append({**item, "reason": reason})
     needs = max(0, target - kept - starting)
@@ -250,6 +255,7 @@ def spare_attention(
             "target": target,
             "enabled": enabled,
             "available": waiting,
+            "verify": verify,
             "starting": starting,
             "needs": needs,
             "retire": retire,
