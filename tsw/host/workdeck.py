@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from tsw.errors import rejected
+from tsw.host.session_inbox import SENDER
 from tsw.host.session_labels import LABELS_PATH
 
 WELL_KNOWN_PATH = "/.well-known/workdeck-plugin.json"
@@ -32,6 +33,10 @@ LABELS_REFRESH_SECONDS = 10
 # The data directory's folders the Dashboard serves at /<folder>/ (status_app's WORK_DIR and
 # SERVED_DIRS), declared in the manifest's ``files`` (workdeck DN005 §11.5, T368).
 FILE_FOLDERS = ("work", "runs", "legacy")
+# TaskSteward's accent colour: the design documents' HTML views use it (tools/docs.py reads it from
+# here), and the portal shows the Dashboard's messages in it (``senders``; the user agreed to it in
+# T373, T378).
+ACCENT = "#3b5bdb"
 # workdeck's rule for a plugin id (DN005 §11.2): the mount name /plugins/<id>/.
 ID_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 
@@ -94,6 +99,10 @@ def manifest(
             {"root": str(home_root.resolve() / folder), "path": f"/{folder}/"}
             for folder in FILE_FOLDERS
         ],
+        # The name the Dashboard gives its answers when it delivers them to a session as the user's
+        # (session_inbox.SENDER), so the portal shows them as the Dashboard's bubbles in its colour
+        # (DN006 §8.10, workdeck DN005 §11.2, T378).
+        "senders": [{"from": SENDER, "color": ACCENT}],
     }
 
 

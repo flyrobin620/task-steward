@@ -3,14 +3,17 @@ DN006 §8.10, CC006 §13; T309)."""
 
 from __future__ import annotations
 
+import json
+import re
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from tools import docs
 from tsw.errors import TswError
 from tsw.home import Home
-from tsw.host import workdeck
+from tsw.host import session_inbox, transcript, workdeck
 from tsw.host.guard import bash_problem
 from tsw.host.session_labels import LABELS_PATH
 from tsw.host.status import session_link
@@ -52,6 +55,7 @@ def test_the_manifest_starts_this_dashboard_and_signs_in_with_its_token(tmp_path
             {"root": str(home.resolve() / "runs"), "path": "/runs/"},
             {"root": str(home.resolve() / "legacy"), "path": "/legacy/"},
         ],
+        "senders": [{"from": "tsw-dashboard", "color": "#3b5bdb"}],
     }
     # The standard attribute marks the session links: no sessionLinks, no credential, no env.
     assert "sessionLinks" not in value and "url" not in value and "env" not in value["spawn"]
@@ -139,3 +143,17 @@ def test_the_manifest_declares_the_folders_the_dashboard_serves(tmp_path: Path) 
         assert Path(entry["root"]).is_absolute()
         assert Path(entry["root"]) == (tmp_path / "data").resolve() / folder
         assert entry["path"] == f"/{folder}/"
+
+
+@mark.use_case(UC)
+def test_the_manifest_declares_the_dashboards_sender_in_the_tsw_accent(tmp_path: Path) -> None:
+    """workdeck DN005 §11.2 (T378): ``senders`` names what the Dashboard puts in ``from`` when it
+    delivers an answer to a session, so the portal shows those messages as the Dashboard's bubbles,
+    in the one accent colour the design documents' HTML views use too."""
+    value = workdeck.manifest(tmp_path / "data", python="python", checkout=tmp_path)
+    (sender,) = value["senders"]
+    assert sender == {"from": "tsw-dashboard", "color": workdeck.ACCENT}
+    delivered = json.loads(session_inbox.frames("t", "好").decode().splitlines()[1])
+    assert delivered["from"] == sender["from"] == transcript.DASHBOARD_SENDER
+    assert re.fullmatch(r"#[0-9a-f]{6}", workdeck.ACCENT)
+    assert f"--accent:{workdeck.ACCENT};" in docs.CSS

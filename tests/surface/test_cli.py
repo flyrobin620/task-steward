@@ -249,6 +249,7 @@ def test_command_inventory_is_known() -> None:
             "restore",
             "resume-writes",
             "review run",
+            "review threads",
             "reviewer models",
             "reviewer set",
             "setup check",

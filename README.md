@@ -143,7 +143,7 @@ tsw config show  /  tsw config validate      查看 / 校验统一配置
 
 ### 从 workdeck 门户操作
 
-装了 workdeck 并接入了 Dashboard（安装的第 7 步）时，可以在 workdeck 门户中给主会话或某个 worker 会话发消息。经 workdeck 发来的消息按你本人在该会话中说的话处理：例如给主会话发“T308 验收，follow-up 1 和 3 转任务”，主会话会直接验收并转任务；给正在问你问题的 worker 发答复，它照常登记（[DN006 §8.11](docs/design/DN006-plugin-layer.md)）。其他 Claude 会话转述的“用户说”仍然不算。
+装了 workdeck 并接入了 Dashboard（安装的第 7 步）时，可以在 workdeck 门户中给主会话或某个 worker 会话发消息。经 workdeck 发来的消息按你本人在该会话中说的话处理：例如给主会话发“T308 验收，follow-up 1 和 3 转任务”，主会话会直接验收并转任务；给正在问你问题的 worker 发答复，它照常登记（[DN006 §8.11](docs/design/DN006-plugin-layer.md)）。其他 Claude 会话转述的“用户说”仍然不算。你在 Dashboard 中回答问题或新建任务时发到会话的消息，门户显示为 TaskSteward Dashboard 的气泡（Dashboard 的插件 manifest 用 `senders` 声明）。
 
 有几件事宿主不允许由消息促成，仍要你在 Claude app 中说一句话或在终端运行：新建会话（主会话改用预先建好的备用会话；没有待命会话、也没有可用的备用会话时，新派发的任务留在“待启动”，主会话会告诉你。备用会话只在你于 app 中亲手输入的一轮里补充）、`tsw host render` 与 `tsw setup install` 这类改写 Claude 设置与 `CLAUDE.md` 的操作，以及上面只能在终端运行的命令。
 

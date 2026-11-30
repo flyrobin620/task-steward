@@ -726,6 +726,7 @@ def review_with(
     )
     results.append(round_check(prefix, 1, reviewer, rounds, base, incremental=False))
     results.append(round_check(prefix, 2, reviewer, rounds, base, incremental=True))
+    results.append(submit_check(run, prefix, reviewer, rounds, workdir))
     results.append(
         check(
             f"{prefix}3",
@@ -736,6 +737,75 @@ def review_with(
     )
     notes.append(f"{reviewer}：模型调用 {calls} 次（上限 {budget}）")
     return results
+
+
+def submit_check(
+    run: Run, prefix: str, reviewer: str, rounds: list[dict[str, Any]], workdir: Path
+) -> dict[str, Any]:
+    """R6: the normal task flow ends in ``submit``, and tsw archives the attempt's review threads
+    right after it (DN004 §3.5); read back from Codex before the run's own cleanup touches them.
+    Reviewers without an archive record ``none``."""
+    title = f"{reviewer} 提交后 tsw 归档本 attempt 的评审线程（DN004 §3.5）"
+    if len(rounds) < 2:
+        return check(f"{prefix}6", title, False, "评审没有完成两轮，未提交")
+    findings = [f for f in rounds[1]["result"].get("findings") or [] if isinstance(f, dict)]
+    items = [
+        {"finding": f["id"], "action": "reject", "reason": "live 场景只核对评审与提交流程"}
+        for f in findings
+        if "id" in f
+    ]
+    tool(run, "review_triage", "worker", WORKER_SESSION, task_id="T001", round=2, items=items)
+    head = git_out(workdir, "rev-parse", "HEAD")
+    tool(
+        run,
+        "review_decide",
+        "worker",
+        WORKER_SESSION,
+        task_id="T001",
+        round=2,
+        decision="finalize",
+        head=head,
+    )
+    draft = run.home / "work" / "T001" / "a1"
+    (draft / "result.md").write_text("# live reviewer\n", encoding="utf-8")
+    (draft / "result.html").write_text("<h1>live reviewer</h1>\n", encoding="utf-8")
+    out = tool(
+        run,
+        "submit",
+        "worker",
+        WORKER_SESSION,
+        task_id="T001",
+        head=head,
+        report_md="work/T001/a1/result.md",
+        report_html="work/T001/a1/result.html",
+        worktree_clean=True,
+        merge_skipped="live 场景不合并",
+    )
+    summary = out.get("review_threads") or {}
+    counts = summary.get("counts") or {}
+    used = sorted({str(r["meta"].get("thread_id")) for r in rounds if r["meta"].get("thread_id")})
+    problems: list[str] = []
+    if reviewer == "codex-app-server":
+        if counts != {"archived": len(used)}:
+            problems.append(f"review_threads={counts}，应为 archived={len(used)}")
+        from tsw.review.codex import AppServer, resolve_executable  # noqa: PLC0415
+
+        server = AppServer(resolve_executable(None))
+        try:
+            server.call(
+                "initialize",
+                {"clientInfo": {"name": "tsw-live", "version": "0"}, "capabilities": {}},
+            )
+            server.notify("initialized")
+            missing = [t for t in used if t not in archived_threads(server)]
+        finally:
+            server.close()
+        if missing:
+            problems.append(f"Codex 中未见归档：{missing}")
+    elif counts != {"none": len(used)}:
+        problems.append(f"review_threads={counts}，没有归档概念的评审器应为 none={len(used)}")
+    evidence = f"submit 后 review_threads={counts}，线程 {used}"
+    return check(f"{prefix}6", title, not problems, "; ".join([evidence, *problems]))
 
 
 NOT_VERIFIED = "not_verified"  # could not run at all: reported, never counted as passed
@@ -781,7 +851,8 @@ def round_check(
 
 
 def cleanup_threads(run: Run) -> dict[str, Any]:
-    """Archive the run's Codex threads (tsw archives after each round) and read them back."""
+    """Archive what is left of the run's Codex threads and read them back (tsw archives a
+    review thread when the worker submits, DN004 §3.5; R6 checks that before this runs)."""
     from tsw.review.codex import AppServer, resolve_executable  # noqa: PLC0415
 
     entries = [e for e in run.manifest()["entries"] if e["kind"] == "codex-thread"]
