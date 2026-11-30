@@ -39,6 +39,19 @@
     const tiles = document.querySelector(".tiles");
     sizes.title_to_tiles = Math.round(box(tiles).top - box(hero).bottom);
     check("tiles right under the header", sizes.title_to_tiles <= 16, sizes.title_to_tiles);
+    // Phones (T375): no field under 16px (iOS zooms into it), and the board does not move for it.
+    const fields = Array.from(document.querySelectorAll("input:not([type=checkbox]):not([type=radio]), textarea, select"));
+    const sizesOf = () => fields.map(f => parseFloat(getComputedStyle(f).fontSize));
+    if (mode === "narrow") {
+      check("narrow: every field is 16px", fields.length > 0 && sizesOf().every(v => v >= 16), sizesOf().join(","));
+      const q = $("q"), card = () => box(document.querySelector("#board .card")).top;
+      const at16 = [box(q).height, card()];
+      q.style.setProperty("font-size", "14px", "important"); q.style.lineHeight = "1.6";
+      const at14 = [box(q).height, card()];
+      q.style.removeProperty("font-size"); q.style.lineHeight = "";
+      sizes.search = [at16, at14].map(v => v.map(Math.round));
+      check("narrow: the 16px search box keeps its height", Math.abs(at16[0] - at14[0]) < 0.5 && Math.abs(at16[1] - at14[1]) < 0.5, sizes.search);
+    } else check("wide: fields keep the page's size", sizesOf().every(v => v < 16), sizesOf().join(","));
   }
 
   function tiles() {

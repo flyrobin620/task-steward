@@ -169,6 +169,8 @@ def test_the_page_in_a_browser_wide_and_narrow(h: Harness, tmp_path: Path) -> No
     for name in (
         "narrow: header is the title row",
         "narrow: 「⋯」 opens the ledger line and buttons",
+        "narrow: every field is 16px",
+        "narrow: the 16px search box keeps its height",
         "narrow: the panel is a bottom sheet",
         "flow: the area ends at the window's lower edge (its scrollbar in view)",
     ):
@@ -211,6 +213,7 @@ def test_the_answer_panel_in_a_browser_wide_and_narrow(h: Harness, tmp_path: Pat
         names = {c["name"] for c in result["checks"]}
         for name in (
             "panel: the options are buttons",
+            *(("narrow: the answer field is 16px",) if mode == "narrow" else ()),
             "option: the confirmation shows the words",
             "send: a lost connection is an unknown result",
             "flow: the card opens the panel in a dialog",
@@ -240,7 +243,11 @@ def test_the_new_task_dialog_in_a_browser_wide_and_narrow(h: Harness, tmp_path: 
         result = look(page, tmp_path, mode, size, check=NEW_TASK_CHECK, budget=8000)
         assert not failed(result), (mode, failed(result), result.get("sizes"))
         names = {c["name"] for c in result["checks"]}
-        narrow_only = ("narrow: as tall as 「⋯」", "title: gives way when cut off")
+        narrow_only = (
+            "narrow: as tall as 「⋯」",
+            "title: gives way when cut off",
+            "narrow: the field is 16px (no zoom on a phone)",
+        )
         for name in (
             "entry: beside the title in the header",
             "entry: amber at 0",

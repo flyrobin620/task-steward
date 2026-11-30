@@ -88,6 +88,7 @@
     check("dialog: titled 新建任务", dialog.querySelector("h2").textContent === "新建任务");
     const area = await until(() => dialog.querySelector("textarea"), 3000) && dialog.querySelector("textarea");
     check("dialog: a field for the request", area);
+    if (area && mode === "narrow") check("narrow: the field is 16px (no zoom on a phone)", parseFloat(getComputedStyle(area).fontSize) >= 16, getComputedStyle(area).fontSize);
     if (!area) return;
     check("dialog: the pool is shown", dialog.querySelector(".ns-pool"));
     check("entry: the count follows the pool", badge.textContent === "0" && badge.classList.contains("zero") && entry.title.includes("没有可用的备用会话"), entry.title);

@@ -281,7 +281,7 @@ def test_the_page_layout_header_filters_and_flow_toolbar(conn: sqlite3.Connectio
     page = render(conn, AppView(token="t", actions={}))
     # The header: the ledger line and the buttons in one block that 「⋯」 opens on a narrow
     # screen; 「⋯」 needs the script, so it starts hidden.
-    hero = page.split('<header class="hero board-hero" id="hero">')[1].split("</header>")[0]
+    hero = page.split('id="hero">')[1].split("</header>")[0]
     assert re.search(r'id="hero-more" hidden aria-expanded="false" aria-controls="hero-info"', hero)
     info = hero.split('id="hero-info">')[1]
     assert "账本序号" in info and 'id="prefs"' in info and 'id="theme"' in info
