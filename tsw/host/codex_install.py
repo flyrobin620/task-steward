@@ -65,12 +65,15 @@ TRUST_NOTE = (
 
 @dataclass
 class Removal:
-    """What :func:`without_tsw_tables` found: the new text, the table headers it removed and
-    the lines that define ``mcp_servers.tsw`` some other way (left alone)."""
+    """What :func:`without_tsw_tables` found: the new text, the table headers it removed (key
+    names only, ``[mcp_servers.tsw.env]``) and where ``mcp_servers.tsw`` is defined some other way
+    (left alone): ``{"line", "key", "form"}`` with the line number, the key path and the form
+    (``dotted key``, ``inline table`` or ``other``). Never a line's text: a value or a comment
+    there can be a secret (T371 review r11 F17)."""
 
     text: str
     removed: list[str] = field(default_factory=list[str])
-    unsupported: list[str] = field(default_factory=list[str])
+    unsupported: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
 
     @property
     def changed(self) -> bool:
@@ -194,6 +197,20 @@ def _escaped(line: str, at: int) -> bool:
     return count % 2 == 1
 
 
+def _shown(parts: list[str], double: bool = False) -> str:
+    key = ".".join(parts)
+    return f"[[{key}]]" if double else f"[{key}]"
+
+
+def _form(text: str, end: int, key: list[str]) -> str:
+    """How a key line defines its value: an inline table, a dotted key, or other."""
+    rest = text[end:].lstrip()
+    value = rest[1:].lstrip() if rest.startswith("=") else ""
+    if value.startswith("{"):
+        return "inline table"
+    return "dotted key" if len(key) > 1 else "other"
+
+
 def without_tsw_tables(text: str) -> Removal:
     """``text`` without the tables ``[mcp_servers.tsw]`` and its sub-tables (``[mcp_servers.tsw.
     env]`` …): each from its header to its last key line, with the blank lines right after it.
@@ -205,7 +222,7 @@ def without_tsw_tables(text: str) -> Removal:
     table: list[str] = []
     spans: list[tuple[int, int]] = []
     removed: list[str] = []
-    unsupported: list[str] = []
+    unsupported: list[dict[str, Any]] = []
     start: int | None = None
     last = -1
     for index, line in enumerate(lines):
@@ -218,7 +235,7 @@ def without_tsw_tables(text: str) -> Removal:
             table = header
             if header[: len(TSW_TABLE)] == list(TSW_TABLE):
                 start, last = index, index
-                removed.append(line.strip())
+                removed.append(_shown(header, line.lstrip().startswith("[[")))
             continue
         scanner.feed(line)
         stripped = line.strip()
@@ -226,13 +243,19 @@ def without_tsw_tables(text: str) -> Removal:
             last = index
             if not continued:
                 found = _key(stripped)
-                key = found[0] if found else []
+                key, end = found if found else ([], 0)
                 full = table + key
                 if start is None and (
                     full[: len(TSW_TABLE)] == list(TSW_TABLE)
                     or (full == ["mcp_servers"] and "tsw" in stripped)
                 ):
-                    unsupported.append(stripped)
+                    unsupported.append(
+                        {
+                            "line": index + 1,
+                            "key": ".".join(full),
+                            "form": _form(stripped, end, key),
+                        }
+                    )
     if start is not None:
         spans.append((start, last))
     drop: set[int] = set()

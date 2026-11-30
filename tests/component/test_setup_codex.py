@@ -18,7 +18,7 @@ from typing import Any
 
 import pytest
 
-from tests.codex_harness import FakeCodex
+from tests.codex_harness import CODEX_CONFIG, FakeCodex
 from tests.setup_harness import (
     claude_calls,
     make_product,
@@ -306,3 +306,135 @@ def test_update_plugin_follows_the_render_only_from_the_registered_data_director
     assert report["update"]["ran"] is False and str(home) in report["update"]["reason"]
     assert "tsw setup install" in report["note"]
     assert sum("plugin add" in c for c in codex_calls(fake)) == adds + 1
+
+
+SECRET = "sekrit-token-0123456789"
+
+
+@pytest.mark.use_case(UC)
+@pytest.mark.parametrize(
+    "written",
+    [
+        f'mcp_servers.tsw.env.API_TOKEN = "{SECRET}"  # {SECRET}\n',
+        f'[mcp_servers]\ntsw = {{ command = "x", env = {{ TOKEN = "{SECRET}" }} }}\n',
+    ],
+)
+def test_a_tsw_entry_written_another_way_never_shows_its_values(
+    tmp_path: Path, product: Path, env: dict[str, str], written: str
+) -> None:
+    """Review r11 F17: the plan, the errors, the checks and the record name the line and the
+    key, never what is on the line."""
+    config(env).write_text(written, encoding="utf-8")
+    answers = codex_answers(tmp_path, tmp_path / "data")
+    _, planned, plan_text = run_setup(product, "plan", "--answers", str(answers), env=env)
+    step = {s["step"]: s for s in planned["steps"]}["codex"]
+    assert "mcp_servers.tsw" in step["problem"] and "第 " in step["problem"]
+    _, out, install_text = install(product, answers, env)
+    assert checks(out)["codex_user_entry"]["ok"] is False
+    _, _, verify_text = run_setup(product, "verify", env=env)
+    saved = (Path(env["TSW_STATE_DIR"]) / "install.json").read_text(encoding="utf-8")
+    for text in (plan_text, install_text, verify_text, saved):
+        assert SECRET not in text
+    assert config(env).read_text(encoding="utf-8").startswith(written)  # left alone
+
+
+def existing_home(root: Path, layer: dict[str, Any]) -> None:
+    init_home(root)
+    target = root / "config" / "task-steward.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps({"version": 1, **layer}), encoding="utf-8")
+
+
+@pytest.mark.use_case(UC)
+def test_setup_does_not_switch_an_existing_claude_data_directory_to_codex(
+    tmp_path: Path, product: Path, fake: FakeCodex, env: dict[str, str]
+) -> None:
+    """Review r11 F18: the chosen host must be the one the data directory is configured for."""
+    home = tmp_path / "data"
+    existing_home(home, {})
+    before = sorted(p.relative_to(home).as_posix() for p in home.rglob("*"))
+    answers = codex_answers(tmp_path, home)
+    code, planned, _ = run_setup(product, "plan", "--answers", str(answers), env=env)
+    problem = next(p for p in planned["problems"] if "不迁移" in p)
+    assert "plugins.host_integration" in problem and "tsw host render" in problem
+    assert "新的数据目录" in problem
+    code, out, _ = install(product, answers, env)
+    assert code != 0 and out["details"]["reason"] == "setup_preconditions"
+    assert codex_calls(fake) == [] and not (Path(env["TSW_STATE_DIR"]) / "install.json").exists()
+    assert sorted(p.relative_to(home).as_posix() for p in home.rglob("*")) == before
+
+
+@pytest.mark.use_case(UC)
+def test_setup_does_not_switch_an_existing_codex_data_directory_to_claude(
+    tmp_path: Path, product: Path, env: dict[str, str]
+) -> None:
+    home = tmp_path / "data"
+    existing_home(home, CODEX_CONFIG)
+    answers = write_answers(tmp_path, home)  # host: claude-code
+    _, planned, _ = run_setup(product, "plan", "--answers", str(answers), env=env)
+    assert any("主宿主是 codex" in p and "不迁移" in p for p in planned["problems"])
+    assert planned["ok"] is False
+
+
+@pytest.mark.use_case(UC)
+def test_verify_checks_the_configured_host(
+    tmp_path: Path, product: Path, env: dict[str, str]
+) -> None:
+    home = tmp_path / "data"
+    assert install(product, codex_answers(tmp_path, home), env)[0] == 0
+    target = home / "config" / "task-steward.json"
+    layer = json.loads(target.read_text(encoding="utf-8"))
+    layer["plugins"]["host_integration"] = "claude-code"
+    target.write_text(json.dumps(layer), encoding="utf-8")
+    code, out, _ = run_setup(product, "verify", env=env)
+    found = {c["check"]: c for c in out["checks"]}
+    assert code == 3 and found["config_host"]["ok"] is False
+    assert found["config_host"]["detail"] == {"configured": "claude-code", "installed": "codex"}
+
+
+@pytest.mark.use_case(UC)
+def test_uninstall_keeps_a_plugin_that_no_longer_comes_from_this_data_directory(
+    tmp_path: Path, product: Path, fake: FakeCodex, env: dict[str, str]
+) -> None:
+    """Review r11 F19: only our plugin is removed; without the list nothing is."""
+    assert install(product, codex_answers(tmp_path, tmp_path / "data"), env)[0] == 0
+    shims = Path(env["TSW_STATE_DIR"]) / "bin"
+    # Codex's list cannot be read: the uninstall stops before removing anything.
+    failing = {**env, "FAKE_CODEX_PLUGIN_FAIL": "plugin list"}
+    code, out, _ = run_setup(product, "uninstall", "--yes", env=failing)
+    assert code == 3 and out["details"]["reason"] == "uninstall_incomplete"
+    assert "读不到" in out["details"]["removed"]["codex"]["problem"]
+    assert not any("remove" in c for c in codex_calls(fake)) and (shims / "tsw.cmd").is_file()
+    # The plugin now comes from somewhere else: kept and reported.
+    state = Path(env["CODEX_HOME"]) / "fake-plugins.json"
+    data = json.loads(state.read_text(encoding="utf-8"))
+    elsewhere = str(tmp_path / "elsewhere" / "plugins" / "task-steward")
+    data["installed"]["task-steward@task-steward-local"]["path"] = elsewhere
+    state.write_text(json.dumps(data), encoding="utf-8")
+    code, out, text = run_setup(product, "uninstall", "--yes", env=env)
+    assert code == 0, text
+    removed = out["removed"]["codex"]
+    assert "plugin remove" not in " ".join(codex_calls(fake))
+    assert elsewhere in removed["plugin"] and "保留" in removed["plugin"]
+    assert removed["removed"] == ["marketplace task-steward-local"]
+
+
+@pytest.mark.use_case(UC)
+def test_a_failed_app_server_query_fails_verify_after_reload(
+    tmp_path: Path, product: Path, env: dict[str, str]
+) -> None:
+    """Review r11 F20: once installed, an unverified tsw server or hooks trust is a failure."""
+    assert install(product, codex_answers(tmp_path, tmp_path / "data"), env)[0] == 0
+    broken = {**env, "FAKE_CODEX_FAIL": "hooks/list"}
+    _, out, _ = run_setup(product, "verify", env=broken)
+    found = {c["check"]: c for c in out["checks"]}
+    assert found["codex_hooks"]["ok"] is None and "error" in found["codex_hooks"]["detail"]
+    _, out, _ = run_setup(product, "verify", "--after-reload", env=broken)
+    found = {c["check"]: c for c in out["checks"]}
+    assert found["codex_mcp"]["ok"] is False and found["codex_hooks"]["ok"] is False
+    assert {"codex_mcp", "codex_hooks"} <= set(out["failed"])
+    trusted = {**env, "FAKE_CODEX_HOOKS_TRUST": "trusted"}
+    _, out, _ = run_setup(product, "verify", "--after-reload", env=trusted)
+    found = {c["check"]: c for c in out["checks"]}
+    assert found["codex_mcp"]["ok"] is True and found["codex_hooks"]["ok"] is True
+    assert not [name for name in out["failed"] if name.startswith("codex")]

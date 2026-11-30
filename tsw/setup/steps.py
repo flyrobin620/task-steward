@@ -294,6 +294,9 @@ def check(ctx: Context, *, with_questions: bool = False) -> dict[str, Any]:
         )
     if state == "not_empty":
         problems.append(f"home：{root} 不是空目录，也不是 TaskSteward 数据目录")
+    configured = configured_host(root) if state == "existing" and root is not None else None
+    if configured is not None and configured != ctx.host:
+        problems.append(_host_mismatch(root, configured, ctx.host))
     if state == "missing_answer":
         problems.append("home：还没有给出数据目录位置（必填，没有默认值）")
     if root is not None and _inside(root, ctx.checkout):
@@ -334,6 +337,36 @@ def check(ctx: Context, *, with_questions: bool = False) -> dict[str, Any]:
     if with_questions:
         result["questions"] = [q.to_dict() for q in ctx.questions]
     return result
+
+
+def configured_host(root: Path) -> str:
+    """The main host an existing data directory is configured for (``plugins.host_integration``,
+    the default when unset or unreadable)."""
+    try:
+        value = load_config(open_home(root)).get("plugins.host_integration")
+    except (TswError, OSError, ValueError):
+        return "claude-code"
+    return "codex" if value == "codex" else "claude-code"
+
+
+def _host_mismatch(root: Path | None, configured: str, chosen: str) -> str:
+    """``tsw setup`` does not migrate a data directory to another host (T371 review r11 F18)."""
+    roles = (
+        "roles.orchestrator.session 与 roles.worker.session 为 codex-app-server、routine.enabled "
+        "为 false"
+        if chosen == "codex"
+        else "roles.orchestrator.session 与 roles.worker.session 为 claude-app"
+    )
+    return (
+        f"home：已有数据目录 {root} 的主宿主是 {configured}，答案选的是 {chosen}；tsw setup 不迁移"
+        f"宿主，没有改动任何东西。要换主宿主：在主会话中用配置工具把 plugins.host_integration 改为 "
+        f"{chosen}，并按 CX006 §2 把 {roles}，运行 tsw host render，再重跑 tsw setup。"
+        + (
+            "试用 Codex 时更推荐给一个新的数据目录（CX006 §2）"
+            if chosen == "codex"
+            else "或给一个新的数据目录"
+        )
+    )
 
 
 def _codex_check(ctx: Context, problems: list[str]) -> dict[str, Any]:
@@ -678,8 +711,8 @@ def _codex(ctx: Context, apply: bool) -> dict[str, Any]:
     }
     if entry["unsupported"]:
         result["problem"] = (
-            f"{entry['file']} 中以别的写法定义了 mcp_servers.tsw（{entry['unsupported'][0]}），"
-            "安装不改它：请备份后手工删除"
+            f"{entry['file']} 中以别的写法定义了 mcp_servers.tsw"
+            f"（{_where(entry['unsupported'])}），安装不改它：请备份后手工删除"
         )
     if not apply:
         return result
@@ -714,6 +747,11 @@ def _codex(ctx: Context, apply: bool) -> dict[str, Any]:
         result["user_entry"] = {"note": removed["note"]}
     result["manual"] = codex_install.TRUST_NOTE
     return result
+
+
+def _where(found: list[dict[str, Any]]) -> str:
+    """Where ``mcp_servers.tsw`` is written some other way: line, key path and form only."""
+    return "；".join(f"第 {f['line']} 行 {f['key']}（{f['form']}）" for f in found)
 
 
 def _codex_run(ctx: Context, codex: str, *args: str) -> None:
@@ -1157,6 +1195,14 @@ def verify(
         )
         config = load_config(open_home(root))
         checks.append(_check("config_valid", config.valid, config.problems or None))
+        host = configured_host(root)
+        checks.append(
+            _check(
+                "config_host",
+                host == ctx.host,
+                None if host == ctx.host else {"configured": host, "installed": ctx.host},
+            )
+        )
         if codex:
             checks.extend(_codex_checks(ctx, root, after_reload=after_reload))
         elif ctx.answers.get("user_settings", ctx.record.step("user_settings") != {}):
@@ -1251,8 +1297,11 @@ def _codex_checks(ctx: Context, root: Path, *, after_reload: bool) -> list[dict[
     ]
     status = codex_install.app_server_status(root, ctx.env)
     if "error" in status:
-        checks.append(_check("codex_mcp", None, {"error": status["error"]}))
-        checks.append(_check("codex_hooks", None, {"error": status["error"]}))
+        # Not verified: a failure once the install should be complete (T371 review r11 F20).
+        detail = {"error": status["error"], "note": "没有核对：Codex app-server 的查询失败"}
+        failed = False if after_reload else None
+        checks.append(_check("codex_mcp", failed, detail))
+        checks.append(_check("codex_hooks", failed, detail))
         return checks
     servers: list[Any] = status["tsw_servers"]
     checks.append(
@@ -1411,16 +1460,30 @@ def _remove_codex(ctx: Context, entry: Mapping[str, Any]) -> dict[str, Any]:
         return {**out, "ok": False, "problem": "找不到 codex 命令行，Codex 插件没有移除"}
     root = Path(source).parent.parent if source else ctx.home_root
     found = codex_install.state(root, ctx.env, codex) if root else None
+    if found is None or not found["plugin_listed"] or found["marketplace"] == "unknown":
+        # Without Codex's lists nothing tells our plugin and marketplace from ones the user
+        # put there since: stop like a failed removal (T371 review r11 F19).
+        return {
+            **out,
+            "ok": False,
+            "problem": "读不到 Codex 的插件或市场列表，没有移除任何东西；修正后重新运行 tsw setup "
+            "uninstall",
+        }
     removed: list[str] = []
-    if not entry.get("installed_before") and found and found["installed"]:
+    if entry.get("installed_before"):
+        out["plugin"] = f"安装前 Codex 已有 {codex_host.PLUGIN_ID}，保留"
+    elif found["installed"] and not found["plugin_ours"]:
+        out["plugin"] = (
+            f"Codex 中的 {codex_host.PLUGIN_ID} 现在来自 {found['plugin_source']}，不是安装登记的"
+            f"数据目录，保留；需要时手工运行 codex plugin remove {codex_host.PLUGIN_ID}"
+        )
+    elif found["installed"]:
         code, output = codex_install.run(
             codex, ctx.env, "plugin", "remove", codex_host.PLUGIN_ID, "--json"
         )
         if code != 0:
             return {**out, "ok": False, "output": codex_install.tail(output)}
         removed.append(f"plugin {codex_host.PLUGIN_ID}")
-    elif entry.get("installed_before"):
-        out["plugin"] = f"安装前 Codex 已有 {codex_host.PLUGIN_ID}，保留"
     before = entry.get("marketplace_before")
     ours = before is None or codex_install.norm_root(str(before)) != codex_install.norm_root(source)
     if ours and found and found["marketplace"] == "same":

@@ -143,6 +143,8 @@ def plugin(args: list[str]) -> int:
     if words[:1] == ["marketplace"]:
         return marketplace(words[1:], data)
     if words[:1] == ["list"]:
+        if failing("plugin list"):
+            return fail("plugin list failed")
         installed = [
             {
                 "pluginId": pid,

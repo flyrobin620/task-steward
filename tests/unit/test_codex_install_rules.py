@@ -63,7 +63,7 @@ def test_only_the_tsw_tables_go_and_the_rest_stays_byte_for_byte() -> None:
     assert found.removed == [
         "[mcp_servers.tsw]",
         "[mcp_servers.tsw.env]",
-        '[ mcp_servers . "tsw" . tools ]',
+        "[mcp_servers.tsw.tools]",
     ]
     assert found.unsupported == []
 
@@ -106,7 +106,7 @@ def test_the_file_is_backed_up_and_only_the_entry_removed(tmp_path: Path) -> Non
     assert ci.user_entry(env)["tables"] == [
         "[mcp_servers.tsw]",
         "[mcp_servers.tsw.env]",
-        '[ mcp_servers . "tsw" . tools ]',
+        "[mcp_servers.tsw.tools]",
     ]
     report = ci.remove_user_entry(env)
     assert report["changed"] is True
@@ -138,3 +138,30 @@ def test_paths_compare_without_the_long_path_prefix() -> None:
     assert ci.norm_root("\\\\?\\C:\\Data\\codex\\marketplace") == ci.norm_root(
         "c:\\data\\codex\\marketplace"
     )
+
+
+SECRET = "sekrit-value-0123456789"
+
+
+@pytest.mark.use_case(UC)
+def test_diagnostics_name_lines_and_keys_but_never_values_or_comments() -> None:
+    """Review r11 F17: a value or a comment on a reported line can be a secret."""
+    dotted = f'model = "x"\nmcp_servers.tsw.env.API_TOKEN = "{SECRET}"  # {SECRET}\n'
+    found = ci.without_tsw_tables(dotted)
+    assert found.unsupported == [
+        {"line": 2, "key": "mcp_servers.tsw.env.API_TOKEN", "form": "dotted key"}
+    ]
+    inline = f'[mcp_servers]\ntsw = {{ command = "x", env = {{ TOKEN = "{SECRET}" }} }}\n'
+    found = ci.without_tsw_tables(inline)
+    assert found.unsupported == [{"line": 2, "key": "mcp_servers.tsw", "form": "inline table"}]
+    root = f'mcp_servers = {{ tsw = {{ token = "{SECRET}" }} }}\n'
+    assert ci.without_tsw_tables(root).unsupported == [
+        {"line": 1, "key": "mcp_servers", "form": "inline table"}
+    ]
+    # A header's trailing comment is not repeated either.
+    header = f'[mcp_servers.tsw] # token {SECRET}\ncommand = "x"\n'
+    removal = ci.without_tsw_tables(header)
+    assert removal.removed == ["[mcp_servers.tsw]"] and removal.text == ""
+    for text in (dotted, inline, root, header):
+        assert SECRET not in repr(ci.without_tsw_tables(text).removed)
+        assert SECRET not in repr(ci.without_tsw_tables(text).unsupported)
