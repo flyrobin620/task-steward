@@ -1435,6 +1435,8 @@ def _check_main_session_command(args: argparse.Namespace) -> None:
 # Words PowerShell passes through as they are; anything else is quoted (it reads a leading ``@``
 # as splatting and a comma as an array, so neither is plain).
 _PLAIN_WORD = re.compile(r"[A-Za-z0-9_\-.:/\\=+]+")
+# The characters PowerShell reads as a single quote (about_Quoting_Rules).
+_PS_SINGLE_QUOTE = re.compile("['‘’‚‛]")
 
 
 def terminal_quote(word: str, *, powershell: bool) -> str:
@@ -1444,8 +1446,9 @@ def terminal_quote(word: str, *, powershell: bool) -> str:
         return shlex.quote(word)  # a backslash is an escape there, never plain
     if _PLAIN_WORD.fullmatch(word):
         return word
-    # Single quotes: PowerShell expands nothing inside them; a quote is written twice.
-    return "'" + word.replace("'", "''") + "'"
+    # Single quotes: PowerShell expands nothing inside them; a quote is written twice. It takes
+    # the typographic single quotes for quotes too (PR #109 review), so they are doubled alike.
+    return "'" + _PS_SINGLE_QUOTE.sub(lambda m: m.group(0) * 2, word) + "'"
 
 
 def archive_terminal_command(

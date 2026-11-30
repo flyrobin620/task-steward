@@ -463,16 +463,25 @@ def test_the_terminal_command_reads_back_unchanged_in_powershell(tmp_path: Path)
     assert shell is not None, "PowerShell is required for this test"
     home = tmp_path / "A&B $HOME"
     listing = tmp_path / "it's;1.json"
-    threads_ = ["t-1", "a,b", "@x", "`(1)"]
+    # PowerShell also takes the typographic single quotes for quotes (PR #109 review).
+    threads_ = ["t-1", "a,b", "@x", "`(1)", "user’s list", "‘x’", "a‚b‛c"]
     command = archive_terminal_command(home, str(listing), threads_, powershell=True)
-    script = "function tsw { foreach ($a in $args) { [Console]::Out.WriteLine($a) } }; " + command
-    out = subprocess.run(
-        [shell, "-NoProfile", "-NonInteractive", "-Command", script],
-        capture_output=True,
-        text=True,
-        timeout=120,
-        check=True,
-    ).stdout.splitlines()
+    script = (
+        "[Console]::OutputEncoding = [Text.Encoding]::UTF8; "
+        "function tsw { foreach ($a in $args) { [Console]::Out.WriteLine($a) } }; " + command
+    )
+    out = (
+        subprocess.run(
+            [shell, "-NoProfile", "-NonInteractive", "-Command", script],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=120,
+            check=True,
+        )
+        .stdout.lstrip("﻿")  # a UTF-8 BOM PowerShell may write first
+        .splitlines()
+    )
     assert out == [
         *["review", "threads", "--archive", "--home", str(home.resolve())],
         *["--from", str(listing.resolve())],
