@@ -177,3 +177,29 @@ def test_a_codex_hook_takes_its_session_from_the_payload() -> None:
     codex = host_env(env, payload, "codex")
     assert (codex[SESSION_ENV], codex[HOST_ENV], codex["PATH"]) == ("019a-thread", "codex", "x")
     assert SESSION_ENV not in host_env(env, {"cwd": "."}, "codex")
+
+
+@pytest.mark.use_case("UC-CODEX-004")
+def test_a_batch_shim_is_started_without_cmd_so_line_breaks_arrive(tmp_path: Path) -> None:
+    """``codex queue --message`` carries multi-line words; cmd.exe would cut them at the first
+    line break, so a batch file that only forwards to one program is started directly."""
+    from tsw.host.codex_threads import direct_program  # noqa: PLC0415
+
+    forward = tmp_path / "fwd.cmd"
+    forward.write_text('@"C:\\py\\python.exe" "C:\\t\\fake codex.py" %*\r\n', encoding="utf-8")
+    assert direct_program(str(forward)) == ["C:\\py\\python.exe", "C:\\t\\fake codex.py"]
+    npm = tmp_path / "codex.cmd"
+    npm.write_text(
+        "@ECHO off\r\nGOTO start\r\n:start\r\nSETLOCAL\r\n"
+        'endLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%"  '
+        '"%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js" %*\r\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "node.exe").write_bytes(b"")
+    program = direct_program(str(npm))
+    assert program is not None and program[0] == str(tmp_path / "node.exe")
+    assert Path(program[1]) == tmp_path / "node_modules" / "@openai" / "codex" / "bin" / "codex.js"
+    other = tmp_path / "other.bat"
+    other.write_text("@echo off\r\nset X=1\r\nfoo.exe %*\r\n", encoding="utf-8")
+    assert direct_program(str(other)) is None
+    assert direct_program("C:\\bin\\codex.exe") == ["C:\\bin\\codex.exe"]

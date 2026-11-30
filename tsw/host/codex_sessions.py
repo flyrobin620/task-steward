@@ -90,6 +90,33 @@ def _write_json(path: Path, value: Mapping[str, Any]) -> None:
     atomic_write(path, (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
 
 
+def permission(config: EffectiveConfig, role: str) -> tuple[str, str]:
+    """A role's sandbox and approval policy on Codex (CX006 §6)."""
+    mode = str(config.get(f"roles.{role}.permission_mode"))
+    return PERMISSION_NAMES["codex"].get(mode, "read-only"), CODEX_APPROVALS.get(mode, "on-request")
+
+
+def worker_turn(config: EffectiveConfig) -> tuple[str | None, str | None, str, str]:
+    """The ``-c`` settings of a worker thread's turn: model, effort, sandbox, approval."""
+    model = str(config.get("roles.worker.model") or "") or None
+    effort = str(config.get("roles.worker.effort") or "") or None
+    sandbox, approval = permission(config, "worker")
+    return model, effort, sandbox, approval
+
+
+def session_dir(
+    home: Home, config: EffectiveConfig, row: Mapping[str, Any], found: Mapping[str, Any]
+) -> Path:
+    """Where the worker's thread works: the repository worktree ``attempt_start`` made in the
+    execution directory, else the execution directory (CC006 §8)."""
+    recorded = found["workdir"] or f"work/{row['task_id']}/{found['attempt']}"
+    workdir = workdir_path(home, str(recorded))
+    repo_id = resolve_repository(config, str(row["repo"] or ""))
+    if repo_id and (workdir / repo_id).is_dir():
+        return Path(os.path.realpath(workdir / repo_id))
+    return Path(os.path.realpath(workdir))
+
+
 class CodexSessions:
     """The three tools for one caller, over one data directory."""
 
@@ -137,20 +164,10 @@ class CodexSessions:
         return CodexThreads(cwd=str(cwd), env=self.env)
 
     def _permission(self, role: str) -> tuple[str, str]:
-        mode = str(self.config.get(f"roles.{role}.permission_mode"))
-        return PERMISSION_NAMES["codex"].get(mode, "read-only"), CODEX_APPROVALS.get(
-            mode, "on-request"
-        )
+        return permission(self.config, role)
 
     def _session_dir(self, row: Mapping[str, Any], found: Mapping[str, Any]) -> Path:
-        """Where the worker's thread works: the repository worktree ``attempt_start`` made in
-        the execution directory, else the execution directory (CC006 §8)."""
-        recorded = found["workdir"] or f"work/{row['task_id']}/{found['attempt']}"
-        workdir = workdir_path(self.home, str(recorded))
-        repo_id = resolve_repository(self.config, str(row["repo"] or ""))
-        if repo_id and (workdir / repo_id).is_dir():
-            return Path(os.path.realpath(workdir / repo_id))
-        return Path(os.path.realpath(workdir))
+        return session_dir(self.home, self.config, row, found)
 
     # ------------------------------------------------------------------ session_launch
 

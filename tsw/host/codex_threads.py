@@ -36,6 +36,8 @@ from __future__ import annotations
 import contextlib
 import json
 import os
+import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -605,6 +607,34 @@ def wait_state(files: TurnFiles, seconds: float) -> str:
         time.sleep(0.1)
 
 
+# A batch file that only forwards its arguments to one program (``@"<program>" "<script>" %*``),
+# and npm's command shim (``"%dp0%\\node_modules\\…\\codex.js" %*``).
+_FORWARD = re.compile(r'^@?"([^"%]+)"\s+"([^"%]+)"\s+%\*\s*$')
+_NPM_SHIM = re.compile(r'"%dp0%\\([^"]+\.js)"\s+%\*')
+
+
+def direct_program(executable: str) -> list[str] | None:
+    """How to start ``executable`` without cmd.exe, so arguments with line breaks arrive whole:
+    itself, or the program a forwarding batch file runs; None for another batch file."""
+    if Path(executable).suffix.lower() not in (".cmd", ".bat"):
+        return [executable]
+    try:
+        lines = Path(executable).read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    commands = [line.strip() for line in lines if line.strip()]
+    if len(commands) == 1 and (found := _FORWARD.match(commands[0])):
+        return [found.group(1), found.group(2)]
+    for line in commands:
+        shim = _NPM_SHIM.search(line)
+        if shim is not None:
+            folder = Path(executable).parent
+            local = folder / "node.exe"
+            node = str(local) if local.is_file() else (shutil.which("node") or "node")
+            return [node, str(folder / shim.group(1).replace("\\", os.sep))]
+    return None
+
+
 def queue_turn(
     thread_id: str,
     text: str,
@@ -620,9 +650,19 @@ def queue_turn(
         codex = resolve_executable(executable)
     except TswError as exc:
         return TurnStart(False, "queue", reason="queue_failed", output=exc.message)
+    program = direct_program(codex)
+    if program is None and "\n" in text:
+        # cmd.exe ends a batch file's command line at the first line break: the message would
+        # arrive cut short. Nothing is sent rather than part of it.
+        return TurnStart(
+            False,
+            "queue",
+            reason="queue_failed",
+            output=f"{codex} 是批处理文件，无法原样传递多行消息；在 Codex app 中关闭这个线程后重试",
+        )
     try:
         proc = subprocess.run(
-            [codex, "queue", "--thread", thread_id, "--message", text],
+            [*(program or [codex]), "queue", "--thread", thread_id, "--message", text],
             capture_output=True,
             text=True,
             encoding="utf-8",
