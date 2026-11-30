@@ -79,12 +79,19 @@ def _remove(home: Home, relative: str) -> bool:
     return True
 
 
-def render(home: Home, host: str | None = None) -> dict[str, Any]:
+def render(
+    home: Home,
+    host: str | None = None,
+    *,
+    python: str | None = None,
+    checkout: Path | None = None,
+) -> dict[str, Any]:
     """Render for ``host`` (the configured one by default); returns what was written, what an
-    earlier render for another host left and is now removed, and the host."""
+    earlier render for another host left and is now removed, and the host. ``python`` and
+    ``checkout`` are what the Codex plugin runs (``tsw setup``'s; else this runtime's)."""
     chosen = host or current_host(home)
     if chosen == "codex":
-        written = codex_host.render_instructions(home)
+        written = codex_host.render_instructions(home, python=python, checkout=checkout)
     else:
         written = claude_code.render_instructions(home)
     mine = [r for p in written if (r := _relative(home, p)) is not None and r not in KEPT]

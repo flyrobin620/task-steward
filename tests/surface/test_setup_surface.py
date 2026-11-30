@@ -81,6 +81,7 @@ def test_the_terminal_flow_asks_shows_the_plan_and_installs(tmp_path: Path) -> N
         "",  # its model: offered first from the reviewer's list (DN004 §3.4)
         "",  # its effort
         "",  # human channels
+        "",  # host: the default (Claude Code)
         "否",  # no Dashboard service
         "",  # port
         "",  # user settings
@@ -282,7 +283,7 @@ def test_setup_ps1_runs_the_interactive_install(tmp_path: Path) -> None:
         [str(claude.parent), str(Path(sys.executable).parent), env["PATH"]]
     )
     home = tmp_path / "data"
-    replies = [str(home), "", "", "", "", "", "否", "", "", "是"]  # reviewer, model, effort
+    replies = [str(home), "", "", "", "", "", "", "否", "", "", "是"]  # reviewer … host
     proc = powershell(product / "setup.ps1", "-NoBrowser", env=env, stdin="\n".join(replies) + "\n")
     assert proc.returncode == 0, proc.stdout + proc.stderr
     # Piped input and output: the line questions without colour or cursor movement (DN009 §16.4).
@@ -348,7 +349,7 @@ def test_a_rerun_uses_the_saved_answers_and_manual_settings_are_shown(tmp_path: 
     product, claude = make_product(tmp_path), fake_claude(tmp_path)
     env = setup_env(tmp_path)
     home = tmp_path / "data"
-    replies = [str(home), "", "", "", "", "", "否", "", "否", "是"]  # reviewer, model, effort
+    replies = [str(home), "", "", "", "", "", "", "否", "", "否", "是"]  # reviewer … host
     launcher = product / "plugin" / "bin" / "tsw_launch.py"
     proc = subprocess.run(
         [
@@ -471,7 +472,7 @@ def test_saved_answers_with_an_unimplemented_reviewer_still_rerun(tmp_path: Path
     )
     # The interactive entry asks again instead of stopping before the questions.
     (state / "setup-answers.json").write_text(json.dumps(saved), encoding="utf-8")
-    replies = ["", "", "", "", "", "", "否", "", "", "是"]  # reviewer, model, effort
+    replies = ["", "", "", "", "", "", "", "否", "", "", "是"]  # reviewer … host
     code, out, text = run_setup(
         product,
         "install",

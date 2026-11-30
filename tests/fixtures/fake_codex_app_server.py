@@ -21,6 +21,12 @@ resumed. Thread ids in ``FAKE_CODEX_FAIL_ARCHIVE`` (comma separated) fail to arc
 the one in ``FAKE_CODEX_EXIT_ON_ARCHIVE`` ends the server.
 The two stores are separate: tests of the worker adapter use ``FAKE_CODEX_STATE``, tests of
 the reviewer's thread cleanup ``FAKE_CODEX_THREADS``.
+
+``hooks/list`` and ``mcpServerStatus/list`` answer from the plugins the ``codex plugin`` stand-in
+installed (``$CODEX_HOME/fake-plugins.json``, ``fake_codex.py``): each installed plugin's hooks
+from its cached ``hooks/hooks.json``, with ``trustStatus`` from ``FAKE_CODEX_HOOKS_TRUST``
+(default ``untrusted``), and a ``tsw`` server from it; a ``[mcp_servers.tsw]`` table in
+``$CODEX_HOME/config.toml`` adds a user ``tsw`` server (no ``pluginId``).
 """
 
 import json
@@ -138,6 +144,36 @@ class State:
     @property
     def threads(self) -> dict:
         return self.data["threads"]
+
+
+def installed_plugins() -> dict:
+    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    path = home / "fake-plugins.json"
+    data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    return data.get("installed") or {}
+
+
+def hooks_list(params: dict) -> dict:
+    trust = os.environ.get("FAKE_CODEX_HOOKS_TRUST") or "untrusted"
+    hooks = []
+    for pid, entry in installed_plugins().items():
+        listed = Path(entry["path"]) / "hooks" / "hooks.json"
+        events = json.loads(listed.read_text(encoding="utf-8")).get("hooks") or {}
+        for event in events:
+            name = event[0].lower() + event[1:]
+            hooks.append(
+                {"eventName": name, "pluginId": pid, "source": "plugin", "trustStatus": trust}
+            )
+    return {"data": [{"cwd": cwd, "hooks": hooks} for cwd in params.get("cwds") or []]}
+
+
+def servers_list() -> dict:
+    servers = [{"name": "tsw", "pluginId": pid} for pid in installed_plugins()]
+    home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+    config = home / "config.toml"
+    if config.is_file() and "[mcp_servers.tsw]" in config.read_text(encoding="utf-8"):
+        servers.append({"name": "tsw", "pluginId": None})
+    return {"data": servers, "nextCursor": None}
 
 
 def main() -> None:
@@ -263,6 +299,10 @@ def main() -> None:
                 state.threads.setdefault(params["threadId"], {})["section"] = params["sectionId"]
                 state.save()
                 send({"id": mid, "result": {}})
+        elif method == "hooks/list":
+            send({"id": mid, "result": hooks_list(params)})
+        elif method == "mcpServerStatus/list":
+            send({"id": mid, "result": servers_list()})
         elif method == "thread/archive":
             if params.get("threadId") in state.threads:
                 state.threads[params["threadId"]]["archived"] = True

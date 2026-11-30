@@ -211,6 +211,24 @@ def update_plugin(home: Home, env: Mapping[str, str]) -> dict[str, Any]:
     if executable is None:
         report["update"] = {"ran": False, "reason": "找不到 codex 命令", "command": command}
         return report
+    from tsw.host import codex_install  # noqa: PLC0415  (it imports this module)
+
+    _, registered = codex_install.marketplace_root(executable, env)
+    if registered is not None and codex_install.norm_root(registered) != codex_install.norm_root(
+        str(source)
+    ):
+        # `codex plugin add` copies from the registered marketplace: from another data
+        # directory's, the plugin would not follow this render (T371 S3).
+        report["update"] = {
+            "ran": False,
+            "reason": f"Codex 中的 {MARKETPLACE} 登记的来源是 {registered}，不是本数据目录",
+            "command": command,
+        }
+        report["note"] = (
+            "在本数据目录运行 tsw setup install（宿主选 codex）改登记本数据目录的市场，"
+            "插件才指向本次 render 的检出"
+        )
+        return report
     try:
         proc = subprocess.run(
             [executable, "plugin", "add", PLUGIN_ID],

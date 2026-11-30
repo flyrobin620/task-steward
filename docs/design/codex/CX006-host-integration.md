@@ -205,13 +205,18 @@ T369 用户实测：Codex app 运行中看不到其他进程新建的线程，�
 
 ## 8. 安装（`tsw setup`）
 
-`host_integration: codex` 的数据目录由 `tsw setup` 处理 Codex 的安装，每一步在用户确认的安装流程中进行（DN009）：
+`host_integration: codex` 的数据目录由 `tsw setup` 处理 Codex 的安装，每一步在用户确认的安装流程中进行（DN009）。宿主问题可选 `codex`（默认仍是 `claude-code`）；选 `codex` 时不问 Claude Code 的用户设置，新数据目录的初始配置为主会话与 worker 用 `codex-app-server`（Codex 的模型）、`routine.enabled: false`（§2、§6）。步骤是 `machine`、`shim`、`path`、`home`、`render`、`codex`、`dashboard`、`workdeck`：没有 Claude Code 的插件与用户设置两步。
 
-1. 检查 `codex` 命令行与登录（`codex login status`）；
-2. 把 render 生成的本地 marketplace 登记到 Codex 并安装插件（`codex plugin marketplace add <数据目录>/codex/marketplace`、`codex plugin add task-steward@task-steward-local`，§3.1，[实测 M1]）；
-3. **替换 T369 POC 的条目**：用户配置中指向 POC 数据目录的 `[mcp_servers.tsw]` 由 setup 在用户确认后删除（有 T369 的备份），改由插件提供（同名的用户条目会与插件的冲突）；
-4. 提示用户在 Codex app 中信任 tsw 插件的 hooks，并重启 app；
-5. `tsw setup` 的卸载（`remove`）删除自己加入的插件与配置。
+1. **前提**（`check`、`plan`）：PATH 中有 `codex`，`codex login status` 成功；登录命令的输出不转出（它可能显示 API key 的一部分）。不满足时前提不满足，不安装。
+2. **render**：Codex 的 render（§3），插件中的解释器与检出是运行 `tsw setup` 的那两个；生成的文件与当前要的不同或检出变了时重新 render。
+3. **登记市场并安装插件**（`codex` 步骤，§3.1，[实测 M1]）：先把归属（`marketplace_before`、`installed_before`）写入 `install.json`。`task-steward-local` 没有登记时 `codex plugin marketplace add <数据目录>/codex/marketplace`；已从同一来源登记时跳过；从别的来源登记时（另一个数据目录）先 `codex plugin marketplace remove task-steward-local` 再登记本数据目录的（Codex 拒绝同名不同来源）。插件没有安装、不来自本数据目录、或缓存中的副本与生成的文件不同时 `codex plugin add task-steward@task-steward-local`（重跑即更新缓存）。
+4. **替换 T369 POC 的条目**：`$CODEX_HOME/config.toml`（默认 `~/.codex/config.toml`）中的 `[mcp_servers.tsw]` 与它的子表（`[mcp_servers.tsw.env]` 等）先在同一目录备份为 `config.toml.tsw-backup-<时间>`，再只删除这些表（从表头到它最后一行键值，连同其后的空行），其他内容——注释、顺序、换行符——逐字节不变；Python 3.11 以上另用 `tomllib` 核对删除后的文档就是原文档去掉 `mcp_servers.tsw`，不是时不改。备份路径记入安装记录。以别的写法（点号键、内联表）定义的 `mcp_servers.tsw` 不改，计划中报告为要手工删除。不写 Codex 配置中的任何其他键（市场与插件的表由 Codex 自己的命令写）。
+5. **手工步骤**：计划与结果列出“在 Codex app 中信任 tsw 插件的 hooks，然后完全退出并重新打开 Codex app”；tsw 不替用户信任（§4.3）。`next` 说明在 Codex app 中以数据目录为项目新建线程、输入 `$orchestrate` 开始主会话。
+6. **核对**（`verify`）：`codex plugin marketplace list --json` 中 `task-steward-local` 的来源是本数据目录；`codex plugin list --json` 中插件已安装、启用、来自本数据目录，缓存副本与生成的文件相同；`config.toml` 中没有 `mcp_servers.tsw`；在数据目录启动的 app-server 的 `mcpServerStatus/list` 中 `tsw` 只由插件提供；`hooks/list` 中插件 hooks 的 `trustStatus` 都是 `trusted` 或 `managed` 时通过，否则在安装阶段为“未核对”并给出信任的说明，在 `--after-reload` 时为失败。
+7. **卸载**（`uninstall`）：只移除安装加入的：`installed_before` 为假时 `codex plugin remove task-steward@task-steward-local`，市场是安装登记的（之前没有，或之前来自别处）且现在仍来自本数据目录时 `codex plugin marketplace remove task-steward-local`；之前从别处登记的来源不恢复，报告出来。失败时卸载停在这一步（垫片与 PATH 不动），修正后重跑。POC 条目不自动恢复，报告备份路径。
+8. **更新**：`tsw host render` 之后的 `update_plugin` 在 Codex 已有插件副本、且 `task-steward-local` 登记的是本数据目录时运行 `codex plugin add`，插件于是指向这次 render 的检出与解释器；登记的是别的数据目录时不运行，说明在本数据目录重跑 `tsw setup install`。
+
+命令行的 JSON 形状按 codex-cli 0.163.0 在隔离的 `CODEX_HOME` 中实测（不碰用户的配置）：`plugin marketplace add --json` 给出 `alreadyAdded`，同名不同来源时退出码 1；`plugin list --json` 的 `installed[]` 带 `pluginId`、`enabled`、`source.path`；`login status` 未登录时退出码 1；app-server 的 `HookTrustStatus` 取 `managed`、`untrusted`、`trusted`、`modified`。
 
 ## 9. 实测清单（实现前，需要用户同意）
 
@@ -256,7 +261,7 @@ S2、S3 可以合并为一个 PR；workdeck 的阶段见 DN016，W1（列表、�
 | G6 让用户以为 worker 没有建成 | 结果与汇报写明需要重启；workdeck 立即可见 |
 | 用户级 MCP 让所有 Codex 线程都启动 tsw | 与 T369 POC 相同：未知会话只开放 `whoami`，不写任何东西 |
 
-## 13. 实现记录（T371，S2）
+## 13. 实现记录（T371，S2、S3）
 
 实现按本文进行，下面是实现中确定的细节与和正文不同之处：
 
@@ -265,7 +270,7 @@ S2、S3 可以合并为一个 PR；workdeck 的阶段见 DN016，W1（列表、�
 | §3.2 worker 说明 | 数据目录只有一份 `roles/worker.md`，为配置的主宿主展开；`attempt_start` 的一致性检查比较副本与来源按该宿主展开的内容 | 一个数据目录只有一个主宿主（§2），不需要每个宿主一份 |
 | §3.2 skill | Codex 得到 `orchestrate`、`handle-input`、`task-intake`、`gh-account`、`tsw-update`、`tsw-demo`；`teams-chat` 不生成 | Teams 渠道经例行会话收回答复，Codex 上的例行会话尚未实现（§1） |
 | §2 切换主宿主 | render 把自己写的文件记在 `tsw-home.json` 的 `host_files`，切换后的 render 只删除另一宿主记下的文件；`.claude/settings.json`（与用户的规则合在一起）与 `roles/worker.md` 不删 | 本改动之前 render 的数据目录没有记录，切换时不删任何旧文件 |
-| §3.1 `update_plugin` | Codex 的插件缓存中已有 `task-steward-local` 的副本时才运行 `codex plugin add task-steward@task-steward-local`；没有时只报告，安装留给 `tsw setup`（S3） | `tsw setup` 的主宿主选项仍只有 `claude-code`，Codex 的安装是 S3 |
+| §3.1 `update_plugin` | Codex 的插件缓存中已有 `task-steward-local` 的副本时才运行 `codex plugin add task-steward@task-steward-local`；没有时只报告，安装由 `tsw setup` 的 `codex` 步骤完成（§8）；S3 起另核对市场登记的来源（§8 第 8 条） | 安装插件要登记市场，属于用户确认的安装流程 |
 | §3.1 marketplace 与插件清单 | 字段按 Codex 插件格式写出（`marketplace.json` 的 `plugins[].source` 为本地路径，插件 `.mcp.json` 带 `default_tools_approval_mode: approve`）；格式没有在本机实测之外再核对 | S3 的安装与用户验收核对 |
 | §4.1 Stop | Codex 数据目录的主会话 Stop hook 不提醒补充备用会话与例行会话，也不提示“由 workdeck 消息开始的一轮不能建会话”；预启动的提醒指向 `session_launch` | Codex 没有派发窗口（§6），不需要备用会话池 |
 | §5.1 第 3 步 | 侧栏分组按 `cache/codex-section.json` 中的 ID 先用 `threadSection/list` 核对，列不出时重建；移动失败（分组已删）时重建一次 | 协议的分组列表方法没有实测 |
@@ -279,3 +284,4 @@ S2、S3 可以合并为一个 PR；workdeck 的阶段见 DN016，W1（列表、�
 | §5.5 `thread/read` | 只有 app-server 明确说线程不存在（错误信息含 not found 等）才算会话不存在；其他失败报告为查询失败，不记录，之后可以重试（评审 r1 F3） | 真实的错误文字没有实测，从严匹配 |
 | CX001 §5 列表 | `TSW_HOST=codex` 时 `tools/list` 一律按目录列出，调用没有 `_meta` 线程时是未知会话，继承来的 `CLAUDE_CODE_HOST_SESSION_ID` 都不用（评审 r1 F5） | 从 Claude 会话中启动的 Codex 会把它传给 tsw |
 | §6 Dashboard 发给会话的话 | Dashboard 对 worker 问题的答复在 Codex 数据目录中作为 worker 线程的一轮投递（在它的会话目录、带 worker 的模型与权限，同 `session_launch`）；验收对话框的 follow-up 选择与「新建任务」作为主会话线程的一轮投递（`codex exec resume`，app 持有线程时 `codex queue`），原样保留 Dashboard 的首行标记、不加 `<tsw-session-message>`（是用户的话，DN006 §8.11）；结果未知时为 `unknown`、不自动重发；页面显示线程 ID 与 `codex resume <ID>`；主会话 hook 的提示改为在这一轮用 `attempt_start` → `session_launch` 派发（评审 r9 F15、F16）；`codex queue --message` 带多行文字时，Windows 上的 `codex.cmd`（npm 或转发脚本）改为直接启动它转发的程序，否则 cmd.exe 会在第一个换行处截断；无法解析的批处理文件对多行文字不发送 | Claude 的收件箱管道在 Codex 上不存在 |
+| §8 安装（S3） | 按 §8 实现：`tsw/host/codex_install.py`（`config.toml` 的表删除、`codex` 命令行与 app-server 的读取）与 `tsw setup` 的 `codex` 步骤、核对与卸载；宿主问题加入 `codex`；`tsw setup` 的 render 用安装所用的解释器与检出；`update_plugin` 先核对市场登记的来源 | 用户 2026-11-30 决定在本任务中完成 S3（M-T371-3）；卸载只移除安装加入的内容，与 DN009 §10 一致 |

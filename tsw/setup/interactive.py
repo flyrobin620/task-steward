@@ -40,6 +40,7 @@ STEP_TITLES = {
     "home": "数据目录",
     "user_settings": "Claude Code 用户设置",
     "render": "生成宿主文件（host render）",
+    "codex": "Codex 插件与配置",
     "dashboard": "Dashboard 常驻服务",
     "workdeck": "接入 workdeck",
 }
@@ -56,6 +57,11 @@ CHECK_TITLES = {
     "workdeck": "workdeck 插件",
     "path_effective": "PATH 中的 tsw 是垫片",
     "update_plan": "没有待做的更新",
+    "codex_marketplace": "Codex 中登记了本数据目录的市场",
+    "codex_plugin": "Codex 插件已安装、启用且是最新",
+    "codex_user_entry": "Codex 配置中没有冲突的 mcp_servers.tsw",
+    "codex_mcp": "tsw 工具服务由插件提供",
+    "codex_hooks": "tsw 插件的 hooks 已被信任",
 }
 PLAN_STATES = {"ok": "已满足，跳过", "todo": "要做", "skipped": "不做", "manual": "手工"}
 _BACK = object()
@@ -305,6 +311,12 @@ def _asked(q: Question, answers: dict[str, Any] | None = None) -> bool:
         q.id in setup_questions.MODEL_QUESTIONS
         and answers is not None
         and answers.get("reviewer") not in reviewer_models.BUILTIN
+    ):
+        return False
+    if (
+        q.id in setup_questions.CLAUDE_ONLY
+        and answers is not None
+        and answers.get("host") == "codex"
     ):
         return False
     return q.asked_by == "setup" and setup_questions.preset(q) is None
