@@ -482,6 +482,29 @@
       }
     },
     {
+      "id": "UC-REVIEW-005",
+      "title": "评审线程的归档：worker 提交时归档本 attempt 的评审线程，tsw review threads 列出并清理漏网与历史线程（DN004 §3.5，T372）",
+      "actor": "worker / 用户 / 主会话",
+      "acceptance": "submit 记账之后（MCP 与 tsw tool run 相同）tsw 按提交记录中的 attempt 与轮次，归档各轮 rK-run.json 记下的、只用于这次提交及更早轮次且还没归档的线程（重放的提交不碰之后新周期的线程）：oneshot_archive 的评审器（codex-app-server）用它自己的命令行 thread/archive，记 archived，宿主没有未归档记录时记 not_found，失败记 failed 与原因，没有归档概念的评审器记 none；结果写入 runs/<任务>/<attempt>/review/threads.json 并在 submit 的返回中给出 review_threads；归档失败或异常不影响提交，再次提交只重试失败的；读不到任务状态时 tsw review threads 报错不列出；续用已归档的线程前先取消归档；tsw review threads 默认只列出 originator 为 tsw-review 的未归档 Codex 线程（逐页 thread/list），按本数据目录的任务（rK-run.json 中的线程或 work/<任务>/<attempt>/ 下的目录）与其他目录分组，跳过评审锁被占用、所属任务尚未提交且是当前 attempt 的线程，以及其他目录中最近 timeout_seconds+10 分钟内更新过的线程；--archive 只归档用户确认过的清单（--from 列出时保存的 JSON 或 --thread）中现在仍可归档的线程，不加入新候选，并以已归档列表读回确认",
+      "surfaces": [
+        "cli",
+        "mcp"
+      ],
+      "component": "review",
+      "status": "active",
+      "claims": [
+        "cli:review threads"
+      ],
+      "requiredTiers": [
+        "unit",
+        "component",
+        "surface",
+        "conformance",
+        "live"
+      ],
+      "omittedTiers": {}
+    },
+    {
       "id": "UC-JUDGE-001",
       "title": "主会话判断与交给人类（T11、T12、DN006 §8.3）",
       "actor": "主会话 / 用户",

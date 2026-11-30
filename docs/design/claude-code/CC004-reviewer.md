@@ -1,6 +1,6 @@
 # CC004 Claude Code 评审器
 
-- 状态：设计草案（T242 r2 自 DN004 拆出；T325 改为子代理评审器；T331 改回由 tsw 启动的 `claude -p`，删除子代理评审器；T330 §8 列出可用模型，待用户确认）
+- 状态：设计草案（T242 r2 自 DN004 拆出；T325 改为子代理评审器；T331 改回由 tsw 启动的 `claude -p`，删除子代理评审器；T330 §8 列出可用模型；T372 §6 归档，待用户确认）
 - 日期：2026-11-21
 - 实现：[DN004 worker 自评审](../DN004-worker-self-review.md) · 能力声明：[DN006 §7.3](../DN006-plugin-layer.md)
 
@@ -66,6 +66,7 @@ claude -p <提示> --output-format stream-json --verbose
 | `oneshot` | 是 | 一轮一次 `claude -p` |
 | `read_only_enforced` | 是 | `--tools`、`--disallowedTools`、`dontAsk` |
 | `incremental` | 是 | `--resume` |
+| `oneshot_archive` | 否 | `claude -p` 没有归档会话的选项（§6） |
 | `interactive` | 否 | 不承载 worker（待验证，DN006 §7.3） |
 | 其他 | 用户不能直接对话，无唤醒 | — |
 
@@ -73,7 +74,7 @@ claude -p <提示> --output-format stream-json --verbose
 
 ## 6. 已知限制
 
-- 会话记录写在用户的 Claude Code 目录（`~/.claude/projects/` 下按工作目录命名的子目录），与 Codex 线程、Copilot 会话记录相同，tsw 不清理。
+- 会话记录写在用户的 Claude Code 目录（`~/.claude/projects/` 下按工作目录命名的子目录）。`claude -p` 没有归档会话的选项，所以没有 DN004 §3.5 的提交时归档（能力声明 `oneshot_archive` 为否）；tsw 不删除这些记录。
 - 评审器不能运行命令：不跑测试，不运行 `git`，靠 `rK-diff.patch` 与读文件评审（DN004 §3.1）。
 - 认证只来自用户自己的 Claude Code 登录或用户设置：只在宿主（桌面 app）里登录、命令行从未登录的机器上每轮失败，错误信息提示在终端运行一次 `claude` 登录。用户在系统环境中设置的 `ANTHROPIC_*`、`CLAUDE_*` 变量同样被清除，要写进用户设置的 `env`。
 - 管理策略（managed settings）仍然生效：它固定了别的模型时，每轮按模型不一致失败，用户把 `roles.reviewer.model` 改为策略允许的模型。

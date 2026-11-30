@@ -2,8 +2,10 @@
 
 Talks to ``codex app-server`` over stdio JSON-RPC: ``initialize`` → ``thread/start`` (read-only
 sandbox, approvals never) → ``turn/start`` (model and effort) → wait for ``turn/completed`` and
-take the last non-commentary ``agentMessage`` as the answer → ``thread/archive``. Requests the
-server sends (approvals, elicitations) are declined. Standard library only.
+take the last non-commentary ``agentMessage`` as the answer. The thread is kept for the next round
+of the same cycle; tsw archives an attempt's threads when the worker submits (DN004 §3.5,
+:mod:`tsw.review.threads`). Requests the server sends (approvals, elicitations) are declined.
+Standard library only.
 """
 
 # The app-server protocol is untyped JSON walked generically.
@@ -19,13 +21,23 @@ import shutil
 import subprocess
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from tsw.errors import ErrorCode, TswError
 from tsw.review.process import ProcessTree
+
+# The client name every review connection gives: Codex records it as the thread's originator, and
+# ``tsw review threads`` takes only threads with exactly this one (DN004 §3.5).
+ORIGINATOR = "tsw-review"
+# Every source kind a thread may be listed under: review threads are ``vscode`` (CX004 §6), and
+# ``thread/list`` without ``sourceKinds`` returns interactive sources only.
+SOURCE_KINDS = ("cli", "vscode", "exec", "appServer", "unknown")
+# What ``thread/archive`` answers for a thread that has no unarchived record: already archived, or
+# never stored (CX004 §6).
+NO_ROLLOUT = "no rollout found"
 
 
 @dataclass
@@ -186,11 +198,7 @@ def run_review(
     server = AppServer(resolve_executable(executable))
     thread_id: str | None = None
     try:
-        server.call(
-            "initialize",
-            {"clientInfo": {"name": "tsw-review", "version": "1"}, "capabilities": {}},
-        )
-        server.notify("initialized")
+        _hello(server)
         settings: dict[str, Any] = {
             "model": model,
             "cwd": str(cwd),
@@ -281,24 +289,85 @@ def run_review(
         server.close()
 
 
-def archive_thread(thread_id: str, *, executable: str | None = None) -> bool:
-    """Archive a kept review thread once the attempt is done with it."""
+def _hello(server: AppServer) -> None:
+    server.call(
+        "initialize", {"clientInfo": {"name": ORIGINATOR, "version": "1"}, "capabilities": {}}
+    )
+    server.notify("initialized")
+
+
+def archive_threads(
+    thread_ids: Sequence[str], *, executable: str | None = None
+) -> dict[str, tuple[str, str | None]]:
+    """Archive review threads on one App Server: ``{thread: (status, error)}``.
+
+    ``archived``; ``not_found`` when Codex has no unarchived record of it (already archived, or
+    never stored: Codex answers both alike, CX004 §6); ``failed`` with the reason otherwise. A
+    server that cannot be started fails every thread.
+    """
+    out: dict[str, tuple[str, str | None]] = {}
+    if not thread_ids:
+        return out
     try:
         server = AppServer(resolve_executable(executable))
-    except (TswError, OSError):
-        return False
+    except (TswError, OSError) as exc:
+        reason = exc.message if isinstance(exc, TswError) else f"{type(exc).__name__}: {exc}"
+        return {t: ("failed", reason) for t in thread_ids}
     try:
-        server.call(
-            "initialize",
-            {"clientInfo": {"name": "tsw-review", "version": "1"}, "capabilities": {}},
-        )
-        server.notify("initialized")
-        server.call("thread/archive", {"threadId": thread_id}, timeout=30)
-        return True
-    except (TswError, TimeoutError):
-        return False
+        try:
+            _hello(server)
+        except (TswError, TimeoutError, OSError) as exc:
+            return {t: ("failed", _reason(exc)) for t in thread_ids}
+        for thread_id in thread_ids:
+            try:
+                server.call("thread/archive", {"threadId": thread_id}, timeout=30)
+                out[thread_id] = ("archived", None)
+            except TswError as exc:
+                reason = _reason(exc)
+                out[thread_id] = ("not_found" if NO_ROLLOUT in reason else "failed", reason)
+            except TimeoutError:
+                out[thread_id] = ("failed", "thread/archive 超时")
+            except OSError as exc:  # the server went away mid-batch: keep what was done
+                out[thread_id] = ("failed", f"{type(exc).__name__}: {exc}")
+        return out
     finally:
         server.close()
+
+
+def list_threads(*, archived: bool, executable: str | None = None) -> list[dict[str, Any]]:
+    """Every thread Codex lists as archived or not, page by page (CX004 §6)."""
+    server = AppServer(resolve_executable(executable))
+    try:
+        _hello(server)
+        found: list[dict[str, Any]] = []
+        cursor: str | None = None
+        while True:
+            params: dict[str, Any] = {
+                "archived": archived,
+                "limit": 200,
+                "sourceKinds": list(SOURCE_KINDS),
+            }
+            if cursor:
+                params["cursor"] = cursor
+            page = server.call("thread/list", params, timeout=120) or {}
+            found.extend(t for t in page.get("data") or [] if isinstance(t, dict) and t.get("id"))
+            cursor = page.get("nextCursor")
+            if not cursor:
+                return found
+    except TimeoutError as exc:
+        raise TswError(
+            ErrorCode.UNAVAILABLE, "codex app-server 无响应", reason="reviewer_timeout"
+        ) from exc
+    finally:
+        server.close()
+
+
+def _reason(exc: BaseException) -> str:
+    if isinstance(exc, TswError):
+        error = exc.details.get("error")
+        message = error.get("message") if isinstance(error, dict) else None
+        return f"{exc.message}: {message}" if message else exc.message
+    return f"{type(exc).__name__}: {exc}"
 
 
 def _read_final(server: AppServer, thread_id: str, turn_id: str) -> str | None:

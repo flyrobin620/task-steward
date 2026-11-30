@@ -29,6 +29,8 @@ class SessionCaps:
     # The host tells the session that started another one whenever that one ends a turn, and
     # can undo the link: the orchestrator detaches the routine session (DN006 §8.9.7).
     detach: bool = False
+    # tsw can archive the one-shot threads it started, when the worker submits (DN004 §3.5).
+    oneshot_archive: bool = False
 
 
 @dataclass(frozen=True)
@@ -85,6 +87,7 @@ SESSIONS: dict[str, SessionCaps] = {
         prestart=False,
         reuse_session=True,
         open_existing_dir=True,
+        oneshot_archive=True,  # thread/archive (CX004 §6)
     ),
     "codex-exec": SessionCaps(
         host="codex",
