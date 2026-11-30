@@ -704,11 +704,31 @@
     });
   }
 
-  /* 「新建任务」 (DN006 §8.10, DN002 §5.9, T363): the 「备用 N」 tile opens it; the request goes to
-     the orchestrator as the user's words, which takes it in like any other task. */
+  /* Narrow, the title makes room for 「＋ 新建」 (T375): when 「TaskSteward Dashboard」 would be cut
+     off, it reads 「Dashboard」. Measured again on resize and once the fonts are in. */
+  function fitTitle() {
+    const h1 = document.querySelector("#hero h1");
+    if (!h1) return;
+    const full = h1.textContent;
+    const fit = () => {
+      h1.textContent = full;
+      h1.removeAttribute("title");
+      if (h1.scrollWidth > h1.clientWidth + 1) {
+        h1.textContent = full.replace(/^TaskSteward\s+/, "");
+        h1.title = full;
+      }
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+  }
+
+  /* 「新建任务」 (DN006 §8.10, DN002 §5.9, T363, T375): 「＋ 新建任务」 beside the title opens it; the
+     request goes to the orchestrator as the user's words, which takes it in like any other task. */
   function newTask(token) {
-    const tile = document.getElementById("new-task");
-    if (!tile) return;
+    const entry = document.getElementById("new-task");
+    if (!entry) return;
+    fitTitle();
     let dialog = null;
     let body = null;
     let state = null;
@@ -755,8 +775,16 @@
     }
     function count(info) {
       const n = (info.available || []).length;
-      const b = tile.querySelector("b");
-      if (b) b.textContent = String(n);
+      const badge = entry.querySelector(".nt-n");
+      if (badge) {
+        badge.textContent = String(n);
+        badge.classList.toggle("zero", n === 0);
+        badge.title = n ? "可用的备用会话" : "没有可用的备用会话：任务会留在“待启动”";
+      }
+      // As the page writes it (status.py new_task_button).
+      entry.title = n
+        ? `新建任务：交给主会话受理；可用的备用会话 ${n} 个`
+        : "新建任务：交给主会话受理；现在没有可用的备用会话，任务会留在“待启动”";
       return n;
     }
     function pool(info) {
@@ -880,7 +908,7 @@
         return {available: [], target: 0, hint: `无法读取备用会话池（${error.message || error}）`};
       }
     }
-    tile.addEventListener("click", async () => {
+    entry.addEventListener("click", async () => {
       if (!dialog) build();
       if (state && state.sending) { if (!dialog.open) dialog.showModal(); return; }
       const mine = {command: null, sending: false};

@@ -31,6 +31,7 @@ from tsw.host.identity import SESSION_ENV, resolve
 from tsw.host.mcp import Server
 from tsw.host.new_task import tagged
 from tsw.host.session_labels import all_labels
+from tsw.host.status import render as status_render
 from tsw.host.status_app import StatusApp
 from tsw.machine import spares as spares_mod
 from tsw.machine.base import Caller
@@ -507,11 +508,20 @@ def test_dashboard_new_task_goes_to_the_orchestrator(
     h = Harness(home, YOUNG)
     app = StatusApp(home, token="t" * 32)
     app.sessions_dir = session_inbox.sessions_dir()
-    # The page: the 「备用 N」 tile, no button in the header.
+    # The page: 「＋ 新建任务」 beside the title, with the spare count; no 「备用 N」 tile (T375).
     page = app.page("t" * 32)
-    assert 'id="new-task"' in page and "<span>备用</span>" in page
+    header = page.split('<header class="hero board-hero"')[1].split("</header>")[0]
+    entry = header.split('id="new-task"')[1].split("</button>")[0]
+    assert 'class="new-btn"' in header and "新建任务" in entry
+    assert '<span class="short">新建</span>' in entry
+    assert '<span class="nt-n zero"' in entry and ">0</span>" in entry
+    tiles = page.split('<section class="tiles">')[1].split("</section>")[0]
+    assert 'id="new-task"' not in tiles
+    assert "spare-tile" not in page and "<span>备用</span>" not in page
     assert 'id="new-session"' not in page
-    assert "data-tile-st" not in page.split('id="new-task"')[1].split("</button>")[0]
+    # The offline page has no entry: only the app can send a request.
+    with h.ledger.view() as conn:
+        assert 'id="new-task"' not in status_render(conn)
     words = "给 workdeck 门户加一个深色主题"
     # The orchestrator is not running: nothing written, the words are kept on the page.
     status, out = app.new_task({"text": words, "command_id": "new-task-0001"})
@@ -521,8 +531,8 @@ def test_dashboard_new_task_goes_to_the_orchestrator(
     spare(h, "s-2")  # recorded, but the host does not run it
     main = inboxes("orch-1")
     assert [a["spare_id"] for a in app.spares()["available"]] == ["S1"]
-    # The tile counts what the dialog lists, not every recorded spare (PR #97 review).
-    assert "<b>1</b><span>备用</span>" in app.page("t" * 32)
+    # The count is what the dialog lists, not every recorded spare (PR #97 review).
+    assert '<span class="nt-n" title="可用的备用会话">1</span>' in app.page("t" * 32)
     status, out = app.new_task({"text": words, "command_id": "new-task-0002"})
     assert status == 200 and out["state"] == "sent" and out["session_id"] == "orch-1"
     assert out["href"] == "claude://claude.ai/epitaxy/orch-1"

@@ -1,6 +1,6 @@
 # DN002 任务状态机
 
-- 状态：设计草案（T233 r5，已按 PoC 结果修订；T251 §5.6 开始时为仓库任务创建 worktree；T262 §5.1a worker 登记会话中的需求变更；T270 §5.7 follow-up；T276 §5.7 follow-up 的定义与边界；T272 §5.8 worker 会话的标题与验收后归档；T292 §5.1 等待用户时的需求变更不作废待答问题；T302 §5.8 待命标题改为前缀、任务归档后归档会话；T332 G-USER、G-CHANGE 经 workdeck 发到会话的消息；T344 §5.5 新 attempt 接手原执行目录；T363 §5.9 备用会话池）
+- 状态：设计草案（T233 r5，已按 PoC 结果修订；T251 §5.6 开始时为仓库任务创建 worktree；T262 §5.1a worker 登记会话中的需求变更；T270 §5.7 follow-up；T276 §5.7 follow-up 的定义与边界；T272 §5.8 worker 会话的标题与验收后归档；T292 §5.1 等待用户时的需求变更不作废待答问题；T302 §5.8 待命标题改为前缀、任务归档后归档会话；T332 G-USER、G-CHANGE 经 workdeck 发到会话的消息；T344 §5.5 新 attempt 接手原执行目录；T363 §5.9 备用会话池；T375 §5.9 Dashboard 新建任务的入口在页头）
 - 日期：2026-11-05
 - 相关：[DN001 总体架构](DN001-architecture.md) · [DN003 统一配置](DN003-unified-config.md) · [DN004 worker 自评审](DN004-worker-self-review.md) · [DN005 历史导入与 resume](DN005-history-import-and-resume.md) · [DN006 插件层](DN006-plugin-layer.md)
 
@@ -537,7 +537,7 @@ Dashboard「新建任务」（界面见 DN006 §8.10）：用户在 Dashboard �
 **显示**
 
 - `attention.spares`：见上文；Stop hook 的提醒见上文“补充”。
-- Dashboard：状态卡片一行末尾的「备用 N」卡片（N 为可用的备用会话数），点开是「新建任务」对话框，对话框列出池的状态（DN006 §8.10）。静态 `views/STATUS.html` 没有这张卡片。
+- Dashboard：页头标题旁的「＋ 新建任务」按钮，小圆标为可用的备用会话数（为 0 时琥珀色，仍可点），点开是「新建任务」对话框，对话框列出池的状态（DN006 §8.10）。静态 `views/STATUS.html` 没有这个按钮。
 - workdeck 的会话标签（DN006 §8.10“会话标签端点”）：未认领的备用会话为 `spare S<n>`，作为对话的为 `chat S<n>`；派给任务的按 worker 标注。
 
 **事件**（不属于任何任务，不改变任务状态，与例行会话的事件一样记在账本中）：`spare.start_requested`、`spare.created`、`spare.not_created`、`spare.claimed`（`as: task | chat`，任务与 attempt，或来源）、`spare.moved`（派给任务的会话已移到任务目录，或移动失败）、`spare.lost`、`spare.closed`。派给任务时任务一侧照常是 `attempt.start_requested`（带 `spare`）与 `attempt.bound`。
@@ -547,7 +547,7 @@ T363 第一版的 Dashboard「新建会话」（认领一个备用会话作为�
 **与 T362、F-T360-2 的关系**
 
 - T362（workdeck 为 GitHub Copilot 新建会话）走 Copilot 的“经创建者会话”路线（T360 §3.1）：Copilot app 允许由消息开始的一轮建会话，不需要备用池，与本节互不影响。
-- F-T360-2（workdeck 门户自己的“新建会话”，含 Claude Code）：同一台机器上 Claude Code 的备用池只有这一个，由 tsw 维护，只供主会话派发任务与用户直接发消息认领。要在手机上开始一个任务，用户在 workdeck 中打开 TaskSteward Dashboard 插件点「备用 N」卡片新建任务，或直接给主会话发消息；要一个普通对话，在会话列表中直接给标着 `spare` 的会话发消息。workdeck 以后为 Claude Code 实现 create 帧时不另建第二个池。
+- F-T360-2（workdeck 门户自己的“新建会话”，含 Claude Code）：同一台机器上 Claude Code 的备用池只有这一个，由 tsw 维护，只供主会话派发任务与用户直接发消息认领。要在手机上开始一个任务，用户在 workdeck 中打开 TaskSteward Dashboard 插件点页头的「＋ 新建」新建任务，或直接给主会话发消息；要一个普通对话，在会话列表中直接给标着 `spare` 的会话发消息。workdeck 以后为 Claude Code 实现 create 帧时不另建第二个池。
 
 ## 6. attempt 阶段（属性）
 

@@ -1,13 +1,14 @@
 """The Dashboard's 「新建任务」: the user's request goes to the orchestrator as the user's words
 (DN006 §8.10, DN002 §5.9, T363).
 
-The 「备用 N」 tile opens the dialog; the words the user confirmed on the page are written to the
-orchestrator's inbox (the session that holds or last held the scheduling lease), the way the
-Dashboard delivers an answer to a worker (CC001 §6.1, sender ``tsw-dashboard``). The first line
-tags the message ``[TaskSteward Dashboard 新建任务 <command_id>]``; the orchestrator takes it in
-like anything the user says in its session (``via: dashboard``), plans and dispatches it. That turn
-is not one the user typed in the app, so a task needing a new session claims a spare one (or
-stays 待启动). Nothing is recorded here and no spare is claimed.
+「＋ 新建任务」 beside the page's title (T375) opens the dialog; the words the user confirmed on
+the page are written to the orchestrator's inbox (the session that holds or last held the
+scheduling lease), the way the Dashboard delivers an answer to a worker (CC001 §6.1, sender
+``tsw-dashboard``). The first line tags the message ``[TaskSteward Dashboard 新建任务
+<command_id>]``; the orchestrator takes it in like anything the user says in its session
+(``via: dashboard``), plans and dispatches it. That turn is not one the user typed in the app,
+so a task needing a new session claims a spare one (or stays 待启动). Nothing is recorded here
+and no spare is claimed.
 
 A retry of the same submission (its ``command_id``) is answered from this process's memory and
 never written again; after a restart the orchestrator recognises the tag's ``command_id``.
@@ -48,7 +49,7 @@ def tagged(command_id: str, text: str) -> str:
 def available_count(
     conn: sqlite3.Connection, config: EffectiveConfig, sessions_dir: Path | None = None
 ) -> int:
-    """The 「备用 N」 tile's N: the spare sessions the dialog lists as available (running, not
+    """The count on 「＋ 新建任务」: the spare sessions the dialog lists as available (running, not
     too old, within the target; PR #97 review). 0 when the pool cannot be read."""
     try:
         found = inbox_mod.spare_attention(conn, config, directory=sessions_dir)

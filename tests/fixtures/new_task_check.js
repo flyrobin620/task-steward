@@ -1,6 +1,6 @@
-/* Drives the 「备用 N」 tile and the 「新建任务」 dialog of the Dashboard app's page in a real browser
-   (DN006 §8.10, T363) and writes what it saw into #check-result. The page is opened from a file,
-   so reading the pool and sending fail like a lost connection. */
+/* Drives 「＋ 新建任务」 beside the title and the 「新建任务」 dialog of the Dashboard app's page in a
+   real browser (DN006 §8.10, T363, T375) and writes what it saw into #check-result. The page is
+   opened from a file, so reading the pool and sending fail like a lost connection. */
 (() => {
   "use strict";
   const mode = new URLSearchParams(location.search).get("mode") || "wide";
@@ -19,27 +19,78 @@
   const visible = () => [...document.querySelectorAll(".card")].filter(c => box(c).height > 0).length;
 
   async function run() {
-    const tile = document.getElementById("new-task");
-    check("tile: in the tiles row", tile && tile.closest("section.tiles"));
-    check("tile: not in the header", tile && !tile.closest("header"));
-    check("tile: no header button", !document.getElementById("new-session"));
-    const status = document.querySelector("section.tiles button.tile[data-tile-st]");
-    sizes.tile = tile && Math.round(box(tile).height);
-    sizes.status = status && Math.round(box(status).height);
-    check("tile: as tall as a status tile", tile && status && Math.abs(box(tile).height - box(status).height) < 2, `${sizes.tile} / ${sizes.status}`);
-    check("tile: labelled 备用 with a count", tile && tile.querySelector("span").textContent === "备用" && /^\d+$/.test(tile.querySelector("b").textContent));
+    const entry = document.getElementById("new-task");
+    const hero = document.getElementById("hero"), h1 = hero.querySelector("h1"), more = document.getElementById("hero-more");
+    const text = el => el.innerText.replace(/\s+/g, " ").trim();
+    check("entry: beside the title in the header", entry && entry.closest("#hero") && entry.previousElementSibling === h1.parentElement);
+    check("entry: not in the tiles row", entry && !entry.closest("section.tiles"));
+    check("tiles: no 「备用」 tile", ![...document.querySelectorAll("section.tiles .tile")].some(t => text(t).includes("备用")));
+    check("entry: no other header button", !document.getElementById("new-session"));
+    if (!entry) return;
+    const label = text(entry), badge = entry.querySelector(".nt-n");
+    sizes.entry = [Math.round(box(entry).left), Math.round(box(entry).top), Math.round(box(entry).width), Math.round(box(entry).height), label];
+    // 「＋ 新建 N」 on a narrow screen and up to 1120px wide, 「＋ 新建任务 N」 above.
+    check("entry: labelled", mode === "wide" ? /^＋ ?新建任务 ?\d+$/.test(label) : /^＋ ?新建 ?\d+$/.test(label), label);
+    check("entry: in view without scrolling", box(entry).right <= document.documentElement.clientWidth && box(entry).bottom <= innerHeight && box(entry).top >= 0);
+    check("entry: the spare count is a badge", badge && /^\d+$/.test(badge.textContent));
+    // The page has no spare sessions: the badge is amber and the entry still opens the dialog.
+    check("entry: amber at 0", badge && badge.textContent === "0" && badge.classList.contains("zero")
+      && getComputedStyle(badge).backgroundColor === "rgb(251, 191, 36)", badge && getComputedStyle(badge).backgroundColor);
+    // Readable: the label and the badge, at 0 and above, at least 4.5:1 (WCAG AA for small text; PR #104 review).
+    const rgb = c => (c.match(/[\d.]+/g) || []).slice(0, 3).map(Number);
+    const lum = c => {
+      const [r, g, b] = rgb(c).map(v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+    const solid = el => getComputedStyle(el).backgroundColor;
+    const contrast = () => [ratio(getComputedStyle(entry).color, solid(entry)), ratio(getComputedStyle(badge).color, solid(badge))];
+    const atZero = contrast();
+    badge.classList.remove("zero");
+    const above = contrast();
+    badge.classList.add("zero");
+    sizes.contrast = [...atZero, ...above].map(v => Math.round(v * 100) / 100);
+    check("entry: readable at 0 and above", [...atZero, ...above].every(v => v >= 4.5), sizes.contrast);
+    // It costs no height: the header and the first card stay where they are without it.
+    const at = () => [Math.round(box(hero).height), Math.round(box(document.querySelector("#board .card")).top)];
+    const withEntry = at();
+    entry.style.display = "none";
+    const without = at();
+    entry.style.display = "";
+    sizes.header = [withEntry, without];
+    check("header: the entry costs no height", withEntry[0] === without[0] && withEntry[1] === without[1], sizes.header);
+    const block = box(h1.parentElement);
+    const middle = r => r.top + r.height / 2;
+    check("header: one row with the title", Math.abs(middle(box(entry)) - middle(block)) < 3, [box(entry).top, box(entry).bottom, block.top, block.bottom].map(Math.round));
+    if (mode !== "narrow") check("header: as tall as the title block", Math.abs(box(hero).height - block.height) < 2, [box(hero).height, block.height].map(Math.round));
+    check("title: whole when it fits", h1.textContent === "TaskSteward Dashboard" && h1.scrollWidth <= h1.clientWidth + 1, `${h1.textContent} ${h1.scrollWidth}/${h1.clientWidth}`);
+    if (mode === "narrow") {
+      check("narrow: as tall as 「⋯」", Math.abs(box(entry).height - box(more).height) < 1, `${box(entry).height} / ${box(more).height}`);
+      const hit = getComputedStyle(entry, "::after");
+      check("narrow: the hit area is about 44px tall", Math.round(box(entry).height - parseFloat(hit.top) - parseFloat(hit.bottom)) >= 44, `${hit.top} ${hit.bottom}`);
+      check("narrow: a press just above it hits it", document.elementFromPoint(box(entry).left + box(entry).width / 2, box(entry).top - 5) === entry);
+      // A narrower title row (a wider font on a phone): the title gives way rather than being cut.
+      const main = document.querySelector("main"), pad = main.style.paddingRight;
+      main.style.paddingRight = `${h1.clientWidth - 90}px`;
+      window.dispatchEvent(new Event("resize"));
+      check("title: gives way when cut off", h1.textContent === "Dashboard" && h1.title === "TaskSteward Dashboard" && h1.scrollWidth <= h1.clientWidth + 1, `${h1.textContent} ${h1.scrollWidth}/${h1.clientWidth}`);
+      main.style.paddingRight = pad;
+      window.dispatchEvent(new Event("resize"));
+      check("title: whole again when it fits", h1.textContent === "TaskSteward Dashboard" && !h1.title, h1.textContent);
+    }
     const before = visible();
-    click(tile);
+    click(entry);
     const dialog = await until(() => document.getElementById("new-task-dialog") && document.getElementById("new-task-dialog").open, 2000)
       && document.getElementById("new-task-dialog");
-    check("dialog: the tile opens it", dialog);
+    check("dialog: the entry opens it", dialog);
     if (!dialog) return;
-    check("dialog: the tile filters nothing", visible() === before, `${visible()} / ${before}`);
+    check("dialog: the entry filters nothing", visible() === before, `${visible()} / ${before}`);
     check("dialog: titled 新建任务", dialog.querySelector("h2").textContent === "新建任务");
     const area = await until(() => dialog.querySelector("textarea"), 3000) && dialog.querySelector("textarea");
     check("dialog: a field for the request", area);
     if (!area) return;
     check("dialog: the pool is shown", dialog.querySelector(".ns-pool"));
+    check("entry: the count follows the pool", badge.textContent === "0" && badge.classList.contains("zero") && entry.title.includes("没有可用的备用会话"), entry.title);
     check("dialog: sending is possible without a spare", !area.disabled);
     const r = box(dialog), vw = document.documentElement.clientWidth, vh = window.innerHeight;
     const cs = getComputedStyle(dialog), body = dialog.querySelector(".ns-body");
