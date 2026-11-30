@@ -1432,20 +1432,20 @@ def _check_main_session_command(args: argparse.Namespace) -> None:
     )
 
 
-# Words a shell passes through as they are; anything else is quoted (PowerShell reads a leading
-# ``@`` as splatting and a comma as an array, so neither is plain).
+# Words PowerShell passes through as they are; anything else is quoted (it reads a leading ``@``
+# as splatting and a comma as an array, so neither is plain).
 _PLAIN_WORD = re.compile(r"[A-Za-z0-9_\-.:/\\=+]+")
 
 
 def terminal_quote(word: str, *, powershell: bool) -> str:
     """One argument as the user's terminal reads it back unchanged: PowerShell on Windows (the
     app's Run button types into it), a POSIX shell elsewhere."""
+    if not powershell:
+        return shlex.quote(word)  # a backslash is an escape there, never plain
     if _PLAIN_WORD.fullmatch(word):
         return word
-    if powershell:
-        # Single quotes: PowerShell expands nothing inside them; a quote is written twice.
-        return "'" + word.replace("'", "''") + "'"
-    return shlex.quote(word)
+    # Single quotes: PowerShell expands nothing inside them; a quote is written twice.
+    return "'" + word.replace("'", "''") + "'"
 
 
 def archive_terminal_command(

@@ -53,7 +53,17 @@ def test_a_saved_listing_gives_the_threads_it_did_not_skip() -> None:
         threads.confirmed_from_listing("not json")
 
 
-TRICKY = ["C:/Temp/A&B", "C:/Temp/list;1.json", "C:/x y/$HOME", "it's", "a,b", "@x", "`(1)"]
+TRICKY = [
+    r"/tmp/a\b/list.json",  # a backslash is an escape in a POSIX shell (review r2 F3)
+    r"C:\Temp\x",
+    "C:/Temp/A&B",
+    "C:/Temp/list;1.json",
+    "C:/x y/$HOME",
+    "it's",
+    "a,b",
+    "@x",
+    "`(1)",
+]
 
 
 def test_the_terminal_command_quotes_every_argument_for_a_posix_shell(tmp_path: Path) -> None:
