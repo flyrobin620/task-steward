@@ -242,6 +242,7 @@ def test_the_new_task_dialog_in_a_browser_wide_and_narrow(h: Harness, tmp_path: 
         for name in (
             "entry: beside the title in the header",
             "entry: amber at 0",
+            "entry: readable at 0 and above",
             "header: the entry costs no height",
             *(("header: as tall as the title block",) if mode != "narrow" else ()),
             "dialog: the entry filters nothing",

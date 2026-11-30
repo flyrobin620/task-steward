@@ -36,6 +36,21 @@
     // The page has no spare sessions: the badge is amber and the entry still opens the dialog.
     check("entry: amber at 0", badge && badge.textContent === "0" && badge.classList.contains("zero")
       && getComputedStyle(badge).backgroundColor === "rgb(251, 191, 36)", badge && getComputedStyle(badge).backgroundColor);
+    // Readable: the label and the badge, at 0 and above, at least 4.5:1 (WCAG AA for small text; PR #104 review).
+    const rgb = c => (c.match(/[\d.]+/g) || []).slice(0, 3).map(Number);
+    const lum = c => {
+      const [r, g, b] = rgb(c).map(v => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+    const solid = el => getComputedStyle(el).backgroundColor;
+    const contrast = () => [ratio(getComputedStyle(entry).color, solid(entry)), ratio(getComputedStyle(badge).color, solid(badge))];
+    const atZero = contrast();
+    badge.classList.remove("zero");
+    const above = contrast();
+    badge.classList.add("zero");
+    sizes.contrast = [...atZero, ...above].map(v => Math.round(v * 100) / 100);
+    check("entry: readable at 0 and above", [...atZero, ...above].every(v => v >= 4.5), sizes.contrast);
     // It costs no height: the header and the first card stay where they are without it.
     const at = () => [Math.round(box(hero).height), Math.round(box(document.querySelector("#board .card")).top)];
     const withEntry = at();

@@ -395,7 +395,7 @@ box-shadow:0 1px 3px #0f766e55;white-space:nowrap}
 .new-btn:hover{background:#115e59}
 .new-btn .plus{font-size:17px;line-height:1;margin-top:-1px}
 .new-btn .short{display:none}
-.nt-n{display:inline-block;min-width:18px;padding:0 5px;border-radius:999px;background:#ffffff33;color:#fff;
+.nt-n{display:inline-block;min-width:18px;padding:0 5px;border-radius:999px;background:#134e4a;color:#fff;
 font-size:11px;line-height:18px;text-align:center}
 .nt-n.zero{background:#fbbf24;color:#422006}
 @media print{.new-btn{display:none}}
