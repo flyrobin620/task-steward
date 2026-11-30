@@ -127,7 +127,7 @@ Codex 接受 Claude 格式的 `hooks.json`，输入与输出也与 Claude 相同
 2. 读恢复文件 `cache/codex-launch/<会话名>.json`（可重建的缓存）：已有线程 ID 时跳到第 5 步（重试幂等）。
 3. 启动一个短命的 `codex app-server`（stdio，同 CX004 的评审器）：`thread/start`（`cwd` 为 `attempt_start` 准备的目录，`model`、`sandbox: danger-full-access`、`approvalPolicy: never`，不按线程注册 MCP：用插件的），`thread/name/set` 为 `attempt_start` 返回的标题，移入侧栏分组（§7）。
 4. **先写恢复文件（线程 ID、会话名、代次），再做任何会让线程运行的事。**
-5. 运行第一轮：prompt 为 `attempt_start` 返回的 `prompt`（派发为 worker 说明 + 任务指令，预启动为待命说明），经 §5.2 的承载方式启动。这一次投递有固定的投递 ID 与输出文件，先记进恢复文件再启动；承载脚本运行 Codex 之前以独占创建的方式认领这次投递（输出旁的 `.claim`），认领不到的承载脚本什么都不运行，所以同一次投递 Codex 至多运行一次。
+5. 运行第一轮：prompt 为 `attempt_start` 返回的 `prompt`（派发为 worker 说明 + 任务指令，预启动为待命说明），经 §5.2 的承载方式启动。这一次投递有固定的投递 ID 与输出文件，先记进恢复文件再启动；承载脚本运行 Codex 之前以独占创建的方式认领这次投递（输出旁的 `.claim`），认领不到的承载脚本什么都不运行，所以同一次投递 Codex 至多运行一次。prompt 在启动任何承载脚本之前完整写入投递旁的 `.prompt`（先写临时文件再改名），承载脚本把这个文件作为 Codex 的输入，不经父进程的管道：父进程中途退出也不会让 Codex 收到截断的 prompt；重试沿用同一个文件。
 6. 第一轮被 Codex 接受（§5.2 的判据）后，记账：派发为 `attempt.bound`（T08，`brief_delivered` 的回执为承载进程的启动记录），预启动为 `attempt.prestarted`。会话 ID 为线程 ID。
 7. 返回线程 ID、标题，以及给用户的打开方式（Codex app 需要重启才看到，§7.3）。
 
@@ -151,7 +151,7 @@ Codex 接受 Claude 格式的 `hooks.json`，输入与输出也与 Claude 相同
   1. 恢复文件在：按其中的线程 ID 续上；
   2. 恢复文件不在：`thread/list`（`cwd` = attempt 目录）找本目录的线程，第一条用户消息带本代次的关联标记（prompt 首行 `tsw-session: <会话名>`）的就是它，补记绑定；
   3. 都找不到：线程没有运行过（或不存在），以 `not_created` 收口（DN002 T09，代次作废，下一次用新代次）。可能留下的未运行线程不可见、不运行，无需清理。
-- 第一轮在限时内没有开始时：没有承载脚本认领这次投递的，tsw 把认领标为作废（`void`），之后到达的承载脚本不运行 Codex，以 `not_created` 收口；已被认领（Codex 已在运行）的，结果为 `unknown`，不收口、不再投递。
+- 第一轮在限时内没有开始时：没有承载脚本认领这次投递的，tsw 把认领标为作废（`void`），之后到达的承载脚本不运行 Codex，以 `not_created` 收口；已被认领（Codex 已在运行）的，结果为 `unknown`，不收口、不再投递。重试时启动替代的承载脚本失败（找不到 `codex`、启动出错）同样先尝试作废认领：只有 tsw 自己作废成功才以 `not_created` 收口，已被认领时为 `unknown`。
 - 能力声明因此满足 DN006 §4.1 的关联标记条件（`correlation_tag`）：`codex-app-server` 的 `interactive` 改为 `true`，DN006 §4.1 与 §13 B7 相应更新。
 
 ### 5.4 消息：`session_send`
@@ -274,7 +274,7 @@ S2、S3 可以合并为一个 PR；workdeck 的阶段见 DN016，W1（列表、�
 | §5.5 `session_apply` | 先 `session_check`（`thread/read` 的当前标题），再按结果改名或归档并 `session_record`；`action` 与 `session_check` 给出的下一步不同时不动，返回下一步 | 与 Claude 主会话的步骤一致，记账走同一组工具 |
 | §6 Dashboard | `codex-app-server` 会话在 Dashboard 显示会话名、线程 ID 与 `codex resume <ID>` 文本，没有链接 | Codex 桌面 app 没有深链接（CX001 §7） |
 | §10 live | `codex-dispatch` 的前提是 Codex 中已安装本检出 render 出的插件（S3）；worker 线程经插件得到 tsw MCP；D3 只认投递记录为 accepted、且这一轮的输出有 `turn.started` 与 `turn.completed` 的唤醒 | live 工具不写 `~/.codex` |
-| §5.1 第 5 步、§5.3 | 每次第一轮投递有固定的投递 ID 与输出文件，启动前记进恢复文件；承载脚本 `codex_turn.py` 运行 Codex 前独占创建 `<投递>.claim` 认领它，认领不到的不运行 Codex、在 `<投递>.lost` 记下自己并退出。重试：已开始的记为接受；结束而没有开始的不接受（app 持有线程时改经队列，每次投递至多一次，启动队列命令前记下 `queue`）；还没有被认领的为同一次投递再启动承载脚本，绝不新建投递；限时内没有任何承载脚本认领时 tsw 作废认领（`void`）并记 `not_created`；已被认领而没有结果的、队列命令可能已运行的，只按关联标记核对，找不到就返回 `unknown`（保留恢复文件、不记 `not_created`）；`codex queue` 超时同样是 `unknown`（评审 r1 F1、F4，r2 F8） | 结果未知时重新投递会让 worker 收到两次第一条消息；承载脚本由分离的子进程创建输出文件，父进程中断后不能凭“没有输出文件”断定它没有运行 |
+| §5.1 第 5 步、§5.3 | 每次第一轮投递有固定的投递 ID 与输出文件，启动前记进恢复文件；承载脚本 `codex_turn.py` 运行 Codex 前独占创建 `<投递>.claim` 认领它，认领不到的不运行 Codex、在 `<投递>.lost` 记下自己并退出。重试：已开始的记为接受；结束而没有开始的不接受（app 持有线程时改经队列，每次投递至多一次，启动队列命令前记下 `queue`）；还没有被认领的为同一次投递再启动承载脚本，绝不新建投递；限时内没有任何承载脚本认领时 tsw 作废认领（`void`）并记 `not_created`；已被认领而没有结果的、队列命令可能已运行的，只按关联标记核对，找不到就返回 `unknown`（保留恢复文件、不记 `not_created`）；`codex queue` 超时同样是 `unknown`；prompt 写在投递旁的 `.prompt` 中由承载脚本读入，不经管道；启动替代承载脚本失败时只有 tsw 作废认领成功才记 `not_created`（评审 r1 F1、F4，r2 F8，r3 F10、F11） | 结果未知时重新投递会让 worker 收到两次第一条消息；承载脚本由分离的子进程创建输出文件，父进程中断后不能凭“没有输出文件”断定它没有运行 |
 | §5.1 第 1 步、§5.4、§5.5 | `session_launch`、主会话的 `session_send` 与 `session_apply` 在任何 Codex 命令之前核对调用者持有本机有效的调度租约（同其他主会话写工具）；worker 的唤醒不要租约，但只能发给持租主会话（评审 r1 F2） | 没有租约的主会话不能建线程或投递 |
 | §5.5 `thread/read` | 只有 app-server 明确说线程不存在（错误信息含 not found 等）才算会话不存在；其他失败报告为查询失败，不记录，之后可以重试（评审 r1 F3） | 真实的错误文字没有实测，从严匹配 |
 | CX001 §5 列表 | `TSW_HOST=codex` 时 `tools/list` 一律按目录列出，调用没有 `_meta` 线程时是未知会话，继承来的 `CLAUDE_CODE_HOST_SESSION_ID` 都不用（评审 r1 F5） | 从 Claude 会话中启动的 Codex 会把它传给 tsw |

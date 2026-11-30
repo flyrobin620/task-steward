@@ -11,8 +11,11 @@ closes the generation.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
+import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -21,6 +24,7 @@ import pytest
 
 from tests.codex_harness import FakeCodex, codex_harness, wait_done
 from tests.machine_harness import MACHINE, ORCH, Harness
+from tests.support import child_env
 from tsw import lease
 from tsw.errors import ErrorCode, TswError
 from tsw.home import Home
@@ -579,3 +583,135 @@ def test_a_thread_codex_does_not_know_is_missing(
     fake.state.write_text(json.dumps(state), encoding="utf-8")
     out = sessions(h).apply({"task_id": "T001", "attempt": "a1", "action": "title"})
     assert out["done"] is False and out["check"]["outcome"] == "missing"
+
+
+# ---------------------------------------------------------------- review r3 (T371)
+
+# A main session's MCP process that starts the first turn's runner and dies right after it,
+# without any cleanup (os._exit): what a crash or a killed tool call leaves.
+DYING_PARENT = """
+import json, os, sys
+from pathlib import Path
+from tsw.config import load_config
+from tsw.home import open_home
+from tsw.host import codex_sessions, codex_threads
+from tsw.ledger import Ledger
+from tsw.machine.base import Caller
+
+root, args, prompt_file = sys.argv[1:4]
+big = Path(prompt_file).read_text(encoding="utf-8")
+codex_sessions.worker_prompt = lambda *_, **__: big
+codex_threads.wait_state = lambda *_, **__: os._exit(0)
+home = open_home(Path(root))
+caller = Caller(role="orchestrator", session_id="orch-1", machine="m1")
+config = load_config(home).require_valid()
+ledger = Ledger(home, machine="m1")
+sessions = codex_sessions.CodexSessions(home, ledger, config, caller, dict(os.environ))
+sessions.launch(json.loads(args))
+os._exit(3)
+"""
+
+
+def test_a_parent_that_dies_after_starting_the_runner_leaves_a_whole_prompt(
+    h: Harness, fake: FakeCodex, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """r3 F11: the prompt is a file written whole before any runner starts, never a pipe from
+    the parent. A separate parent process starts the runner and exits at once; the retry in
+    this process starts a runner for the same delivery; Codex runs once, with every byte."""
+    monkeypatch.setenv("TSW_TEST_FAULTS", "codex_turn.slow_claim")
+    monkeypatch.setenv("TSW_TEST_CLAIM_DELAY", "3")
+    args = started(h)
+    big = "tsw-session: big\n\n" + "测试提示语，大于一个管道缓冲区。\n" * 6000  # > 64 KiB
+    assert len(big.encode("utf-8")) > 64 * 1024
+    prompt_file = tmp_path / "big-prompt.txt"
+    prompt_file.write_text(big, encoding="utf-8")
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-X",
+            "utf8",
+            "-c",
+            DYING_PARENT,
+            str(h.home.root),
+            json.dumps(args),
+            str(prompt_file),
+        ],
+        env=child_env(),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=120,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr  # it died right after starting the runner
+    record = json.loads(next((h.home.root / LAUNCH_DIR).glob("*.json")).read_text("utf-8"))
+    out = sessions(h).launch(args)
+    assert out["recorded"] == "attempt.bound"
+    wait_done(h.home)
+    turn = Path(h.home.root / record["turn"]["log"])
+    assert len(lost_runners(turn.with_suffix(".lost"))) == 1  # the other runner ran nothing
+    [run] = fake.execs()
+    assert run["stdin_sha256"] == hashlib.sha256(big.encode("utf-8")).hexdigest()
+
+
+def interrupted_after_spawn(h: Harness, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """T001's first turn: a slow runner started, then the parent interrupted."""
+    from tsw.host import codex_threads  # noqa: PLC0415
+
+    args = started(h)
+    real = codex_threads.wait_state
+
+    def interrupted(*_: Any, **__: Any) -> str:
+        raise SystemExit("tsw stopped right after starting the runner")
+
+    monkeypatch.setattr(codex_threads, "wait_state", interrupted)
+    with pytest.raises(SystemExit):
+        sessions(h).launch(args)
+    monkeypatch.setattr(codex_threads, "wait_state", real)
+    return args
+
+
+def test_a_failed_replacement_runner_while_the_first_one_claims_is_unknown(
+    h: Harness, fake: FakeCodex, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """r3 F10: the retry cannot start a runner, and the first runner holds the claim by then:
+    unknown, the recovery file stays, Codex runs once (the first runner)."""
+    from tsw.host import codex_threads  # noqa: PLC0415
+
+    monkeypatch.setenv("TSW_TEST_FAULTS", "codex_turn.slow_claim")
+    monkeypatch.setenv("TSW_TEST_CLAIM_DELAY", "2")
+    monkeypatch.setenv("FAKE_CODEX_EXEC", "slow")
+    args = interrupted_after_spawn(h, monkeypatch)
+
+    def fails_once_claimed(*_: Any, **__: Any) -> Any:
+        found = list((h.home.root / "cache" / "codex-turns").rglob("*.claim"))
+        deadline = time.monotonic() + 30
+        while not found and time.monotonic() < deadline:
+            time.sleep(0.05)
+            found = list((h.home.root / "cache" / "codex-turns").rglob("*.claim"))
+        raise OSError("the replacement runner could not be started")
+
+    monkeypatch.setattr(codex_threads, "_spawn", fails_once_claimed)
+    out = sessions(h).launch(args)
+    assert (out["outcome"], out["reason"]) == ("unknown", "unsettled")
+    assert attempt_row(h)["phase"] == "starting"
+    assert list((h.home.root / LAUNCH_DIR).glob("*.json"))
+    wait_done(h.home)
+    assert len(fake.execs()) == 1
+
+
+def test_a_failed_replacement_runner_before_any_claim_gives_the_delivery_up(
+    h: Harness, fake: FakeCodex, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """r3 F10: the retry cannot start a runner and nobody claimed the delivery: tsw voids it,
+    the generation is closed (not_created), and the late first runner runs nothing."""
+    monkeypatch.setenv("TSW_TEST_FAULTS", "codex_turn.slow_claim")
+    monkeypatch.setenv("TSW_TEST_CLAIM_DELAY", "5")
+    args = interrupted_after_spawn(h, monkeypatch)
+    monkeypatch.setenv("TSW_TEST_FAULTS", "codex_turn.slow_claim,codex_threads.spawn")
+    out = sessions(h).launch(args)
+    assert (out["outcome"], out["reason"]) == ("not_created", "unavailable")
+    claim = next((h.home.root / "cache" / "codex-turns").rglob("*.claim"))
+    assert claim.read_text(encoding="utf-8").strip() == "void"
+    assert len(lost_runners(claim.with_suffix(".lost"))) == 1
+    assert fake.execs() == []

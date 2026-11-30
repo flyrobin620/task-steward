@@ -48,6 +48,7 @@ from types import TracebackType
 from typing import Any
 
 from tsw.errors import ErrorCode, TswError
+from tsw.faults import FaultInjected, fault
 from tsw.host.identity import HOST_ENV, within
 from tsw.review.codex import AppServer, resolve_executable
 
@@ -414,7 +415,7 @@ def _spawn(
         try:
             return subprocess.Popen(
                 command,
-                stdin=subprocess.PIPE,
+                stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 cwd=str(cwd),
@@ -424,7 +425,7 @@ def _spawn(
         except OSError:  # the job does not allow breaking away: detached is the most we get
             return subprocess.Popen(
                 command,
-                stdin=subprocess.PIPE,
+                stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 cwd=str(cwd),
@@ -433,7 +434,7 @@ def _spawn(
             )
     return subprocess.Popen(
         command,
-        stdin=subprocess.PIPE,
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         cwd=str(cwd),
@@ -504,6 +505,11 @@ class TurnFiles:
         return self.done.with_suffix(".claim")
 
     @property
+    def prompt(self) -> Path:
+        """The whole prompt of the delivery: the runner gives it to Codex as its input."""
+        return self.done.with_suffix(".prompt")
+
+    @property
     def lost(self) -> Path:
         """Process ids of runners that found the delivery claimed and ran nothing."""
         return self.done.with_suffix(".lost")
@@ -524,6 +530,26 @@ def files_of(home_root: Path, log: str) -> TurnFiles:
     """The files of a turn recorded by its ``log``."""
     out = home_root / log
     return TurnFiles(out, out.with_suffix(".stderr"), out.with_suffix(".done"), log)
+
+
+def write_prompt(files: TurnFiles, prompt: str) -> None:
+    """Write the delivery's prompt whole (temporary file, then rename) before any runner can
+    start; a delivery that has one already keeps it, so every runner of it gives Codex the
+    same text (T371 review r3 F11)."""
+    if files.prompt.is_file():
+        return
+    files.prompt.parent.mkdir(parents=True, exist_ok=True)
+    tmp = files.prompt.with_name(files.prompt.name + f".{os.getpid()}.tmp")
+    tmp.write_bytes(prompt.encode("utf-8"))
+    tmp.replace(files.prompt)
+
+
+def prompt_of(files: TurnFiles, default: str) -> str:
+    """The delivery's own prompt, or ``default`` when it has none on disk."""
+    try:
+        return files.prompt.read_bytes().decode("utf-8")
+    except OSError:
+        return default
 
 
 def claim_holder(files: TurnFiles) -> str | None:
@@ -645,12 +671,25 @@ def start_turn(
     it; given ``files`` of an earlier delivery, a runner is started again for that same
     delivery, and only the one holding its claim runs Codex (T371 review r2 F8).
     """
+    turn = files or turn_files(home_root, thread_id)
+    turn.out.parent.mkdir(parents=True, exist_ok=True)
+    log = turn.log
+    write_prompt(turn, prompt)
+    text = prompt_of(turn, prompt)
+
+    def not_started(why: str) -> TurnStart:
+        # No runner of ours: an earlier one of this delivery may still claim it. Only a claim
+        # tsw voided itself says Codex will never run for it (T371 review r3 F10).
+        if turn_state(turn) == "started":
+            return TurnStart(True, "exec", log=log)
+        if void_claim(turn) or claim_holder(turn) == "void":
+            return TurnStart(False, "exec", log=log, reason="unavailable", output=why)
+        return TurnStart(False, "exec", log=log, reason="unsettled", output=why)
+
     try:
         codex = resolve_executable(executable)
     except TswError as exc:
-        return TurnStart(False, "exec", reason="unavailable", output=exc.message)
-    turn = files or turn_files(home_root, thread_id)
-    turn.out.parent.mkdir(parents=True, exist_ok=True)
+        return not_started(exc.message)
     command = [
         sys.executable,
         "-X",
@@ -668,36 +707,21 @@ def start_turn(
         *config_args(model=model, effort=effort, sandbox=sandbox, approval=approval),
         "-",
     ]
-    log = turn.log
     try:
+        fault("codex_threads.spawn")
         proc = _spawn(command, env=env, cwd=cwd)
-    except OSError as exc:
-        return TurnStart(False, "exec", log=log, reason="unavailable", output=str(exc))
+    except (OSError, FaultInjected) as exc:
+        return not_started(str(exc))
     # Reap it when it ends while this process still runs (it outlives us otherwise): the turn is
     # meant to keep running after this function returns.
     threading.Thread(target=proc.wait, name="codex-turn-reaper", daemon=True).start()
-    stdin = proc.stdin
-    assert stdin is not None
-
-    def feed() -> None:
-        # In a thread: a turn that never reads its input must not hold up the deadline.
-        # A runner that lost the delivery's claim exits without reading: the pipe is closed
-        # whatever the write did.
-        try:
-            with contextlib.suppress(OSError, ValueError):
-                stdin.write(prompt.encode("utf-8"))
-        finally:
-            with contextlib.suppress(OSError, ValueError):
-                stdin.close()
-
-    threading.Thread(target=feed, name="codex-turn-input", daemon=True).start()
     state = wait_state(turn, ACCEPT_SECONDS if accept_seconds is None else accept_seconds)
     if state == "started":
         return TurnStart(True, "exec", log=log, pid=proc.pid)
     if state == "writer":
         if before_queue is not None:
             before_queue()
-        queued = queue_turn(thread_id, prompt, cwd=cwd, executable=codex, env=env)
+        queued = queue_turn(thread_id, text, cwd=cwd, executable=codex, env=env)
         queued.log = log
         return queued
     if state == "ended":

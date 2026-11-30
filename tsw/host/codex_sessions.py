@@ -42,12 +42,14 @@ from tsw.host.codex_threads import (
     TurnFiles,
     TurnStart,
     files_of,
+    prompt_of,
     queue_turn,
     start_turn,
     turn_files,
     turn_output,
     turn_state,
     wait_state,
+    write_prompt,
 )
 from tsw.host.identity import WORKER_PHASES, Identity
 from tsw.lease import require_lease
@@ -345,7 +347,8 @@ class CodexSessions:
 
         def queue() -> TurnStart:
             save_turn(queue=True)
-            queued = queue_turn(thread_id, prompt, cwd=cwd, env=self.env)
+            text = prompt_of(files_of(self.home.root, log), prompt)
+            queued = queue_turn(thread_id, text, cwd=cwd, env=self.env)
             queued.log = log
             return queued
 
@@ -377,7 +380,8 @@ class CodexSessions:
                 return TurnStart(False, "exec", log=log, reason="unsettled")
         files = turn_files(self.home.root, thread_id)
         log = files.log
-        # The delivery before anything can run it.
+        # The prompt whole, then the delivery, before anything can run it (r3 F11).
+        write_prompt(files, prompt)
         save_turn(delivery=Path(log).stem, log=log, accepted=False)
         return deliver(files)
 

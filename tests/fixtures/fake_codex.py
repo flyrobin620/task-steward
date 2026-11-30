@@ -6,13 +6,15 @@
   ``turn.completed`` as ``--json`` does (measured M3) and records the prompt as the thread's
   first user message; ``writer`` fails as a thread the desktop app holds does ("already has an
   active writer"); ``reject`` exits with an error before any turn; ``hang`` never starts a turn;
+  ``slow`` starts it after ``FAKE_CODEX_EXEC_SECONDS`` (default 3);
 - ``codex queue --thread <thread> --message <text>``: succeeds, or fails with
   ``FAKE_CODEX_QUEUE=fail``, or answers only after a few seconds with ``FAKE_CODEX_QUEUE=hang``.
 
 Every ``exec`` and ``queue`` call is appended to ``FAKE_CODEX_LOG`` as one JSON line
-(``argv``, ``stdin``).
+(``argv``, ``stdin`` and the sha256 of the bytes read from it).
 """
 
+import hashlib
 import json
 import os
 import runpy
@@ -46,8 +48,10 @@ def main(args: list[str]) -> int:
         return 0
     if args[:2] == ["exec", "resume"]:
         thread = args[2]
-        prompt = sys.stdin.read()
-        log({"argv": args, "stdin": prompt, "cwd": str(Path.cwd())})
+        data = sys.stdin.buffer.read()
+        prompt = data.decode("utf-8")
+        digest = hashlib.sha256(data).hexdigest()
+        log({"argv": args, "stdin": prompt, "stdin_sha256": digest, "cwd": str(Path.cwd())})
         mode = os.environ.get("FAKE_CODEX_EXEC", "ok")
         if mode == "writer":
             sys.stderr.write(f"Error: thread {thread} already has an active writer\n")
@@ -58,6 +62,8 @@ def main(args: list[str]) -> int:
         if mode == "hang":
             time.sleep(120)
             return 0
+        if mode == "slow":  # starts the turn, but only after a few seconds
+            time.sleep(float(os.environ.get("FAKE_CODEX_EXEC_SECONDS") or 3))
         print(json.dumps({"type": "thread.started", "thread_id": thread}), flush=True)
         print(json.dumps({"type": "turn.started"}), flush=True)
         first_message(thread, prompt)

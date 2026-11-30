@@ -2,8 +2,10 @@
 
 ``python codex_turn.py <done> <stdout> <stderr> -- <codex> exec resume <thread> … -``
 
-tsw starts this script detached from itself, with the prompt on its standard input; the script
-runs the given ``codex`` command with that input, its output going to the two files, and when
+tsw starts this script detached from itself, with nothing on its standard input: the prompt is
+the file ``<stamp>.prompt`` next to ``<done>``, written whole before the script starts (T371
+review r3 F11). The script runs the given ``codex`` command with that file as its input, its
+output going to the two files, and when
 ``codex`` exits writes ``<done>``: the exit code and the time. The turn is Codex's own process and
 runs to its end whatever becomes of the tsw process that started it. Standard library only, and
 no ``tsw`` import: it runs as a file, wherever the package is.
@@ -29,6 +31,10 @@ from pathlib import Path
 
 CLAIM_LOST = 3  # exit code of a runner that found the delivery claimed
 FAULTS_ENV = "TSW_TEST_FAULTS"
+
+
+def prompt_path(done: Path) -> Path:
+    return done.with_suffix(".prompt")
 
 
 def claim_path(done: Path) -> Path:
@@ -68,11 +74,15 @@ def main(argv: list[str]) -> int:
         return CLAIM_LOST
     started = time.time()
     try:
-        with out.open("ab") as stdout, err.open("ab") as stderr:
+        with (
+            prompt_path(done).open("rb") as stdin,
+            out.open("ab") as stdout,
+            err.open("ab") as stderr,
+        ):
             # No console window: this script runs detached, with none to share (Windows).
             flags = 0x08000000 if sys.platform == "win32" else 0  # CREATE_NO_WINDOW
             code = subprocess.call(
-                command, stdin=sys.stdin, stdout=stdout, stderr=stderr, creationflags=flags
+                command, stdin=stdin, stdout=stdout, stderr=stderr, creationflags=flags
             )
     except OSError as exc:
         code = -1
