@@ -454,8 +454,11 @@ class Server:
         return getattr(self._caller, "env", None) or self.env
 
     def meta_host(self) -> bool:
-        """Registered for a host that names the session per call, and started without one."""
-        return not self.env.get(SESSION_ENV) and self.env.get(HOST_ENV) in META_HOSTS
+        """Registered for a host that names the session per call (``TSW_HOST=codex``). A
+        ``SESSION_ENV`` it inherits (Codex started from a Claude session) names that other
+        session, never the caller: lists follow the place and calls their ``_meta``
+        (T371 review r1 F5)."""
+        return self.env.get(HOST_ENV) in META_HOSTS
 
     def identity(self) -> Identity:
         with Ledger(self.home, machine=self.machine).view() as conn:
@@ -1265,7 +1268,13 @@ class Server:
 
     def _tool_result(self, name: str, args: Mapping[str, Any], meta: Any = None) -> dict[str, Any]:
         session = session_from_meta(self.env, meta)
-        self._caller.env = {**self.env, SESSION_ENV: session} if session else None
+        if session:
+            self._caller.env = {**self.env, SESSION_ENV: session}
+        elif self.meta_host():
+            # A call naming no thread is nobody's, whatever session id the server inherited.
+            self._caller.env = {k: v for k, v in self.env.items() if k != SESSION_ENV}
+        else:
+            self._caller.env = None
         try:
             return self._result_of(name, args)
         finally:

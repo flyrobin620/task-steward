@@ -200,3 +200,20 @@ def test_the_ledger_is_untouched_by_listing(home: Home) -> None:
     before = len(list(FsStorage(home).read(since=0)))
     mcp(workdir, INIT, LIST, TSW_HOST="codex")
     assert len(list(FsStorage(home).read(since=0))) == before
+
+
+def test_an_inherited_session_variable_neither_lists_nor_calls(home: Home) -> None:
+    """T371 review r1 F5: with TSW_HOST=codex the list follows the place and a call without a
+    thread is nobody's, even when the server inherited a Claude session id."""
+    workdir = attempt(home, bind=THREAD)
+    replies = mcp(
+        workdir,
+        INIT,
+        LIST,
+        call(2, "whoami", None),
+        TSW_HOST="codex",
+        CLAUDE_CODE_HOST_SESSION_ID="local_other",
+    )
+    assert {"whoami", "progress_note", "submit"} <= listed(by_id(replies, 1))
+    who = payload(by_id(replies, 2))
+    assert (who["role"], who["session_id"]) == ("none", None)

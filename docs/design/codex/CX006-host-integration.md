@@ -272,4 +272,8 @@ S2、S3 可以合并为一个 PR；workdeck 的阶段见 DN016，W1（列表、�
 | §5.4 `session_send` | worker 发给主会话的一轮不带 `-c` 覆盖（沿用主会话线程自己的模型与权限）；主会话发给 worker 的一轮带 worker 的模型与权限 | §4.4：主会话线程不使用 `danger-full-access` |
 | §5.5 `session_apply` | 先 `session_check`（`thread/read` 的当前标题），再按结果改名或归档并 `session_record`；`action` 与 `session_check` 给出的下一步不同时不动，返回下一步 | 与 Claude 主会话的步骤一致，记账走同一组工具 |
 | §6 Dashboard | `codex-app-server` 会话在 Dashboard 显示会话名、线程 ID 与 `codex resume <ID>` 文本，没有链接 | Codex 桌面 app 没有深链接（CX001 §7） |
-| §10 live | `codex-dispatch` 的前提是 Codex 中已安装本检出 render 出的插件（S3）；worker 线程经插件得到 tsw MCP | live 工具不写 `~/.codex` |
+| §10 live | `codex-dispatch` 的前提是 Codex 中已安装本检出 render 出的插件（S3）；worker 线程经插件得到 tsw MCP；D3 只认投递记录为 accepted、且这一轮的输出有 `turn.started` 与 `turn.completed` 的唤醒 | live 工具不写 `~/.codex` |
+| §5.1 第 5 步、§5.3 | 第一轮开始之前，恢复文件先记下这一轮的输出文件，可能改经队列时先记下 `queue`；重试按它判断：已开始的记为接受，结束而没有开始的（app 持有线程时改经队列）或从未启动的重新投递，队列命令可能已运行、或这一轮还没有结果时只按关联标记核对，找不到就返回 `unknown`，绝不投递第二次；`codex queue` 超时也是 `unknown`：保留恢复文件、不记 `not_created`（评审 r1 F1、F4） | 结果未知时重新投递会让 worker 收到两次第一条消息 |
+| §5.1 第 1 步、§5.4、§5.5 | `session_launch`、主会话的 `session_send` 与 `session_apply` 在任何 Codex 命令之前核对调用者持有本机有效的调度租约（同其他主会话写工具）；worker 的唤醒不要租约，但只能发给持租主会话（评审 r1 F2） | 没有租约的主会话不能建线程或投递 |
+| §5.5 `thread/read` | 只有 app-server 明确说线程不存在（错误信息含 not found 等）才算会话不存在；其他失败报告为查询失败，不记录，之后可以重试（评审 r1 F3） | 真实的错误文字没有实测，从严匹配 |
+| CX001 §5 列表 | `TSW_HOST=codex` 时 `tools/list` 一律按目录列出，调用没有 `_meta` 线程时是未知会话，继承来的 `CLAUDE_CODE_HOST_SESSION_ID` 都不用（评审 r1 F5） | 从 Claude 会话中启动的 Codex 会把它传给 tsw |

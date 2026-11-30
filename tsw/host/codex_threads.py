@@ -41,7 +41,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import TracebackType
@@ -113,6 +113,17 @@ def _summary(item: Mapping[str, Any]) -> dict[str, Any]:
     if kind == "commandExecution":
         out["status"] = item.get("status")
     return out
+
+
+# How the app-server says it does not know a thread. The real wording is not measured, so only
+# these unambiguous phrases count; any other error is a failed query, never a missing thread.
+NOT_FOUND = ("not found", "no thread", "unknown thread", "does not exist")
+
+
+def not_found(exc: TswError) -> bool:
+    error: Any = exc.details.get("error")
+    message = str(error.get("message") or "") if isinstance(error, dict) else str(error or "")
+    return any(phrase in message.lower() for phrase in NOT_FOUND)
 
 
 class CodexThreads:
@@ -269,11 +280,19 @@ class CodexThreads:
 
     def read(self, thread_id: str) -> dict[str, Any] | None:
         """The thread as ``thread/read`` gives it (``name``, ``archived`` when known), or None
-        when Codex does not know it."""
+        when Codex says it does not know the thread. Any other failure is raised
+        (``thread_read_failed``): it says nothing about the thread (T371 review r1 F3)."""
         try:
             found = self.server.call("thread/read", {"threadId": thread_id}, timeout=60)
-        except TswError:
-            return None
+        except TswError as exc:
+            if not_found(exc):
+                return None
+            raise TswError(
+                ErrorCode.UNAVAILABLE,
+                "读取 Codex 线程失败",
+                reason="thread_read_failed",
+                error=exc.details.get("error"),
+            ) from exc
         thread = found.get("thread") if isinstance(found, dict) else None
         return dict(thread) if isinstance(thread, dict) else None
 
@@ -440,14 +459,26 @@ def _end_tree(pid: int) -> None:
 
 @dataclass
 class TurnStart:
-    """How the start of one turn went (CX006 §5.2): ``accepted`` once Codex took it."""
+    """How the start of one turn went (CX006 §5.2): ``accepted`` once Codex took it;
+    ``unknown`` when it may have been taken (a queue command that timed out), which is never
+    sent again (T371 review r1 F4)."""
 
     accepted: bool
     via: str  # exec | queue
     log: str | None = None  # the turn's output, relative to the data directory
     pid: int | None = None
-    reason: str | None = None  # not accepted: exited | timeout | queue_failed | unavailable
+    # not accepted: exited | timeout | queue_failed | unavailable; unknown: queue_timeout,
+    # queue_unconfirmed, unsettled
+    reason: str | None = None
     output: str = ""
+
+    @property
+    def unknown(self) -> bool:
+        return not self.accepted and self.reason in (
+            "queue_timeout",
+            "queue_unconfirmed",
+            "unsettled",
+        )
 
     def receipt(self) -> dict[str, Any]:
         out: dict[str, Any] = {"via": self.via, "accepted": self.accepted}
@@ -456,6 +487,60 @@ class TurnStart:
             if value is not None:
                 out[key] = value
         return out
+
+
+@dataclass(frozen=True)
+class TurnFiles:
+    """Where one detached turn writes: its ``--json`` output, its errors and its end."""
+
+    out: Path
+    err: Path
+    done: Path
+    log: str  # ``out`` relative to the data directory: what records keep
+
+
+def turn_files(home_root: Path, thread_id: str) -> TurnFiles:
+    """New files for a turn of ``thread_id`` (``cache/codex-turns/<thread>/<stamp>.*``): named
+    before the turn starts, so a caller can record where to look before anything runs."""
+    safe = "".join(c if c.isalnum() or c in "-_." else "_" for c in thread_id)
+    folder = home_root / "cache" / "codex-turns" / safe
+    folder.mkdir(parents=True, exist_ok=True)
+    stamp = _stamp()
+    out, err, done = (folder / f"{stamp}{suffix}" for suffix in (".jsonl", ".stderr", ".done"))
+    return TurnFiles(out, err, done, out.relative_to(home_root).as_posix())
+
+
+def files_of(home_root: Path, log: str) -> TurnFiles:
+    """The files of a turn recorded by its ``log``."""
+    out = home_root / log
+    return TurnFiles(out, out.with_suffix(".stderr"), out.with_suffix(".done"), log)
+
+
+def turn_state(files: TurnFiles) -> str:
+    """What a turn's files say: ``started`` (Codex accepted it), ``writer`` (it ended, refused
+    because the app holds the thread), ``ended`` (it ended without starting), ``running`` (the
+    runner wrote something and nothing is decided yet), ``absent`` (no runner wrote anything)."""
+    finished = files.done.exists()  # before the output: a turn that started wrote it first
+    if _started(files.out):
+        return "started"
+    if finished:
+        said = f"{_tail(files.out)}\n{_tail(files.err)}".lower()
+        return "writer" if ACTIVE_WRITER in said else "ended"
+    return "running" if files.out.exists() or files.err.exists() else "absent"
+
+
+def turn_output(files: TurnFiles) -> str:
+    return f"{_tail(files.out)}\n{_tail(files.err)}".strip()
+
+
+def wait_state(files: TurnFiles, seconds: float) -> str:
+    """:func:`turn_state` once it is decided, or as it is after ``seconds``."""
+    deadline = time.monotonic() + seconds
+    while True:
+        state = turn_state(files)
+        if state in ("started", "writer", "ended") or time.monotonic() >= deadline:
+            return state
+        time.sleep(0.1)
 
 
 def queue_turn(
@@ -467,9 +552,13 @@ def queue_turn(
     env: Mapping[str, str] | None = None,
 ) -> TurnStart:
     """Leave ``text`` in Codex's queue for the thread: the client holding it (the desktop app)
-    runs it as its next turn (CX006 §5.2)."""
+    runs it as its next turn (CX006 §5.2). A command that does not answer in time may have
+    queued it: ``queue_timeout``, an unknown outcome (T371 review r1 F4)."""
     try:
         codex = resolve_executable(executable)
+    except TswError as exc:
+        return TurnStart(False, "queue", reason="queue_failed", output=exc.message)
+    try:
         proc = subprocess.run(
             [codex, "queue", "--thread", thread_id, "--message", text],
             capture_output=True,
@@ -481,7 +570,9 @@ def queue_turn(
             timeout=QUEUE_SECONDS,
             check=False,
         )
-    except (OSError, subprocess.TimeoutExpired, TswError) as exc:
+    except subprocess.TimeoutExpired as exc:
+        return TurnStart(False, "queue", reason="queue_timeout", output=str(exc)[-OUTPUT_CHARS:])
+    except OSError as exc:
         return TurnStart(False, "queue", reason="queue_failed", output=str(exc)[-OUTPUT_CHARS:])
     output = f"{proc.stdout}\n{proc.stderr}".strip()[-OUTPUT_CHARS:]
     if proc.returncode != 0:
@@ -502,32 +593,32 @@ def start_turn(
     executable: str | None = None,
     env: Mapping[str, str] | None = None,
     accept_seconds: float | None = None,
+    files: TurnFiles | None = None,
+    before_queue: Callable[[], None] | None = None,
 ) -> TurnStart:
     """Run one turn of ``thread_id`` with ``prompt`` in a detached ``codex exec resume``.
 
     Accepted once its ``--json`` output shows ``turn.started`` in time. A thread the desktop
-    app holds refuses ("active writer"): the prompt then goes through ``codex queue``. A turn
-    that exits without starting, or does not start in time, is not accepted (one still running
-    is ended). The output goes to ``cache/codex-turns/<thread>/<stamp>.jsonl`` and its end to
-    ``<stamp>.done`` next to it.
+    app holds refuses ("active writer"): the prompt then goes through ``codex queue``
+    (``before_queue`` runs first, so the caller can record that a queue command may follow). A
+    turn that exits without starting, or does not start in time, is not accepted (one still
+    running is ended). The output goes to ``files`` (by default new ones under
+    ``cache/codex-turns/<thread>/``), its end to the ``.done`` next to it.
     """
     try:
         codex = resolve_executable(executable)
     except TswError as exc:
         return TurnStart(False, "exec", reason="unavailable", output=exc.message)
-    safe = "".join(c if c.isalnum() or c in "-_." else "_" for c in thread_id)
-    folder = home_root / "cache" / "codex-turns" / safe
-    folder.mkdir(parents=True, exist_ok=True)
-    stamp = _stamp()
-    out, err, done = (folder / f"{stamp}{suffix}" for suffix in (".jsonl", ".stderr", ".done"))
+    turn = files or turn_files(home_root, thread_id)
+    turn.out.parent.mkdir(parents=True, exist_ok=True)
     command = [
         sys.executable,
         "-X",
         "utf8",
         str(TURN_SCRIPT),
-        str(done),
-        str(out),
-        str(err),
+        str(turn.done),
+        str(turn.out),
+        str(turn.err),
         "--",
         codex,
         "exec",
@@ -537,7 +628,7 @@ def start_turn(
         *config_args(model=model, effort=effort, sandbox=sandbox, approval=approval),
         "-",
     ]
-    log = out.relative_to(home_root).as_posix()
+    log = turn.log
     try:
         proc = _spawn(command, env=env, cwd=cwd)
     except OSError as exc:
@@ -555,21 +646,18 @@ def start_turn(
             stdin.close()
 
     threading.Thread(target=feed, name="codex-turn-input", daemon=True).start()
-    wait = ACCEPT_SECONDS if accept_seconds is None else accept_seconds
-    deadline = time.monotonic() + wait
-    while True:
-        finished = done.exists()  # read before the output: a turn that started wrote it first
-        if _started(out):
-            return TurnStart(True, "exec", log=log, pid=proc.pid)
-        if finished:
-            said = f"{_tail(out)}\n{_tail(err)}".strip()
-            if ACTIVE_WRITER in said.lower():
-                queued = queue_turn(thread_id, prompt, cwd=cwd, executable=codex, env=env)
-                queued.log = log
-                return queued
-            return TurnStart(False, "exec", log=log, pid=proc.pid, reason="exited", output=said)
-        if time.monotonic() >= deadline:
-            _end_tree(proc.pid)
-            said = f"{_tail(out)}\n{_tail(err)}".strip()
-            return TurnStart(False, "exec", log=log, pid=proc.pid, reason="timeout", output=said)
-        time.sleep(0.1)
+    state = wait_state(turn, ACCEPT_SECONDS if accept_seconds is None else accept_seconds)
+    if state == "started":
+        return TurnStart(True, "exec", log=log, pid=proc.pid)
+    if state == "writer":
+        if before_queue is not None:
+            before_queue()
+        queued = queue_turn(thread_id, prompt, cwd=cwd, executable=codex, env=env)
+        queued.log = log
+        return queued
+    if state == "ended":
+        said = turn_output(turn)
+        return TurnStart(False, "exec", log=log, pid=proc.pid, reason="exited", output=said)
+    _end_tree(proc.pid)
+    said = turn_output(turn)
+    return TurnStart(False, "exec", log=log, pid=proc.pid, reason="timeout", output=said)

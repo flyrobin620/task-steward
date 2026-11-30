@@ -20,6 +20,7 @@ import pytest
 
 from tests.codex_harness import FakeCodex, codex_harness, wait_done
 from tests.machine_harness import MACHINE, ORCH, Harness
+from tsw import lease
 from tsw.errors import ErrorCode, TswError
 from tsw.home import Home
 from tsw.host import session_messages
@@ -132,7 +133,9 @@ def test_the_recovery_file_is_written_before_the_first_turn(
     monkeypatch.setattr(codex_sessions, "start_turn", spy)
     out = sessions(h).launch(args)
     assert [r["thread_id"] for r in seen] == [out["thread_id"]]
-    assert seen[0]["generation"] == args["generation"] and "turn" not in seen[0]
+    assert seen[0]["generation"] == args["generation"]
+    # Where the turn writes is recorded too, before it starts (review r1 F1); not yet accepted.
+    assert seen[0]["turn"]["accepted"] is False and seen[0]["turn"]["log"].endswith(".jsonl")
 
 
 def test_a_retry_continues_and_never_starts_another_thread(h: Harness, fake: FakeCodex) -> None:
@@ -345,3 +348,166 @@ def test_session_apply_leaves_a_title_the_user_set(h: Harness, fake: FakeCodex) 
     assert kept["check"]["outcome"] == "user_title"
     assert fake.threads()[thread]["name"] == "我的线程"
     assert not fake.requests("thread/name/set")[1:]  # only the name given at launch
+
+
+# ---------------------------------------------------------------- review r1 (T371)
+
+
+def test_an_accepted_turn_whose_receipt_was_lost_is_not_delivered_again(
+    h: Harness, fake: FakeCodex, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """F1, fault injection: Codex accepted the first turn and tsw stopped before writing the
+    receipt. The retry finds the delivery recorded before it started and binds; one turn ran."""
+    from tsw.host import codex_sessions  # noqa: PLC0415
+
+    args = started(h)
+    real = codex_sessions.start_turn
+
+    def accepted_then_lost(thread_id: str, prompt: str, **kw: Any) -> Any:
+        real(thread_id, prompt, **kw)
+        raise SystemExit("tsw stopped before the receipt was written")
+
+    monkeypatch.setattr(codex_sessions, "start_turn", accepted_then_lost)
+    with pytest.raises(SystemExit):
+        sessions(h).launch(args)
+    recovery = next((h.home.root / LAUNCH_DIR).glob("*.json"))
+    record = json.loads(recovery.read_text(encoding="utf-8"))
+    assert record["turn"]["accepted"] is False and record["turn"]["log"]
+    monkeypatch.setattr(codex_sessions, "start_turn", real)
+    out = sessions(h).launch(args)
+    assert out["recorded"] == "attempt.bound"
+    wait_done(h.home)
+    assert len(fake.execs()) == 1 and not fake.queued()
+
+
+def test_a_queued_turn_whose_outcome_was_lost_is_never_queued_again(
+    h: Harness, fake: FakeCodex, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """F1: the app held the thread, the queue command ran, tsw stopped before its receipt. The
+    retry cannot see the queued message: unknown, nothing sent again, nothing recorded."""
+    from tsw.host import codex_sessions  # noqa: PLC0415
+
+    monkeypatch.setenv("FAKE_CODEX_EXEC", "writer")
+    args = started(h)
+    real = codex_sessions.start_turn
+
+    def queued_then_lost(thread_id: str, prompt: str, **kw: Any) -> Any:
+        real(thread_id, prompt, **kw)
+        raise SystemExit("tsw stopped before the receipt was written")
+
+    monkeypatch.setattr(codex_sessions, "start_turn", queued_then_lost)
+    with pytest.raises(SystemExit):
+        sessions(h).launch(args)
+    monkeypatch.setattr(codex_sessions, "start_turn", real)
+    out = sessions(h).launch(args)
+    assert out["outcome"] == "unknown"
+    assert len(fake.queued()) == 1 and len(fake.execs()) == 1
+    assert attempt_row(h)["phase"] == "starting"
+    assert list((h.home.root / LAUNCH_DIR).glob("*.json"))
+
+
+def slow_queue(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The app holds the thread and the queue command answers after tsw's deadline."""
+    from tsw.host import codex_threads  # noqa: PLC0415
+
+    monkeypatch.setattr(codex_threads, "QUEUE_SECONDS", 1.0)
+    monkeypatch.setenv("FAKE_CODEX_EXEC", "writer")
+    monkeypatch.setenv("FAKE_CODEX_QUEUE", "hang")
+    monkeypatch.setenv("FAKE_CODEX_QUEUE_SECONDS", "3")
+
+
+def test_a_queue_command_that_times_out_is_unknown(
+    h: Harness, fake: FakeCodex, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """F4: the queue command did not answer in time: it may have queued the turn. The launch
+    keeps its recovery file and records nothing, and a retry never queues again."""
+    slow_queue(monkeypatch)
+    args = started(h)
+    out = sessions(h).launch(args)
+    assert (out["outcome"], out["reason"]) == ("unknown", "queue_timeout")
+    row = attempt_row(h)
+    assert (row["phase"], row["generation_valid"]) == ("starting", 1)
+    assert list((h.home.root / LAUNCH_DIR).glob("*.json"))
+    again = sessions(h).launch(args)
+    assert again["outcome"] == "unknown" and len(fake.queued()) == 1
+
+
+def test_a_message_whose_queue_command_times_out_is_unknown(
+    h: Harness, fake: FakeCodex, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    args = started(h)
+    launched = sessions(h).launch(args)
+    wait_done(h.home)
+    slow_queue(monkeypatch)
+    who = Identity(role="orchestrator", session_id="orch-1", cwd=h.home.root)
+    out = sessions(h).send(who, {"to": launched["thread_id"], "message": "任务书已更新"})
+    assert out["delivered"] == "unknown" and "不会重发" in out["note"]
+    kept = h.home.root / "cache" / "session-messages" / f"{out['id']}.json"
+    record = json.loads(kept.read_text(encoding="utf-8"))
+    assert record["delivered"] == "unknown" and record["to"] == launched["thread_id"]
+
+
+def lease_elsewhere(h: Harness, how: str) -> None:
+    """The main session ``orch-1`` no longer holds a valid lease: ``other`` (another session
+    holds it), ``expired`` (``orch-2``'s, run out) or ``released``."""
+    h.ledger.commit(lease.release("orch-1", machine=MACHINE, actor=ORCH.actor()))
+    if how in ("other", "expired"):
+        other = Caller(role="orchestrator", session_id="orch-2", machine=MACHINE)
+        minutes = 1 if how == "expired" else 1_000_000
+        h.ledger.commit(
+            lease.acquire("orch-2", machine=MACHINE, lease_minutes=minutes, actor=other.actor())
+        )
+
+
+REASONS = {"other": "lease_held", "expired": "lease_expired", "released": "lease_missing"}
+
+
+@pytest.mark.parametrize("how", list(REASONS))
+def test_without_the_lease_nothing_reaches_codex(h: Harness, fake: FakeCodex, how: str) -> None:
+    """F2: session_launch, session_send and session_apply check the lease first."""
+    args = started(h)
+    lease_elsewhere(h, how)
+    session = "orch-2" if how == "expired" else "orch-1"
+    caller = Caller(role="orchestrator", session_id=session, machine=MACHINE)
+    who = Identity(role="orchestrator", session_id=session, cwd=h.home.root)
+    calls = (
+        lambda: sessions(h, caller).launch(args),
+        lambda: sessions(h, caller).send(who, {"to": "thread-1", "message": "x"}),
+        lambda: sessions(h, caller).apply({"task_id": "T001", "attempt": "a1", "action": "title"}),
+    )
+    for call in calls:
+        with pytest.raises(TswError) as raised:
+            call()
+        assert raised.value.details["reason"] == REASONS[how]
+    assert fake.calls() == []
+    assert not (h.home.root / LAUNCH_DIR).exists()
+
+
+def test_a_failed_thread_read_records_nothing_and_can_be_retried(
+    h: Harness, fake: FakeCodex, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """F3: only Codex's own "not found" makes a thread missing; any other failure is a failed
+    query: nothing recorded, the item stays due, the retry works."""
+    thread = standby_then_dispatched(h)
+    monkeypatch.setenv("FAKE_CODEX_FAIL", "thread/read")
+    with pytest.raises(TswError) as raised:
+        sessions(h).apply({"task_id": "T001", "attempt": "a1", "action": "title"})
+    assert raised.value.details["reason"] == "thread_read_failed"
+    row = h.query("SELECT * FROM session_titles WHERE task_id = 'T001'")[0]
+    assert (row["missing"], row["asked"]) == (0, None)
+    assert attempt_row(h)["phase"] == "live"
+    monkeypatch.delenv("FAKE_CODEX_FAIL")
+    out = sessions(h).apply({"task_id": "T001", "attempt": "a1", "action": "title"})
+    assert out["done"] is True and fake.threads()[thread]["name"] == out["title"]
+
+
+def test_a_thread_codex_does_not_know_is_missing(
+    h: Harness, fake: FakeCodex, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """F3: Codex's own not-found answer is what makes the thread missing."""
+    thread = standby_then_dispatched(h)
+    state = json.loads(fake.state.read_text(encoding="utf-8"))
+    del state["threads"][thread]
+    fake.state.write_text(json.dumps(state), encoding="utf-8")
+    out = sessions(h).apply({"task_id": "T001", "attempt": "a1", "action": "title"})
+    assert out["done"] is False and out["check"]["outcome"] == "missing"

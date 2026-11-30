@@ -61,7 +61,7 @@ import time
 from collections.abc import Iterable, Mapping
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -1122,6 +1122,57 @@ def mcp_calls(run: Run, cwd: Path, thread: str, *calls: tuple[str, dict[str, Any
     return out
 
 
+def wake_delivered(home: Path, orch: str) -> tuple[bool, dict[str, Any]]:
+    """D3 (``codex-dispatch``): a ``session_send`` to the main session's thread was accepted
+    and the thread ran the turn that carried it to its end.
+
+    The evidence is tsw's own record of each delivery (``cache/session-messages/<id>.json``, with
+    the digest of the marked message next to it) and the ``--json`` output of the turn it
+    started: ``turn.started`` and ``turn.completed``. A failed or unknown delivery, a queued one
+    (the app runs it later; nothing here shows it ran) or a turn that never completed is no
+    evidence (T371 review r1 F6).
+    """
+    folder = home / "cache" / "session-messages"
+    found: list[dict[str, Any]] = []
+    ok = False
+    for path in sorted(folder.glob("*.json")) if folder.is_dir() else []:
+        try:
+            record: Any = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(record, dict) or record.get("to") != orch:
+            continue
+        delivery = cast("dict[str, Any]", record)
+        turn = cast("dict[str, Any]", delivery.get("turn") or {})
+        events: list[str] = []
+        log = turn.get("log")
+        if isinstance(log, str) and log:
+            try:
+                lines = (home / log).read_text(encoding="utf-8", errors="replace").splitlines()
+            except OSError:
+                lines = []
+            for line in lines:
+                try:
+                    event: Any = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(event, dict):
+                    events.append(str(cast("dict[str, Any]", event).get("type")))
+        marked = (folder / str(delivery.get("id"))).is_file()
+        ran = "turn.started" in events and "turn.completed" in events
+        accepted = delivery.get("delivered") == "accepted" and turn.get("via") == "exec"
+        found.append(
+            {
+                "id": delivery.get("id"),
+                "delivered": delivery.get("delivered"),
+                "marked": marked,
+                "turn_events": events,
+            }
+        )
+        ok = ok or (accepted and marked and ran)
+    return ok, {"deliveries": found}
+
+
 def codex_dispatch_scenario(args: argparse.Namespace) -> int:
     """D1-D5 (``codex-dispatch.json``): a Codex data directory dispatches a worker thread."""
     from tsw.host.codex_threads import CodexThreads  # noqa: PLC0415
@@ -1231,18 +1282,13 @@ def codex_dispatch_scenario(args: argparse.Namespace) -> int:
         checks.append(
             check("D2", "worker 线程经 tsw MCP 报到", bool(progress), [e["data"] for e in progress])
         )
-        sent = list((run.home / "cache" / "session-messages").glob("*"))
-        orch_turns = list((run.home / "cache" / "codex-turns").glob(f"{orch}/*.jsonl"))
-        if sent:
+        woke, wake_evidence = wake_delivered(run.home, orch)
+        while not woke and time.monotonic() < deadline:
+            time.sleep(5)
+            woke, wake_evidence = wake_delivered(run.home, orch)
+        if wake_evidence["deliveries"]:
             calls[0] += 1  # the main session's turn the wake started
-        checks.append(
-            check(
-                "D3",
-                "worker 用 session_send 唤醒持租主会话",
-                bool(sent) and bool(orch_turns),
-                {"messages": [p.name for p in sent], "turns": [p.name for p in orch_turns]},
-            )
-        )
+        checks.append(check("D3", "worker 用 session_send 唤醒持租主会话", woke, wake_evidence))
         (again,) = mcp_calls(run, run.home, orch, ("session_launch", launch))
         checks.append(
             check(

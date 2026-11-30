@@ -7,7 +7,7 @@
   first user message; ``writer`` fails as a thread the desktop app holds does ("already has an
   active writer"); ``reject`` exits with an error before any turn; ``hang`` never starts a turn;
 - ``codex queue --thread <thread> --message <text>``: succeeds, or fails with
-  ``FAKE_CODEX_QUEUE=fail``.
+  ``FAKE_CODEX_QUEUE=fail``, or answers only after a few seconds with ``FAKE_CODEX_QUEUE=hang``.
 
 Every ``exec`` and ``queue`` call is appended to ``FAKE_CODEX_LOG`` as one JSON line
 (``argv``, ``stdin``).
@@ -65,6 +65,9 @@ def main(args: list[str]) -> int:
         return 0
     if args[:1] == ["queue"]:
         log({"argv": args, "cwd": str(Path.cwd())})
+        if os.environ.get("FAKE_CODEX_QUEUE") == "hang":  # answers after tsw's deadline
+            time.sleep(float(os.environ.get("FAKE_CODEX_QUEUE_SECONDS") or 5))
+            return 0
         if os.environ.get("FAKE_CODEX_QUEUE") == "fail":
             sys.stderr.write("Error: queue unavailable\n")
             return 1

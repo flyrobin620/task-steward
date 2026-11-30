@@ -13,9 +13,11 @@ count as the user's.
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import secrets
 from pathlib import Path
+from typing import Any
 
 from tsw.home import Home
 from tsw.storage.fs import atomic_write
@@ -45,6 +47,18 @@ def compose(message_id: str, sender: str, body: str) -> str:
 def record(home: Home, message_id: str, text: str) -> None:
     """Keep the digest of a message about to be delivered (before it can arrive)."""
     atomic_write(home.root / DIR / message_id, _digest(text).encode("ascii"))
+
+
+def record_delivery(
+    home: Home, message_id: str, *, to: str, sender: str, state: str, turn: dict[str, Any]
+) -> None:
+    """How a message's delivery went (``<id>.json`` next to its digest): the evidence a caller
+    or a live check reads; a cache like the digest."""
+    body = {"id": message_id, "to": to, "from": sender, "delivered": state, "turn": turn}
+    atomic_write(
+        home.root / DIR / f"{message_id}.json",
+        (json.dumps(body, ensure_ascii=False) + "\n").encode("utf-8"),
+    )
 
 
 def delivered(home: Home, prompt: str) -> dict[str, str] | None:

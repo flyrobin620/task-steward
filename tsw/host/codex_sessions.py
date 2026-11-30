@@ -33,10 +33,23 @@ from typing import Any
 from tsw import lease
 from tsw.config import EffectiveConfig, resolve_repository
 from tsw.errors import ErrorCode, TswError, rejected
+from tsw.events import utc_now
 from tsw.home import Home, workdir_path
 from tsw.host import session_messages
-from tsw.host.codex_threads import CodexThreads, TurnStart, start_turn
+from tsw.host.codex_threads import (
+    ACCEPT_SECONDS,
+    CodexThreads,
+    TurnStart,
+    files_of,
+    queue_turn,
+    start_turn,
+    turn_files,
+    turn_output,
+    turn_state,
+    wait_state,
+)
 from tsw.host.identity import WORKER_PHASES, Identity
+from tsw.lease import require_lease
 from tsw.ledger import Ledger
 from tsw.machine.base import Caller, integer, text
 from tsw.machine.model import attempt, row_dict, task
@@ -51,6 +64,9 @@ SECTION_FILE = Path("cache") / "codex-section.json"
 SECTION_PREFIX = "TaskSteward · "
 SEND_ROLES = ("orchestrator", "worker")
 APPLY_ACTIONS = ("title", "archive")
+# How long a retry waits for a runner that left no file at all before taking it as never
+# started (it writes its files as it starts).
+ABSENT_SECONDS = 3.0
 # What the main session tells the user about a new worker thread (G6, CX006 §7.3).
 OPEN_HINT = (
     "Codex app 运行中看不到其他进程新建的线程：重启 Codex app 后在侧栏分组中看到它；也可以在终端"
@@ -111,6 +127,12 @@ class CodexSessions:
                 adapter=adapter,
             )
 
+    def _require_lease(self) -> None:
+        """The calling main session holds the valid scheduling lease on this machine (G-LEASE),
+        checked before anything reaches Codex (T371 review r1 F2)."""
+        with self.ledger.view() as conn:
+            require_lease(conn, str(self.caller.session_id or ""), self.caller.machine, utc_now())
+
     def _threads(self, cwd: Path) -> CodexThreads:
         return CodexThreads(cwd=str(cwd), env=self.env)
 
@@ -170,6 +192,7 @@ class CodexSessions:
         attempt_id = text(args, "attempt")
         generation = integer(args, "generation", minimum=1)
         self._require_codex()
+        self._require_lease()
         with self.ledger.view() as conn:
             row = task(conn, task_id)
             found = attempt(conn, task_id, attempt_id)
@@ -242,18 +265,12 @@ class CodexSessions:
         if not turn.get("accepted"):
             instructions, _ = worker_instructions(self.home.root, "codex")
             prompt = worker_prompt(instructions, task_id, attempt_id, purpose, name)
-            started: TurnStart = start_turn(
-                thread_id,
-                prompt,
-                home_root=self.home.root,
-                cwd=cwd,
-                model=model,
-                effort=effort,
-                sandbox=sandbox,
-                approval=approval,
-                env=self.env,
-                accept_seconds=self.accept_seconds,
+            started = self._first_turn(
+                path, record, cwd, prompt, (model, effort, sandbox, approval)
             )
+            if started.unknown:
+                # It may have been delivered: never again, and the generation stays (F4).
+                return self._unknown(record, found, started)
             if not started.accepted:
                 return self._not_created(path, record, generation, started)
             record["turn"] = started.receipt()
@@ -282,6 +299,98 @@ class CodexSessions:
         if notes:
             result["notes"] = notes
         return result
+
+    def _first_turn(
+        self,
+        path: Path,
+        record: dict[str, Any],
+        cwd: Path,
+        prompt: str,
+        settings: tuple[str | None, str | None, str, str],
+    ) -> TurnStart:
+        """Deliver the first turn once (T371 review r1 F1).
+
+        Where the turn writes is recorded before it starts, and that a queue command may run
+        before it runs. A retry reads what the earlier delivery left: a turn Codex started is
+        accepted; one that ended without starting (refused by the app: through the queue now)
+        or never ran is delivered anew; a queue command that may have run, or a turn still
+        undecided, is accepted only once the thread shows the correlation tag, and is otherwise
+        unknown: it is never delivered twice.
+        """
+        model, effort, sandbox, approval = settings
+        thread_id = str(record["thread_id"])
+        name = str(record["session_name"])
+        wait = ACCEPT_SECONDS if self.accept_seconds is None else self.accept_seconds
+        turn: dict[str, Any] = dict(record.get("turn") or {})
+
+        def save_turn(**fields: Any) -> None:
+            record["turn"] = {**dict(record.get("turn") or {}), **fields}
+            _write_json(path, record)
+
+        def queue() -> TurnStart:
+            save_turn(queue=True)
+            queued = queue_turn(thread_id, prompt, cwd=cwd, env=self.env)
+            queued.log = log
+            return queued
+
+        log = str(turn.get("log") or "")
+        if log:
+            if turn.get("queue"):
+                if self._find_tagged(cwd, name) == thread_id:
+                    return TurnStart(True, "queue", log=log)
+                return TurnStart(False, "queue", log=log, reason="queue_unconfirmed")
+            files = files_of(self.home.root, log)
+            state = turn_state(files)
+            if state in ("running", "absent"):
+                # A runner that never wrote anything was never started: wait a moment only.
+                state = wait_state(files, wait if state == "running" else ABSENT_SECONDS)
+            if state == "started":
+                return TurnStart(True, "exec", log=log)
+            if state == "writer":
+                return queue()
+            if state == "ended":
+                return TurnStart(False, "exec", log=log, reason="exited", output=turn_output(files))
+            if state == "running":
+                if self._find_tagged(cwd, name) == thread_id:
+                    return TurnStart(True, "exec", log=log)
+                return TurnStart(False, "exec", log=log, reason="unsettled")
+        files = turn_files(self.home.root, thread_id)
+        log = files.log
+        save_turn(log=log, accepted=False)  # before the turn can start
+        return start_turn(
+            thread_id,
+            prompt,
+            home_root=self.home.root,
+            cwd=cwd,
+            model=model,
+            effort=effort,
+            sandbox=sandbox,
+            approval=approval,
+            env=self.env,
+            accept_seconds=self.accept_seconds,
+            files=files,
+            before_queue=lambda: save_turn(queue=True),
+        )
+
+    @staticmethod
+    def _unknown(
+        record: Mapping[str, Any], found: Mapping[str, Any], started: TurnStart
+    ) -> dict[str, Any]:
+        """The first turn may have been delivered: the recovery file stays, nothing is recorded,
+        and nothing is sent again (T371 review r1 F1, F4)."""
+        thread = str(record["thread_id"])
+        return {
+            "outcome": "unknown",
+            "thread_id": thread,
+            "session_name": record["session_name"],
+            "purpose": found["purpose"],
+            "reason": started.reason,
+            "output": started.output,
+            "turn": started.receipt(),
+            "next": "第一轮是否送达未知，tsw 不会再次投递：稍后用同样的参数再调用 session_launch，"
+            "tsw 会按线程第一条消息的关联标记核对；用户在 Codex app 中打开过这个线程时，"
+            "请用户确认它是否收到了 worker 说明",
+        }
 
     @staticmethod
     def _new_record(  # noqa: PLR0917 - a recovery record is made of exactly these
@@ -386,6 +495,10 @@ class CodexSessions:
         self._require_codex()
         if who.role not in SEND_ROLES or not who.session_id:
             raise rejected("当前角色不能发送会话消息", reason="role_denied", role=who.role)
+        if who.role == "orchestrator":
+            # A worker's wake needs no lease (it goes to the holder only); the main session's
+            # messages are scheduling and need it (F2).
+            self._require_lease()
         with self.ledger.view() as conn:
             cwd = self._recipient_dir(conn, who, to)
         message_id = session_messages.new_id()
@@ -413,10 +526,13 @@ class CodexSessions:
         )
         if started.accepted:
             state = "queued" if started.via == "queue" else "accepted"
-        elif started.reason == "timeout":
+        elif started.unknown or started.reason == "timeout":
             state = "unknown"
         else:
             state = "failed"
+        session_messages.record_delivery(
+            self.home, message_id, to=to, sender=who.session_id, state=state, turn=started.receipt()
+        )
         result: dict[str, Any] = {
             "id": message_id,
             "to": to,
@@ -440,6 +556,7 @@ class CodexSessions:
         if action not in APPLY_ACTIONS:
             raise rejected("action 必须是 title 或 archive", reason="invalid_input", field="action")
         self._require_codex()
+        self._require_lease()
         with self.ledger.view() as conn:
             found = attempt(conn, task_id, attempt_id)
         if found is None:
