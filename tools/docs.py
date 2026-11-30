@@ -32,9 +32,13 @@ sys.path.insert(0, str(ROOT))
 from tools.checks import automation  # noqa: E402
 from tools.checks.privacy import scan as privacy_scan  # noqa: E402
 from tools.checks.repo import tracked_files, utf8_stdio  # noqa: E402
+from tsw.host.workdeck import ACCENT  # noqa: E402
 
-CSS = """
-:root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
+CSS = (
+    """
+:root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:"""
+    + ACCENT
+    + """;--bg-soft:#f6f8fc;--code:#f3f4f8}
 *{box-sizing:border-box}
 body{margin:0;font:15px/1.7 "Segoe UI","Microsoft YaHei",sans-serif;color:var(--fg);background:#fff}
 .layout{display:grid;grid-template-columns:260px minmax(0,1fr);max-width:1400px;margin:0 auto}
@@ -67,6 +71,7 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
  pre{white-space:pre-wrap;background:#f3f4f8;color:#111}figure,table,pre{break-inside:avoid}h2,h3{break-after:avoid}
  body{font-size:11pt}@page{margin:16mm 14mm}}
 """
+)
 
 _LIST_ITEM = re.compile(r"^(\s*)([-*]|\d+\.)\s+(.*)$")
 _LIST_START = re.compile(r"^(\s*)([-*]|\d+\.)\s")
