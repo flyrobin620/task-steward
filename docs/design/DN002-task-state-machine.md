@@ -1,6 +1,6 @@
 # DN002 任务状态机
 
-- 状态：设计草案（T233 r5，已按 PoC 结果修订；T251 §5.6 开始时为仓库任务创建 worktree；T262 §5.1a worker 登记会话中的需求变更；T270 §5.7 follow-up；T276 §5.7 follow-up 的定义与边界；T272 §5.8 worker 会话的标题与验收后归档；T292 §5.1 等待用户时的需求变更不作废待答问题；T302 §5.8 待命标题改为前缀、任务归档后归档会话；T332 G-USER、G-CHANGE 经 workdeck 发到会话的消息；T344 §5.5 新 attempt 接手原执行目录；T363 §5.9 备用会话池；T375 §5.9 Dashboard 新建任务的入口在页头）
+- 状态：设计草案（T233 r5，已按 PoC 结果修订；T251 §5.6 开始时为仓库任务创建 worktree；T262 §5.1a worker 登记会话中的需求变更；T270 §5.7 follow-up；T276 §5.7 follow-up 的定义与边界；T272 §5.8 worker 会话的标题与验收后归档；T292 §5.1 等待用户时的需求变更不作废待答问题；T302 §5.8 待命标题改为前缀、任务归档后归档会话；T332 G-USER、G-CHANGE 经 workdeck 发到会话的消息；T344 §5.5 新 attempt 接手原执行目录；T363 §5.9 备用会话池；T375 §5.9 Dashboard 新建任务的入口在页头；T376 §5.7 用户在 Dashboard 验收时对 follow-up 的选择发给主会话）
 - 日期：2026-11-05
 - 相关：[DN001 总体架构](DN001-architecture.md) · [DN003 统一配置](DN003-unified-config.md) · [DN004 worker 自评审](DN004-worker-self-review.md) · [DN005 历史导入与 resume](DN005-history-import-and-resume.md) · [DN006 插件层](DN006-plugin-layer.md)
 
@@ -385,7 +385,7 @@ worker 在任务被用户验收之后不能再记录：hook 在 `accepted` / `ca
 | worker 报告中的后续事项 | 报告给人读，follow-up 是权威清单：报告中符合上面定义的后续事项都要记成 follow-up，报告引用其编号（`F-…`），不再另外维护一份清单文件。没有验证或不能运行的项目与已知限制写进报告的“验证与限制”，不是 follow-up |
 | 本任务自己的事 | 请用户验收或检查本任务、本任务自身的待办步骤（验收要求内的事、合并后等 CI 与 live 验证）、等待评审或反馈的状态，都在本任务内完成或等待，不记成 follow-up；没有发现具体问题的假设性想法也不记 |
 
-**验收时**：主会话核验提交时读取任务的 follow-up（`task_read`），技术验收（T18）后告诉用户任务完成，同时列出 `open` 的 follow-up，问用户哪些转成任务、哪些驳回、哪些先保留；用户的决定按上文登记。用户暂不决定的条目保持 `open`。
+**验收时**：主会话核验提交时读取任务的 follow-up（`task_read`），技术验收（T18）后告诉用户任务完成，同时列出 `open` 的 follow-up，问用户哪些转成任务、哪些驳回、哪些先保留；用户的决定按上文登记。用户暂不决定的条目保持 `open`。用户也可以在 Dashboard 中验收：「验收」打开的对话框列出全部 `open` 的 follow-up，用户逐条选转任务、驳回或暂不处理（可以都不选），每条可附备注；验收由 Dashboard 直接记下，选择与备注随后作为用户的一句话发给主会话（`via: dashboard`），主会话照上文登记，转任务按用户的长期偏好直接派发（DN006 §8.10“验收对话框”）。Dashboard 自己不记录 follow-up 的处理。
 
 **展示**：`task_read` 返回任务的 `follow_ups`（全部条目）与 `follow_up_of`（本任务由哪些 follow-up 转来）；`attention` 的 `follow_ups` 列出 `open` 且没有复查日期或已到复查日期的条目（编号、任务、类别、严重度、标题）；Dashboard 页面的卡片显示 `open` 条目数，单任务视图列出全部条目、状态与转成的任务（DN006 §8.10）。
 

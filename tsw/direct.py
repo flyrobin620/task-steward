@@ -126,8 +126,13 @@ def perform(
     revision: int | None = None,
     reason: str | None = None,
     machine: str | None = None,
+    command_id: str | None = None,
 ) -> dict[str, Any]:
-    """Run one direct action as the ``user`` caller; ``revision`` defaults to the current one."""
+    """Run one direct action as the ``user`` caller; ``revision`` defaults to the current one.
+
+    With ``command_id`` a repeat of the same request (the same source included) returns the first
+    result instead of recording again (DN001 §7.2); the Dashboard's 验收对话框 retries use it.
+    """
     if action not in ACTIONS:
         raise rejected("未知的操作", reason="invalid_input", action=action)
     tool, kind, _ = ACTIONS[action]
@@ -149,6 +154,8 @@ def perform(
         if not reason or not reason.strip():
             raise rejected("退回须写明理由", reason="invalid_input", field="reason")
         payload["reason"] = reason
+    if command_id is not None:
+        payload["command_id"] = command_id
     caller = Caller(role="user", session_id=None, machine=machine or lease.this_machine())
     result = run_tool(ledger, config, caller, tool, payload)
     event = result["events"][0]

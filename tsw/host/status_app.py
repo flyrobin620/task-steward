@@ -51,8 +51,8 @@ from tsw.context.index import index_path, read_card
 from tsw.errors import TswError, rejected
 from tsw.events import Event, utc_now
 from tsw.home import Home
+from tsw.host import accept_dialog, new_task, pwa, session_inbox, workdeck
 from tsw.host import answer as answering
-from tsw.host import new_task, pwa, session_inbox, workdeck
 from tsw.host.markdown import MAX_SOURCE_CHARS, render_markdown, render_page
 from tsw.host.preference_view import parse_filter, render_preferences
 from tsw.host.session_labels import LABELS_PATH, MAX_LABELS_BODY, answer, requested_ids
@@ -183,6 +183,8 @@ class StatusApp:
         self.sessions_dir: Path | None = None
         # 「新建任务」: the user's requests handed to the orchestrator (DN006 §8.10, T363).
         self.requests = new_task.Requests()
+        # The 验收对话框's submissions (DN006 §8.10, T376).
+        self.accepts = accept_dialog.Accepts()
 
     def workdeck_manifest(self) -> dict[str, Any]:
         """This Dashboard's workdeck plugin manifest: its own interpreter, product checkout and
@@ -404,6 +406,42 @@ class StatusApp:
             revision=revision,
             reason=reason,
         )
+
+    def follow_ups(self, task_id: str) -> dict[str, Any]:
+        """``GET /api/tasks/<task>/follow-ups``: the 验收对话框's list (read-only, T376)."""
+        ledger, _ = self.ledger()
+        with ledger.view() as conn:
+            return accept_dialog.listing(conn, task_id)
+
+    def accept_with(
+        self, task_id: str, body: Mapping[str, Any]
+    ) -> tuple[HTTPStatus, dict[str, Any]]:
+        """「验收」 from the 验收对话框 (DN006 §8.10, T376): the acceptance is recorded as the
+        user on the ``status-app`` channel, then the follow-up picks go to the orchestrator as
+        the user's words. A retry with the same command_id records nothing twice."""
+        ledger, config = self.ledger()
+        config.require_valid()
+        command_id = body.get("command_id")
+        revision = body.get("revision")
+
+        def accept() -> dict[str, Any]:
+            assert isinstance(command_id, str) and isinstance(revision, int)
+            return direct.perform(
+                ledger,
+                config,
+                "accept",
+                task_id,
+                channel="status-app",
+                message_ref=self.ref_for(command_id),
+                text=f"在 Dashboard 验收对话框中点击「验收」：{task_id} revision {revision}",
+                revision=revision,
+                command_id=command_id,
+            )
+
+        status, result = self.accepts.submit(
+            ledger, config, task_id, body, accept, sessions_dir=self.sessions_dir
+        )
+        return HTTPStatus(status), result
 
     def answer(self, task_id: str, body: Mapping[str, Any]) -> tuple[HTTPStatus, dict[str, Any]]:
         """Deliver the user's answer to the worker's session (DN006 §8.10 item 4): nothing is
@@ -679,6 +717,19 @@ def _handler(app: StatusApp) -> type[BaseHTTPRequestHandler]:
                     return
                 self._json(HTTPStatus.OK, state)
                 return
+            if len(parts) == 5 and parts[1:3] == ["api", "tasks"] and parts[4] == "follow-ups":
+                # Read-only, like the page: what the 验收对话框 lists (T376).
+                try:
+                    listed = app.follow_ups(unquote(parts[3]))
+                except (TswError, sqlite3.Error, OSError) as exc:
+                    self._json(
+                        HTTPStatus.SERVICE_UNAVAILABLE,
+                        {"ok": False, "message": f"无法读取账本（{type(exc).__name__}）"},
+                    )
+                    return
+                found = HTTPStatus.OK if listed.get("ok") else HTTPStatus.NOT_FOUND
+                self._json(found, listed)
+                return
             if len(parts) == 3 and parts[1] == "tasks" and parts[2]:
                 self._serve_task(unquote(parts[2]), token)
                 return
@@ -816,6 +867,20 @@ def _handler(app: StatusApp) -> type[BaseHTTPRequestHandler]:
                 )
                 return
             task_id, action = unquote(parts[2]), parts[3]
+            if action == "accept" and "command_id" in body:
+                # The 验收对话框 (DN006 §8.10, T376); a body without it is the plain accept.
+                try:
+                    status, result = app.accept_with(task_id, body)  # pyright: ignore[reportUnknownArgumentType]
+                except TswError as exc:
+                    status = HTTPStatus.CONFLICT
+                    result = {"ok": False, "code": exc.code.value, "message": exc.message}
+                except (sqlite3.Error, OSError) as exc:
+                    status = HTTPStatus.SERVICE_UNAVAILABLE
+                    result = {"ok": False, "message": f"无法读取账本（{type(exc).__name__}）"}
+                if status == HTTPStatus.OK and not result.get("duplicate"):
+                    print(f"tsw status: {task_id} 已验收（验收对话框）", flush=True)
+                self._json(status, result)
+                return
             try:
                 result = app.act(task_id, action, body)  # pyright: ignore[reportUnknownArgumentType]
             except TswError as exc:

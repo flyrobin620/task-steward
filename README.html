@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="tsw-source-sha256" content="a89233fbada04ae02a558a19293d4b21e225cb7e538b8828799dd4828fe0367b">
+<meta name="tsw-source-sha256" content="3c0149fa797e78c414ad852b669eed8a15e749c9f38a7eebd882e02f826d98cf">
 <title>TaskSteward（任务管家）</title>
 <style>
 :root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
@@ -85,7 +85,7 @@ tsw host update-plan                         自我更新要做什么：从运�
 tsw host update                              一条命令更新：拉取（CI 通过、只快进）、重跑安装、render、插件副本、
                                              重启 Dashboard、更新 auto 模式规则（先备份），最后列出要你做的事；
                                              --no-pull 用检出现状，--allow-ci-failure 不看 CI
-tsw dashboard                                打开 TaskSteward Dashboard：浏览器中查看任务，一键验收、退回、取消
+tsw dashboard                                打开 TaskSteward Dashboard：浏览器中查看任务，验收（同时逐条处理 follow-up）、退回、取消
                                              （与 tsw status serve 相同）
 tsw dashboard install  /  uninstall          把 Dashboard 装成登录时启动的常驻服务（Windows，固定端口）/ 删除
 tsw dashboard open                           用浏览器打开常驻服务（第一次带令牌，之后可安装为 PWA）
