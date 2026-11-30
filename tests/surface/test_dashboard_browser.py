@@ -34,7 +34,7 @@ pytestmark = pytest.mark.alone
 CHECK = Path(__file__).resolve().parents[1] / "fixtures" / "dashboard_check.js"
 # The answer panel of the Dashboard app's page (DN006 §8.10, T357).
 ANSWER_CHECK = CHECK.with_name("answer_check.js")
-# The 「备用 N」 tile and the 「新建任务」 dialog (DN006 §8.10, T363).
+# 「＋ 新建任务」 beside the title and the 「新建任务」 dialog (DN006 §8.10, T363, T375).
 NEW_TASK_CHECK = CHECK.with_name("new_task_check.js")
 # Windows runners (CI and the developers' machines) have Edge; Chrome or Chromium also work.
 # The test environment points ProgramFiles at the test directory, so the folders are literal.
@@ -221,7 +221,11 @@ def test_the_answer_panel_in_a_browser_wide_and_narrow(h: Harness, tmp_path: Pat
 
 @mark.use_case("UC-SPARE-004")
 def test_the_new_task_dialog_in_a_browser_wide_and_narrow(h: Harness, tmp_path: Path) -> None:
-    """The 「备用 N」 tile opens 「新建任务」, centred and as tall as its content (T363)."""
+    """「＋ 新建任务」 beside the title opens 「新建任务」 (T363, T375).
+
+    The entry costs the header no height and is in view on a narrow screen; the dialog is
+    centred and as tall as its content.
+    """
     from tsw.host.status_app import StatusApp  # noqa: PLC0415
 
     h.register("T001", repo=REPOS[0], title="一个任务")
@@ -233,10 +237,15 @@ def test_the_new_task_dialog_in_a_browser_wide_and_narrow(h: Harness, tmp_path: 
         result = look(page, tmp_path, mode, size, check=NEW_TASK_CHECK, budget=8000)
         assert not failed(result), (mode, failed(result), result.get("sizes"))
         names = {c["name"] for c in result["checks"]}
+        narrow_only = ("narrow: as tall as 「⋯」", "title: gives way when cut off")
         for name in (
-            "tile: in the tiles row",
-            "dialog: the tile filters nothing",
+            "entry: beside the title in the header",
+            "entry: amber at 0",
+            "header: the entry costs no height",
+            "dialog: the entry filters nothing",
+            "entry: the count follows the pool",
             "layout: as tall as its content, not to the bottom",
             "send: a lost connection is an unknown result",
+            *(narrow_only if mode == "narrow" else ()),
         ):
             assert name in names, (mode, name)
