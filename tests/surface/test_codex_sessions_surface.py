@@ -227,9 +227,29 @@ def test_codex_hooks_guard_the_worker_from_the_payload_session(home: Home, fake:
     assert push["hookSpecificOutput"]["permissionDecision"] == "deny"
     stop = guard("Stop", workdir, env, {**base, "stop_hook_active": False})
     assert stop == {}
-    # The MCP server keeps T369's rule (a session variable wins over _meta): Codex started
-    # cleanly, without Claude's variable.
+    # Codex started cleanly, without Claude's variable (with it, _meta still wins: T371).
     env.pop("CLAUDE_CODE_HOST_SESSION_ID")
     who = mcp(workdir, env, INIT, call(2, "whoami", thread))
     shown = payload(who[2])
     assert (shown["role"], shown["host"], shown["hooks"]) == ("worker", "codex", "active")
+
+
+def test_a_codex_worker_may_list_review_threads_but_not_archive_them(
+    home: Home, fake: FakeCodex
+) -> None:
+    # A Codex worker's shell carries no Claude marker, so the command's own main-session check
+    # does not see a session; the hook refuses the archiving (DN004 §3.5, T371 review r5 F12).
+    thread, workdir, env = bound_worker(home, fake)
+    env.pop("CLAUDE_CODE_HOST_SESSION_ID", None)
+    env.pop("CLAUDECODE", None)
+    base = {"session_id": thread, "cwd": str(workdir), "turn_id": "t1", "model": "gpt-6-astra"}
+
+    def bash(command: str) -> dict[str, Any]:
+        body = {**base, "tool_name": "Bash", "tool_input": {"command": command}}
+        return guard("PreToolUse", workdir, env, body)
+
+    assert bash("tsw review threads") == {}
+    denied = bash("tsw review threads --archive --thread 019a-other")
+    assert denied["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert "review threads --archive" in denied["hookSpecificOutput"]["permissionDecisionReason"]
+    assert fake.requests("thread/archive") == []

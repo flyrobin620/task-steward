@@ -397,6 +397,14 @@ def bash_problem(
                 )
         elif cli is not None and cli not in HOST_CLI_COMMANDS:
             return f"宿主会话中不能运行 tsw {cli}；写操作请使用 tsw MCP 工具"
+        elif cli == "review threads" and "--archive" in program.args and not orchestrator:
+            # Listing only reads; archiving is the main session's or the user's (DN004 §3.5).
+            # The command's own check knows Claude sessions only: a Codex worker's shell has no
+            # Claude marker, so the hook refuses it here for every host (T371 review r5 F12).
+            return (
+                "只有主会话可以在会话中运行 tsw review threads --archive：请交给主会话，"
+                "或请用户在会话外的终端运行"
+            )
         if not worker:
             continue
         if program.name == "git":
