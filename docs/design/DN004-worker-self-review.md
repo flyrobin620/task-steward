@@ -125,42 +125,44 @@ worker 完成任务成果后，**由 worker 自己**启动配置的只读评审�
 
 **原则**：评审器能归档的线程由 tsw 归档；只归档，不删除（归档可以撤销，删除不可逆，用户可能还要查看评审过程）；归档不能妨碍同一 attempt 的后续轮次续用线程（`review.incremental: resume_thread`）。
 
-**时机：每一轮结束时归档，续用前取消归档。** `review_run` 在读回本轮结果之后、关闭评审器进程之前归档本轮的线程，不论本轮完成、失败还是超时。下一轮续用这个线程时，先取消归档再续用，结束时再归档。所以任何时刻，评审线程只在一轮评审正在进行时处于未归档状态，attempt 怎样结束（提交、取消、被替换、会话中断、任务归档）都不需要再做什么。实测（CX004 §6）：已归档的线程不能直接续用，取消归档后可以续用，模型记得上一轮的内容。
+**时机：worker 提交时。** `submit` 记账成功后，tsw 归档这个 attempt 的评审线程（各轮 `rK-run.json` 记下的线程中还没有归档的）。用户 2026-11-30 在 T372 会话中选择（M-T372-4）：“提交时归档”。理由：
 
-不在 attempt 结束时归档的原因：
+- 续用只在同一提交周期之内（§3.2：上一轮属于同一周期才续用）。提交之后不论主会话退回（T17）、用户退回还是需求变更（E07、T28），都开启新周期，新的一轮用新线程，所以提交之后这个 attempt 已有的线程不会再被续用，提交时归档不需要取消归档。
+- 提交由 tsw 执行，触发方就是 tsw 自己，不需要新的触发者。
+- 同一 attempt 之后再次提交时（退回或需求变更之后），只归档新周期的线程，已归档的不再处理。
 
-- tsw 不知道哪一轮是最后一轮：定稿后还可能经 `self_check_failed` 补审，主会话退回（T17）或需求变更（E07）会开启新周期，同一 attempt 又有新的评审轮次。
-- attempt 结束的途径很多，有的不经过 worker（主会话取消、替换 attempt，用户归档任务，会话中途退出）。状态迁移只写账本、不启动外部进程，在迁移时归档就要另设执行者（例行会话或主会话）在之后读账本、启动评审器的命令行，还要处理那时命令行不可用、线程正被另一轮使用等情况。
-- 每轮归档在评审器进程仍在运行时完成，只多一次请求，不需要新的触发方。
+没有提交就结束的 attempt（主会话取消、替换 attempt，会话中途退出）留下的线程不在提交时处理，由下面的清理命令列出后归档。
 
-**触发方**：tsw 的 `review_run` 本身（评审器由 tsw 启动、由 tsw 收尾，§3），不经过 worker，也不经过状态迁移。worker 不需要、也不能自己归档评审线程。
+不采用的时机（附录 A）：每轮结束时归档、续用前取消归档：同一周期内的后续轮次多数都要续用（本机 589 轮评审中 398 轮续用），每次都要先取消归档，多一个依赖宿主行为的失败点；验收时归档：要像 worker 会话的归档（DN002 §5.8）那样新增待处置清单、工具与回执，等待验收期间线程仍留在列表中。
+
+**触发方**：tsw，在 `submit` 记账之后（MCP 的 `submit` 与命令行 `tsw tool run submit` 相同），不经过 worker 的模型，也不经过状态迁移：状态迁移只写账本，归档在账本提交之后执行，失败不影响提交。worker 不需要、也不能自己归档评审线程。
 
 **各评审器的做法**：
 
-| 评审器 | 归档 | 续用前 | 实现文档 |
-| --- | --- | --- | --- |
-| `codex-app-server` | 本轮的同一个 App Server 连接上 `thread/archive` | `thread/unarchive`，再 `thread/resume` | [CX004 §4](codex/CX004-reviewer.md) |
-| `codex-exec`（尚未实现） | 实现时决定；`codex exec` 的线程同样留在 Codex 记录中 | — | [CX004 §3](codex/CX004-reviewer.md) |
-| `claude-headless` | 没有归档概念：`claude -p` 没有归档会话的选项，会话记录在用户的 Claude Code 目录中；tsw 不删除 | 不需要 | [CC004 §6](claude-code/CC004-reviewer.md) |
-| `copilot-cli` | 没有归档概念：Copilot CLI（1.0.117）没有归档或删除会话的命令（`copilot sessions` 只有 `import`），记录在用户的 Copilot 目录中；tsw 不删除 | 不需要 | [CP004 §6](copilot/CP004-reviewer.md) |
+| 评审器 | 归档 | 实现文档 |
+| --- | --- | --- |
+| `codex-app-server` | 启动 App Server，对每个线程 `thread/archive` | [CX004 §6](codex/CX004-reviewer.md) |
+| `codex-exec`（尚未实现） | 实现时决定；`codex exec` 的线程同样留在 Codex 记录中 | [CX004 §3](codex/CX004-reviewer.md) |
+| `claude-headless` | 没有归档概念：`claude -p` 没有归档会话的选项，会话记录在用户的 Claude Code 目录中；tsw 不删除 | [CC004 §6](claude-code/CC004-reviewer.md) |
+| `copilot-cli` | 没有归档概念：Copilot CLI（1.0.117）没有归档或删除会话的命令（`copilot sessions` 只有 `import`），记录在用户的 Copilot 目录中；tsw 不删除 | [CP004 §6](copilot/CP004-reviewer.md) |
 
-能力声明（DN006 §7.1）增加 `oneshot_archive`：一次性线程能否由 tsw 归档。只有它为真的评审器会被归档；新的评审器支持归档时声明它并实现归档与续用前的取消归档。
+能力声明（DN006 §7.1）增加 `oneshot_archive`：一次性线程能否由 tsw 归档。只有它为真的评审器的线程会被归档；新的评审器支持归档时声明它并实现归档。线程按记下它的评审器归档（`rK-run.json` 的 `session` 与 `executable`），换过评审器的 attempt 也一样。续用一个已归档的线程时（例如清理命令先归档了它），`codex-app-server` 先取消归档再续用（CX004 §4）。
 
 **失败与重试**：
 
-- 归档失败不影响本轮结果：评审已经完成并记账，归档只是收尾。失败原因写进本轮的 `rK-run.json`，不立即重试；同一 attempt 的下一轮续用时会先取消归档、结束时再归档，剩下的由下面的清理命令处理。
-- 取消归档失败（例如线程本来就没有归档）不单独处理，接着续用；续用失败时本轮按现有规则失败（E02 重试，§3.2），错误信息照常保存。
-- 评审器进程在归档之前就退出了（启动失败、崩溃、超时后被结束），线程留在未归档状态，同样由清理命令处理。
+- 归档失败不影响提交：提交已经记账，归档只是收尾。结果写进 `submit` 的返回（`review_threads`）与该 attempt 的 `review/threads.json`。
+- 不立即重试。同一 attempt 再次提交时，之前失败的线程会再归档一次；其余的由清理命令处理。
+- 线程在宿主中已经不在未归档的记录中（已归档或已删除；Codex 对两者返回同样的错误）时记为 `not_found`，不算失败。
 
-**记账**：每轮的归档结果写进 `rK-run.json` 的 `archive`：`archived`（已归档）、`failed`（附 `archive_error`）或 `none`（评审器没有归档概念，或本轮没有线程）。归档不是任务状态，不另记账本事件；线程现在是否已归档以宿主自己的记录为准（Codex 的 `archived` 标记），清理命令据此判断。
+**记账**：`runs/<任务>/<attempt>/review/threads.json` 由 tsw 写入，每个线程一项：评审器、使用它的轮次、`status`（`archived`、`not_found`、`failed`，或 `none`：评审器没有归档概念）、时间与失败原因。归档不是任务状态，不另记账本事件；线程现在是否已归档以宿主自己的记录为准（Codex 的 `archived` 标记），清理命令据此判断。
 
 **清理命令：`tsw review threads`**（历史堆积与漏网线程）：
 
-- 默认只列出，不改动：用 Codex App Server 的 `thread/list` 逐页列出未归档的线程（本机 App Server 不支持按 originator 过滤，由 tsw 逐个比较），只取 originator 恰好为 `tsw-review`（评审器连接时的客户端名）的线程。每个线程给出 ID、创建与最后更新时间、工作目录，以及对应的任务与 attempt：工作目录在本数据目录的 `work/<任务>/<attempt>/` 下时标出任务和它现在的状态，否则标为“其他目录”（例如 live 场景的临时数据目录、其他数据目录）。
-- 跳过可能正在使用的线程：对应 attempt 的评审锁（`locks/review-<任务>-<attempt>.lock`）被占用时；或线程在最近 `roles.reviewer.timeout_seconds` 加 10 分钟之内更新过（可能是其他数据目录正在进行的一轮）。跳过的线程单独列出原因。
-- `--archive` 才归档列出的线程，逐个归档后用 `thread/list` 读回确认，输出已归档、失败与跳过的数量和清单（`--json` 给机器读的结果）。只处理 originator 为 `tsw-review` 的线程，用户自己的线程与其他工具的线程不动。
-- 运行者是用户本人，或主会话在用户确认后运行。历史清理：先运行一次列表交用户确认，用户确认后再 `--archive`，结果写进做这件事的任务报告。归档的线程仍在 Codex 的“已归档”中，可以取消归档。
-- 不定期自动运行：每轮归档之后，漏网的只有归档失败或进程中途退出的轮次；需要时由用户或主会话再运行。
+- 默认只列出，不改动：用 Codex App Server 的 `thread/list` 逐页列出未归档的线程（本机 App Server 不支持按 originator 过滤，由 tsw 逐个比较），只取 originator 恰好为 `tsw-review`（评审器连接时的客户端名）的线程。每个线程给出 ID、创建与最后更新时间、工作目录，以及对应的任务与 attempt（按各轮 `rK-run.json` 记下的线程 ID，或工作目录在本数据目录的 `work/<任务>/<attempt>/` 之下）和任务现在的状态；对不上的标为其他目录（例如 live 场景的临时数据目录、其他数据目录）。
+- 跳过可能还要续用的线程：对应 attempt 的评审锁被占用；或对应 attempt 是任务当前的 attempt，且任务还没有提交（`dispatching`、`in_progress`、`waiting_user`、`paused`）。其他目录的线程在最近 `roles.reviewer.timeout_seconds` 加 10 分钟之内更新过的同样跳过（可能是其他数据目录正在进行的一轮）。跳过的线程单独列出原因。
+- `--archive` 才归档列出的线程，归档后用 `thread/list` 读回确认，输出已归档、失败与跳过的数量和清单（`--json` 给机器读的结果）。只处理 originator 为 `tsw-review` 的线程，用户自己的线程与其他工具的线程不动。
+- 列出只读，任何会话都可以运行；`--archive` 由用户本人（会话外的终端）或主会话在用户确认清单后运行，其他会话拒绝（与 `host render` 相同的判断，CC008 §5.7）。历史清理：先运行一次列表交用户确认，用户确认后再 `--archive`，结果写进做这件事的任务报告。归档的线程仍在 Codex 的“已归档”中，可以取消归档。
+- 不定期自动运行：提交时归档之后，漏网的只有没有提交就结束的 attempt 与归档失败的线程；需要时由用户或主会话再运行。
 
 ## 4. 输出契约
 
@@ -298,6 +300,6 @@ worker 的 `result.md` / `result.html` 增加“自评审”一节：
 | 没有 Codex 时的 Claude 评审器（§3.1，T331） | `claude-headless`：tsw 以 `claude -p` 启动只读进程，读回结果并记账（[CC004](claude-code/CC004-reviewer.md)） | `claude-subagent`（T325 实现，T331 删除，存档于 [CC004 附录 A](claude-code/CC004-reviewer.md)）：worker 用 Agent 工具启动插件提供的只读子代理，再把子代理的最终消息交回 `review_run`。当时用户在 T308 会话中选择子代理（M-T308-10：“claude 自己的reviewer用subagent做就可以了，不用专门用claude headless或者cli”）。删除的原因：结果经 worker 转交，worker 可以改写或伪造；tsw 也拿不到子代理实际使用的模型。用户 2026-11-21：“评审器由 tsw 自己启动并读回结果，然后记账，结果不经过 worker 的手。>> 核心点在这里。reviewer是由tsw启动的。所以codex和copilot-cli就都是对的。所以正确的改法其实是换回claude-headless， 由tsw启动，就行了？”“F-T325-3 转任务，删掉 claude-subagent” |
 | 子代理结果的取回（T325，随 `claude-subagent` 删除） | worker 把子代理最终消息原文交回 `review_run` | 插件的 SubagentStop hook 从子代理记录中直接取结果：要解析宿主内部的子代理记录格式。两者都随子代理方式一起不再适用 |
 | 评审模型列表的来源（§3.4，T330） | 各宿主公开的列模型方法：Codex `model/list`、Copilot ACP `session/new`、Claude 控制请求 `initialize`；都不调用模型 | 代码中的固定清单：宿主更新与组织策略会让它过时（F-T325-2 的起因）；`copilot help config` 列出的模型：是 CLI 内置的清单，不反映本机账号可用的模型；Copilot 不存在模型时的报错：只说“不可用”，不列出可用模型（T330 实测）；Anthropic `GET /v1/models`：需要 API 密钥，不走用户设置中的网关，与 `claude -p` 实际可用的模型不一致；每次加载配置或每轮评审前核对列表：要启动宿主命令行，太慢，模型不可用时评审本来就会失败 |
-| 评审线程何时归档（§3.5，T372） | 每轮结束时归档，续用前取消归档 | attempt 结束时归档（CX004 §4 原来的写法）：tsw 不知道哪一轮是最后一轮，attempt 结束的途径多且不都经过 worker，要另设执行者在状态迁移之后启动评审器命令行；每轮全新线程（`review.incremental` 不续用）：失去增量评审；Codex 的临时线程（`thread/start` 的 `ephemeral`）：不落盘，进程结束后不能续用；定期由例行会话清理：漏网的线程很少，需要时手动运行清理命令即可 |
+| 评审线程何时归档（§3.5，T372） | worker 提交时（用户 2026-11-30 选择，M-T372-4） | attempt 结束时（CX004 §4 原来的写法）：attempt 结束的途径多且不都经过 worker，要另设执行者在状态迁移之后启动评审器命令行；每轮结束时归档、续用前取消归档（T372 设计初稿）：同一周期内多数轮次要续用（本机 589 轮中 398 轮），每次都要先取消归档，多一个依赖宿主行为的失败点（用户：“每轮归档的坏处就是基本上肯定要不停的unarchive”）；用户验收时：要像 worker 会话那样新增待处置清单、工具与回执，等待验收期间线程留在列表中；每轮全新线程（不续用）：失去增量评审；Codex 的临时线程（`thread/start` 的 `ephemeral`）：不落盘，进程结束后不能续用；例行会话定期清理：漏网的线程很少，需要时手动运行清理命令即可 |
 | 命令行更换评审模型的授权（§3.4，T330） | `tsw reviewer set` 记为 `user-cli` 渠道的用户本人操作（与 `tsw task accept` 相同） | 只在主会话中更换：用户要求“cli + chat”都能换；`tsw tool run config_change --role orchestrator` 加手写的 `user_source`：要持有调度租约，并要用户手写来源 JSON |
 | 关闭自评审的粒度（§9，T325） | 全局与按仓库的配置，权限类键 | 按任务（主会话受理时指定）：主会话能自行关闭评审，越过用户的授权；“可选评审”（不要求评审，但做了的轮次仍约束提交）：规则更复杂，用户只要求了不做自评审的选项 |

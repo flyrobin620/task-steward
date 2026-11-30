@@ -74,7 +74,7 @@ claude -p <提示> --output-format stream-json --verbose
 
 ## 6. 已知限制
 
-- 会话记录写在用户的 Claude Code 目录（`~/.claude/projects/` 下按工作目录命名的子目录）。`claude -p` 没有归档会话的选项，所以没有 DN004 §3.5 的每轮归档（能力声明 `oneshot_archive` 为否）；tsw 不删除这些记录。
+- 会话记录写在用户的 Claude Code 目录（`~/.claude/projects/` 下按工作目录命名的子目录）。`claude -p` 没有归档会话的选项，所以没有 DN004 §3.5 的提交时归档（能力声明 `oneshot_archive` 为否）；tsw 不删除这些记录。
 - 评审器不能运行命令：不跑测试，不运行 `git`，靠 `rK-diff.patch` 与读文件评审（DN004 §3.1）。
 - 认证只来自用户自己的 Claude Code 登录或用户设置：只在宿主（桌面 app）里登录、命令行从未登录的机器上每轮失败，错误信息提示在终端运行一次 `claude` 登录。用户在系统环境中设置的 `ANTHROPIC_*`、`CLAUDE_*` 变量同样被清除，要写进用户设置的 `env`。
 - 管理策略（managed settings）仍然生效：它固定了别的模型时，每轮按模型不一致失败，用户把 `roles.reviewer.model` 改为策略允许的模型。

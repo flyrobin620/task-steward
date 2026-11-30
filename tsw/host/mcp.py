@@ -51,6 +51,7 @@ from tsw.machine.model import loads, row_dict, task
 from tsw.machine.runner import run_tool
 from tsw.machine.schemas import SCHEMAS, SOURCE
 from tsw.review import models as reviewer_models
+from tsw.review import threads as review_threads
 from tsw.review.run import run_round
 from tsw.storage.fs import FsStorage, atomic_write
 from tsw.tasks import task_row
@@ -536,6 +537,9 @@ class Server:
                 spares_mod.HOST_RUNNING.reset(hint)
         if out.get("duplicate"):
             _restore_output(name, out)
+        archived = review_threads.after_tool(self.home, name, out)
+        if archived is not None:
+            out["review_threads"] = archived  # DN004 §3.5: after the submission is recorded
         if who.role == "worker":
             wake = self._wake(out, ledger, usable)
             if name == "spare_moved" and out.get("events"):

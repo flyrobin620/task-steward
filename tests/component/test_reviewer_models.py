@@ -10,6 +10,7 @@ real.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -66,7 +67,9 @@ def test_copilot_is_listed_through_an_acp_session(calls: Path) -> None:
     assert call["argv"] == ["--acp", "--no-auto-update", "--disable-builtin-mcps"]
     assert call["requests"] == ["initialize", "session/new", "session/close"]
     # The session is opened in an empty temporary folder, which is gone afterwards.
-    assert call["session_cwd"] == call["cwd"] and "tsw-models-" in call["cwd"]
+    # Windows spells the temporary folder as the environment does or as the disk does (TEMP).
+    assert os.path.normcase(call["session_cwd"]) == os.path.normcase(call["cwd"])
+    assert "tsw-models-" in call["cwd"]
     assert not Path(call["cwd"]).exists()
 
 

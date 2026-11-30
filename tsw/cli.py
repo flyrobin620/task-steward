@@ -59,6 +59,7 @@ from tsw.machine.config_tools import CONFIG_TOOLS
 from tsw.machine.runner import run_tool
 from tsw.review import change as reviewer_change
 from tsw.review import models as reviewer_models
+from tsw.review import threads as review_threads
 from tsw.review.run import run_round
 from tsw.setup import interactive as setup_interactive
 from tsw.setup import questions as setup_questions
@@ -591,7 +592,11 @@ def _cmd_tool_run(args: argparse.Namespace) -> dict[str, Any]:
     else:
         ledger, config = _writer(args)
     caller = Caller(role=args.role, session_id=args.session, machine=args.machine)
-    return run_tool(ledger, config, caller, args.name, payload)  # pyright: ignore[reportUnknownArgumentType]
+    out = run_tool(ledger, config, caller, args.name, payload)  # pyright: ignore[reportUnknownArgumentType]
+    archived = review_threads.after_tool(ledger.home, args.name, out)
+    if archived is not None:
+        out["review_threads"] = archived  # DN004 §3.5: after the submission is recorded
+    return out
 
 
 def _cmd_mcp(args: argparse.Namespace) -> dict[str, Any]:
@@ -931,6 +936,17 @@ def _cmd_review_run(args: argparse.Namespace) -> dict[str, Any]:
     )
 
 
+def _cmd_review_threads(args: argparse.Namespace) -> dict[str, Any]:
+    """List the reviewer's unarchived Codex threads; ``--archive`` archives them (DN004 §3.5)."""
+    if args.archive:
+        # Archiving is the user's or, once the user confirmed the list, the main session's
+        # (CC008 §5.7); listing only reads and runs in any session.
+        _check_main_session_command(args)
+    home = _home(args)
+    config = load_config(home)
+    return review_threads.sweep(home, config, archive=args.archive)
+
+
 def _cmd_import_orchestrator_agent(args: argparse.Namespace) -> dict[str, Any]:
     ledger, _ = _writer(args)
     return run_import_orchestrator_agent(
@@ -1250,6 +1266,15 @@ def build_parser() -> argparse.ArgumentParser:
     review_run.add_argument("--base", help="评审范围的起点（base..HEAD）")
     review_run.add_argument("--notes", help="已执行的验证与结果摘要")
     review_run.add_argument("--notes-file", help="从文件读取说明")
+    review_threads_cmd = add(
+        review,
+        "threads",
+        _cmd_review_threads,
+        "列出评审器留下的未归档 Codex 线程；--archive 归档（DN004 §3.5）",
+    )
+    review_threads_cmd.add_argument(
+        "--archive", action="store_true", help="归档清单中不需跳过的线程，并读回确认"
+    )
 
     importing = sub.add_parser("import", help="导入其他任务系统的历史（DN005）").add_subparsers(
         dest="import_command", required=True, metavar="<import source>"

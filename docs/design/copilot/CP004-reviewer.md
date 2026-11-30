@@ -61,7 +61,7 @@ copilot -p <提示> --output-format json --session-id <UUID>   # 增量轮次改
 
 ## 6. 已知限制
 
-- 会话记录写在用户的 Copilot 目录（`~/.copilot/session-state/`）。Copilot CLI（1.0.117）没有归档或删除会话的命令（`copilot sessions` 只有 `import`），所以没有 DN004 §3.5 的每轮归档（能力声明 `oneshot_archive` 为否）；tsw 不删除这些记录。
+- 会话记录写在用户的 Copilot 目录（`~/.copilot/session-state/`）。Copilot CLI（1.0.117）没有归档或删除会话的命令（`copilot sessions` 只有 `import`），所以没有 DN004 §3.5 的提交时归档（能力声明 `oneshot_archive` 为否）；tsw 不删除这些记录。
 - 评审器不能运行命令：不跑测试，不运行 `git`，靠 `rK-diff.patch` 与读文件评审（DN004 §3.1）。
 - 管理策略固定的模型只能照用：`roles.reviewer.model` 必须写成策略允许的那一个，否则每轮都失败。T330 实测时本机已没有这项策略（§8）。
 - 用户级 MCP server 仍会启动（只是工具被禁用），首次启动可能要十几秒。

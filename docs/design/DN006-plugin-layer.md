@@ -180,7 +180,7 @@ class SessionCaps:
     oneshot: bool                   # 能否完成一次性调用并返回最终消息
     read_only_enforced: bool        # 能否由宿主强制只读（评审器必需）
     incremental: bool               # oneshot 能否续用同一线程做增量评审
-    oneshot_archive: bool           # oneshot 的线程能否由 tsw 归档（每轮结束时归档、续用前取消归档，DN004 §3.5）
+    oneshot_archive: bool           # oneshot 的线程能否由 tsw 归档（worker 提交时归档，DN004 §3.5）
     user_direct_chat: bool          # 用户能否在会话里直接对话
     wake: Literal["push", "poll", "none"]
     dispatch_window: bool           # 是否存在“当前 turn 不能启动会话”的限制（G-WINDOW）
@@ -221,7 +221,7 @@ class SessionAdapter(Protocol):
 | --- | --- | --- | --- | --- | --- | --- |
 | `claude-app` | delegated | 是（做法见 [CC006 §3](claude-code/CC006-plugins.md)）；支持预启动 | 否（只能由模型调用，tsw 无法同步等结果） | — | 是（侧栏子会话） | 是 |
 | `claude-headless` | direct | 待验证（Agent SDK 会话） | 是：`claude -p`，只开放 `Read`、`Grep`、`Glob`，`dontAsk`，不加载插件、hooks 与 MCP（[CC004](claude-code/CC004-reviewer.md)，T331 实测） | 是（`--resume`） | 否 | 否 |
-| `codex-app-server` | direct | 原型（T369）：tsw 经 `thread/start` 在任意目录建线程、按线程注册 tsw MCP，第一轮后按名称找回（[CX001 §4.2](codex/CX001-sessions-and-hosts.md)）；尚未接入派发 | 是：一次性线程，`sandbox=read-only` | 是（resume thread；每轮结束时归档，续用前取消归档，DN004 §3.5） | 是（Codex 桌面 app 或 `codex resume`） | 否 |
+| `codex-app-server` | direct | 原型（T369）：tsw 经 `thread/start` 在任意目录建线程、按线程注册 tsw MCP，第一轮后按名称找回（[CX001 §4.2](codex/CX001-sessions-and-hosts.md)）；尚未接入派发 | 是：一次性线程，`sandbox=read-only` | 是（resume thread；worker 提交时归档，DN004 §3.5） | 是（Codex 桌面 app 或 `codex resume`） | 否 |
 | `codex-app` | delegated | 待实现：桌面 app 给模型的 `create_thread` / `send_message_to_thread`，只能在已登记的项目中建线程，每次调用默认要用户批准（[CX001 §4.1](codex/CX001-sessions-and-hosts.md)） | 否 | — | 是 | 待验证 |
 | `codex-exec` | direct | 否 | 是：`codex exec`，`--sandbox read-only` | 否（每轮全量 + 上轮意见） | 否 | 否 |
 | `copilot-app` | delegated | 是：`create_session` / `send_session_message`（interactive），按会话名对账 | 否 | — | 是（app 独立会话） | 待验证 |

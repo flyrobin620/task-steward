@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="tsw-source-sha256" content="6df492dd0c8e43eecb28274665d969c5ee92ed6dcb24834e601631cac9391ec5">
+<meta name="tsw-source-sha256" content="dbad84d234c253be231e5ccd8079af4fb6f6604f103e6994c86e7d0120711c01">
 <title>CP004 Copilot CLI 评审器</title>
 <style>
 :root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
@@ -65,7 +65,7 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 <h2 id="5-能力声明">5. 能力声明</h2>
 <table><thead><tr><th>能力</th><th>值</th><th>说明</th></tr></thead><tbody><tr><td><code>execution</code></td><td><code>direct</code></td><td>tsw 直接启动进程</td></tr><tr><td><code>oneshot</code> / <code>oneshot_via</code></td><td>是 / <code>process</code></td><td>—</td></tr><tr><td><code>read_only_enforced</code></td><td>是</td><td><code>--available-tools</code> 与 <code>--deny-tool</code></td></tr><tr><td><code>incremental</code></td><td>是</td><td><code>--resume</code></td></tr><tr><td><code>oneshot_archive</code></td><td>否</td><td>CLI 没有归档或删除会话的命令（§6）</td></tr><tr><td>其他</td><td>不承载 worker，用户不能直接对话，无唤醒</td><td>—</td></tr></tbody></table>
 <h2 id="6-已知限制">6. 已知限制</h2>
-<ul><li>会话记录写在用户的 Copilot 目录（<code>~/.copilot/session-state/</code>）。Copilot CLI（1.0.117）没有归档或删除会话的命令（<code>copilot sessions</code> 只有 <code>import</code>），所以没有 DN004 §3.5 的每轮归档（能力声明 <code>oneshot_archive</code> 为否）；tsw 不删除这些记录。</li><li>评审器不能运行命令：不跑测试，不运行 <code>git</code>，靠 <code>rK-diff.patch</code> 与读文件评审（DN004 §3.1）。</li><li>管理策略固定的模型只能照用：<code>roles.reviewer.model</code> 必须写成策略允许的那一个，否则每轮都失败。T330 实测时本机已没有这项策略（§8）。</li><li>用户级 MCP server 仍会启动（只是工具被禁用），首次启动可能要十几秒。</li></ul>
+<ul><li>会话记录写在用户的 Copilot 目录（<code>~/.copilot/session-state/</code>）。Copilot CLI（1.0.117）没有归档或删除会话的命令（<code>copilot sessions</code> 只有 <code>import</code>），所以没有 DN004 §3.5 的提交时归档（能力声明 <code>oneshot_archive</code> 为否）；tsw 不删除这些记录。</li><li>评审器不能运行命令：不跑测试，不运行 <code>git</code>，靠 <code>rK-diff.patch</code> 与读文件评审（DN004 §3.1）。</li><li>管理策略固定的模型只能照用：<code>roles.reviewer.model</code> 必须写成策略允许的那一个，否则每轮都失败。T330 实测时本机已没有这项策略（§8）。</li><li>用户级 MCP server 仍会启动（只是工具被禁用），首次启动可能要十几秒。</li></ul>
 <h2 id="7-验证">7. 验证</h2>
 <ul><li>conformance / surface：以录制的 JSONL（来自 §2 的实测，去掉正文与本机路径）回放，覆盖完成、续用、模型被替换、<code>session.error</code>、非 JSON、超时。</li><li>live（<code>python tools/live.py reviewer --reviewer copilot-cli</code>）：真实 Copilot CLI 在固定样例上做一次全量与一次增量评审，核对只读与输出契约。</li></ul>
 <h2 id="8-列出可用模型t330">8. 列出可用模型（T330）</h2>

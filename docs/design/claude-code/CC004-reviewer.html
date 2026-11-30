@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="tsw-source-sha256" content="88cf16259f9a0353e86ab1c17a94d554074bcda1c58e0964b7e165bd42f5d481">
+<meta name="tsw-source-sha256" content="d58cd130cd52a22395e7b2271cb155d49ac3b1d1e11346c03372d05a569c4150">
 <title>CC004 Claude Code 评审器</title>
 <style>
 :root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
@@ -69,7 +69,7 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 <table><thead><tr><th>能力</th><th>值</th><th>说明</th></tr></thead><tbody><tr><td><code>execution</code></td><td><code>direct</code></td><td>tsw 直接启动进程</td></tr><tr><td><code>oneshot</code></td><td>是</td><td>一轮一次 <code>claude -p</code></td></tr><tr><td><code>read_only_enforced</code></td><td>是</td><td><code>--tools</code>、<code>--disallowedTools</code>、<code>dontAsk</code></td></tr><tr><td><code>incremental</code></td><td>是</td><td><code>--resume</code></td></tr><tr><td><code>oneshot_archive</code></td><td>否</td><td><code>claude -p</code> 没有归档会话的选项（§6）</td></tr><tr><td><code>interactive</code></td><td>否</td><td>不承载 worker（待验证，DN006 §7.3）</td></tr><tr><td>其他</td><td>用户不能直接对话，无唤醒</td><td>—</td></tr></tbody></table>
 <p>与 worker 在同一宿主、可能同一账号；配置校验在评审模型与 worker 模型相同（含别名对应的家族）时警告。</p>
 <h2 id="6-已知限制">6. 已知限制</h2>
-<ul><li>会话记录写在用户的 Claude Code 目录（<code>~/.claude/projects/</code> 下按工作目录命名的子目录）。<code>claude -p</code> 没有归档会话的选项，所以没有 DN004 §3.5 的每轮归档（能力声明 <code>oneshot_archive</code> 为否）；tsw 不删除这些记录。</li><li>评审器不能运行命令：不跑测试，不运行 <code>git</code>，靠 <code>rK-diff.patch</code> 与读文件评审（DN004 §3.1）。</li><li>认证只来自用户自己的 Claude Code 登录或用户设置：只在宿主（桌面 app）里登录、命令行从未登录的机器上每轮失败，错误信息提示在终端运行一次 <code>claude</code> 登录。用户在系统环境中设置的 <code>ANTHROPIC_*</code>、<code>CLAUDE_*</code> 变量同样被清除，要写进用户设置的 <code>env</code>。</li><li>管理策略（managed settings）仍然生效：它固定了别的模型时，每轮按模型不一致失败，用户把 <code>roles.reviewer.model</code> 改为策略允许的模型。</li></ul>
+<ul><li>会话记录写在用户的 Claude Code 目录（<code>~/.claude/projects/</code> 下按工作目录命名的子目录）。<code>claude -p</code> 没有归档会话的选项，所以没有 DN004 §3.5 的提交时归档（能力声明 <code>oneshot_archive</code> 为否）；tsw 不删除这些记录。</li><li>评审器不能运行命令：不跑测试，不运行 <code>git</code>，靠 <code>rK-diff.patch</code> 与读文件评审（DN004 §3.1）。</li><li>认证只来自用户自己的 Claude Code 登录或用户设置：只在宿主（桌面 app）里登录、命令行从未登录的机器上每轮失败，错误信息提示在终端运行一次 <code>claude</code> 登录。用户在系统环境中设置的 <code>ANTHROPIC_*</code>、<code>CLAUDE_*</code> 变量同样被清除，要写进用户设置的 <code>env</code>。</li><li>管理策略（managed settings）仍然生效：它固定了别的模型时，每轮按模型不一致失败，用户把 <code>roles.reviewer.model</code> 改为策略允许的模型。</li></ul>
 <h2 id="7-验证">7. 验证</h2>
 <ul><li>conformance / surface：以录制的 stream-json（来自 §2 的实测，去掉正文与本机路径）回放，覆盖完成、续用、模型不一致（含别名与家族）、<code>is_error</code>、非 JSON、会话 ID 不一致、超时，以及命令行参数（只读工具、隔离选项、清除的环境变量）。</li><li>live（<code>python tools/live.py reviewer --reviewer claude-headless</code>）：真实 <code>claude -p</code> 在固定样例上做一次全量与一次增量评审，核对只读（执行目录与 <code>.git</code> 不变）、续用与输出契约。</li></ul>
 <h2 id="8-列出可用模型t330">8. 列出可用模型（T330）</h2>
