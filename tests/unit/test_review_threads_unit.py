@@ -51,3 +51,30 @@ def test_a_saved_listing_gives_the_threads_it_did_not_skip() -> None:
     assert threads.confirmed_from_listing("[]") == []
     with pytest.raises(TswError):
         threads.confirmed_from_listing("not json")
+
+
+TRICKY = ["C:/Temp/A&B", "C:/Temp/list;1.json", "C:/x y/$HOME", "it's", "a,b", "@x", "`(1)"]
+
+
+def test_the_terminal_command_quotes_every_argument_for_a_posix_shell(tmp_path: Path) -> None:
+    import shlex  # noqa: PLC0415
+
+    from tsw.cli import archive_terminal_command, terminal_quote  # noqa: PLC0415
+
+    for word in TRICKY:
+        assert shlex.split(terminal_quote(word, powershell=False)) == [word]
+    home = tmp_path / "home dir"
+    command = archive_terminal_command(home, None, ["t-1", "t;2"], powershell=False)
+    assert shlex.split(command) == [
+        *["tsw", "review", "threads", "--archive", "--home", str(home.resolve())],
+        *["--thread", "t-1", "--thread", "t;2"],
+    ]
+
+
+def test_the_terminal_command_quotes_for_powershell_with_single_quotes() -> None:
+    from tsw.cli import terminal_quote  # noqa: PLC0415
+
+    assert terminal_quote(r"C:\Temp\plain-1.json", powershell=True) == r"C:\Temp\plain-1.json"
+    assert terminal_quote("C:/x y/$HOME", powershell=True) == "'C:/x y/$HOME'"
+    assert terminal_quote("it's", powershell=True) == "'it''s'"
+    assert terminal_quote("@x", powershell=True) == "'@x'"

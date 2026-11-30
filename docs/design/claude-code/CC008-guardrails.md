@@ -156,7 +156,7 @@ G-PLAN、G-DEP、G-LEASE、G-SLOT、G-RES、G-WINDOW、G-ONE-ATTEMPT、G-PAUSE�
 
 **同样只给主会话的命令（T283）**：`tsw dashboard restart` 与 `host render` 采用同一判断（主会话与会话外的终端运行，其他会话以 `host_session_cli` 拒绝，PreToolUse 对 worker、已撤销、待绑定会话同样拦下）：它只让操作系统重启用户已安装的 Dashboard 服务，服务自己读取令牌，会话看不到令牌（CC006 §12）。只读的 `tsw host update-plan` 与 `tsw dashboard status` 任何会话都可以运行（与 `config show` 等相同）。
 
-**评审线程的清理（T372、T379）**：`tsw review threads`（DN004 §3.5）只列出评审器留下的未归档 Codex 线程，任何会话都可以运行；`--archive` 归档它们，只由用户本人在会话外的终端运行（与 `task accept` 相同），任何会话中都由命令自己以 `host_session_cli` 拒绝，包括主会话；拒绝信息与 `details.terminal_command` 给出可复制的终端命令（PreToolUse 只看命令名，不拦列出）。它不写账本，只归档 originator 为 `tsw-review` 的线程，归档可以撤销。
+**评审线程的清理（T372、T379）**：`tsw review threads`（DN004 §3.5）只列出评审器留下的未归档 Codex 线程，任何会话都可以运行；`--archive` 归档它们，只由用户本人在会话外的终端运行（与 `task accept` 相同），任何会话中都由命令自己以 `host_session_cli` 拒绝，包括主会话；拒绝信息与 `details.terminal_command` 给出可复制的终端命令（带数据目录与清单的绝对路径，参数按 PowerShell 或 POSIX shell 引用；PreToolUse 只看命令名，不拦列出）。它不写账本，只归档 originator 为 `tsw-review` 的线程，归档可以撤销。
 
 用户 2026-11-30 决定（T379，F-T372-1）：T372 原定主会话在用户确认清单后也可以运行，但同一天主会话运行时被 auto 模式分类器拦下。用户的确认是在 worker 会话中说的，worker 再请主会话运行；主会话的分类器只看到另一个会话转来的请求，看不到用户的原话，拦下是对的。考虑过在用户设置中加一条 auto 模式规则（“TaskSteward Review Threads Archive”）放行主会话，没有采用：tsw 不核对“确认”（同 `host render`，见下文），规则若认 worker 会话中的确认，就是让分类器信任另一个会话转来的授权；若只认主会话中用户的原话，分类器本来就按用户意图判断，规则作用不大；而这条命令很少用（提交时已经自动归档本 attempt 的线程），不值得多一条长期规则。所以不新增 auto 模式规则，`tsw host install-hint`、`tsw setup` 与 `tsw host update` 维护的规则不变；提交时的自动归档在 MCP server 中进行，不经过 Bash，也不受影响。
 

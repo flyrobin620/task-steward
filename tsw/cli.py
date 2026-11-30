@@ -10,6 +10,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
+import shlex
 import sys
 import webbrowser
 from collections.abc import Callable, Sequence
@@ -1430,17 +1432,45 @@ def _check_main_session_command(args: argparse.Namespace) -> None:
     )
 
 
-def _archive_command(args: argparse.Namespace) -> str:
-    """The ``review threads --archive`` command line to hand to the user, paths made absolute."""
+# Words a shell passes through as they are; anything else is quoted (PowerShell reads a leading
+# ``@`` as splatting and a comma as an array, so neither is plain).
+_PLAIN_WORD = re.compile(r"[A-Za-z0-9_\-.:/\\=+]+")
+
+
+def terminal_quote(word: str, *, powershell: bool) -> str:
+    """One argument as the user's terminal reads it back unchanged: PowerShell on Windows (the
+    app's Run button types into it), a POSIX shell elsewhere."""
+    if _PLAIN_WORD.fullmatch(word):
+        return word
+    if powershell:
+        # Single quotes: PowerShell expands nothing inside them; a quote is written twice.
+        return "'" + word.replace("'", "''") + "'"
+    return shlex.quote(word)
+
+
+def archive_terminal_command(
+    home: Path | None, from_file: str | None, threads: Sequence[str], *, powershell: bool
+) -> str:
+    """The ``review threads --archive`` command line to hand to the user: the data directory this
+    session resolved and the listing as absolute paths, since the terminal may have neither this
+    session's working directory nor its ``TSW_HOME`` (T379)."""
     words = ["tsw", "review", "threads", "--archive"]
-    if args.home:
-        words += ["--home", str(Path(args.home).resolve())]
-    if args.from_file:
-        words += ["--from", str(Path(args.from_file).resolve())]
-    threads: list[str] = list(args.thread or [])
+    if home is not None:
+        words += ["--home", str(home.resolve())]
+    if from_file:
+        words += ["--from", str(Path(from_file).resolve())]
     for thread in threads:
         words += ["--thread", thread]
-    return " ".join(f'"{w}"' if any(c.isspace() for c in w) else w for w in words)
+    return " ".join(terminal_quote(w, powershell=powershell) for w in words)
+
+
+def _archive_command(args: argparse.Namespace) -> str:
+    try:
+        home = Path(args.home) if args.home else resolve_home(repo_root=REPO_ROOT)
+    except TswError:
+        home = None  # no data directory found here: the user's terminal resolves its own
+    threads: list[str] = list(args.thread or [])
+    return archive_terminal_command(home, args.from_file, threads, powershell=os.name == "nt")
 
 
 def _check_archive_outside_session(args: argparse.Namespace) -> None:

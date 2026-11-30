@@ -449,3 +449,32 @@ def test_any_session_may_list_review_threads_but_only_the_terminal_archives(
     monkeypatch.delenv("CLAUDECODE")
     assert cli_main(archive) == 0
     assert calls == [False, False, True]
+
+
+def test_the_terminal_command_reads_back_unchanged_in_powershell(tmp_path: Path) -> None:
+    # Real PowerShell (the app's Run button types into it; CI runs on Windows): a stand-in
+    # ``tsw`` function prints the arguments it received, one per line.
+    import shutil  # noqa: PLC0415
+    import subprocess  # noqa: PLC0415
+
+    from tsw.cli import archive_terminal_command  # noqa: PLC0415
+
+    shell = shutil.which("pwsh") or shutil.which("powershell")
+    assert shell is not None, "PowerShell is required for this test"
+    home = tmp_path / "A&B $HOME"
+    listing = tmp_path / "it's;1.json"
+    threads_ = ["t-1", "a,b", "@x", "`(1)"]
+    command = archive_terminal_command(home, str(listing), threads_, powershell=True)
+    script = "function tsw { foreach ($a in $args) { [Console]::Out.WriteLine($a) } }; " + command
+    out = subprocess.run(
+        [shell, "-NoProfile", "-NonInteractive", "-Command", script],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=True,
+    ).stdout.splitlines()
+    assert out == [
+        *["review", "threads", "--archive", "--home", str(home.resolve())],
+        *["--from", str(listing.resolve())],
+        *[w for t in threads_ for w in ("--thread", t)],
+    ]
