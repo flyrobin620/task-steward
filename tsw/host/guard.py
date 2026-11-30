@@ -76,9 +76,9 @@ TURNS_DIR = "turns"
 # sent through workdeck looks like one the user typed in the app; only the latter may create
 # sessions (CC001 §6.1). Said only then: a turn the transcript shows the user typed needs no such
 # warning.
-# Why a spare session is to be retired (DN002 §5.9), as the Stop reminder says it.
+# Why a spare session is to be retired (DN002 §5.9), as the Stop reminder says it. A process that
+# is not running is no reason (T380): the session is checked instead (spares.verify).
 SPARE_REASONS = {
-    "not_running": "不在运行",
     "age": "建立超过 scheduling.spare.max_age_hours",
     "surplus": "超出 scheduling.spare.count",
     "disabled": "备用会话池已关闭",
@@ -1134,6 +1134,15 @@ class Guard:
                     "确实不该现在预启动时（例如用户要求先不开始），说明原因后直接结束。"
                 )
             spare = pool[0] if pool else {}
+            if spare.get("verify"):
+                names = "、".join(str(item["spare_id"]) for item in spare["verify"])
+                reasons.append(
+                    f"有备用会话的进程不在运行（attention 的 spares.verify）：{names}。不要归档：先"
+                    "逐个 mcp__ccd_session_mgmt__get_session(session_id) 核对，再 spare_check"
+                    "（仍在且 isArchived 为 false 为 present，保留并仍可认领；isArchived 为 true "
+                    "为 archived；找不到为 missing；result 为返回原文；调用出错但不是找不到时"
+                    "不记录）。"
+                )
             if spare.get("retire"):
                 names = "、".join(
                     f"{item['spare_id']}（{SPARE_REASONS.get(item['reason'], item['reason'])}）"

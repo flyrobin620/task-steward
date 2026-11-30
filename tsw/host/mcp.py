@@ -361,6 +361,8 @@ def _restore_output(name: str, out: dict[str, Any]) -> None:
         out.setdefault("claim_message", data.get("claim_message"))
         out.setdefault("target", data.get("spare_target"))
         out.setdefault("title_base", data.get("title_base"))
+        if "spare_running" in data:
+            out.setdefault("running", data["spare_running"])
     elif name == "attempt_start" and events[0].get("type") == "attempt.dispatch_abandoned":
         out.setdefault("abandoned", True)
         out.setdefault("reason", data.get("reason"))
@@ -526,7 +528,7 @@ class Server:
         # registry is, and handed to the state machine without changing the request, so a retry
         # of the same command_id is answered from the ledger first (review r2 F5).
         hint = (
-            spares_mod.HOST_RUNNING.set(self._running_spares(ledger, usable))
+            spares_mod.HOST_POOL.set(self._spare_hosts(ledger, usable))
             if name in ("task_dispatch", "attempt_start") and args.get("spare")
             else None
         )
@@ -534,7 +536,7 @@ class Server:
             out = run_tool(ledger, usable, caller, name, dict(args))
         finally:
             if hint is not None:
-                spares_mod.HOST_RUNNING.reset(hint)
+                spares_mod.HOST_POOL.reset(hint)
         if out.get("duplicate"):
             _restore_output(name, out)
         archived = review_threads.after_tool(self.home, name, out)
@@ -610,13 +612,13 @@ class Server:
         }
 
     @staticmethod
-    def _running_spares(ledger: Ledger, config: EffectiveConfig) -> frozenset[str]:
-        """The spare sessions the host still runs and attention keeps (not too old, within the
-        target)."""
+    def _spare_hosts(ledger: Ledger, config: EffectiveConfig) -> dict[str, str]:
+        """How the host holds each spare session attention keeps (not too old, within the
+        target): running, checked still there, or waiting for the check (DN002 §5.9, T380)."""
         with ledger.view() as conn:
             found = inbox_mod.spare_attention(conn, config)
         kept: list[dict[str, Any]] = list(found[0]["available"]) if found else []
-        return frozenset(str(k["spare_id"]) for k in kept)
+        return {str(k["spare_id"]): str(k["host"]) for k in kept}
 
     def _moved_wake(self, out: Mapping[str, Any], ledger: Ledger) -> dict[str, Any]:
         """After a claimed spare session asked to move (DN002 §5.9 step 4): the orchestrator

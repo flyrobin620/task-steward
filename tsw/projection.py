@@ -278,6 +278,13 @@ CREATE TABLE IF NOT EXISTS spares(
     close_reason TEXT,
     close_outcome TEXT
 );
+-- Spare sessions the host still has although their process stopped (DN002 §5.9, T380). Only
+-- spare.checked writes it, so a projection made before it stays valid.
+CREATE TABLE IF NOT EXISTS spare_checks(
+    spare_id TEXT PRIMARY KEY,
+    checked_at TEXT NOT NULL,
+    outcome TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS routine_jobs(
     job_id TEXT PRIMARY KEY,
     script TEXT NOT NULL,

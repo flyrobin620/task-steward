@@ -104,21 +104,49 @@ def available(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     return [r for r in pool(conn) if r["status"] == "available"]
 
 
-# The spare sessions the host says it runs (the MCP server reads its session registry and sets
-# this around the call, DN002 §5.9). Read inside the command's build, after the ledger has
-# answered a retried command_id from its record (review r2 F5); None: the host said nothing.
-HOST_RUNNING: ContextVar[frozenset[str] | None] = ContextVar("tsw_spares_running", default=None)
+# How the host holds each spare session the pool keeps (DN002 §5.9, T380): ``running`` (its
+# session registry names it), ``checked`` (not in the registry, the main session found it still
+# there with get_session: woken by the claim message) or ``unverified`` (not in the registry, not
+# checked yet). The MCP server reads the registry and sets this around the call; it is read inside
+# the command's build, after the ledger has answered a retried command_id from its record (review
+# r2 F5). None: the host said nothing.
+HOST_POOL: ContextVar[Mapping[str, str] | None] = ContextVar("tsw_spares_host", default=None)
+RUNNING, CHECKED, UNVERIFIED = "running", "checked", "unverified"
+CLAIMABLE = {RUNNING: 0, CHECKED: 1}  # the order a claim takes them in
+CHECK_OUTCOMES = ("present", "archived", "missing")
+
+
+def checked(conn: sqlite3.Connection) -> set[str]:
+    """Spare sessions the main session found still in the host although not running."""
+    rows = conn.execute("SELECT spare_id FROM spare_checks WHERE outcome = 'present'")
+    return {str(r["spare_id"]) for r in rows}
+
+
+def host_state(running: bool, spare: str, found: set[str]) -> str:
+    """``running``, ``checked`` or ``unverified`` (see HOST_POOL)."""
+    if running:
+        return RUNNING
+    return CHECKED if spare in found else UNVERIFIED
 
 
 def usable(conn: sqlite3.Connection, config: EffectiveConfig, now: str) -> list[dict[str, Any]]:
-    """Available spare sessions not yet too old (``scheduling.spare.max_age_hours``) and, when
-    the host said which run, running; the newest first: the ones a claim may take."""
-    running = HOST_RUNNING.get()
-    return [
-        r
-        for r in available(conn)
-        if not expired(r, config, now) and (running is None or r["spare_id"] in running)
-    ]
+    """Available spare sessions not yet too old (``scheduling.spare.max_age_hours``) that a claim
+    may take. When the host said how it holds them: the running ones first, then those checked
+    still there; never one neither running nor checked. The newest first within each."""
+    host = HOST_POOL.get()
+    free = [r for r in available(conn) if not expired(r, config, now)]
+    if host is None:
+        return free
+    found = [r for r in free if host.get(str(r["spare_id"])) in CLAIMABLE]
+    found.sort(key=lambda r: CLAIMABLE[host[str(r["spare_id"])]])  # stable: newest first kept
+    return found
+
+
+def unverified() -> list[str]:
+    """The kept spare sessions waiting for the main session's check, in the pool's order (the
+    newest first; empty when not known)."""
+    host = HOST_POOL.get() or {}
+    return [sid for sid, state in host.items() if state == UNVERIFIED]
 
 
 def ever(conn: sqlite3.Connection) -> bool:
@@ -338,6 +366,49 @@ def spare_close(inp: Mapping[str, Any], env: ToolEnv) -> Command:
         return [EventDraft(type="spare.closed", data=data)]
 
     return _cmd(env, "spare_close", inp, build)
+
+
+@tool(
+    "spare_check",
+    "orchestrator",
+    description=(
+        "记录对进程不在的备用会话的核对（attention.spares.verify，DN002 §5.9）：get_session "
+        "返回它且未归档为 present（spare.checked，保留，仍可认领）；isArchived 为 true 为 "
+        "archived、找不到为 missing（spare.closed，退役）"
+    ),
+)
+def spare_check(inp: Mapping[str, Any], env: ToolEnv) -> Command:
+    sid = text(inp, "spare_id")
+    outcome = text(inp, "outcome")
+    result = opt_text(inp, "result")
+    if outcome not in CHECK_OUTCOMES:
+        raise rejected(
+            "outcome 必须是 present、archived 或 missing", reason="invalid_input", field="outcome"
+        )
+
+    def build(ctx: CommitContext) -> list[EventDraft]:
+        row = get(ctx.conn, sid)
+        if row["status"] != "available":
+            raise rejected(
+                "只能核对还在池中等待的备用会话", reason="invalid_spare", status=row["status"]
+            )
+        data: dict[str, Any] = {"spare_id": sid, "session_ref": row["session_ref"]}
+        if result:
+            data["result"] = result
+        if outcome == "present":
+            return [EventDraft(type="spare.checked", data={**data, "outcome": outcome})]
+        # Archived or deleted by the user: it leaves the pool without archive_session.
+        data.update(
+            {
+                "outcome": "missing",
+                "reason": "gone",
+                "host": outcome,
+                "folder_removed": remove_folder(ctx.home, str(row["workdir"])),
+            }
+        )
+        return [EventDraft(type="spare.closed", data=data)]
+
+    return _cmd(env, "spare_check", inp, build)
 
 
 @tool(

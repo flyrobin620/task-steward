@@ -831,7 +831,22 @@ def _spare_dispatch(
     if not config.get("scheduling.spare.enabled"):
         raise rejected("配置关闭了备用会话池（scheduling.spare.enabled）", reason="spare_disabled")
     if not _spares.usable(conn, config, now):
-        raise rejected("没有可用的备用会话", reason="no_spare")
+        raise _no_spare()
+
+
+def _no_spare(**details: Any) -> TswError:
+    """No spare session a claim may take; names those waiting for the main session's check
+    (DN002 §5.9, T380): checked, they may be claimed."""
+    waiting = _spares.unverified()
+    if waiting:
+        return rejected(
+            "没有可用的备用会话：进程不在的备用会话还没有核对（attention.spares.verify），"
+            "先 get_session 再 spare_check",
+            reason="no_spare",
+            unverified=waiting,
+            **details,
+        )
+    return rejected("没有可用的备用会话", reason="no_spare", **details)
 
 
 def _require_current_brief(row: Mapping[str, Any], attempt_row: Mapping[str, Any]) -> None:
@@ -1114,15 +1129,18 @@ def _claim(  # noqa: PLR0917 - a claim is made of exactly these
     # copy must be there and current, as for a created session (DN006 §6.2).
     _, digest = worker_instructions(ctx.home.root)
     sid = spare
+    host = _spares.HOST_POOL.get()
     if sid == "auto":
         free = _spares.usable(ctx.conn, env.config, ctx.now)
         if not free:
-            raise rejected("没有可用的备用会话", reason="no_spare")
+            raise _no_spare()
         sid = str(free[0]["spare_id"])
-    else:
-        running = _spares.HOST_RUNNING.get()
-        if running is not None and sid not in running:
-            raise rejected("宿主已不运行这个备用会话", reason="no_spare", spare_id=sid)
+    elif host is not None and host.get(sid) not in _spares.CLAIMABLE:
+        if host.get(sid) == _spares.UNVERIFIED:
+            raise _no_spare(spare_id=sid)
+        raise rejected("这个备用会话已不在池中", reason="no_spare", spare_id=sid)
+    # Not running: the claim message wakes it; the main session checks it is still there first.
+    running = None if host is None else host.get(sid) == _spares.RUNNING
     workdir = str(current["workdir"] or f"work/{task_id}/{attempt_id}")
     base_dir = workdir_path(ctx.home, workdir)
     if not _within_work(ctx.home, base_dir):
@@ -1171,6 +1189,7 @@ def _claim(  # noqa: PLR0917 - a claim is made of exactly these
         "spare_target": str(target),
         # What the orchestrator sends: kept with the event so a retried call gives it back.
         "spare_session": spare_row["session_ref"],
+        **({"spare_running": running} if running is not None else {}),
         "claim_message": _spares.claim_message(task_id, attempt_id, sid, command, target),
         **({"worktree": worktree} if worktree is not None else {}),
         "worker_instructions_sha256": digest,
@@ -1186,6 +1205,7 @@ def _claim(  # noqa: PLR0917 - a claim is made of exactly these
             "claim_message": data["claim_message"],
             "target": str(target),
             "title_base": base,
+            **({"running": running} if running is not None else {}),
         }
     )
     return [
