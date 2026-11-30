@@ -105,7 +105,7 @@ Codex 接受 Claude 格式的 `hooks.json`，输入与输出也与 Claude 相同
 ### 4.3 信任与规则强度
 
 - Codex 不运行未被信任的 hooks [实测 T369]。安装（§8）的最后一步提示用户在 Codex 中信任 tsw 插件的 hooks 一次；tsw 不替用户信任，也不在任何正式路径中用 `--dangerously-bypass-hook-trust`。
-- 规则强度：M2 证明了 hooks 被信任后能确定性地拦截 `Bash` 与 `apply_patch`，`codex` 宿主集成声明 `enforced`（DN006 §6.3），前提是 hooks 已被信任：会话的 `whoami.hooks` 为 `unseen` 时按 advisory 对待（下一条）。hook 出错、超时时 Codex 的处理未实测；guard 自身出错时与 Claude 相同，放行并在 stderr 报告（CC008）。
+- 规则强度：M2 证明了 hooks 被信任后能确定性地拦截 `Bash` 与 `apply_patch`，`codex` 宿主集成声明 `enforced`（DN006 §6.3），前提是 hooks 已被信任：会话的 `whoami.hooks` 为 `unseen` 时按 advisory 对待（下一条）。hook 出错、超时时 Codex **放行**：PreToolUse 的 hook 抛出异常（退出码 1）、以退出码 2 结束（Claude 中这表示拒绝），或超过配置的 `timeout`（4 秒对 25 秒），工具都照常执行；只有 JSON 的 `permissionDecision: deny` 拦截 [实测 M2b，证据 `evidence/M2b-hook-failures.json`]。tsw guard 只用 JSON 拒绝，自身出错时也放行并在 stderr 报告，与 Claude 上的做法相同（CC008），所以 `enforced` 的含义与 Claude 一致：护栏是确定性的拦截，但 guard 自身故障时不兜底。
 - `whoami.hooks` 为 `unseen` 的会话按 advisory 对待，与宿主声明无关。
 
 ### 4.4 block list 与沙箱
@@ -216,7 +216,7 @@ T369 用户实测：Codex app 运行中看不到其他进程新建的线程，�
 
 以下实测需要在本机用真实 Codex 运行模型（GPT，低推理强度），在执行目录下新建的临时目录中进行。其中 M2 要让未经信任的探针 hooks 运行：在一个只为实测新建的空目录中用 `--dangerously-bypass-hook-trust`，或由用户在 Codex app 中信任探针 hooks；M3 要以 `danger-full-access` 运行线程（用户在 T369 的决定）。**这两项都需要用户在本任务中同意后才运行**（宿主的权限检查拒绝了未经确认的运行）。
 
-结果（2026-11-30，用户同意后运行，证据在执行目录 `evidence/` 与 `probe/`）：M1、M2、M3 完成，结论写在 §3.1、§4、§5.2、§5.3；M4 完成守护进程与置顶两项，app 中的可见性留到 S3。
+结果（2026-11-30，用户同意后运行，证据在执行目录 `evidence/` 与 `probe/`）：M1、M2（含 hook 出错与超时，M2b）、M3 完成，结论写在 §3.1、§4、§5.2、§5.3；M4 完成守护进程与置顶两项，app 中的可见性留到 S3。
 
 | 编号 | 实测 | 决定什么 |
 | --- | --- | --- |
