@@ -1,6 +1,6 @@
 # CX006 Codex 宿主集成：插件、render、hooks、worker 承载与派发
 
-- 状态：提议（T371，待用户确认）。正式实现 [CX001](CX001-sessions-and-hosts.md) §4.2、§6、§7 的原型与设计（F-T369-1）；workdeck 一侧（F-T369-2）的设计在 workdeck 仓库的 DN016
+- 状态：用户已确认（2026-11-30，T371，M-T371-1）；§9 的实测已完成，结果写在各节。正式实现 [CX001](CX001-sessions-and-hosts.md) §4.2、§6、§7 的原型与设计（F-T369-1）；workdeck 一侧（F-T369-2）的设计在 workdeck 仓库的 DN016
 - 日期：2026-11-30
 - 实现：[DN006 插件层](../DN006-plugin-layer.md)
 - 相关：[CX001 Codex 上的会话与角色](CX001-sessions-and-hosts.md) · [CX004 Codex 评审器](CX004-reviewer.md) · Claude Code 的对应文档 [CC006](../claude-code/CC006-plugins.md)、[CC008](../claude-code/CC008-guardrails.md)
@@ -17,7 +17,7 @@
 - `codex-app`（delegated，桌面 app 的 `create_thread`，CX001 §4.1）；
 - Claude 主会话 + Codex worker、Codex 主会话 + Claude worker 的混合组合：配置校验拒绝（§6）。
 
-证据标记沿用 CX001：**[实测]**、**[静态]**、**[推断]**；本文新增 **[待实测 Mn]**：实现前按 §9 的实测清单验证，结果回写本文。
+证据标记沿用 CX001：**[实测]**、**[静态]**、**[推断]**；**[实测 Mn]** 为 §9 的实测（T371，codex-cli 0.163.0，证据在执行目录 `evidence/`）。
 
 **不变**：现有 Claude Code 路径。新增行为只在 `plugins.host_integration` 为 `codex`、worker 的会话适配器为 `codex-app-server`、或进程带 `TSW_HOST=codex` 时生效；Claude 的 render 产物逐字节不变，有测试锁定。
 
@@ -31,15 +31,16 @@
 
 ### 3.1 Codex 插件
 
-在现有 `plugin/` 加 Codex 清单，与 Claude 插件共用 `bin/tsw_launch.py`、`roles/`、`skills/setup`：
+Codex 插件从本地 marketplace 安装（`codex plugin marketplace add <目录>`、`codex plugin add <插件>@<marketplace>`），安装时复制进 Codex 的插件缓存 [实测 M1]。实测：hooks 命令中的 `${PLUGIN_ROOT}` 与 `${CLAUDE_PLUGIN_ROOT}` 在加载时展开为缓存中的插件目录，**MCP 条目的参数不展开任何变量、也不按插件目录解析相对路径**（Codex 自带插件的 `.mcp.json` 同样写绝对路径）；MCP 条目的 `env` 生效 [实测 M1]。所以 Codex 插件由 `tsw host render` **生成**，写绝对路径：
 
-| 文件 | 内容 |
+| 数据目录中的生成文件 | 内容 |
 | --- | --- |
-| `plugin/.codex-plugin/plugin.json` | 名称 `task-steward`，指向 Codex 用的 MCP 与 hooks 文件 [静态：CX001 §2 的本机插件缓存] |
-| `plugin/codex/mcp.json` | `tsw` 服务器：`tsw_launch.py mcp`，环境 `TSW_HOST=codex`，**不带 `--home`**：MCP 进程的目录就是线程目录 [实测 T369]，`tsw` 按目录认领数据目录；不在任何数据目录中的线程得到 `~/.tsw` 或 `TSW_HOME`，在那里是未知会话，只开放 `whoami`（CX001 §5） |
-| `plugin/codex/hooks.json` | §4 的 hooks，命令带 `TSW_HOST=codex` |
+| `codex/marketplace/.agents/plugins/marketplace.json` | 本地 marketplace `task-steward-local`，列出插件 `task-steward` |
+| `codex/marketplace/plugins/task-steward/.codex-plugin/plugin.json` | `mcpServers: ./.mcp.json`、`hooks: ./hooks/hooks.json`，版本为产品版本 |
+| `…/task-steward/.mcp.json` | `tsw` 服务器：运行 render 的 Python 的绝对路径 + 产品检出中 `plugin/bin/tsw_launch.py` 的绝对路径 + `mcp`；环境 `TSW_HOST=codex`、`TSW_REPO=<检出>`；**不带 `--home`**：MCP 进程的目录就是线程目录 [实测 T369]，`tsw` 按目录认领数据目录；不在任何数据目录中的线程得到 `~/.tsw` 或 `TSW_HOME`，在那里是未知会话，只开放 `whoami`（CX001 §5） |
+| `…/task-steward/hooks/hooks.json` | §4 的 hooks，同样写绝对路径 |
 
-插件根目录在 Codex 中用哪个变量引用（Claude 为 `${CLAUDE_PLUGIN_ROOT}`）、插件的 MCP 条目能否带 `env` 与 `default_tools_approval_mode` [待实测 M1]。不能时退回：`tsw setup` 在用户的 `~/.codex/config.toml` 中写 `[mcp_servers.tsw]`（同样不带 `--home`），改之前备份并经用户确认（§8）。
+路径含空格时 render 拒绝并说明（§4.1：hook 命令经 PowerShell 运行，不能加引号）。产品更新后 `tsw host render` 重写这些文件，`update_plugin` 运行 `codex plugin add` 让缓存跟上；hook 命令不变时 Codex 不要求重新信任（信任按命令的哈希记录 [静态：`hooks/list` 的 `currentHash`]）。
 
 插件 MCP（或用户配置中的 MCP）对用户所有 Codex 线程生效：这正是线程在 Codex app、`codex exec resume`、workdeck 中续用时都有 tsw 工具的前提（T369 实测：按线程注册的 MCP 在别的客户端续用时不带上）。
 
@@ -87,24 +88,24 @@ Codex 中没有的 Claude 能力在说明中的替代：
 
 ### 4.1 事件
 
-Codex 接受 Claude 格式的 `hooks.json`（PascalCase 事件名、`matcher`）[实测 T369 E-X4：`hooks/list` 正确列出]。`plugin/codex/hooks.json` 注册与 Claude 相同的五个事件，命令为 `tsw_launch.py guard <事件>`，加 `TSW_HOST=codex`：
+Codex 接受 Claude 格式的 `hooks.json`，输入与输出也与 Claude 相同 [实测 M2]。生成的 `hooks/hooks.json` 注册与 Claude 相同的五个事件，命令为 `<python> -X utf8 <检出>/plugin/bin/tsw_launch.py guard <事件> --host codex`（不加引号：Codex 在 Windows 上经 PowerShell 运行 hook 命令，带引号的路径后接参数在 PowerShell 中是语法错误，实测带引号的写法一个 hook 都没有运行 [实测 M2]）：
 
 | 事件 | 用途（同 CC001 §6、CC008） | Codex 上的差异 |
 | --- | --- | --- |
-| SessionStart | 注入本会话的角色、任务、可写路径；记 hooks 运行标记 | 注入格式 [待实测 M2] |
-| UserPromptSubmit | 记录用户消息（`M-…`），识别 tsw 投递的消息（§5.4） | 同上 |
-| PreToolUse | 写入范围、危险命令、block list | 工具为 `apply_patch` 与 shell（名称 [待实测 M2]）；路径从补丁头解析 |
+| SessionStart | 注入本会话的角色、任务、可写路径；记 hooks 运行标记 | 与 Claude 相同：`hookSpecificOutput.additionalContext` 进入模型上下文 [实测 M2] |
+| UserPromptSubmit | 记录用户消息（`M-…`），识别 tsw 投递的消息（§5.4） | 同上；输入带 `prompt`、`turn_id` [实测 M2] |
+| PreToolUse | 写入范围、危险命令、block list | shell 工具名就是 `Bash`、`tool_input.command` 为命令文本；编辑工具为 `apply_patch`，`tool_input.command` 为整个补丁，路径从补丁头解析；`permissionDecision: deny` 时不执行、理由回到模型 [实测 M2] |
 | PostToolUse | 与 Claude 相同的少量用途 | — |
-| Stop | 结束前检查（问题未登记、提交未完成等） | 阻止一次的行为 [待实测 M2] |
+| Stop | 结束前检查（问题未登记、提交未完成等） | `decision: block` 让模型再答一次，第二次的输入带 `stop_hook_active: true` [实测 M2] |
 
 ### 4.2 身份
 
-`tsw guard` 在环境带 `TSW_HOST=codex` 时从 hook 输入的 `session_id` 取会话（Claude 路径仍取 `CLAUDE_CODE_HOST_SESSION_ID`）。这要求 `session_id` 就是 MCP `_meta.threadId` 的同一线程 ID [待实测 M2]；不一致时 hooks 无法认出会话，规则强度保持 advisory。
+`tsw guard --host codex` 从 hook 输入的 `session_id` 取会话：它就是线程 ID（`codex exec --json` 的 `thread.started`），与 MCP `_meta.threadId` 相同 [实测 M2、T369]。hook 进程继承 Codex 进程的环境 [实测 M2]：从 Claude 会话里启动的 Codex 会带着 `CLAUDE_CODE_HOST_SESSION_ID`，所以 `--host codex` 时**忽略**该变量。Claude 路径（没有 `--host`）不变。
 
 ### 4.3 信任与规则强度
 
 - Codex 不运行未被信任的 hooks [实测 T369]。安装（§8）的最后一步提示用户在 Codex 中信任 tsw 插件的 hooks 一次；tsw 不替用户信任，也不在任何正式路径中用 `--dangerously-bypass-hook-trust`。
-- 规则强度：§9 的 M2 全部通过之前，`codex` 宿主集成声明 `advisory`（DN006 §6.3）：Dashboard 与报告标注“规则为提示级”，G-ACCEPT 额外核对写入范围。M2 通过后在实现 PR 中改为 `enforced`，并把实测结果写进本文。
+- 规则强度：M2 证明了 hooks 被信任后能确定性地拦截 `Bash` 与 `apply_patch`，`codex` 宿主集成声明 `enforced`（DN006 §6.3），前提是 hooks 已被信任：会话的 `whoami.hooks` 为 `unseen` 时按 advisory 对待（下一条）。hook 出错、超时时 Codex 的处理未实测；guard 自身出错时与 Claude 相同，放行并在 stderr 报告（CC008）。
 - `whoami.hooks` 为 `unseen` 的会话按 advisory 对待，与宿主声明无关。
 
 ### 4.4 block list 与沙箱
@@ -138,13 +139,14 @@ Codex 接受 Claude 格式的 `hooks.json`（PascalCase 事件名、`matcher`）
 
 - **每一轮由 `codex exec resume <线程 ID> -` 运行**，prompt 从标准输入传入，`-c` 给出模型、推理强度、`sandbox_mode`、`approval_policy`。tsw 以分离方式启动它（Windows 上 `DETACHED_PROCESS`、新进程组，不继承 tsw 的控制台与管道），**它是 Codex 自己的进程，一直运行到这一轮结束**，与启动它的 tsw MCP 进程、主会话线程的生命周期无关。workdeck POC 用同一条路径给线程发消息并跑通 [实测 T369]。
 - 线程被 Codex app 持有时（用户在 app 中打开了它），`exec resume` 被拒（“already has an active writer”）[实测 T369]：改用 `codex queue --thread <线程 ID> --message <文本>`，由 app 作为下一轮运行 [实测 T369]。规则与 workdeck 一致：先直接续用，遇 active writer 改经队列。
-- “被接受”的判据：`exec resume` 进程的 `--json` 输出在限时内出现本线程的 `turn.started`（或等价事件，[待实测 M3]）；或 `codex queue` 成功返回。进程的输出写到 `cache/codex-turns/<线程>/<时间>.jsonl` 供排查（缓存，可删），退出码与结束时间写到同目录的 `.done`。
-- 备选（不作为默认）：Codex 的共享守护进程 `codex app-server daemon`（`codex agents`、`codex queue` 用的那一个）在 Windows 上是否可用、桌面 app 是否连它 [待实测 M4]。如果桌面 app 连它，经它建的线程可能不用重启 app 就可见（G6），那时改为默认并更新本文。
+- 实测：分离启动的 `codex exec resume <ID> --json -c sandbox_mode="danger-full-access" -c approval_policy="never" -` 在启动它的进程退出后跑完整的一轮（shell 命令与 `apply_patch` 都成功），线程记录的 `sandbox_policy` 为 `disabled`、`approval_mode` 为 `never` [实测 M3]。
+- “被接受”的判据：`--json` 输出在限时内出现 `turn.started`（在 `thread.started` 之后）[实测 M3]；或 `codex queue` 成功返回。进程的输出写到 `cache/codex-turns/<线程>/<时间>.jsonl` 供排查（缓存，可删），退出码与结束时间写到同目录的 `.done`。
+- 不用 Codex 的共享守护进程 `codex app-server daemon`：桌面 app 运行时它的控制 socket 不存在（`daemon version` 连接失败），app 不经它运行 [实测 M4]，所以它既不能让 app 看到新线程（G6），也只是多一个要管理的常驻进程。
 - 不用 tsw 的常驻服务（Dashboard 服务）持有 app-server：它重启或更新时会中断所有 worker 的一轮，且把 worker 的生命周期绑在一个与 Codex 无关的进程上。
 
 ### 5.3 找回与第一轮之前的线程（G5）
 
-- 线程在第一轮之前列不出来，但它也**什么都做不了**：没有任何一轮就没有工具调用、没有写入，也不出现在 Codex app 与 workdeck 中（[待实测 M3]：未运行的线程不在 `state_5.sqlite` 的 `threads` 中，重启 app 后也不出现）。
+- 线程在第一轮之前 `thread/list` 列不出来，但已经在线程库 `state_5.sqlite` 的 `threads` 中（带名称，`first_user_message` 与 `preview` 为空）[实测 M3]。它**什么都做不了**：没有任何一轮就没有工具调用与写入。workdeck 不列出 `first_user_message` 为空的线程（DN016）；桌面 app 是否在重启后列出它未实测 [推断：app 也用 `thread/list`，不列出]。
 - §5.1 的顺序保证：凡是运行过的线程，其 ID 都先写进了恢复文件。所以结果未知时：
   1. 恢复文件在：按其中的线程 ID 续上；
   2. 恢复文件不在：`thread/list`（`cwd` = attempt 目录）找本目录的线程，第一条用户消息带本代次的关联标记（prompt 首行 `tsw-session: <会话名>`）的就是它，补记绑定；
@@ -186,7 +188,7 @@ Codex 线程之间没有跨会话消息。新增工具 `session_send(to, message
 ### 7.1 分组
 
 - 每个数据目录一个线程分组“TaskSteward · <数据目录名>”：第一次 `session_launch` 时 `threadSection/create`，分组 ID 记在 `cache/codex-section.json`，之后先按 ID 核对（分组被用户删掉时重建）。
-- worker 线程建好后 `thread/section/move` 移入。主会话线程不移动（它是用户自己建的线程），`session_launch` 第一次运行时把它置顶（[待实测 M4]：置顶的协议方法；没有时只建分组）。
+- worker 线程建好后 `thread/section/move` 移入。主会话线程不移动、不置顶：它是用户自己建的线程，协议也没有置顶的方法（线程库有 `is_pinned` 列与名为 “Pinned” 的分组，但没有对应的请求 [实测 M4]）。
 
 ### 7.2 标题
 
@@ -198,21 +200,23 @@ T369 用户实测：Codex app 运行中看不到其他进程新建的线程，�
 
 - `session_launch` 的结果与主会话的派发汇报写明“Codex app 需要重启才看到新 worker”；workdeck 读 Codex 的线程库，立即可见（DN016）；
 - 用户在 app 中打开 worker 之后，tsw 与 workdeck 的投递自动改经队列（§5.2）；
-- 标题、分组的改动在 app 中是否也要重启才更新 [待实测 M4]，结果写回本节。
+- 标题、分组的改动在运行中的 app 中是否可见，留到 S3 的用户验收时看（需要用户在 app 中确认），结果写回本节。
 
 ## 8. 安装（`tsw setup`）
 
 `host_integration: codex` 的数据目录由 `tsw setup` 处理 Codex 的安装，每一步在用户确认的安装流程中进行（DN009）：
 
 1. 检查 `codex` 命令行与登录（`codex login status`）；
-2. 把产品检出登记为 Codex 插件来源并安装 tsw 插件（`codex plugin`，[待实测 M1]）；插件不能带 MCP 时改为写 `~/.codex/config.toml` 的 `[mcp_servers.tsw]`（先备份）；
-3. **替换 T369 POC 的条目**：用户配置中指向 POC 数据目录的 `[mcp_servers.tsw]` 由 setup 在用户确认后删除（有 T369 的备份），改由插件或第 2 步的新条目提供；
+2. 把 render 生成的本地 marketplace 登记到 Codex 并安装插件（`codex plugin marketplace add <数据目录>/codex/marketplace`、`codex plugin add task-steward@task-steward-local`，§3.1，[实测 M1]）；
+3. **替换 T369 POC 的条目**：用户配置中指向 POC 数据目录的 `[mcp_servers.tsw]` 由 setup 在用户确认后删除（有 T369 的备份），改由插件提供（同名的用户条目会与插件的冲突）；
 4. 提示用户在 Codex app 中信任 tsw 插件的 hooks，并重启 app；
 5. `tsw setup` 的卸载（`remove`）删除自己加入的插件与配置。
 
 ## 9. 实测清单（实现前，需要用户同意）
 
 以下实测需要在本机用真实 Codex 运行模型（GPT，低推理强度），在执行目录下新建的临时目录中进行。其中 M2 要让未经信任的探针 hooks 运行：在一个只为实测新建的空目录中用 `--dangerously-bypass-hook-trust`，或由用户在 Codex app 中信任探针 hooks；M3 要以 `danger-full-access` 运行线程（用户在 T369 的决定）。**这两项都需要用户在本任务中同意后才运行**（宿主的权限检查拒绝了未经确认的运行）。
+
+结果（2026-11-30，用户同意后运行，证据在执行目录 `evidence/` 与 `probe/`）：M1、M2、M3 完成，结论写在 §3.1、§4、§5.2、§5.3；M4 完成守护进程与置顶两项，app 中的可见性留到 S3。
 
 | 编号 | 实测 | 决定什么 |
 | --- | --- | --- |
