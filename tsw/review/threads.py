@@ -50,6 +50,8 @@ ORIGINATORS: dict[str, str] = {"codex-app-server": codex.ORIGINATOR}
 UNSUBMITTED = frozenset({"dispatching", "in_progress", "waiting_user", "paused"})
 # Threads from elsewhere touched this recently may belong to a round still running.
 RECENT_MARGIN = 600
+# How long an archiving waits for another one of the same attempt.
+ARCHIVE_LOCK_SECONDS = 300.0
 
 
 @dataclass
@@ -131,6 +133,21 @@ def archive_attempt(
     ``up_to_round``: only threads no round after it used, i.e. the submission's own rounds and
     earlier ones; a later cycle's thread may still be continued (DN004 §3.5).
     """
+    # One archiving per attempt at a time: the threads file is read, the threads archived and
+    # the file written back under this lock, so a replayed submit never overwrites another's
+    # outcome (PR #105 review).
+    lock = home.locks_dir / f"review-threads-{task_id}-{attempt}.lock"
+    with FileLock(lock, timeout=ARCHIVE_LOCK_SECONDS):
+        return _archive_attempt(home, task_id, attempt, up_to_round, archivers)
+
+
+def _archive_attempt(
+    home: Home,
+    task_id: str,
+    attempt: str,
+    up_to_round: int | None,
+    archivers: Mapping[str, Archiver] | None,
+) -> dict[str, Any]:
     folder = review_dir(home, task_id, attempt)
     entries = recorded(folder) if folder.is_dir() else []
     if up_to_round is not None:
@@ -453,7 +470,12 @@ def sweep(
     use = ARCHIVERS if archivers is None else archivers
     results = use[session]([f.thread_id for f in todo], executable=executable) if todo else {}
     lister = (LISTERS if listers is None else listers)[session]
-    confirmed = {str(t.get("id")) for t in lister(archived=True, executable=executable)}
+    try:
+        confirmed = {str(t.get("id")) for t in lister(archived=True, executable=executable)}
+    except Exception as exc:
+        # The archive requests were made: report them, each one unconfirmed (PR #105 review).
+        confirmed = set()
+        out["confirm_error"] = f"{type(exc).__name__}: {exc}"
     outcome: dict[str, list[str]] = {
         "archived": [],
         "not_found": [],

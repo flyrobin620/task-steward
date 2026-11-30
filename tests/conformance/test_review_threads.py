@@ -119,3 +119,14 @@ def test_review_connections_name_the_originator_and_an_archived_thread_resumes(
     )
     assert (again.thread_id, again.status) == (thread, "completed")
     assert archived(store)[thread] is False
+
+
+def test_a_server_gone_mid_batch_keeps_what_was_archived(
+    store: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seed(store, a={}, b={}, c={})
+    monkeypatch.setenv("FAKE_CODEX_EXIT_ON_ARCHIVE", "b")
+    out = codex.archive_threads(["a", "b", "c"], executable=wrapper(store))
+    assert out["a"] == ("archived", None)
+    assert out["b"][0] == "failed" and out["c"][0] == "failed"
+    assert archived(store) == {"a": True, "b": False, "c": False}

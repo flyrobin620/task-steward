@@ -218,6 +218,21 @@ def test_a_replayed_submission_archives_only_its_own_rounds(h: Harness) -> None:
     assert set(state(h)) == {"old"}
 
 
+def test_one_archiving_per_attempt_at_a_time(h: Harness, monkeypatch: pytest.MonkeyPatch) -> None:
+    """PR #105 review: the threads file is read and written back under the attempt's lock, so
+    two archivings of one attempt never overwrite each other's outcome."""
+    folder = h.home.root / "runs" / "T001" / "a1" / "review"
+    write_round(folder, 1, "codex-app-server", "t-1")
+    monkeypatch.setattr(threads, "ARCHIVE_LOCK_SECONDS", 0.0)
+    archiver = Archiver()
+    use = {"codex-app-server": archiver}
+    held = FileLock(h.home.locks_dir / "review-threads-T001-a1.lock", timeout=0)
+    with held, pytest.raises(TswError):
+        threads.archive_attempt(h.home, "T001", "a1", archivers=use)
+    assert archiver.calls == [] and not (folder / threads.THREADS_FILE).exists()
+    assert threads.archive_attempt(h.home, "T001", "a1", archivers=use)["counts"] == {"archived": 1}
+
+
 def write_round(folder: Path, round_no: int, session: str, thread: str | None) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     meta = {"round": round_no, "session": session, "thread_id": thread, "executable": None}
@@ -337,6 +352,29 @@ def test_review_threads_lists_and_archives_only_threads_no_round_may_continue(
     assert later.archived == {"thread-1", "t-cwd", "t-old"}
     assert [d["thread_id"] for d in done["dropped"]] == ["t-recent"]
     assert "分钟内更新过" in done["dropped"][0]["reason"]
+
+
+def test_a_failed_read_back_keeps_the_archive_results(h: Harness, tmp_path: Path) -> None:
+    """PR #105 review: the archive requests were made; a failed confirmation reports them as
+    unconfirmed instead of losing them."""
+    listing = Listing([thread("t-1", tmp_path / "x", updated=1.0)])
+
+    def flaky(*, archived: bool, executable: str | None = None) -> list[dict[str, Any]]:
+        if archived:
+            raise OSError("codex went away")
+        return listing(archived=False)
+
+    done = threads.sweep(
+        h.home,
+        load_config(h.home),
+        archive=True,
+        confirmed=["t-1"],
+        listers={"codex-app-server": flaky},
+        archivers={"codex-app-server": listing.archive},
+        now=2_000_000_000.0,
+    )
+    assert done["result"] == {"archived": 0, "not_found": 0, "failed": 0, "unconfirmed": 1}
+    assert done["unconfirmed"] == ["t-1"] and "codex went away" in done["confirm_error"]
 
 
 def test_review_threads_lists_nothing_when_the_tasks_cannot_be_read(

@@ -316,7 +316,7 @@ def archive_threads(
     try:
         try:
             _hello(server)
-        except (TswError, TimeoutError) as exc:
+        except (TswError, TimeoutError, OSError) as exc:
             return {t: ("failed", _reason(exc)) for t in thread_ids}
         for thread_id in thread_ids:
             try:
@@ -327,6 +327,8 @@ def archive_threads(
                 out[thread_id] = ("not_found" if NO_ROLLOUT in reason else "failed", reason)
             except TimeoutError:
                 out[thread_id] = ("failed", "thread/archive 超时")
+            except OSError as exc:  # the server went away mid-batch: keep what was done
+                out[thread_id] = ("failed", f"{type(exc).__name__}: {exc}")
         return out
     finally:
         server.close()

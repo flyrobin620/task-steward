@@ -10,7 +10,8 @@ archived}}``) the stand-in keeps the user's Codex threads across processes, as c
 did in the T372 probes (CX004 §6): threads it starts are stored with the connection's client name
 as originator; ``thread/list`` pages them by ``archived``; ``thread/archive`` of a thread with no
 unarchived record and ``thread/unarchive`` of one not archived fail; an archived thread cannot be
-resumed. Thread ids in ``FAKE_CODEX_FAIL_ARCHIVE`` (comma separated) fail to archive.
+resumed. Thread ids in ``FAKE_CODEX_FAIL_ARCHIVE`` (comma separated) fail to archive; archiving
+the one in ``FAKE_CODEX_EXIT_ON_ARCHIVE`` ends the server.
 """
 
 import json
@@ -73,6 +74,8 @@ def stateful(method: str, params: dict, mid: int, store: Path, originator: str) 
             send({"id": mid, "error": {"code": -32600, "message": f"no rollout for {thread_id}"}})
         else:
             send({"id": mid, "result": {"thread": {"id": thread_id}, "model": params["model"]}})
+    elif method == "thread/archive" and thread_id == os.environ.get("FAKE_CODEX_EXIT_ON_ARCHIVE"):
+        sys.exit(3)  # the server goes away mid-batch, without answering
     elif method == "thread/archive":
         failing = (os.environ.get("FAKE_CODEX_FAIL_ARCHIVE") or "").split(",")
         if thread_id in failing:
