@@ -512,10 +512,12 @@ def test_dashboard_new_task_goes_to_the_orchestrator(
     page = app.page("t" * 32)
     header = page.split('<header class="hero board-hero"')[1].split("</header>")[0]
     entry = header.split('id="new-task"')[1].split("</button>")[0]
-    assert 'class="new-btn"' in header and "新建任务" in entry and '<span class="short">新建</span>' in entry
+    assert 'class="new-btn"' in header and "新建任务" in entry
+    assert '<span class="short">新建</span>' in entry
     assert '<span class="nt-n zero"' in entry and ">0</span>" in entry
     tiles = page.split('<section class="tiles">')[1].split("</section>")[0]
-    assert 'id="new-task"' not in tiles and "spare-tile" not in page and "<span>备用</span>" not in page
+    assert 'id="new-task"' not in tiles
+    assert "spare-tile" not in page and "<span>备用</span>" not in page
     assert 'id="new-session"' not in page
     # The offline page has no entry: only the app can send a request.
     with h.ledger.view() as conn:
