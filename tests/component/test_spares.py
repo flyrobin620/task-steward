@@ -670,7 +670,11 @@ def test_dashboard_new_task_goes_to_the_orchestrator(
     assert sent["message"]["content"] == f"[TaskSteward Dashboard 新建任务 new-task-0002]\n{words}"
     assert sent["message"]["content"] == tagged("new-task-0002", words)
     # Nothing recorded and no spare claimed: the orchestrator takes it from here.
-    assert {r["status"] for r in h.query("SELECT status FROM spares")} == {"available"}
+    statuses = h.query("SELECT spare_id, status FROM spares ORDER BY number")
+    assert [(r["spare_id"], r["status"]) for r in statuses] == [
+        ("S1", "available"),
+        ("S2", "closed"),  # the check above
+    ]
     # The same submission again: answered from memory, written once.
     status, again = app.new_task({"text": words, "command_id": "new-task-0002"})
     assert status == 200 and again["duplicate"] is True
