@@ -510,7 +510,9 @@ def test_dashboard_new_task_goes_to_the_orchestrator(
     app.sessions_dir = session_inbox.sessions_dir()
     # The page: 「＋ 新建任务」 beside the title, with the spare count; no 「备用 N」 tile (T375).
     page = app.page("t" * 32)
-    header = page.split('<header class="hero board-hero"')[1].split("</header>")[0]
+    # The header is marked when it has the entry; CSS keys on the class, not :has() (T375).
+    assert '<header class="hero board-hero with-new" id="hero">' in page
+    header = page.split('id="hero">')[1].split("</header>")[0]
     entry = header.split('id="new-task"')[1].split("</button>")[0]
     assert 'class="new-btn"' in header and "新建任务" in entry
     assert '<span class="short">新建</span>' in entry
@@ -521,7 +523,10 @@ def test_dashboard_new_task_goes_to_the_orchestrator(
     assert 'id="new-session"' not in page
     # The offline page has no entry: only the app can send a request.
     with h.ledger.view() as conn:
-        assert 'id="new-task"' not in status_render(conn)
+        offline = status_render(conn)
+    assert (
+        'id="new-task"' not in offline and '<header class="hero board-hero" id="hero">' in offline
+    )
     words = "给 workdeck 门户加一个深色主题"
     # The orchestrator is not running: nothing written, the words are kept on the page.
     status, out = app.new_task({"text": words, "command_id": "new-task-0001"})

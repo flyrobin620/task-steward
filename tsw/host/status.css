@@ -466,9 +466,9 @@ font-size:11px;line-height:18px;text-align:center}
 @media print{.new-btn{display:none}}
 /* Wide, the entry takes the header no taller (T375 review): the ledger line gives way first (at
    most two lines, the whole of it on hover), and below 1121px the entry reads 「＋ 新建」. */
-@media (min-width:641px){.board-hero:has(#new-task) .hero-info .meta{min-width:140px;display:-webkit-box;
+@media (min-width:641px){.board-hero.with-new .hero-info .meta{min-width:140px;display:-webkit-box;
 -webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}}
-@media (min-width:641px) and (max-width:1120px){.board-hero:has(#new-task){column-gap:10px}
+@media (min-width:641px) and (max-width:1120px){.board-hero.with-new{column-gap:10px}
 .new-btn .long{display:none}.new-btn .short{display:inline}}
 /* The filters (T353): the search, 「筛选」 and the view switch in one row; what is chosen below it,
    each with its ×; the rest in the panel 「筛选」 opens (a bottom sheet on a narrow screen). */
@@ -597,3 +597,9 @@ font:inherit;font-size:13.5px;background:var(--panel);color:var(--ink);line-heig
 background:#e11d48;color:#fff;font:700 13px/20px system-ui,sans-serif;text-align:center;box-shadow:0 0 0 2px var(--card)}
 @media (max-width:640px){.qa-free{flex-direction:column;align-items:stretch}.qa-opt{flex:1 1 40%}.qa-dlg{width:100vw;max-width:100vw;max-height:92vh}}
 .qa-ctx .out .role{color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:26em}
+/* Phones (T375): iOS zooms the page into a field whose text is under 16px when it gets the focus and
+   the keyboard comes up. On a narrow or touch screen every field one types into or picks from is
+   16px; the search box keeps its height (16 x 1.4 = 14 x 1.6), so the board does not move. */
+@media (max-width:640px),(pointer:coarse){
+input:not([type=checkbox]):not([type=radio]),textarea,select{font-size:16px!important}
+.fbar #q{line-height:1.4}}

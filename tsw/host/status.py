@@ -957,9 +957,9 @@ def render(conn: sqlite3.Connection, app: AppView | None = None) -> str:
 <html lang="zh-CN">
 {page_head(TITLE, app)}
 <body><main>
-<header class="hero board-hero" id="hero"><div><div class="eyebrow">TASKSTEWARD · DASHBOARD</div><h1>{
-        TITLE
-    }</h1></div>
+<header class="hero board-hero{
+        " with-new" if new_task else ""
+    }" id="hero"><div><div class="eyebrow">TASKSTEWARD · DASHBOARD</div><h1>{TITLE}</h1></div>
 {
         new_task
     }<button type="button" class="ghost" id="hero-more" hidden aria-expanded="false" aria-controls="hero-info" aria-label="账本信息与页面设置" title="账本信息与页面设置">⋯</button>

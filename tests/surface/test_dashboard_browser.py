@@ -47,6 +47,12 @@ BROWSERS = (
     r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
 )
 REPOS = ("alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta")
+# A touch screen (T375): the browser reports a coarse pointer and no hover, as a phone or tablet
+# does, so the page's (pointer:coarse) rules apply at any window size.
+TOUCH = (
+    "--blink-settings=primaryPointerType=2,availablePointerTypes=2,"
+    "primaryHoverType=1,availableHoverTypes=1",
+)
 NAMES = ("msedge", "microsoft-edge", "google-chrome", "chrome", "chromium", "chromium-browser")
 
 
@@ -106,6 +112,7 @@ def look(
     *,
     check: Path = CHECK,
     budget: int = 4000,
+    flags: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     target = tmp / f"page-{mode}-{check.stem}.html"
     target.write_text(with_check(page.read_text(encoding="utf-8"), check), encoding="utf-8")
@@ -120,6 +127,7 @@ def look(
             "--disable-extensions",
             f"--user-data-dir={profile}",
             f"--window-size={size[0]},{size[1]}",
+            *flags,
             f"--virtual-time-budget={budget}",
             "--dump-dom",
             f"{target.as_uri()}?mode={mode}",
@@ -169,6 +177,8 @@ def test_the_page_in_a_browser_wide_and_narrow(h: Harness, tmp_path: Path) -> No
     for name in (
         "narrow: header is the title row",
         "narrow: 「⋯」 opens the ledger line and buttons",
+        "narrow: every field is 16px",
+        "narrow: the 16px search box keeps its height",
         "narrow: the panel is a bottom sheet",
         "flow: the area ends at the window's lower edge (its scrollbar in view)",
     ):
@@ -211,6 +221,7 @@ def test_the_answer_panel_in_a_browser_wide_and_narrow(h: Harness, tmp_path: Pat
         names = {c["name"] for c in result["checks"]}
         for name in (
             "panel: the options are buttons",
+            *(("narrow: the answer field is 16px",) if mode == "narrow" else ()),
             "option: the confirmation shows the words",
             "send: a lost connection is an unknown result",
             "flow: the card opens the panel in a dialog",
@@ -235,12 +246,24 @@ def test_the_new_task_dialog_in_a_browser_wide_and_narrow(h: Harness, tmp_path: 
     h.plan("T001")
     page = tmp_path / "app.html"
     page.write_text(StatusApp(h.home, token="t" * 32).page(), encoding="utf-8")
-    # 1024px: the header row is tightest there (T375 review); the entry must not wrap it.
-    for mode, size in (("wide", (1400, 900)), ("mid", (1024, 900)), ("narrow", (390, 844))):
-        result = look(page, tmp_path, mode, size, check=NEW_TASK_CHECK, budget=8000)
+    # 1024px: the header row is tightest there (T375 review); the entry must not wrap it. The
+    # phone and the tablet are touch screens: their fields are 16px (iOS zooms into smaller ones).
+    for mode, size, flags in (
+        ("wide", (1400, 900), ()),
+        ("mid", (1024, 900), ()),
+        ("narrow", (390, 844), TOUCH),
+        ("tablet", (1024, 900), TOUCH),
+    ):
+        result = look(page, tmp_path, mode, size, check=NEW_TASK_CHECK, budget=8000, flags=flags)
         assert not failed(result), (mode, failed(result), result.get("sizes"))
         names = {c["name"] for c in result["checks"]}
         narrow_only = ("narrow: as tall as 「⋯」", "title: gives way when cut off")
+        touch_only = (
+            "touch: a coarse pointer",
+            "touch: every field is 16px",
+            "touch: the 16px search box keeps its height",
+            "touch: the dialog's field is 16px",
+        )
         for name in (
             "entry: beside the title in the header",
             "entry: amber at 0",
@@ -252,6 +275,7 @@ def test_the_new_task_dialog_in_a_browser_wide_and_narrow(h: Harness, tmp_path: 
             "layout: as tall as its content, not to the bottom",
             "send: a lost connection is an unknown result",
             *(narrow_only if mode == "narrow" else ()),
+            *(touch_only if flags else ("desktop: fields keep the page's size",)),
         ):
             assert name in names, (mode, name)
 
