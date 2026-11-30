@@ -448,9 +448,22 @@ def test_after_an_app_restart_a_stopped_spare_is_claimed(
     spare(h, "s-3")
     spare(h, "s-4")
     inboxes("s-4")
-    third = dispatch("T003", "S3")
+    main.call("task_dispatch", {"task_id": "T003", "user_turn": False, "spare": True})
+    start = {
+        "task_id": "T003",
+        "purpose": "dispatch",
+        "user_turn": False,
+        "spare": "S3",
+        "command_id": "claim-t003",
+    }
+    third = main.call("attempt_start", start)
     assert third["abandoned"] is True and third["reason"] == "no_spare"
     assert third["unverified"] == ["S3"] and h.status("T003") == "ready"
+    # The same command_id again: answered from the ledger, still naming the one to check
+    # (PR #110 review).
+    again = main.call("attempt_start", start)
+    assert again["duplicate"] is True and again["abandoned"] is True
+    assert again["reason"] == "no_spare" and again["unverified"] == ["S3"]
 
 
 @pytest.mark.use_case(TASK)

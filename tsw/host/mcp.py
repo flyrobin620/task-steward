@@ -366,6 +366,8 @@ def _restore_output(name: str, out: dict[str, Any]) -> None:
     elif name == "attempt_start" and events[0].get("type") == "attempt.dispatch_abandoned":
         out.setdefault("abandoned", True)
         out.setdefault("reason", data.get("reason"))
+        if "unverified" in data:
+            out.setdefault("unverified", data["unverified"])
 
 
 class Server:

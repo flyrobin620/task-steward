@@ -1106,6 +1106,12 @@ def _claim_spare(  # noqa: PLR0917 - a claim is made of exactly these
                     "attempt": current["attempt"],
                     "generation": int(current["generation"] or 0),
                     "reason": reason,
+                    # Kept so a retry tells "check these first" from "none" (PR #110 review).
+                    **(
+                        {"unverified": exc.details["unverified"]}
+                        if "unverified" in exc.details
+                        else {}
+                    ),
                 },
             )
         ]
