@@ -71,6 +71,9 @@ def test_what_the_page_sends_is_checked() -> None:
             "follow_ups_seen": ["F-T9-1"],
             "follow_ups": [{"follow_up_id": "F-T9-1", "decision": "x"}],
         },
+        # Not a string: refused as invalid, not a TypeError (PR #107 review).
+        {"follow_ups_seen": ["F-T9-1"], "follow_ups": [{"follow_up_id": "F-T9-1", "decision": []}]},
+        {"follow_ups_seen": ["F-T9-1"], "follow_ups": [{"follow_up_id": "F-T9-1", "decision": {}}]},
         {"follow_ups_seen": ["F-T9-1"], "follow_ups": [{"follow_up_id": "F-T9-1", "comment": 3}]},
         {
             "follow_ups_seen": ["F-T9-1"],

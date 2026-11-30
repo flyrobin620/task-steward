@@ -144,7 +144,7 @@ def choices(body: Mapping[str, Any]) -> tuple[list[str], list[dict[str, Any]]]:
             raise Invalid("follow_ups 中的编号不在 follow_ups_seen 中")
         if follow_up_id in ids:
             raise Invalid(f"{follow_up_id} 出现了两次")
-        if decision is not None and decision not in DECISIONS:
+        if decision is not None and (not isinstance(decision, str) or decision not in DECISIONS):
             raise Invalid("decision 应为 convert、dismiss、defer 或 null")
         if not isinstance(comment, str) or len(comment) > MAX_COMMENT:
             raise Invalid(f"备注应为至多 {MAX_COMMENT} 个字符的文本")

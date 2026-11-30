@@ -363,7 +363,10 @@ dialog.doc.acc .doc-bar h2{font:600 15px/1.4 "Segoe UI","Microsoft YaHei",system
 background:color-mix(in srgb,#e11d48 10%,var(--panel));border:1px solid color-mix(in srgb,#e11d48 45%,var(--line))}
 .acc-banner b{color:#e11d48}
 .acc-banner{max-height:35vh;overflow:auto}
-.acc-state{margin:8px 0 0;font-size:13px;font-weight:600;color:#d97706}
+.acc-state{margin:8px 0 0;font-size:13px;font-weight:600;color:#b45309}
+/* White on the picked colours and the warning text stay at 4.5:1 or more (PR #107 review). */
+:root[data-theme=dark] .acc-state,:root[data-theme=dark] .acc-res .warn{color:#fbbf24}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .acc-state,:root:not([data-theme=light]) .acc-res .warn{color:#fbbf24}}
 .acc-list .why{color:var(--muted);font-size:12.5px;margin:4px 0}
 .acc-banner button{margin-top:6px}
 .acc-list{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:2px 14px 8px}
@@ -384,8 +387,8 @@ background:color-mix(in srgb,#e11d48 10%,var(--panel));border:1px solid color-mi
 .acc-seg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}
 .acc-seg button{min-height:34px;border:1px solid var(--line);border-radius:8px;background:var(--panel);cursor:pointer;font-size:13px;padding:2px 6px}
 .acc-seg button[aria-pressed=true]{--s:#64748b;font-weight:700;color:#fff;background:var(--s);border-color:var(--s)}
-.acc-seg .acc-convert[aria-pressed=true]{--s:#0d9488}.acc-seg .acc-dismiss[aria-pressed=true]{--s:#e11d48}
-.acc-seg .acc-defer[aria-pressed=true]{--s:#d97706}
+.acc-seg .acc-convert[aria-pressed=true]{--s:#0f766e}.acc-seg .acc-dismiss[aria-pressed=true]{--s:#e11d48}
+.acc-seg .acc-defer[aria-pressed=true]{--s:#b45309}
 .acc-seg button:disabled{opacity:.5;cursor:default}
 .acc-fu-note{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:13px}
 .acc-fu-note input{flex:1;min-width:0;font-size:14px;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink)}
@@ -398,7 +401,7 @@ display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .acc-res{list-style:none;margin:6px 0;padding:0;font-size:14px}
 .acc-res li{padding:6px 0;border-bottom:1px dashed var(--line);display:flex;gap:8px}
 .acc-res li:last-child{border-bottom:0}
-.acc-res .ok{color:#16a34a;font-weight:700}.acc-res .warn{color:#d97706;font-weight:700}
+.acc-res .ok{color:#16a34a;font-weight:700}.acc-res .warn{color:#b45309;font-weight:700}
 .acc-res .why{color:var(--muted);font-size:12.5px}
 .acc-words{margin:6px 0 0;background:var(--chip);border-left:3px solid var(--line);padding:6px 10px;white-space:pre-wrap;font-size:12.5px;overflow-wrap:anywhere}
 .acc-words-box summary{cursor:pointer;color:var(--link);font-size:12.5px}
