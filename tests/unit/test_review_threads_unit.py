@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
 
+from tsw.errors import TswError
 from tsw.home import Home
 from tsw.plugins.catalog import SESSIONS
 from tsw.review import threads
@@ -41,3 +43,11 @@ def test_only_a_recorded_submission_archives(home: Home) -> None:
     assert threads.after_tool(home, "submit", {"events": []}) is None
     rejected_like = {"events": [{"type": "worker.note", "task_id": "T1"}]}
     assert threads.after_tool(home, "submit", rejected_like) is None
+
+
+def test_a_saved_listing_gives_the_threads_it_did_not_skip() -> None:
+    listing = {"threads": [{"thread_id": "a", "skip": None}, {"thread_id": "b", "skip": "x"}]}
+    assert threads.confirmed_from_listing(json.dumps(listing)) == ["a"]
+    assert threads.confirmed_from_listing("[]") == []
+    with pytest.raises(TswError):
+        threads.confirmed_from_listing("not json")

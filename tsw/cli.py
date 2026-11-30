@@ -946,12 +946,8 @@ def _cmd_review_threads(args: argparse.Namespace) -> dict[str, Any]:
     if args.archive and (args.from_file or args.thread):
         confirmed = list(args.thread or [])
         if args.from_file:
-            listing = json.loads(Path(args.from_file).read_text(encoding="utf-8"))
-            confirmed += [
-                str(t["thread_id"])
-                for t in listing.get("threads") or []
-                if isinstance(t, dict) and t.get("thread_id") and not t.get("skip")
-            ]
+            text = Path(args.from_file).read_text(encoding="utf-8")
+            confirmed += review_threads.confirmed_from_listing(text)
     home = _home(args)
     config = load_config(home)
     return review_threads.sweep(home, config, archive=args.archive, confirmed=confirmed)

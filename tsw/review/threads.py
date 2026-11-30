@@ -474,6 +474,25 @@ def sweep(
     return out
 
 
+def confirmed_from_listing(text: str) -> list[str]:
+    """The threads to archive in a listing the user confirmed (``tsw review threads --json``
+    saved to a file): those it did not skip."""
+    try:
+        listing = json.loads(text)
+    except ValueError as exc:
+        raise TswError(
+            ErrorCode.REJECTED,
+            "--from 不是 tsw review threads --json 的输出",
+            reason="invalid_input",
+        ) from exc
+    rows = listing.get("threads") if isinstance(listing, dict) else None
+    return [
+        str(t["thread_id"])
+        for t in rows or []
+        if isinstance(t, dict) and t.get("thread_id") and not t.get("skip")
+    ]
+
+
 def _configured(config: EffectiveConfig, session: str) -> str | None:
     """The reviewer command line in the configuration, when it is this reviewer's."""
     if config.get("roles.reviewer.session") != session:
