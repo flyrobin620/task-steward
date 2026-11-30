@@ -321,17 +321,24 @@ def tsw_owned_path(home: Home, path: Path) -> bool:
     return owned_top(home, path) is not None
 
 
-def tsw_cli_command(program: shell.Program) -> str | None:
-    """The ``tsw`` command a program invocation runs (``"tool run"``), or None if it is not tsw."""
+def tsw_cli_args(program: shell.Program) -> list[str] | None:
+    """The arguments ``tsw`` itself gets from a program invocation (after the interpreter's own
+    options and the launcher or module), or None if it is not tsw."""
     args = list(program.args)
     if program.name == "tsw":
-        rest = args
-    elif program.name in _PYTHONS:
+        return args
+    if program.name in _PYTHONS:
         kind, value, rest = python_invocation(args)
         launcher = kind == "script" and value.replace("\\", "/").endswith("tsw_launch.py")
-        if not (launcher or (kind == "module" and value in _TSW_MODULES)):
-            return None
-    else:
+        if launcher or (kind == "module" and value in _TSW_MODULES):
+            return list(rest)
+    return None
+
+
+def tsw_cli_command(program: shell.Program) -> str | None:
+    """The ``tsw`` command a program invocation runs (``"tool run"``), or None if it is not tsw."""
+    rest = tsw_cli_args(program)
+    if rest is None:
         return None
     words: list[str] = []
     skip = False
@@ -348,7 +355,9 @@ def tsw_cli_command(program: shell.Program) -> str | None:
 
 
 def _asks_archive(args: Sequence[str]) -> bool:
-    """``--archive`` or an abbreviation argparse would take for it (``--arch``; T371 review r6)."""
+    """``--archive`` or an abbreviation argparse would take for it (``--arch``; T371 review r6),
+    among the arguments tsw itself gets (:func:`tsw_cli_args`: an interpreter's ``--`` is not
+    tsw's, T371 review r7)."""
     for arg in args:
         if arg == "--":
             return False
@@ -408,7 +417,11 @@ def bash_problem(
                 )
         elif cli is not None and cli not in HOST_CLI_COMMANDS:
             return f"宿主会话中不能运行 tsw {cli}；写操作请使用 tsw MCP 工具"
-        elif cli == "review threads" and _asks_archive(program.args) and not orchestrator:
+        elif (
+            cli == "review threads"
+            and _asks_archive(tsw_cli_args(program) or [])
+            and not orchestrator
+        ):
             # Listing only reads; archiving is the main session's or the user's (DN004 §3.5).
             # The command's own check knows Claude sessions only: a Codex worker's shell has no
             # Claude marker, so the hook refuses it here for every host (T371 review r5 F12).

@@ -250,9 +250,11 @@ def test_a_codex_worker_may_list_review_threads_but_not_archive_them(
 
     assert bash("tsw review threads") == {}
     # argparse takes an unambiguous abbreviation too (T371 review r6 F13)
-    for flag in ("--archive", "--arch", "--a"):
-        denied = bash(f"tsw review threads {flag} --thread 019a-other")
-        assert denied["hookSpecificOutput"]["permissionDecision"] == "deny", flag
+    launcher = "python -- plugin/bin/tsw_launch.py"
+    entries = ("tsw", "python -m tsw", launcher, "python -X utf8 -- plugin/bin/tsw_launch.py")
+    for entry, flag in [(e, "--archive") for e in entries] + [("tsw", "--arch"), ("tsw", "--a")]:
+        denied = bash(f"{entry} review threads {flag} --thread 019a-other")
+        assert denied["hookSpecificOutput"]["permissionDecision"] == "deny", (entry, flag)
         reason = denied["hookSpecificOutput"]["permissionDecisionReason"]
         assert "review threads --archive" in reason
     assert fake.requests("thread/archive") == []
