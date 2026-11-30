@@ -273,6 +273,34 @@ def test_the_submission_records_the_merges_in_extra_repositories(home: Home) -> 
     assert submission["extra_merges"] == [DECK_MERGE]
     assert submission["merge_skipped"] == "主仓库没有改动"
     assert h.status("T001") == "verifying"
+    # The orchestrator checks the evidence of every merge, an extra repository's included
+    # (DN002 §5.10, G-ACCEPT; T381 r1 F3).
+    accept: dict[str, Any] = {
+        "task_id": "T001",
+        "verified_head": "h1",
+        "summary": "验收通过",
+        "acceptance": [
+            {"item": "功能可用", "status": "done", "evidence": "测试"},
+            {"item": "测试通过", "status": "done", "evidence": "CI"},
+        ],
+    }
+    link = {
+        "task_id": "T001",
+        "type": "pr",
+        "role": "current",
+        "evidence": ["gh pr view: MERGED"],
+        "verified_at": "2026-11-05T00:00:00Z",
+    }
+    h.run("output_link", **link, output_id="pr-0", ref="https://example.com/pr/0")
+    reason, details = reason_of(lambda: h.run("task_accept", **accept))
+    assert (reason, details.get("check")) == ("g_accept", "merged_pr")
+    h.run("output_link", **link, output_id="pr-deck", ref=DECK_MERGE["pr"])
+    reason, details = reason_of(lambda: h.run("task_accept", **accept))
+    assert (reason, details.get("check")) == ("g_accept", "post_merge")
+    accepted = h.run("task_accept", **accept, post_merge="已打开 deck 的 CI 链接，m2 为绿")
+    assert accepted["events"][0]["data"]["post_merge"] == "已打开 deck 的 CI 链接，m2 为绿"
+    review = home.path(f"runs/T001/{attempt}/review.md").read_text(encoding="utf-8")
+    assert "worker 合并（附加仓库 deck）" in review and CI["url"] in review
 
 
 @pytest.mark.transition("G-SUBMIT")

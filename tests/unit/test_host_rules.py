@@ -374,6 +374,14 @@ def _grants(tmp_path: Path, *, deck_merge: bool = True) -> tuple[RepoGrant, ...]
         ("gh pr merge https://ghe.example.org/example/deck/pull/4", True),
         ("gh api --hostname ghe.example.org -X PUT repos/example/deck/pulls/4/merge", True),
         ("gh api --hostname github.com -X PUT repos/example/deck/pulls/4/merge", False),
+        ("gh api --hostname ghe.example.org -X PUT repos/example/demo/pulls/3/merge", False),
+        # Two hosts: gh takes one of them, not necessarily the one checked (T381 r1 F1).
+        (
+            "gh api --hostname github.com --hostname ghe.example.org "
+            "-X PUT repos/example/demo/pulls/3/merge",
+            False,
+        ),
+        ("gh pr merge 4 -R ghe.example.org/example/deck -R github.com/example/demo", False),
         ("gh pr merge 4 -R github.com/example/deck", False),  # deck is on another host
         ("gh pr merge 4 -R ghe.example.org/example/demo", False),
         ("gh pr merge 5 -R github.com/example/misc", False),  # registered, not authorized
@@ -439,6 +447,9 @@ def test_merge_refusals_name_the_repository_and_its_key(tmp_path: Path) -> None:
         ("gh pr create -R example/deck --fill", "", False),
         ("gh pr create --repo=ghe.example.org/example/deck --fill", "", False),
         ("gh pr create -R example/demo --fill", "deck", True),
+        # Attached and clustered spellings name the repository too (T381 r1 F2).
+        ("gh pr create -Rghe.example.org/example/deck --fill", "", False),
+        ("gh pr create -dR example/deck --fill", "", False),
     ],
 )
 def test_push_and_pull_requests_follow_the_repository_worked_in(
@@ -458,3 +469,18 @@ def test_push_and_pull_requests_follow_the_repository_worked_in(
     assert (problem is None) is allowed, problem
     if not allowed:
         assert problem is not None and "repositories.deck.delivery" in problem
+
+
+@pytest.mark.use_case("UC-MULTIREPO-001")
+def test_a_pull_request_may_name_only_one_of_the_tasks_repositories(tmp_path: Path) -> None:
+    home = Home(tmp_path / "home")
+    problem = bash_problem(
+        "gh pr create -R github.com/example/demo -R ghe.example.org/example/deck --fill",
+        home=home,
+        push_allowed=False,
+        pr_allowed=False,
+        worker=True,
+        cwd=tmp_path / "work" / "T001" / "a1",
+        grants=_grants(tmp_path),
+    )
+    assert problem is not None and "不同的仓库" in problem

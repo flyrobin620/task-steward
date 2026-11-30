@@ -414,7 +414,10 @@ def bash_problem(
                     return problem
             words = lowered
             if words[:2] == ["pr", "create"]:
-                grant = _named_grant(grants, program.args) or _grant_at(grants, program.cwd)
+                named, conflicting = _named_grant(grants, program.args)
+                if conflicting:
+                    return "gh pr create 的 -R / --repo 指向了不同的仓库：只写一个"
+                grant = named or _grant_at(grants, program.cwd)
                 if not grant.create_pr:
                     return (
                         f"创建 PR 需要仓库的 delivery.create_pr 授权（{_key(grant, 'create_pr')}）"
@@ -460,21 +463,36 @@ def _grant_at(grants: Sequence[RepoGrant], here: Path) -> RepoGrant:
     return grants[0]
 
 
-def _named_grant(grants: Sequence[RepoGrant], args: Sequence[str]) -> RepoGrant | None:
-    """The task's repository a ``-R`` / ``--repo`` option names (``OWNER/NAME`` or
-    ``HOST/OWNER/NAME``), if it names one."""
+def _repo_options(args: Sequence[str]) -> list[str]:
+    """The values of every ``-R`` / ``--repo`` option, in any of gh's spellings: separate,
+    ``--repo=``, attached (``-ROWNER/NAME``) or at the end of a cluster of short options
+    (``-dR OWNER/NAME``)."""
+    values: list[str] = []
     for i, arg in enumerate(args):
-        if arg in ("-R", "--repo"):
-            value = args[i + 1] if i + 1 < len(args) else ""
+        following = args[i + 1] if i + 1 < len(args) else ""
+        if arg == "--repo":
+            values.append(following)
         elif arg.startswith("--repo="):
-            value = arg.split("=", 1)[1]
-        else:
-            continue
+            values.append(arg.split("=", 1)[1])
+        elif arg.startswith("-") and not arg.startswith("--") and "R" in arg[1:]:
+            rest = arg[arg.index("R") + 1 :]
+            values.append(rest or following)
+    return values
+
+
+def _named_grant(grants: Sequence[RepoGrant], args: Sequence[str]) -> tuple[RepoGrant | None, bool]:
+    """The task's repository the ``-R`` / ``--repo`` options name (``OWNER/NAME`` or
+    ``HOST/OWNER/NAME``), if they name one; and whether they name different ones (refused: gh
+    takes one of them, which one is not ours to guess)."""
+    found: list[RepoGrant] = []
+    for value in _repo_options(args):
         wanted = value.lower()
         for grant in grants:
             if grant.own and wanted in (grant.own, f"{grant.site}/{grant.own}"):
-                return grant
-    return None
+                if grant not in found:
+                    found.append(grant)
+                break
+    return (found[0] if found else None), len(found) > 1
 
 
 # Options of ``gh pr merge`` / ``gh api`` whose values are free text, never a target repository.
@@ -588,9 +606,20 @@ def merge_targets_problem(
                 continue
         stray.append(arg)
     sites = {g.site for g in known}
+    if len(set(hostnames)) > 1:
+        return "合并时只能写一个 --hostname"
     stray += [h for h in hostnames if h not in sites]
-    # gh api goes to github.com unless --hostname says otherwise.
-    named += [g for g in api_paths if g.site in hostnames]
+    # gh api goes to github.com unless --hostname says otherwise; the path's owner/name and that
+    # host together must be one of the task's repositories.
+    for found in api_paths:
+        match = next(
+            (g for g in known if g.own == found.own and hostnames and g.site == hostnames[0]),
+            None,
+        )
+        if match is not None:
+            named.append(match)
+        elif hostnames:
+            stray.append(f"{hostnames[0]}/{found.own}")
     registered = "、".join(g.repository or "" for g in known) or "（未写明 repository）"
     if stray:
         return f"只能合并本任务仓库（{registered}）的 PR；无法确认的目标：{', '.join(stray)}"

@@ -2042,20 +2042,24 @@ def task_accept(inp: Mapping[str, Any], env: ToolEnv) -> Command:
         if not verified:
             raise rejected("没有已核验登记的 PR 或产出", reason="g_accept", check="outputs")
         merge = submission.get("merge")
-        if merge:
+        # The merges in the task's extra repositories are checked the same way (DN002 §5.10).
+        extra_merges: list[dict[str, Any]] = list(submission.get("extra_merges") or [])
+        merges = ([merge] if merge else []) + extra_merges
+        if merges:
             # The worker merged and waited for the merge commit's CI before submitting: the
             # orchestrator checks the evidence it attached (DN002 G-ACCEPT, decision 0003).
-            if not ctx.conn.execute(
-                "SELECT 1 FROM outputs WHERE task_id = ? AND type = 'pr' AND ref = ? "
-                "AND verified_at IS NOT NULL",
-                (task_id, merge["pr"]),
-            ).fetchone():
-                raise rejected(
-                    "worker 合并的 PR 尚未核验登记",
-                    reason="g_accept",
-                    check="merged_pr",
-                    pr=merge["pr"],
-                )
+            for each in merges:
+                if not ctx.conn.execute(
+                    "SELECT 1 FROM outputs WHERE task_id = ? AND type = 'pr' AND ref = ? "
+                    "AND verified_at IS NOT NULL",
+                    (task_id, each["pr"]),
+                ).fetchone():
+                    raise rejected(
+                        "worker 合并的 PR 尚未核验登记",
+                        reason="g_accept",
+                        check="merged_pr",
+                        pr=each["pr"],
+                    )
             if not (post_merge and post_merge.strip()):
                 raise rejected(
                     "worker 已合并：须写明对 worker 所附合并证据（合并提交、CI 链接、live）的核对",
@@ -2083,20 +2087,20 @@ def task_accept(inp: Mapping[str, Any], env: ToolEnv) -> Command:
             f"- {c['item']}：{'已完成' if c['status'] == 'done' else '用户明确替代'}"
             for c in checked
         ]
-        if merge:
-            lines += [
-                "",
-                "## 合并后核对",
-                "",
-                f"- worker 合并：{merge['pr']}（合并提交 {merge['merge_commit']}）",
-                *(
-                    [f"- 合并提交的 CI：{merge['ci']['conclusion']}（{merge['ci']['url']}）"]
-                    if merge.get("ci")
-                    else []
-                ),
-                *([f"- live：{merge['live']}"] if merge.get("live") else []),
-                f"- 主会话核对：{post_merge}",
-            ]
+        if merges:
+            lines += ["", "## 合并后核对", ""]
+            for each in merges:
+                where = f"（附加仓库 {each['repo']}）" if each.get("repo") else ""
+                lines += [
+                    f"- worker 合并{where}：{each['pr']}（合并提交 {each['merge_commit']}）",
+                    *(
+                        [f"- 合并提交的 CI：{each['ci']['conclusion']}（{each['ci']['url']}）"]
+                        if each.get("ci")
+                        else []
+                    ),
+                    *([f"- live：{each['live']}"] if each.get("live") else []),
+                ]
+            lines.append(f"- 主会话核对：{post_merge}")
         decisions = ctx.conn.execute(
             "SELECT decision_id, decision, rationale FROM decisions WHERE task_id = ? ORDER BY "
             "sequence",
@@ -2119,7 +2123,7 @@ def task_accept(inp: Mapping[str, Any], env: ToolEnv) -> Command:
                     "review_path": review_path,
                     "reviews": recheck["rounds"],
                     **({"review_mode": "off"} if review_mode == "off" else {}),
-                    **({"post_merge": post_merge} if merge else {}),
+                    **({"post_merge": post_merge} if merges else {}),
                 },
             )
         ]
