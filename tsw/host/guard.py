@@ -93,6 +93,11 @@ SPARE_REASONS = {
     "surplus": "超出 scheduling.spare.count",
     "disabled": "备用会话池已关闭",
 }
+# How a Codex main session dispatches whatever began its turn (CX006 §5.1, §6).
+CODEX_DISPATCH = (
+    "Codex 上任何一轮都可以建 worker 线程：attempt_start（user_turn 填 true）→ session_launch，"
+    "不用备用会话。"
+)
 WORKDECK_TURN = (
     "这一轮若由 workdeck 发来的消息开始（没有 <cross-session-message> 包装的会话间消息），"
     "宿主不允许创建会话：不要调用 start_session，说明原因后直接结束，"
@@ -984,6 +989,16 @@ class Guard:
             if accepted is not None:
                 # The follow-up picks from the Dashboard's 验收对话框 (DN006 §8.10, T376).
                 task_id, command_id = accepted
+                if self.codex:
+                    # Codex has no user-turn limit on creating threads (CX006 §6, r9 F16).
+                    return context(
+                        "UserPromptSubmit",
+                        f"这是用户在 Dashboard 验收 {task_id} 时对 follow-up 的选择（command_id "
+                        f"{command_id}）：按 orchestrate skill 的“Dashboard 验收对话框发来的 "
+                        "follow-up 选择”处理（标记之后是用户的话；验收已由 Dashboard 记下，不要再"
+                        "登记；同一 command_id 已处理过的不再处理）。转成的任务可以在这一轮派发："
+                        f"{CODEX_DISPATCH}",
+                    )
                 return context(
                     "UserPromptSubmit",
                     f"这是用户在 Dashboard 验收 {task_id} 时对 follow-up 的选择（command_id "
@@ -995,6 +1010,14 @@ class Guard:
             if command_id is None:
                 return None
             # A task request from the Dashboard's 「新建任务」 (DN002 §5.9, T363).
+            if self.codex:
+                return context(
+                    "UserPromptSubmit",
+                    f"这是用户在 Dashboard「新建任务」中写下的任务请求（command_id {command_id}）："
+                    "按 orchestrate skill 的“Dashboard 发来的新建任务”受理（标记之后是用户原话；"
+                    "同一 command_id 已受理过的不再受理），可以派发时在这一轮派发："
+                    f"{CODEX_DISPATCH}",
+                )
             return context(
                 "UserPromptSubmit",
                 f"这是用户在 Dashboard「新建任务」中写下的任务请求（command_id {command_id}）："

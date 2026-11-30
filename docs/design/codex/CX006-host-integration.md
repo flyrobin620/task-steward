@@ -278,3 +278,4 @@ S2、S3 可以合并为一个 PR；workdeck 的阶段见 DN016，W1（列表、�
 | §5.1 第 1 步、§5.4、§5.5 | `session_launch`、主会话的 `session_send` 与 `session_apply` 在任何 Codex 命令之前核对调用者持有本机有效的调度租约（同其他主会话写工具）；worker 的唤醒不要租约，但只能发给持租主会话（评审 r1 F2） | 没有租约的主会话不能建线程或投递 |
 | §5.5 `thread/read` | 只有 app-server 明确说线程不存在（错误信息含 not found 等）才算会话不存在；其他失败报告为查询失败，不记录，之后可以重试（评审 r1 F3） | 真实的错误文字没有实测，从严匹配 |
 | CX001 §5 列表 | `TSW_HOST=codex` 时 `tools/list` 一律按目录列出，调用没有 `_meta` 线程时是未知会话，继承来的 `CLAUDE_CODE_HOST_SESSION_ID` 都不用（评审 r1 F5） | 从 Claude 会话中启动的 Codex 会把它传给 tsw |
+| §6 Dashboard 发给主会话的话 | 验收对话框的 follow-up 选择与「新建任务」在 Codex 数据目录中作为主会话线程的一轮投递（`codex exec resume`，app 持有线程时 `codex queue`），原样保留 Dashboard 的首行标记、不加 `<tsw-session-message>`（是用户的话，DN006 §8.11）；结果未知时为 `unknown`、不自动重发；页面显示线程 ID 与 `codex resume <ID>`；主会话 hook 的提示改为在这一轮用 `attempt_start` → `session_launch` 派发（评审 r9 F15、F16） | Claude 的收件箱管道在 Codex 上不存在 |

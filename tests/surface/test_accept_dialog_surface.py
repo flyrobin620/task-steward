@@ -8,18 +8,23 @@ tests/component/test_accept_dialog.py with a fake running inbox).
 from __future__ import annotations
 
 import json
+import os
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
 
+from tests.codex_harness import CODEX_REVIEWED, FakeCodex, codex_harness, wait_done
 from tests.machine_harness import Harness
 from tests.surface.test_direct_surface import (  # pyright: ignore[reportPrivateUsage]
     App,
     _serve,
     handed_back,
 )
+from tsw import lease
 from tsw.home import Home
+from tsw.host.accept_dialog import tagged
 
 
 @pytest.fixture
@@ -102,3 +107,51 @@ def test_the_accept_dialog_over_http(h: Harness, app: App) -> None:
         {"X-TSW-Token": app.token, "Origin": f"http://127.0.0.1:{app.port}"},
     )
     assert status == 200 and json.loads(raw)["event"] == "task.user_accepted"
+
+
+@pytest.fixture
+def fake_codex(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> FakeCodex:
+    """The stand-in ``codex``, on the PATH the Dashboard process is started with."""
+    codex = FakeCodex(tmp_path / "fake-codex")
+    for key, value in codex.env().items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setenv("PATH", codex.path(os.environ["PATH"]))
+    return codex
+
+
+@pytest.mark.use_case("UC-DIRECT-015")
+def test_the_picks_reach_a_codex_main_thread_over_http(
+    home: Home, fake_codex: FakeCodex, app: App
+) -> None:
+    """T371 review r9 F15: on a Codex data directory the words become a turn of the main
+    session's Codex thread, exactly as written; the page gets its id and the open command."""
+    h = codex_harness(home, **CODEX_REVIEWED)
+    worker = h.complete("T001")
+    h.run("follow_up_record", worker, task_id="T001", items=[{"title": "一条", "detail": "说明"}])
+    handed_back(h)
+    signed_in(app)
+    body = {
+        "revision": 1,
+        "command_id": "acc-codex-http",
+        "follow_ups_seen": ["F-T001-1"],
+        "follow_ups": [{"follow_up_id": "F-T001-1", "decision": "convert", "comment": ""}],
+    }
+    status, out = post(app, "T001", body)
+    assert status == 200 and out["message"]["code"] == "no_orchestrator"
+    assert "在 Codex 中打开" in out["message"]["reason"]
+    thread = "019a-main-thread"
+    actor = {"role": "orchestrator", "session_id": thread}
+    h.ledger.commit(
+        lease.acquire(thread, machine=lease.this_machine(), lease_minutes=60, actor=actor)
+    )
+    status, again = post(app, "T001", body)
+    assert status == 200 and again["message"] == {
+        "state": "sent",
+        "session_id": thread,
+        "href": None,
+        "open": f"codex resume {thread}",
+    }
+    wait_done(home)
+    [run] = fake_codex.execs()
+    assert run["argv"][:3] == ["exec", "resume", thread]
+    assert run["stdin"] == tagged("T001", "acc-codex-http", out["words"])

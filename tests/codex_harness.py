@@ -75,6 +75,15 @@ class FakeCodex:
         return dict(json.loads(self.state.read_text(encoding="utf-8")).get("threads") or {})
 
 
+# The harness's review rounds (Harness.complete) use the codex-app-server reviewer.
+CODEX_REVIEWED: dict[str, Any] = {
+    "roles": {
+        **CODEX_CONFIG["roles"],
+        "reviewer": {"session": "codex-app-server", "model": "gpt-6-astra"},
+    }
+}
+
+
 def codex_harness(home: Home, **extra: Any) -> Harness:
     """A harness over ``home`` configured for Codex, with the Codex worker instructions."""
     render_roles(home.root, "codex")
