@@ -1,6 +1,6 @@
 # CX004 Codex 评审器
 
-- 状态：设计草案（T242 r2 自 DN004 拆出，待用户确认）
+- 状态：设计草案（T242 r2 自 DN004 拆出；T372 §2 第 5 步、§4、§6 评审线程的归档，待用户确认）
 - 日期：2026-11-08
 - 实现：[DN004 worker 自评审](../DN004-worker-self-review.md)
 
@@ -16,7 +16,7 @@
 2. `thread/start`：`model = roles.reviewer.model`（`gpt-6-astra`），`model_reasoning_effort = roles.reviewer.effort`（`medium`），`sandbox = read-only`，`cwd` = 执行目录，`model_context_window = roles.reviewer.context_window`，`allowProviderModelFallback = false`。
 3. `turn/start` 发送评审包；等待 `turn/completed`，超时（`timeout_seconds`）则中断并记为失败。
 4. 读回 finalMessage，解析 JSON。
-5. 首轮保留线程（keep thread），线程 ID 记入 `review.started`。后续轮次用 `resume_thread` 续用同一线程做增量评审；最后一轮结束后归档线程。
+5. 在同一连接上 `thread/archive` 归档本轮的线程（DN004 §3.5），线程 ID 记入 `rK-run.json`。后续轮次按 `review.incremental = resume_thread` 续用同一线程做增量评审：先 `thread/unarchive`，再 `thread/resume`，本轮结束时再归档。
 
 模型不可用、effort 不支持或返回的模型与请求不一致时，直接判为本轮失败，**不回退到其他模型**。
 
@@ -26,7 +26,7 @@ App Server 无法启动时，用 `codex exec` 非交互执行同一评审包（�
 
 ## 4. v1 实现细节
 
-- `codex-app-server` 通过 stdio 与 `codex app-server` 通信（不另开端口）。线程在同一周期的各轮之间保留，下一轮按 `review.incremental = resume_thread` 续用上一轮的线程；归档留给 attempt 结束后的清理。评审器进程在 Windows 上挂起启动、放入关闭即终止成员的 Job Object 后再恢复（其他平台为独立进程组），无法放入 Job Object 时在它运行之前结束并报告评审器不可用；结束时关闭输入、等待片刻，然后无论直接子进程是否已退出都结束整个进程树，输出管道只由读取线程关闭。
+- `codex-app-server` 通过 stdio 与 `codex app-server` 通信（不另开端口）。每轮结束时（完成、失败或超时，只要线程已经建立）在关闭 App Server 之前归档本轮的线程，结果记入 `rK-run.json` 的 `archive`（DN004 §3.5）；下一轮按 `review.incremental = resume_thread` 续用上一轮的线程时先取消归档（失败时照样续用，续用失败即本轮失败）。归档失败不影响本轮结果。评审器进程在 Windows 上挂起启动、放入关闭即终止成员的 Job Object 后再恢复（其他平台为独立进程组），无法放入 Job Object 时在它运行之前结束并报告评审器不可用；结束时关闭输入、等待片刻，然后无论直接子进程是否已退出都结束整个进程树，输出管道只由读取线程关闭。
 
 ## 5. 列出可用模型（T330）
 
@@ -40,3 +40,21 @@ DN004 §3.4 的模型列表在 Codex 上用 App Server 的 `model/list`：
 实测（T330，codex-cli 0.163.0，Windows，已登录）：一次调用返回 8 个可见模型，`nextCursor` 为 `null`；`isDefault` 为 `gpt-6.1-sol`；`gpt-6-astra` 在列表中，支持 `low` 到 `max` 五档；有的模型多一档 `ultra`，有的少 `max`，所以推理强度要按模型给出。`includeHidden: true` 另外返回 3 个 `hidden` 模型。整个过程不调用模型。
 
 取不到列表的情形：找不到 `codex`、未登录（`model/list` 报错）、60 秒内没有结果。按 DN004 §3.4 的退路处理。
+
+## 6. 归档与续用（T372）
+
+DN004 §3.5 的每轮归档在 Codex 上的做法与实测。
+
+| 步骤 | 请求 | 说明 |
+| --- | --- | --- |
+| 本轮结束 | `thread/archive {threadId}` | 与本轮同一个 App Server 连接，在关闭输入之前；返回空对象 |
+| 下一轮续用 | `thread/unarchive {threadId}`，再 `thread/resume` | 已归档的线程直接 `thread/resume` 会失败 |
+| 清理命令列出 | `thread/list {archived: false, sourceKinds, cursor, limit}` | 本机 App Server 拒绝非空的 `originators` 过滤，由 tsw 比较每个线程的 `originator`；评审线程的 `source` 是 `vscode`，所以 `sourceKinds` 要包含它 |
+| 清理命令确认 | `thread/list {archived: true}` | 归档之后读回 |
+
+实测（T372，codex-cli 0.163.0，Windows，已登录）：
+
+- 用 `tsw.review.codex.run_review` 跑一轮（`keep_thread=False`，结束时归档），线程出现在 `archived: true` 的列表中，不在未归档的列表中；
+- 这时对它直接 `thread/resume` 失败；
+- 再用 `resume_thread` 跑第二轮（先 `thread/unarchive` 再 `thread/resume`），第二轮完成，模型答出第一轮要它记住的词，结束后线程又回到已归档；
+- 本机未归档线程中 originator 为 `tsw-review` 的有 231 个（`source` 都是 `vscode`），已归档的 15 个；工作目录有本数据目录的执行目录，也有 live 场景的临时数据目录。

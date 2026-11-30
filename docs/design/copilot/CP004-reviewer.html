@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="tsw-source-sha256" content="d27ce1013b16236524e00d1f17e3db2b44d4576162c789fe457a7fbe69475ae3">
+<meta name="tsw-source-sha256" content="6df492dd0c8e43eecb28274665d969c5ee92ed6dcb24834e601631cac9391ec5">
 <title>CP004 Copilot CLI 评审器</title>
 <style>
 :root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
@@ -45,7 +45,7 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 <nav class="toc"><h2>目录</h2><a class="l2" href="#1-范围">1. 范围</a><a class="l2" href="#2-实测t325copilot-cli-10112windows">2. 实测（T325，Copilot CLI 1.0.112，Windows）</a><a class="l2" href="#3-调用约定">3. 调用约定</a><a class="l2" href="#4-结果判定">4. 结果判定</a><a class="l2" href="#5-能力声明">5. 能力声明</a><a class="l2" href="#6-已知限制">6. 已知限制</a><a class="l2" href="#7-验证">7. 验证</a><a class="l2" href="#8-列出可用模型t330">8. 列出可用模型（T330）</a></nav>
 <main>
 <h1>CP004 Copilot CLI 评审器</h1>
-<ul><li>状态：设计草案（T325；T330 §8 列出可用模型，待用户确认）</li><li>日期：2026-11-21</li><li>实现：<a href="../DN004-worker-self-review.html">DN004 worker 自评审</a> · 能力声明：<a href="../DN006-plugin-layer.html">DN006 §7.3</a></li></ul>
+<ul><li>状态：设计草案（T325；T330 §8 列出可用模型；T372 §6 归档，待用户确认）</li><li>日期：2026-11-21</li><li>实现：<a href="../DN004-worker-self-review.html">DN004 worker 自评审</a> · 能力声明：<a href="../DN006-plugin-layer.html">DN006 §7.3</a></li></ul>
 <h2 id="1-范围">1. 范围</h2>
 <p>本文是 DN004 评审器在 GitHub Copilot CLI 上的实现：会话适配器 <code>copilot-cli</code>，同步方式（DN004 §3），tsw 启动 <code>copilot -p</code> 非交互进程、等它结束、从 JSONL 输出中读回最终消息。它只做评审，不承载 worker（Copilot app 的宿主集成见 T277 的研究，另行设计）。评审包、输出契约、处置规则与轮次计数见 DN004。</p>
 <h2 id="2-实测t325copilot-cli-10112windows">2. 实测（T325，Copilot CLI 1.0.112，Windows）</h2>
@@ -63,9 +63,9 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 <p>本轮失败（<code>review_fail</code>，保存原始输出）的情形：</p>
 <ul><li>进程启动失败、超时，或 <code>result.exitCode</code> 不为 0，或输出中有 <code>session.error</code>；</li><li>任何 <code>assistant.message</code> 的 <code>model</code> 与 <code>roles.reviewer.model</code>（规范化后）不同，或 <code>session.model_change</code> 显示被管理策略换成了其他模型：<strong>不回退</strong>（DN004 §3.1），错误信息写明实际模型，用户可把 <code>roles.reviewer.model</code> 改为策略允许的模型；</li><li>最终回复（最后一条 <code>phase</code> 为 <code>final_answer</code> 的 <code>assistant.message</code>，没有时取最后一条不带工具请求的 <code>assistant.message</code>）不是 JSON 或不满足契约；</li><li><code>result.sessionId</code> 与请求的会话 ID 不同。</li></ul>
 <h2 id="5-能力声明">5. 能力声明</h2>
-<table><thead><tr><th>能力</th><th>值</th><th>说明</th></tr></thead><tbody><tr><td><code>execution</code></td><td><code>direct</code></td><td>tsw 直接启动进程</td></tr><tr><td><code>oneshot</code> / <code>oneshot_via</code></td><td>是 / <code>process</code></td><td>—</td></tr><tr><td><code>read_only_enforced</code></td><td>是</td><td><code>--available-tools</code> 与 <code>--deny-tool</code></td></tr><tr><td><code>incremental</code></td><td>是</td><td><code>--resume</code></td></tr><tr><td>其他</td><td>不承载 worker，用户不能直接对话，无唤醒</td><td>—</td></tr></tbody></table>
+<table><thead><tr><th>能力</th><th>值</th><th>说明</th></tr></thead><tbody><tr><td><code>execution</code></td><td><code>direct</code></td><td>tsw 直接启动进程</td></tr><tr><td><code>oneshot</code> / <code>oneshot_via</code></td><td>是 / <code>process</code></td><td>—</td></tr><tr><td><code>read_only_enforced</code></td><td>是</td><td><code>--available-tools</code> 与 <code>--deny-tool</code></td></tr><tr><td><code>incremental</code></td><td>是</td><td><code>--resume</code></td></tr><tr><td><code>oneshot_archive</code></td><td>否</td><td>CLI 没有归档或删除会话的命令（§6）</td></tr><tr><td>其他</td><td>不承载 worker，用户不能直接对话，无唤醒</td><td>—</td></tr></tbody></table>
 <h2 id="6-已知限制">6. 已知限制</h2>
-<ul><li>会话记录写在用户的 Copilot 目录（<code>~/.copilot/session-state/</code>），与 Codex 线程留在 Codex 目录相同；tsw 不清理。</li><li>评审器不能运行命令：不跑测试，不运行 <code>git</code>，靠 <code>rK-diff.patch</code> 与读文件评审（DN004 §3.1）。</li><li>管理策略固定的模型只能照用：<code>roles.reviewer.model</code> 必须写成策略允许的那一个，否则每轮都失败。T330 实测时本机已没有这项策略（§8）。</li><li>用户级 MCP server 仍会启动（只是工具被禁用），首次启动可能要十几秒。</li></ul>
+<ul><li>会话记录写在用户的 Copilot 目录（<code>~/.copilot/session-state/</code>）。Copilot CLI（1.0.117）没有归档或删除会话的命令（<code>copilot sessions</code> 只有 <code>import</code>），所以没有 DN004 §3.5 的每轮归档（能力声明 <code>oneshot_archive</code> 为否）；tsw 不删除这些记录。</li><li>评审器不能运行命令：不跑测试，不运行 <code>git</code>，靠 <code>rK-diff.patch</code> 与读文件评审（DN004 §3.1）。</li><li>管理策略固定的模型只能照用：<code>roles.reviewer.model</code> 必须写成策略允许的那一个，否则每轮都失败。T330 实测时本机已没有这项策略（§8）。</li><li>用户级 MCP server 仍会启动（只是工具被禁用），首次启动可能要十几秒。</li></ul>
 <h2 id="7-验证">7. 验证</h2>
 <ul><li>conformance / surface：以录制的 JSONL（来自 §2 的实测，去掉正文与本机路径）回放，覆盖完成、续用、模型被替换、<code>session.error</code>、非 JSON、超时。</li><li>live（<code>python tools/live.py reviewer --reviewer copilot-cli</code>）：真实 Copilot CLI 在固定样例上做一次全量与一次增量评审，核对只读与输出契约。</li></ul>
 <h2 id="8-列出可用模型t330">8. 列出可用模型（T330）</h2>
