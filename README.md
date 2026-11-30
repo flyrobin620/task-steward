@@ -112,7 +112,7 @@ tsw host update-plan                         自我更新要做什么：从运�
 tsw host update                              一条命令更新：拉取（CI 通过、只快进）、重跑安装、render、插件副本、
                                              重启 Dashboard、更新 auto 模式规则（先备份），最后列出要你做的事；
                                              --no-pull 用检出现状，--allow-ci-failure 不看 CI
-tsw dashboard                                打开 TaskSteward Dashboard：浏览器中查看任务，一键验收、退回、取消
+tsw dashboard                                打开 TaskSteward Dashboard：浏览器中查看任务，验收（同时逐条处理 follow-up）、退回、取消
                                              （与 tsw status serve 相同）
 tsw dashboard install  /  uninstall          把 Dashboard 装成登录时启动的常驻服务（Windows，固定端口）/ 删除
 tsw dashboard open                           用浏览器打开常驻服务（第一次带令牌，之后可安装为 PWA）

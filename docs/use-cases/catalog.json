@@ -1567,6 +1567,28 @@
       }
     },
     {
+      "id": "UC-DIRECT-015",
+      "title": "Dashboard 的验收对话框：列出 open 的 follow-up，逐条选择转任务、驳回、暂不处理并附备注，验收后作为用户的一句话发给主会话（T376，DN006 §8.10）",
+      "actor": "用户 / 本机或经 workdeck gateway 访问 Dashboard 的浏览器 / 主会话",
+      "acceptance": "Dashboard 应用中「验收」（看板卡片与单任务视图）打开验收对话框（宽屏与窄屏都居中、高度随内容、不铺到底部，只有列表在框内滚动）：GET /api/tasks/<任务>/follow-ups（与页面相同的 cookie 与 Host 准入，只读；不存在的任务 404）按记录顺序、编号按数字列出全部 open 的 follow-up（编号、类别、严重度、标题、说明、复查日期、记录者与时间）；没有时只是一句确认。每条说明默认显示，超过 3 行折叠并有「展开」「收起」；三个选项「转任务」「驳回」「暂不处理」一行（窄屏也一行，至少 44px 高），默认都不选，再点一次取消；每条可写至多 300 个字符的备注。POST /api/tasks/<任务>/accept 带 command_id、revision、follow_ups_seen 与 follow_ups（与验收按钮相同的准入）：open 的 follow-up 与 follow_ups_seen 不同时 409 follow_ups_changed（附当前条目与已处理条目的去向），不验收、不发消息；否则以 user 调用者、渠道 status-app 记 task.user_accepted（T22，G-USER），再把选择与备注写成一句话（第一行 [TaskSteward Dashboard 验收 <任务> <command_id>]，每条“编号（标题）选择。备注：…”，最后“未选：…”）写进主会话的收件箱（from tsw-dashboard），应用不记录 follow-up 的处理；没有选择与备注时不发消息；话超过 4000 字符时 400 too_long。消息状态 sent / not_sent（no_orchestrator、not_running）/ unknown，没有发出时对话框显示原话与「重新发送」。同一 command_id 的重试不再记录验收（账本按 command_id 返回第一次的结果），已写入的消息不再写，未写入的再写，结果未知的只在 resend 时再写；同一 command_id 换了内容为 command_reused；应用重启后的重试以 409 拒绝并附原话，resend 时只发消息（accepted_before）。主会话的 UserPromptSubmit hook 识别标记（没有其他会话的包装时），提示按 orchestrate skill 处理（不再登记验收，同一 command_id 只处理一次）。不带 command_id 的验收请求照旧只验收",
+      "surfaces": [
+        "cli",
+        "hook"
+      ],
+      "claims": [],
+      "component": "host",
+      "status": "active",
+      "requiredTiers": [
+        "unit",
+        "component",
+        "surface"
+      ],
+      "omittedTiers": {
+        "conformance": "不经过插件接口",
+        "live": "真实宿主中主会话收到并处理这句话、手机经 workdeck 打开对话框，由合并后用户在手机上的实测记录在任务报告中（T376）；投递沿用「新建任务」已由 spare-e2e 覆盖的收件箱写法"
+      }
+    },
+    {
       "id": "UC-SETUP-001",
       "title": "安装脚本 tsw setup 与两条安装路径的入口（T308，DN009，CC009）",
       "actor": "用户 / 终端入口 setup.ps1 / 会话入口 setup skill",
