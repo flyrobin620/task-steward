@@ -399,6 +399,12 @@ box-shadow:0 1px 3px #0f766e55;white-space:nowrap}
 font-size:11px;line-height:18px;text-align:center}
 .nt-n.zero{background:#fbbf24;color:#422006}
 @media print{.new-btn{display:none}}
+/* Wide, the entry takes the header no taller (T375 review): the ledger line gives way first (at
+   most two lines, the whole of it on hover), and below 1121px the entry reads 「＋ 新建」. */
+@media (min-width:641px){.board-hero:has(#new-task) .hero-info .meta{min-width:140px;display:-webkit-box;
+-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}}
+@media (min-width:641px) and (max-width:1120px){.board-hero:has(#new-task){column-gap:10px}
+.new-btn .long{display:none}.new-btn .short{display:inline}}
 /* The filters (T353): the search, 「筛选」 and the view switch in one row; what is chosen below it,
    each with its ×; the rest in the panel 「筛选」 opens (a bottom sheet on a narrow screen). */
 .tools{padding:8px 10px;gap:6px}

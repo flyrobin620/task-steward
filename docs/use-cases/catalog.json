@@ -1755,7 +1755,7 @@
       "id": "UC-SPARE-004",
       "title": "Dashboard「新建任务」：页头的「＋ 新建任务」把任务请求作为用户的话交给主会话（DN006 §8.10、DN002 §5.9，T363、T375）",
       "actor": "用户 / 本机或经 workdeck gateway 访问 Dashboard 的浏览器 / 主会话",
-      "acceptance": "Dashboard 应用的页头标题旁有「＋ 新建任务」按钮（窄屏「＋ 新建」，与「⋯」同高，宽屏与窄屏页头高度与首张任务卡位置不变；标题放不下时只显示 Dashboard），小圆标为可用的备用会话数（为 0 时琥珀色、仍可点），状态卡片一行没有「备用 N」卡片，静态 STATUS.html 没有这个按钮；点开是「新建任务」对话框（宽屏与窄屏都居中、高度随内容），列出 GET /api/spares 给出的池的状态（只读）；POST /api/tasks/new（与验收按钮相同的准入，text 1–4000 字符，command_id）不记账、不认领备用会话，把“[TaskSteward Dashboard 新建任务 <command_id>]”与原话写进主会话（持有或最后持有调度租约的会话）的收件箱（from tsw-dashboard），返回主会话链接与池的状态；没有主会话为 409 no_orchestrator，主会话不在运行为 409 not_running（不写入）；写入中途出错为 502 unknown，不重试；同一 command_id 的重试不再写入，换了话为 command_reused；以这句话为依据的用户决定以渠道 main-session、via dashboard、message_ref dashboard:<command_id> 记录（via dashboard 只用于 main-session）；主会话 Stop hook 认出这一轮由 tsw-dashboard 开始，不是用户的 turn，不提醒补充；派发需要新会话时认领备用会话",
+      "acceptance": "Dashboard 应用的页头标题旁有「＋ 新建任务」按钮（1120px 及以下与窄屏为「＋ 新建」，窄屏与「⋯」同高；宽屏账本信息行至多两行；宽屏、1024px 与窄屏的页头高度与首张任务卡位置不因它改变；标题放不下时只显示 Dashboard），小圆标为可用的备用会话数（为 0 时琥珀色、仍可点），状态卡片一行没有「备用 N」卡片，静态 STATUS.html 没有这个按钮；点开是「新建任务」对话框（宽屏与窄屏都居中、高度随内容），列出 GET /api/spares 给出的池的状态（只读）；POST /api/tasks/new（与验收按钮相同的准入，text 1–4000 字符，command_id）不记账、不认领备用会话，把“[TaskSteward Dashboard 新建任务 <command_id>]”与原话写进主会话（持有或最后持有调度租约的会话）的收件箱（from tsw-dashboard），返回主会话链接与池的状态；没有主会话为 409 no_orchestrator，主会话不在运行为 409 not_running（不写入）；写入中途出错为 502 unknown，不重试；同一 command_id 的重试不再写入，换了话为 command_reused；以这句话为依据的用户决定以渠道 main-session、via dashboard、message_ref dashboard:<command_id> 记录（via dashboard 只用于 main-session）；主会话 Stop hook 认出这一轮由 tsw-dashboard 开始，不是用户的 turn，不提醒补充；派发需要新会话时认领备用会话",
       "surfaces": [
         "cli",
         "mcp"

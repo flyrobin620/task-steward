@@ -233,7 +233,8 @@ def test_the_new_task_dialog_in_a_browser_wide_and_narrow(h: Harness, tmp_path: 
     h.plan("T001")
     page = tmp_path / "app.html"
     page.write_text(StatusApp(h.home, token="t" * 32).page(), encoding="utf-8")
-    for mode, size in (("wide", (1400, 900)), ("narrow", (390, 844))):
+    # 1024px: the header row is tightest there (T375 review); the entry must not wrap it.
+    for mode, size in (("wide", (1400, 900)), ("mid", (1024, 900)), ("narrow", (390, 844))):
         result = look(page, tmp_path, mode, size, check=NEW_TASK_CHECK, budget=8000)
         assert not failed(result), (mode, failed(result), result.get("sizes"))
         names = {c["name"] for c in result["checks"]}
@@ -242,6 +243,7 @@ def test_the_new_task_dialog_in_a_browser_wide_and_narrow(h: Harness, tmp_path: 
             "entry: beside the title in the header",
             "entry: amber at 0",
             "header: the entry costs no height",
+            *(("header: as tall as the title block",) if mode != "narrow" else ()),
             "dialog: the entry filters nothing",
             "entry: the count follows the pool",
             "layout: as tall as its content, not to the bottom",

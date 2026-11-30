@@ -29,7 +29,8 @@
     if (!entry) return;
     const label = text(entry), badge = entry.querySelector(".nt-n");
     sizes.entry = [Math.round(box(entry).left), Math.round(box(entry).top), Math.round(box(entry).width), Math.round(box(entry).height), label];
-    check("entry: labelled", mode === "narrow" ? /^＋ ?新建 ?\d+$/.test(label) : /^＋ ?新建任务 ?\d+$/.test(label), label);
+    // 「＋ 新建 N」 on a narrow screen and up to 1120px wide, 「＋ 新建任务 N」 above.
+    check("entry: labelled", mode === "wide" ? /^＋ ?新建任务 ?\d+$/.test(label) : /^＋ ?新建 ?\d+$/.test(label), label);
     check("entry: in view without scrolling", box(entry).right <= document.documentElement.clientWidth && box(entry).bottom <= innerHeight && box(entry).top >= 0);
     check("entry: the spare count is a badge", badge && /^\d+$/.test(badge.textContent));
     // The page has no spare sessions: the badge is amber and the entry still opens the dialog.
@@ -46,6 +47,7 @@
     const block = box(h1.parentElement);
     const middle = r => r.top + r.height / 2;
     check("header: one row with the title", Math.abs(middle(box(entry)) - middle(block)) < 3, [box(entry).top, box(entry).bottom, block.top, block.bottom].map(Math.round));
+    if (mode !== "narrow") check("header: as tall as the title block", Math.abs(box(hero).height - block.height) < 2, [box(hero).height, block.height].map(Math.round));
     check("title: whole when it fits", h1.textContent === "TaskSteward Dashboard" && h1.scrollWidth <= h1.clientWidth + 1, `${h1.textContent} ${h1.scrollWidth}/${h1.clientWidth}`);
     if (mode === "narrow") {
       check("narrow: as tall as 「⋯」", Math.abs(box(entry).height - box(more).height) < 1, `${box(entry).height} / ${box(more).height}`);

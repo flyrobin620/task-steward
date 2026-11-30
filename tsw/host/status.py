@@ -918,6 +918,9 @@ def render(conn: sqlite3.Connection, app: AppView | None = None) -> str:
         else "调度租约：无人持有"
     )
     last = max((t["last_activity"] for t in tasks), default="—")
+    ledger_line = (
+        f'账本序号 {_e(meta.get("projected_seq", "0"))} · 最近记录 {_e(last)} · {lease_text}'
+    )
     order = " ".join(ORDER + tuple(s for s in present if s not in ORDER))
     if app:
         footer = (
@@ -948,9 +951,7 @@ def render(conn: sqlite3.Connection, app: AppView | None = None) -> str:
         TITLE
     }</h1></div>
 {new_task}<button type="button" class="ghost" id="hero-more" hidden aria-expanded="false" aria-controls="hero-info" aria-label="账本信息与页面设置" title="账本信息与页面设置">⋯</button>
-<div class="hero-info" id="hero-info"><p class="meta">账本序号 {
-        _e(meta.get("projected_seq", "0"))
-    } · 最近记录 {_e(last)} · {lease_text}</p>
+<div class="hero-info" id="hero-info"><p class="meta" title="{ledger_line}">{ledger_line}</p>
 <div class="hero-buttons">{
         prefs_link
     }<button type="button" class="ghost" id="refresh" hidden aria-pressed="false" title="每 30 秒重新载入本页">自动刷新</button>
