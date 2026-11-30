@@ -249,7 +249,10 @@ def test_a_codex_worker_may_list_review_threads_but_not_archive_them(
         return guard("PreToolUse", workdir, env, body)
 
     assert bash("tsw review threads") == {}
-    denied = bash("tsw review threads --archive --thread 019a-other")
-    assert denied["hookSpecificOutput"]["permissionDecision"] == "deny"
-    assert "review threads --archive" in denied["hookSpecificOutput"]["permissionDecisionReason"]
+    # argparse takes an unambiguous abbreviation too (T371 review r6 F13)
+    for flag in ("--archive", "--arch", "--a"):
+        denied = bash(f"tsw review threads {flag} --thread 019a-other")
+        assert denied["hookSpecificOutput"]["permissionDecision"] == "deny", flag
+        reason = denied["hookSpecificOutput"]["permissionDecisionReason"]
+        assert "review threads --archive" in reason
     assert fake.requests("thread/archive") == []

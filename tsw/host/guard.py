@@ -347,6 +347,17 @@ def tsw_cli_command(program: shell.Program) -> str | None:
     return " ".join(words[:2]) if words[0] in _TSW_GROUPS else words[0]
 
 
+def _asks_archive(args: Sequence[str]) -> bool:
+    """``--archive`` or an abbreviation argparse would take for it (``--arch``; T371 review r6)."""
+    for arg in args:
+        if arg == "--":
+            return False
+        name = arg.split("=", 1)[0]
+        if len(name) > 2 and name.startswith("--") and "--archive".startswith(name):
+            return True
+    return False
+
+
 def bash_problem(
     command: str,
     *,
@@ -397,7 +408,7 @@ def bash_problem(
                 )
         elif cli is not None and cli not in HOST_CLI_COMMANDS:
             return f"宿主会话中不能运行 tsw {cli}；写操作请使用 tsw MCP 工具"
-        elif cli == "review threads" and "--archive" in program.args and not orchestrator:
+        elif cli == "review threads" and _asks_archive(program.args) and not orchestrator:
             # Listing only reads; archiving is the main session's or the user's (DN004 §3.5).
             # The command's own check knows Claude sessions only: a Codex worker's shell has no
             # Claude marker, so the hook refuses it here for every host (T371 review r5 F12).
