@@ -172,6 +172,27 @@ def test_a_failed_archive_never_fails_the_submission_and_is_retried_alone(
     assert len(archiver.calls) == 1
 
 
+def test_a_blocked_round_is_archived_when_the_user_turned_self_review_off(
+    h: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review F4: a blocked round is not in the submission's evidence once self-review is off,
+    yet its thread belongs to the submitted cycle and is archived."""
+    workdir = live_worker(h)
+    blocked = FakeReviewer(result("d2", verdict="blocked"))
+    monkeypatch.setitem(review_run.REVIEWERS, "codex-app-server", blocked)
+    review_run.run_round(h.home, {SESSION_ENV: "w-T001"}, workdir, machine="m1", head="d2")
+    settings = h.home.path("config/task-steward.json")
+    values = json.loads(settings.read_text(encoding="utf-8"))
+    values["review"] = {"self_review": "off"}
+    settings.write_text(json.dumps(values), encoding="utf-8")
+    archiver = Archiver()
+    monkeypatch.setitem(threads.ARCHIVERS, "codex-app-server", archiver)
+    out = submit_over_mcp(h, workdir)
+    assert out["events"][0]["data"]["submission"]["rounds"] == []
+    assert out["review_threads"]["counts"] == {"archived": 1}
+    assert archiver.calls == [(["thread-1"], sys.executable)]
+
+
 def test_a_replayed_submission_archives_only_its_own_rounds(h: Harness) -> None:
     """A submit answered again from the ledger after a return (T17) opened a new cycle: the new
     cycle's thread may still be continued and is left alone."""

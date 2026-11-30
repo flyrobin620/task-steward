@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="tsw-source-sha256" content="4c3e4728d7de6575afeb5d2d09459405affafc4853290831f4f8a2bf7f4d6f24">
+<meta name="tsw-source-sha256" content="0b0f2c5b786aa1b3f92f31cb42bcad81d2901c6ba1beafb43689144b092d26b1">
 <title>DN004 worker 自评审：评审与迭代决策</title>
 <style>
 :root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
@@ -84,7 +84,7 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 <h3 id="35-评审线程的归档t372">3.5 评审线程的归档（T372）</h3>
 <p>评审器在宿主里留下线程或会话记录。Codex 的线程会出现在用户的 Codex 桌面 app 与 <code>codex resume</code> 的列表中：T369 查看本机 Codex 记录时，originator 为 <code>tsw-review</code> 的线程 237 个，只有 15 个已归档（F-T369-4，那 15 个是 live 场景自己清理的）。原设计把归档“留给 attempt 结束后的清理”（CX004 §4），但没有实现。用户 2026-11-30（主会话验收 T369）：“F4起一个任务实现reviewer plugin的归档流程，先出设计给我看。”</p>
 <p><strong>原则</strong>：评审器能归档的线程由 tsw 归档；只归档，不删除（归档可以撤销，删除不可逆，用户可能还要查看评审过程）；归档不能妨碍同一 attempt 的后续轮次续用线程（<code>review.incremental: resume_thread</code>）。</p>
-<p><strong>时机：worker 提交时。</strong> <code>submit</code> 记账成功后，tsw 归档这次提交所评审的线程：提交记录中的 attempt（报告复制到的 <code>runs/&lt;任务&gt;/&lt;attempt&gt;/</code>），各轮 <code>rK-run.json</code> 记下的线程中只用于这次提交的轮次及更早轮次、还没有归档的。同一提交被重放（同一 <code>command_id</code>，账本返回原结果）时同样只处理它自己的轮次，不会碰到之后新周期或新 attempt 仍可能续用的线程。用户 2026-11-30 在 T372 会话中选择（M-T372-4）：“提交时归档”。理由：</p>
+<p><strong>时机：worker 提交时。</strong> <code>submit</code> 记账成功后，tsw 归档这次提交所评审的线程：提交记录中的 attempt（报告复制到的 <code>runs/&lt;任务&gt;/&lt;attempt&gt;/</code>），各轮 <code>rK-run.json</code> 记下的线程中，只用于这次提交所在周期及更早周期的轮次（按账本的评审轮次记录，含评审器返回 <code>blocked</code>、失败或关闭自评审之前的轮次）、还没有归档的。同一提交被重放（同一 <code>command_id</code>，账本返回原结果）时同样只处理它自己的轮次，不会碰到之后新周期或新 attempt 仍可能续用的线程。用户 2026-11-30 在 T372 会话中选择（M-T372-4）：“提交时归档”。理由：</p>
 <ul><li>续用只在同一提交周期之内（§3.2：上一轮属于同一周期才续用）。提交之后不论主会话退回（T17）、用户退回还是需求变更（E07、T28），都开启新周期，新的一轮用新线程，所以提交之后这个 attempt 已有的线程不会再被续用，提交时归档不需要取消归档。</li><li>提交由 tsw 执行，触发方就是 tsw 自己，不需要新的触发者。</li><li>同一 attempt 之后再次提交时（退回或需求变更之后），只归档新周期的线程，已归档的不再处理。</li></ul>
 <p>没有提交就结束的 attempt（主会话取消、替换 attempt，会话中途退出）留下的线程不在提交时处理，由下面的清理命令列出后归档。</p>
 <p>不采用的时机（附录 A）：每轮结束时归档、续用前取消归档：同一周期内的后续轮次多数都要续用（本机 589 轮评审中 398 轮续用），每次都要先取消归档，多一个依赖宿主行为的失败点；验收时归档：要像 worker 会话的归档（DN002 §5.8）那样新增待处置清单、工具与回执，等待验收期间线程仍留在列表中。</p>

@@ -222,14 +222,32 @@ def after_tool(
         attempt = _attempt_of(task_id, submission)
         if not task_id or attempt is None:
             return None
-        rounds = [int(r) for r in submission.get("rounds") or [] if isinstance(r, int)]
         try:
-            return archive_attempt(
-                home, task_id, attempt, up_to_round=max(rounds, default=0), archivers=archivers
-            )
+            last = _last_round(home, task_id, attempt, submission)
+            return archive_attempt(home, task_id, attempt, up_to_round=last, archivers=archivers)
         except Exception as exc:
             return {"task_id": task_id, "attempt": attempt, "error": f"{type(exc).__name__}: {exc}"}
     return None
+
+
+def _last_round(home: Home, task_id: str, attempt: str, submission: Mapping[str, Any]) -> int:
+    """The attempt's last round up to the submission's cycle, whatever its outcome (blocked,
+    failed, or before self-review was turned off): later rounds belong to a cycle that may still
+    continue its thread. Without the projection, the rounds the submission names."""
+    named = [int(r) for r in submission.get("rounds") or [] if isinstance(r, int)]
+    cycle = submission.get("cycle")
+    if not isinstance(cycle, int):
+        return max(named, default=0)
+    try:
+        with Ledger(home).view() as conn:
+            row = conn.execute(
+                "SELECT MAX(round) FROM review_rounds WHERE task_id = ? AND attempt = ? "
+                "AND cycle <= ?",
+                (task_id, attempt, cycle),
+            ).fetchone()
+    except Exception:
+        return max(named, default=0)
+    return max([*named, int(row[0])] if row and row[0] is not None else named, default=0)
 
 
 def _attempt_of(task_id: str, submission: Mapping[str, Any]) -> str | None:
