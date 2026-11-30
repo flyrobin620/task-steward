@@ -144,7 +144,10 @@ def test_review_threads_lists_then_archives_from_the_command_line(
     assert {t["thread_id"] for t in out["threads"]} == {"t-a", "t-b", "t-c"}
     assert not any(v["archived"] for v in json.loads(store.read_text(encoding="utf-8")).values())
 
-    done = run_tsw("review", "threads", "--archive", "--json", env=env)
+    # The user confirmed the list saved from the listing; archiving takes only those.
+    saved = tmp_path / "confirmed.json"
+    saved.write_text(listed.stdout, encoding="utf-8")
+    done = run_tsw("review", "threads", "--archive", "--from", str(saved), "--json", env=env)
     assert done.returncode == 0, done.stderr
     result = json.loads(done.stdout)["result"]
     assert result == {"archived": 3, "not_found": 0, "failed": 0, "unconfirmed": 0}

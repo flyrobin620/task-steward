@@ -28,6 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from tsw.config import EffectiveConfig
+from tsw.errors import ErrorCode, TswError
 from tsw.events import utc_now
 from tsw.home import Home
 from tsw.host.identity import within
@@ -122,11 +123,18 @@ def archive_attempt(
     task_id: str,
     attempt: str,
     *,
+    up_to_round: int | None = None,
     archivers: Mapping[str, Archiver] | None = None,
 ) -> dict[str, Any]:
-    """Archive the attempt's review threads not archived yet; returns the outcome by status."""
+    """Archive the attempt's review threads not archived yet; returns the outcome by status.
+
+    ``up_to_round``: only threads no round after it used, i.e. the submission's own rounds and
+    earlier ones; a later cycle's thread may still be continued (DN004 §3.5).
+    """
     folder = review_dir(home, task_id, attempt)
     entries = recorded(folder) if folder.is_dir() else []
+    if up_to_round is not None:
+        entries = [e for e in entries if max(e.rounds) <= up_to_round]
     use = ARCHIVERS if archivers is None else archivers
     state = _read_state(folder)
     groups: dict[tuple[str, str | None], list[Recorded]] = {}
@@ -197,37 +205,39 @@ def after_tool(
     *,
     archivers: Mapping[str, Archiver] | None = None,
 ) -> dict[str, Any] | None:
-    """After a recorded ``submit``: archive that attempt's review threads (DN004 §3.5).
+    """After a recorded ``submit``: archive the threads of the rounds it submitted (DN004 §3.5).
 
     Runs after the ledger commit and never raises: the submission stands whatever happens here.
-    A repeated submit (the same command) retries the threads that failed.
+    The attempt and the rounds come from the submission itself, so a repeated submit (the same
+    command, answered from the ledger) retries only its own failed threads, never those of a
+    later cycle or attempt that may still be continued.
     """
     if name != "submit":
         return None
     for event in out.get("events") or []:
         if event.get("type") != "worker.submitted":
             continue
-        task_id = event.get("task_id")
-        attempt = _attempt_of(home, str(task_id)) if task_id else None
-        if not task_id or not attempt:
+        task_id = str(event.get("task_id") or "")
+        submission = (event.get("data") or {}).get("submission") or {}
+        attempt = _attempt_of(task_id, submission)
+        if not task_id or attempt is None:
             return None
+        rounds = [int(r) for r in submission.get("rounds") or [] if isinstance(r, int)]
         try:
-            return archive_attempt(home, str(task_id), str(attempt), archivers=archivers)
+            return archive_attempt(
+                home, task_id, attempt, up_to_round=max(rounds, default=0), archivers=archivers
+            )
         except Exception as exc:
             return {"task_id": task_id, "attempt": attempt, "error": f"{type(exc).__name__}: {exc}"}
     return None
 
 
-def _attempt_of(home: Home, task_id: str) -> str | None:
-    """The attempt a submission belongs to: the task's current one."""
-    try:
-        with Ledger(home).view() as conn:
-            row = conn.execute(
-                "SELECT current_attempt FROM tasks WHERE task_id = ?", (task_id,)
-            ).fetchone()
-    except Exception:
-        return None
-    return str(row[0]) if row and row[0] else None
+def _attempt_of(task_id: str, submission: Mapping[str, Any]) -> str | None:
+    """The submitting attempt: tsw copies its report to ``runs/<task>/<attempt>/result.md``."""
+    path = str((submission.get("report") or {}).get("md_path") or "").split("/")
+    if len(path) == 4 and path[0] == "runs" and path[1] == task_id and path[2]:
+        return path[2]
+    return None
 
 
 # ---------------------------------------------------------------------------- tsw review threads
@@ -321,8 +331,15 @@ def scan(
         with Ledger(home).view() as conn:
             for row in conn.execute("SELECT task_id, status, current_attempt FROM tasks"):
                 statuses[str(row[0])] = (str(row[1]), row[2])
-    except Exception:
-        statuses = {}
+    except Exception as exc:
+        # Without the tasks' states no local thread can be told safe: list nothing, archive
+        # nothing, rather than judge them by their age alone.
+        raise TswError(
+            ErrorCode.UNAVAILABLE,
+            "读不到任务状态，无法判断哪些评审线程还会续用；不列出也不归档",
+            reason="ledger_unavailable",
+            error=f"{type(exc).__name__}: {exc}",
+        ) from exc
     found: list[Found] = []
     for thread in threads:
         item = Found(
@@ -360,12 +377,18 @@ def sweep(
     config: EffectiveConfig,
     *,
     archive: bool,
+    confirmed: Iterable[str] | None = None,
     session: str = "codex-app-server",
     listers: Mapping[str, Lister] | None = None,
     archivers: Mapping[str, Archiver] | None = None,
     now: float | None = None,
 ) -> dict[str, Any]:
-    """``tsw review threads``: list the reviewer's unarchived threads; archive them on request."""
+    """``tsw review threads``: list the reviewer's unarchived threads; archive them on request.
+
+    Archiving takes the threads the user confirmed (``confirmed``: ids from an earlier listing)
+    and archives those of them that still qualify now: the list can only shrink between the
+    listing and the archiving, never take in threads the user has not seen (DN004 §3.5).
+    """
     caps = SESSIONS.get(session)
     if caps is None or not caps.oneshot_archive or session not in LISTERS:
         return {
@@ -373,6 +396,12 @@ def sweep(
             "supported": False,
             "reason": "该评审器没有归档概念（DN004 §3.5）",
         }
+    if archive and confirmed is None:
+        raise TswError(
+            ErrorCode.REJECTED,
+            "归档需要用户确认过的清单：--from <列出时保存的 JSON> 或 --thread <ID>",
+            reason="invalid_input",
+        )
     executable = _configured(config, session)
     found = scan(home, config, session=session, listers=listers, executable=executable, now=now)
     todo = [f for f in found if f.skip is None]
@@ -386,8 +415,23 @@ def sweep(
         "threads": [f.as_dict() for f in found],
     }
     if not archive:
-        out["next"] = "确认清单后运行 tsw review threads --archive 归档“to_archive”中的线程"
+        out["next"] = (
+            "把这份 JSON 保存为文件交用户确认；确认后运行 tsw review threads --archive "
+            "--from <文件>（或逐个 --thread <ID>），只归档其中现在仍可归档的线程"
+        )
         return out
+    wanted = set(confirmed or ())
+    dropped = sorted(wanted - {f.thread_id for f in todo})
+    todo = [f for f in todo if f.thread_id in wanted]
+    out["confirmed"] = len(wanted)
+    out["dropped"] = [
+        {
+            "thread_id": t,
+            "reason": next((f.skip for f in found if f.thread_id == t), None)
+            or "已不在未归档的线程中",
+        }
+        for t in dropped
+    ]
     use = ARCHIVERS if archivers is None else archivers
     results = use[session]([f.thread_id for f in todo], executable=executable) if todo else {}
     lister = (LISTERS if listers is None else listers)[session]

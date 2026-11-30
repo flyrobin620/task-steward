@@ -15,6 +15,7 @@ import pytest
 
 from tests.machine_harness import Harness
 from tsw.config import load_config
+from tsw.errors import TswError
 from tsw.home import Home
 from tsw.host.identity import SESSION_ENV
 from tsw.host.mcp import Server
@@ -171,6 +172,31 @@ def test_a_failed_archive_never_fails_the_submission_and_is_retried_alone(
     assert len(archiver.calls) == 1
 
 
+def test_a_replayed_submission_archives_only_its_own_rounds(h: Harness) -> None:
+    """A submit answered again from the ledger after a return (T17) opened a new cycle: the new
+    cycle's thread may still be continued and is left alone."""
+    folder = h.home.root / "runs" / "T001" / "a1" / "review"
+    write_round(folder, 1, "codex-app-server", "old")
+    write_round(folder, 2, "codex-app-server", "old")
+    write_round(folder, 3, "codex-app-server", "new")  # the next cycle, not submitted yet
+    write_round(h.home.root / "runs" / "T001" / "a2" / "review", 1, "codex-app-server", "a2")
+    submitted = {
+        "type": "worker.submitted",
+        "task_id": "T001",
+        "data": {"submission": {"rounds": [1, 2], "report": {"md_path": "runs/T001/a1/result.md"}}},
+    }
+    archiver = Archiver()
+    out = threads.after_tool(
+        h.home,
+        "submit",
+        {"duplicate": True, "events": [submitted]},
+        archivers={"codex-app-server": archiver},
+    )
+    assert out is not None and out["counts"] == {"archived": 1}
+    assert archiver.calls == [(["old"], None)]
+    assert set(state(h)) == {"old"}
+
+
 def write_round(folder: Path, round_no: int, session: str, thread: str | None) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     meta = {"round": round_no, "session": session, "thread_id": thread, "executable": None}
@@ -266,17 +292,50 @@ def test_review_threads_lists_and_archives_only_threads_no_round_may_continue(
         )
     assert "评审锁" in {t["thread_id"]: t for t in held["threads"]}["thread-1"]["skip"]
 
+    # Archiving needs the list the user confirmed.
+    with pytest.raises(TswError) as refused:
+        threads.sweep(h.home, config, archive=True, listers={"codex-app-server": listing}, now=now)
+    assert refused.value.details["reason"] == "invalid_input"
+
+    # Meanwhile T002 was submitted elsewhere and t-busy became archivable: the user never saw it
+    # as one to archive, so it stays. t-recent, confirmed by mistake, is still too recent.
+    confirmed = [t["thread_id"] for t in listed["threads"] if not t["skip"]] + ["t-recent"]
+    later = Listing([*listing.rows])
+    later.rows[1] = thread("t-busy", tmp_path / "elsewhere", updated=old)
     done = threads.sweep(
         h.home,
         config,
         archive=True,
-        listers={"codex-app-server": listing},
-        archivers={"codex-app-server": listing.archive},
+        confirmed=confirmed,
+        listers={"codex-app-server": later},
+        archivers={"codex-app-server": later.archive},
         now=now,
     )
     assert done["result"] == {"archived": 3, "not_found": 0, "failed": 1, "unconfirmed": 0}
     assert done["failed"] == [{"thread_id": "t-fail", "error": "refused"}]
-    assert listing.archived == {"thread-1", "t-cwd", "t-old"}
+    assert later.archived == {"thread-1", "t-cwd", "t-old"}
+    assert [d["thread_id"] for d in done["dropped"]] == ["t-recent"]
+    assert "分钟内更新过" in done["dropped"][0]["reason"]
+
+
+def test_review_threads_lists_nothing_when_the_tasks_cannot_be_read(
+    h: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Fault injection: the projection cannot be read. A local thread must not then be judged
+    # by its age alone (it may belong to a task still under review).
+    workdir = live_worker(h)
+    listing = Listing([thread("t-1", workdir, updated=1.0)])
+
+    def broken(self: Any) -> Any:
+        raise OSError("projection locked")
+
+    monkeypatch.setattr(threads.Ledger, "view", broken)
+    with pytest.raises(TswError) as failed:
+        threads.sweep(
+            h.home, load_config(h.home), archive=False, listers={"codex-app-server": listing}
+        )
+    assert failed.value.details["reason"] == "ledger_unavailable"
+    assert listing.archived == set()
 
 
 def test_review_threads_says_when_the_reviewer_has_no_archive(h: Harness) -> None:
@@ -292,12 +351,12 @@ def test_any_session_may_list_review_threads_but_only_the_main_session_archives(
 
     h = Harness(home)
     session, workdir = worker_task(h, tmp_path)
-    for command in ("tsw review threads", "tsw review threads --archive"):
+    for command in ("tsw review threads", "tsw review threads --archive --thread t"):
         payload = {"tool_name": "Bash", "tool_input": {"command": command}}
         assert guard(h, session, workdir, **payload).run("PreToolUse") is None
     calls: list[bool] = []
 
-    def sweep(home: Home, config: Any, *, archive: bool) -> dict[str, Any]:
+    def sweep(home: Home, config: Any, *, archive: bool, confirmed: Any) -> dict[str, Any]:
         calls.append(archive)
         return {}
 
@@ -306,9 +365,9 @@ def test_any_session_may_list_review_threads_but_only_the_main_session_archives(
     monkeypatch.chdir(workdir)
     home_arg = ["--home", str(h.home.root)]
     assert cli_main([*home_arg, "review", "threads", "--json"]) == 0
-    assert cli_main([*home_arg, "review", "threads", "--archive", "--json"]) != 0
+    assert cli_main([*home_arg, "review", "threads", "--archive", "--thread", "t", "--json"]) != 0
     assert calls == [False]  # the worker's archive was refused before any thread was touched
     monkeypatch.setenv(SESSION_ENV, "orch-1")
     monkeypatch.chdir(h.home.root)
-    assert cli_main([*home_arg, "review", "threads", "--archive", "--json"]) == 0
+    assert cli_main([*home_arg, "review", "threads", "--archive", "--thread", "t", "--json"]) == 0
     assert calls == [False, True]

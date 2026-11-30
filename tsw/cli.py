@@ -942,9 +942,19 @@ def _cmd_review_threads(args: argparse.Namespace) -> dict[str, Any]:
         # Archiving is the user's or, once the user confirmed the list, the main session's
         # (CC008 §5.7); listing only reads and runs in any session.
         _check_main_session_command(args)
+    confirmed: list[str] | None = None
+    if args.archive and (args.from_file or args.thread):
+        confirmed = list(args.thread or [])
+        if args.from_file:
+            listing = json.loads(Path(args.from_file).read_text(encoding="utf-8"))
+            confirmed += [
+                str(t["thread_id"])
+                for t in listing.get("threads") or []
+                if isinstance(t, dict) and t.get("thread_id") and not t.get("skip")
+            ]
     home = _home(args)
     config = load_config(home)
-    return review_threads.sweep(home, config, archive=args.archive)
+    return review_threads.sweep(home, config, archive=args.archive, confirmed=confirmed)
 
 
 def _cmd_import_orchestrator_agent(args: argparse.Namespace) -> dict[str, Any]:
@@ -1273,7 +1283,17 @@ def build_parser() -> argparse.ArgumentParser:
         "列出评审器留下的未归档 Codex 线程；--archive 归档（DN004 §3.5）",
     )
     review_threads_cmd.add_argument(
-        "--archive", action="store_true", help="归档清单中不需跳过的线程，并读回确认"
+        "--archive",
+        action="store_true",
+        help="归档用户确认过的线程（--from 或 --thread 给出）中现在仍可归档的，并读回确认",
+    )
+    review_threads_cmd.add_argument(
+        "--from",
+        dest="from_file",
+        help="用户确认过的清单：之前 tsw review threads --json 的输出文件（取其中不跳过的线程）",
+    )
+    review_threads_cmd.add_argument(
+        "--thread", action="append", help="用户确认要归档的线程 ID（可重复）"
     )
 
     importing = sub.add_parser("import", help="导入其他任务系统的历史（DN005）").add_subparsers(
