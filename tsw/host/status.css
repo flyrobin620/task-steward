@@ -336,7 +336,7 @@ dialog.doc{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;margin:0;
 .doc-bar{padding:8px 10px;padding-top:max(8px,env(safe-area-inset-top))}
 .doc-body{padding:4px 14px calc(18px + env(safe-area-inset-bottom))}
 .md{font-size:15px}}
-/* 「新建任务」 from the 「备用 N」 tile (DN006 §8.10, T363): centred and as tall as its content, wide or narrow. */
+/* 「新建任务」 from 「＋ 新建任务」 (DN006 §8.10, T363, T375): centred and as tall as its content, wide or narrow. */
 dialog.doc.ns{width:min(560px,calc(100vw - 32px))}
 .ns-body{display:flex;flex-direction:column;gap:8px;padding:14px 18px 18px}
 .ns-body textarea{width:100%;font:inherit;padding:8px;border:1px solid var(--line);border-radius:8px;
@@ -351,6 +351,71 @@ overflow-wrap:anywhere}
 @media (max-width:640px){dialog.doc.ns{height:fit-content;max-height:calc(100dvh - 32px);margin:auto;
 border:1px solid var(--line);border-radius:12px}
 .ns-body{padding:12px 14px 14px}}
+/* 验收对话框 (DN006 §8.10, T376): centred and as tall as its content, wide or narrow; only the
+   list scrolls, the title bar and the buttons stay. */
+dialog.doc.acc{width:min(720px,calc(100vw - 32px));height:fit-content;max-height:calc(100dvh - 48px);margin:auto}
+dialog.doc.acc .doc-bar h2{font:600 15px/1.4 "Segoe UI","Microsoft YaHei",system-ui,sans-serif}
+.acc-x{border:0;background:none;font-size:18px;line-height:1;padding:4px 8px;color:var(--muted)}
+.acc-head{flex:none;padding:8px 14px 6px;display:flex;flex-direction:column;gap:2px}
+.acc-head .t{font-weight:600;overflow-wrap:anywhere}
+.acc-head .n,.acc-head .h{font-size:12px;color:var(--muted)}
+.acc-banner{flex:none;margin:6px 14px 0;border-radius:8px;padding:7px 10px;font-size:13px;overflow-wrap:anywhere;
+background:color-mix(in srgb,#e11d48 10%,var(--panel));border:1px solid color-mix(in srgb,#e11d48 45%,var(--line))}
+.acc-banner b{color:#e11d48}
+.acc-banner{max-height:35vh;overflow:auto}
+.acc-state{margin:8px 0 0;font-size:13px;font-weight:600;color:#b45309}
+/* White on the picked colours and the warning text stay at 4.5:1 or more (PR #107 review). */
+:root[data-theme=dark] .acc-state,:root[data-theme=dark] .acc-res .warn{color:#fbbf24}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) .acc-state,:root:not([data-theme=light]) .acc-res .warn{color:#fbbf24}}
+.acc-list .why{color:var(--muted);font-size:12.5px;margin:4px 0}
+.acc-banner button{margin-top:6px}
+.acc-list{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding:2px 14px 8px}
+.acc-fu{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:8px 0;background:var(--card)}
+.acc-fu.fresh{border-color:#2563eb}
+.acc-fu.locked{border-color:#e11d48;background:var(--chip);opacity:.8}
+.acc-fu-top{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px}
+.acc-fu-id{font:600 12.5px/1.4 ui-monospace,Consolas,monospace}
+.acc-fu-k{font-size:12px;border-radius:999px;padding:0 7px;background:var(--chip)}
+.acc-fu-k.sev-high{background:#fee2e2;color:#b91c1c}.acc-fu-k.sev-medium,.acc-fu-k.later{background:#fef3c7;color:#92400e}
+.acc-fu-k.new{background:#dbeafe;color:#1d4ed8}
+.acc-fu-title{flex:1 1 220px;min-width:0;font-weight:600;overflow-wrap:anywhere}
+.acc-fu-detail{margin-top:4px;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
+.acc-fu-detail.fold{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;line-clamp:3;overflow:hidden}
+.acc-fu-more{border:0;background:none;color:var(--link);padding:0;font-size:12.5px;cursor:pointer}
+.acc-fu-by{font-size:12px;color:var(--muted);margin-top:2px}
+.acc-fu-state{margin-top:6px;font-size:13px;font-weight:600;color:#e11d48}
+.acc-seg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}
+.acc-seg button{min-height:34px;border:1px solid var(--line);border-radius:8px;background:var(--panel);cursor:pointer;font-size:13px;padding:2px 6px}
+.acc-seg button[aria-pressed=true]{--s:#64748b;font-weight:700;color:#fff;background:var(--s);border-color:var(--s)}
+.acc-seg .acc-convert[aria-pressed=true]{--s:#0f766e}.acc-seg .acc-dismiss[aria-pressed=true]{--s:#e11d48}
+.acc-seg .acc-defer[aria-pressed=true]{--s:#b45309}
+.acc-seg button:disabled{opacity:.5;cursor:default}
+.acc-fu-note{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:13px}
+.acc-fu-note input{flex:1;min-width:0;font-size:14px;padding:5px 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink)}
+.acc-foot{flex:none;border-top:1px solid var(--line);padding:10px 14px;padding-bottom:max(10px,env(safe-area-inset-bottom));
+display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.acc-sum{flex:1 1 200px;font-size:12.5px;color:var(--muted)}
+.acc-btns{display:flex;gap:8px;margin-left:auto}
+.acc-btns .act{min-height:36px;padding:4px 16px}
+.acc-ask{padding:14px 0 6px;font-size:15px}
+.acc-res{list-style:none;margin:6px 0;padding:0;font-size:14px}
+.acc-res li{padding:6px 0;border-bottom:1px dashed var(--line);display:flex;gap:8px}
+.acc-res li:last-child{border-bottom:0}
+.acc-res .ok{color:#16a34a;font-weight:700}.acc-res .warn{color:#b45309;font-weight:700}
+.acc-res .why{color:var(--muted);font-size:12.5px}
+.acc-words{margin:6px 0 0;background:var(--chip);border-left:3px solid var(--line);padding:6px 10px;white-space:pre-wrap;font-size:12.5px;overflow-wrap:anywhere}
+.acc-words-box summary{cursor:pointer;color:var(--link);font-size:12.5px}
+@media (max-width:640px){
+dialog.doc.acc{width:calc(100vw - 16px);max-width:calc(100vw - 16px);height:fit-content;max-height:calc(100dvh - 32px);margin:auto;
+border:1px solid var(--line);border-radius:12px}
+.acc-head,.acc-list{padding-left:10px;padding-right:10px}
+.acc-banner{margin-left:10px;margin-right:10px}
+.acc-seg button{min-height:44px;font-size:14px}
+.acc-fu-note input{font-size:16px}
+.acc-foot{padding-left:10px;padding-right:10px}
+.acc-sum{flex-basis:100%}
+.acc-btns{width:100%}
+.acc-btns .act{flex:1;min-height:44px}}
 /* Standing preferences (DN006 §8.10, T290) */
 .pref-filter{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 12px}
 .pref-filter a{text-decoration:none;color:var(--ink);font-size:13px}
@@ -386,6 +451,25 @@ border:1px solid var(--line);border-radius:12px}
 .board-hero .ghost{font-size:12px;padding:2px 9px;border-radius:7px;white-space:nowrap}
 #hero-more{font-size:18px;line-height:1;width:34px;height:30px;padding:0}
 @media (min-width:641px){#hero-more{display:none}}
+/* 「＋ 新建任务」 beside the title (DN006 §8.10, T375): the page's one solid button, apart from the
+   settings buttons; the count is the spare sessions, amber at 0. Narrow, 「＋ 新建」 as tall as 「⋯」 so
+   the header keeps its height, with a hit area grown to about 44px. */
+.new-btn{display:inline-flex;align-items:center;gap:6px;flex:none;height:34px;border:0;border-radius:999px;
+background:#0f766e;color:#fff;font-size:13px;font-weight:600;padding:0 8px 0 12px;cursor:pointer;
+box-shadow:0 1px 3px #0f766e55;white-space:nowrap}
+.new-btn:hover{background:#115e59}
+.new-btn .plus{font-size:17px;line-height:1;margin-top:-1px}
+.new-btn .short{display:none}
+.nt-n{display:inline-block;min-width:18px;padding:0 5px;border-radius:999px;background:#134e4a;color:#fff;
+font-size:11px;line-height:18px;text-align:center}
+.nt-n.zero{background:#fbbf24;color:#422006}
+@media print{.new-btn{display:none}}
+/* Wide, the entry takes the header no taller (T375 review): the ledger line gives way first (at
+   most two lines, the whole of it on hover), and below 1121px the entry reads 「＋ 新建」. */
+@media (min-width:641px){.board-hero:has(#new-task) .hero-info .meta{min-width:140px;display:-webkit-box;
+-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden}}
+@media (min-width:641px) and (max-width:1120px){.board-hero:has(#new-task){column-gap:10px}
+.new-btn .long{display:none}.new-btn .short{display:inline}}
 /* The filters (T353): the search, 「筛选」 and the view switch in one row; what is chosen below it,
    each with its ×; the rest in the panel 「筛选」 opens (a bottom sheet on a narrow screen). */
 .tools{padding:8px 10px;gap:6px}
@@ -424,6 +508,10 @@ box-shadow:0 10px 32px #0003;padding:12px 14px;display:grid;gap:10px;color:var(-
 .board-hero .eyebrow{display:none}
 .board-hero>div:first-child{flex:1;min-width:0}
 .board-hero h1{font-size:19px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.board-hero{column-gap:8px}
+.new-btn{position:relative;height:30px;gap:4px;padding:0 6px 0 9px}
+.new-btn::after{content:"";position:absolute;inset:-7px -2px}
+.new-btn .long{display:none}.new-btn .short{display:inline}
 .board-hero:has(#hero-more:not([hidden])) .hero-info{display:none;position:absolute;right:0;top:100%;z-index:30;
 width:min(340px,calc(100vw - 20px));background:var(--panel);border:1px solid var(--line);border-radius:10px;
 padding:10px;box-shadow:0 8px 28px #0003;flex-direction:column;gap:8px}

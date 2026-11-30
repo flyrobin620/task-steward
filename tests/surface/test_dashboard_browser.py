@@ -34,8 +34,10 @@ pytestmark = pytest.mark.alone
 CHECK = Path(__file__).resolve().parents[1] / "fixtures" / "dashboard_check.js"
 # The answer panel of the Dashboard app's page (DN006 §8.10, T357).
 ANSWER_CHECK = CHECK.with_name("answer_check.js")
-# The 「备用 N」 tile and the 「新建任务」 dialog (DN006 §8.10, T363).
+# 「＋ 新建任务」 beside the title and the 「新建任务」 dialog (DN006 §8.10, T363, T375).
 NEW_TASK_CHECK = CHECK.with_name("new_task_check.js")
+# The 验收对话框 (DN006 §8.10, T376).
+ACCEPT_CHECK = CHECK.with_name("accept_check.js")
 # Windows runners (CI and the developers' machines) have Edge; Chrome or Chromium also work.
 # The test environment points ProgramFiles at the test directory, so the folders are literal.
 BROWSERS = (
@@ -221,7 +223,11 @@ def test_the_answer_panel_in_a_browser_wide_and_narrow(h: Harness, tmp_path: Pat
 
 @mark.use_case("UC-SPARE-004")
 def test_the_new_task_dialog_in_a_browser_wide_and_narrow(h: Harness, tmp_path: Path) -> None:
-    """The 「备用 N」 tile opens 「新建任务」, centred and as tall as its content (T363)."""
+    """「＋ 新建任务」 beside the title opens 「新建任务」 (T363, T375).
+
+    The entry costs the header no height and is in view on a narrow screen; the dialog is
+    centred and as tall as its content.
+    """
     from tsw.host.status_app import StatusApp  # noqa: PLC0415
 
     h.register("T001", repo=REPOS[0], title="一个任务")
@@ -229,14 +235,128 @@ def test_the_new_task_dialog_in_a_browser_wide_and_narrow(h: Harness, tmp_path: 
     h.plan("T001")
     page = tmp_path / "app.html"
     page.write_text(StatusApp(h.home, token="t" * 32).page(), encoding="utf-8")
-    for mode, size in (("wide", (1400, 900)), ("narrow", (390, 844))):
+    # 1024px: the header row is tightest there (T375 review); the entry must not wrap it.
+    for mode, size in (("wide", (1400, 900)), ("mid", (1024, 900)), ("narrow", (390, 844))):
         result = look(page, tmp_path, mode, size, check=NEW_TASK_CHECK, budget=8000)
         assert not failed(result), (mode, failed(result), result.get("sizes"))
         names = {c["name"] for c in result["checks"]}
+        narrow_only = ("narrow: as tall as 「⋯」", "title: gives way when cut off")
         for name in (
-            "tile: in the tiles row",
-            "dialog: the tile filters nothing",
+            "entry: beside the title in the header",
+            "entry: amber at 0",
+            "entry: readable at 0 and above",
+            "header: the entry costs no height",
+            *(("header: as tall as the title block",) if mode != "narrow" else ()),
+            "dialog: the entry filters nothing",
+            "entry: the count follows the pool",
             "layout: as tall as its content, not to the bottom",
             "send: a lost connection is an unknown result",
+            *(narrow_only if mode == "narrow" else ()),
         ):
             assert name in names, (mode, name)
+
+
+@mark.use_case("UC-DIRECT-015")
+def test_the_accept_dialog_in_a_browser_wide_and_narrow(
+    h: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """「验收」 opens the 验收对话框: centred, as tall as its content, only the list scrolls
+    (T376)."""
+    from tests.machine_harness import MACHINE  # noqa: PLC0415
+    from tsw import lease  # noqa: PLC0415
+    from tsw.host.status_app import StatusApp  # noqa: PLC0415
+
+    # The app writes on the machine that holds the lease (the harness's).
+    monkeypatch.setattr(lease, "this_machine", lambda: MACHINE)
+
+    def done(task_id: str, title: str) -> Any:
+        h.register(task_id, repo=REPOS[0], title=title)
+        h.plan(task_id)
+        worker = h.dispatch(task_id)
+        h.finalize(worker, task_id)
+        h.submit(worker, task_id)
+        h.accept(task_id)
+        return worker
+
+    worker = done("T001", "有 follow-up 的任务")
+    long = "\n".join(f"第 {n} 行说明：背景、做法与参考" for n in range(1, 7))
+    items = [{"title": "多条合并为一个任务", "detail": long}]
+    items += [{"title": f"第 {n} 条 follow-up", "detail": "一行说明"} for n in range(2, 13)]
+    h.run("follow_up_record", worker, task_id="T001", items=items)
+    done("T002", "没有 follow-up 的任务")
+    third = done("T003", "备注很长的任务")
+    h.run(
+        "follow_up_record",
+        third,
+        task_id="T003",
+        items=[{"title": f"第 {n} 条", "detail": "说明"} for n in range(1, 7)],
+    )
+    app = StatusApp(h.home, token="t" * 32)
+    page = app.page()
+    # The replies the check's fetch returns are the real app's (the page is opened from a file).
+    picks = [
+        {"follow_up_id": "F-T001-1", "decision": "convert", "comment": "和下一条合并成一个任务"},
+        {"follow_up_id": "F-T001-2", "decision": "dismiss", "comment": ""},
+        {"follow_up_id": "F-T001-3", "decision": None, "comment": "先问一下"},
+    ]
+    listed = {task: app.follow_ups(task) for task in ("T001", "T002")}
+    seen = [f["follow_up_id"] for f in listed["T001"]["follow_ups"]]
+    status, accepted = app.accept_with(
+        "T001",
+        {
+            "revision": 1,
+            "command_id": "acc-browser-01",
+            "follow_ups_seen": seen,
+            "follow_ups": picks,
+        },
+    )
+    assert status == 200 and accepted["message"]["state"] in ("not_sent", "unknown"), accepted
+    # T003 was accepted with long comments before the app restarted: the retry gets the words.
+    listed["T003"] = app.follow_ups("T003")
+    long_body = {
+        "revision": 1,
+        "command_id": "acc-browser-02",
+        "follow_ups_seen": [f["follow_up_id"] for f in listed["T003"]["follow_ups"]],
+        "follow_ups": [
+            {"follow_up_id": f["follow_up_id"], "decision": "convert", "comment": "很长的备注" * 60}
+            for f in listed["T003"]["follow_ups"]
+        ],
+    }
+    assert app.accept_with("T003", long_body)[0] == 200
+    status, restart = StatusApp(h.home, token="t" * 32).accept_with("T003", long_body)
+    assert status == 409 and len(restart["words"]) > 1500, restart
+    replies = json.dumps(
+        {"list": listed, "accept": accepted, "restart": restart}, ensure_ascii=False
+    )
+    replies = replies.replace("</", "<\\/")
+    page = page.replace(
+        "</body>",
+        f'<script type="application/json" id="check-replies">{replies}</script></body>',
+        1,
+    )
+    target = tmp_path / "app.html"
+    target.write_text(page, encoding="utf-8")
+    for mode, size in (("wide", (1400, 900)), ("narrow", (390, 844))):
+        result = look(target, tmp_path, mode, size, check=ACCEPT_CHECK, budget=10000)
+        assert not failed(result), (mode, failed(result), result.get("sizes"))
+        names = {c["name"] for c in result["checks"]}
+        for name in (
+            "plain: no follow-ups is the plain confirmation",
+            "layout: not to the bottom",
+            "scroll: only the list scrolls",
+            "detail: 展开 shows it all, then 收起",
+            "options: in one row",
+            "options: a second click takes it back",
+            "tap: the last item's option is reachable",
+            "submit: the picks and comments",
+            "result: the words not sent, with 重新发送",
+            "resend: the same submission again",
+            "resend: a lost answer is an unknown result",
+            "resend: a lost body is an unknown result",
+            "restart: 发给主会话 can be tapped",
+        ):
+            assert name in names, (mode, name)
+        if mode == "narrow":
+            assert "options: at least 44px tall on a narrow screen" in names
+            # The narrow layout applies (a headless window may be a little wider than asked).
+            assert result["sizes"]["narrow_dialog"]["vw"] <= 640, result["sizes"]

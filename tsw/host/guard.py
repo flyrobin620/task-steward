@@ -46,6 +46,7 @@ from tsw.machine import routine as routine_mod
 from tsw.machine import session_titles as session_titles_mod
 from tsw.machine import spares as spares_mod
 from tsw.machine.ask_user import (
+    dashboard_accept,
     dashboard_task,
     handoff_due,
     is_automated,
@@ -979,6 +980,18 @@ class Guard:
             automated = is_automated(prompt) or from_session
             self._note_prompt(who, prompt, None, user_turn=not automated)
             command_id = None if automated else dashboard_task(user_words(prompt))
+            accepted = None if automated else dashboard_accept(user_words(prompt))
+            if accepted is not None:
+                # The follow-up picks from the Dashboard's 验收对话框 (DN006 §8.10, T376).
+                task_id, command_id = accepted
+                return context(
+                    "UserPromptSubmit",
+                    f"这是用户在 Dashboard 验收 {task_id} 时对 follow-up 的选择（command_id "
+                    f"{command_id}）：按 orchestrate skill 的“Dashboard 验收对话框发来的 follow-up "
+                    "选择”处理（标记之后是用户的话；验收已由 Dashboard 记下，不要再登记；同一 "
+                    "command_id 已处理过的不再处理）。这一轮由 Dashboard 投递的这条消息开始时，不是"
+                    "用户在 app 中输入的，不能新建会话，派发用待命会话或备用会话。",
+                )
             if command_id is None:
                 return None
             # A task request from the Dashboard's 「新建任务」 (DN002 §5.9, T363).

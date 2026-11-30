@@ -188,6 +188,21 @@ DASHBOARD_TASK_TAG = "[TaskSteward Dashboard 新建任务 {command_id}]\n"
 _DASHBOARD_TASK_TAG = re.compile(r"\A\[TaskSteward Dashboard 新建任务 ([A-Za-z0-9_-]{8,64})\]\n")
 
 
+# The tag the Dashboard puts before the follow-up choices it sends the orchestrator after the user
+# accepted a task in the 验收对话框 (DN006 §8.10, T376): the task and the submission's command_id.
+# As with 「新建任务」, the host's delivery tells whose words they are, never the tag.
+DASHBOARD_ACCEPT_TAG = "[TaskSteward Dashboard 验收 {task_id} {command_id}]\n"
+_DASHBOARD_ACCEPT_TAG = re.compile(
+    r"\A\[TaskSteward Dashboard 验收 (T[A-Za-z0-9_-]+) ([A-Za-z0-9_-]{8,64})\]\n"
+)
+
+
+def dashboard_accept(words: str) -> tuple[str, str] | None:
+    """The task and command_id of the 验收对话框's message at the start of ``words``, or None."""
+    found = _DASHBOARD_ACCEPT_TAG.match(words)
+    return (found.group(1), found.group(2)) if found else None
+
+
 def dashboard_task(words: str) -> str | None:
     """The command_id of a Dashboard task request at the start of ``words``, or None."""
     found = _DASHBOARD_TASK_TAG.match(words)

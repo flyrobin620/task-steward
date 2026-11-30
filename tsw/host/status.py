@@ -275,7 +275,7 @@ class AppView:
     token: str
     actions: dict[str, tuple[tuple[str, ...], str | None]]
     history: dict[str, list[Revision]] = field(default_factory=_no_history)
-    # The 「备用 N」 tile's N: the spare sessions the 「新建任务」 dialog lists (DN002 §5.9).
+    # The count on 「＋ 新建任务」: the spare sessions the 「新建任务」 dialog lists (DN002 §5.9).
     spares: int = 0
 
 
@@ -683,21 +683,29 @@ def tiles(*, statuses: list[tuple[str, int]], archived: int) -> str:
     return f'<div class="tile-group states" aria-label="状态">{"".join(states)}</div>'
 
 
-# The 「备用」 tile's colour: none of the statuses use it.
-SPARE_COLOR = "#0d9488"
+def new_task_count(available: int) -> str:
+    """The count on 「＋ 新建任务」 and what it says (DN006 §8.10, T375); amber at 0."""
+    if available:
+        return f'<span class="nt-n" title="可用的备用会话">{available}</span>'
+    return '<span class="nt-n zero" title="没有可用的备用会话：任务会留在“待启动”">0</span>'
 
 
-def spare_tile(available: int) -> str:
-    """The 「备用 N」 tile at the end of the tiles row (Dashboard app only; DN006 §8.10, T363).
+def new_task_button(available: int) -> str:
+    """「＋ 新建任务」 beside the title (Dashboard app only; DN006 §8.10, T363, T375).
 
-    N is the number of spare sessions waiting. It looks like the status tiles but filters
-    nothing: it opens the 「新建任务」 dialog, which hands the user's request to the
-    orchestrator (DN002 §5.9). It has no ``data-tile-st``, so the tiles' filter clicks skip it.
+    It opens the 「新建任务」 dialog, which hands the user's request to the orchestrator
+    (DN002 §5.9). ``available`` is the number of spare sessions the dialog lists, shown as a
+    small count; at 0 the button still opens the dialog. A narrow screen shows 「＋ 新建」.
     """
+    hint = (
+        f"新建任务：交给主会话受理；可用的备用会话 {available} 个"
+        if available
+        else "新建任务：交给主会话受理；现在没有可用的备用会话，任务会留在“待启动”"
+    )
     return (
-        f'<button type="button" class="tile spare-tile" id="new-task" style="--c:{SPARE_COLOR}" '
-        f'aria-haspopup="dialog" title="新建任务：交给主会话受理；可用的备用会话 {available} 个">'
-        f"<b>{available}</b><span>备用</span></button>"
+        f'<button type="button" class="new-btn" id="new-task" aria-haspopup="dialog" title="{hint}">'
+        '<span class="plus" aria-hidden="true">＋</span><span class="long">新建任务</span>'
+        f'<span class="short">新建</span>{new_task_count(available)}</button>\n'
     )
 
 
@@ -920,6 +928,9 @@ def render(conn: sqlite3.Connection, app: AppView | None = None) -> str:
         else "调度租约：无人持有"
     )
     last = max((t["last_activity"] for t in tasks), default="—")
+    ledger_line = (
+        f"账本序号 {_e(meta.get('projected_seq', '0'))} · 最近记录 {_e(last)} · {lease_text}"
+    )
     order = " ".join(ORDER + tuple(s for s in present if s not in ORDER))
     if app:
         footer = (
@@ -932,9 +943,10 @@ def render(conn: sqlite3.Connection, app: AppView | None = None) -> str:
             '<a class="ghost" id="prefs" href="preferences" title="查看与管理长期偏好">'
             f"长期偏好 {in_force}</a>\n"
         )
-        # A new task through the orchestrator, from the tiles row (DN006 §8.10, T363).
-        tiles_html += spare_tile(app.spares)
+        # A new task through the orchestrator, from beside the title (DN006 §8.10, T375).
+        new_task = new_task_button(app.spares)
     else:
+        new_task = ""
         prefs_link = ""
         footer = (
             "本页由 tsw 根据账本生成，请勿手工编辑；"
@@ -948,10 +960,10 @@ def render(conn: sqlite3.Connection, app: AppView | None = None) -> str:
 <header class="hero board-hero" id="hero"><div><div class="eyebrow">TASKSTEWARD · DASHBOARD</div><h1>{
         TITLE
     }</h1></div>
-<button type="button" class="ghost" id="hero-more" hidden aria-expanded="false" aria-controls="hero-info" aria-label="账本信息与页面设置" title="账本信息与页面设置">⋯</button>
-<div class="hero-info" id="hero-info"><p class="meta">账本序号 {
-        _e(meta.get("projected_seq", "0"))
-    } · 最近记录 {_e(last)} · {lease_text}</p>
+{
+        new_task
+    }<button type="button" class="ghost" id="hero-more" hidden aria-expanded="false" aria-controls="hero-info" aria-label="账本信息与页面设置" title="账本信息与页面设置">⋯</button>
+<div class="hero-info" id="hero-info"><p class="meta" title="{ledger_line}">{ledger_line}</p>
 <div class="hero-buttons">{
         prefs_link
     }<button type="button" class="ghost" id="refresh" hidden aria-pressed="false" title="每 30 秒重新载入本页">自动刷新</button>

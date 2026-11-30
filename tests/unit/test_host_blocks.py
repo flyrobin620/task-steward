@@ -3,7 +3,9 @@
 The Claude Code output of every source is locked byte for byte to what it was before host
 blocks existed: the digests below were taken from the sources at the commit before T371's
 implementation (``git show 67518fd:<file> | sha256sum``), so an existing data directory renders
-exactly the same files. The Codex output keeps none of the Claude-only tools.
+exactly the same files. A source that ``main`` changed since is locked to ``main``'s version when
+it is merged in (the orchestrate skill at 61f80c8, T375/T376). The Codex output keeps none of
+the Claude-only tools.
 """
 
 from __future__ import annotations
@@ -20,7 +22,7 @@ from tsw.roles import rendered_worker
 pytestmark = pytest.mark.use_case("UC-CODEX-002")
 
 BEFORE = {
-    cc.ORCHESTRATE_SKILL: "a70954470149538c36791db08e415e68e562d7ab3f2a3cd7eb89e305c85c4a52",
+    cc.ORCHESTRATE_SKILL: "6674ced8efdbc078576c55963fd273b6b2990f4290699cab321d64bda470fcda",
     cc.HANDLE_INPUT_SKILL: "5472aa662f287e3b50943e2b60ec4a312bec6003d1e390306161b27868e53574",
     cc.TASK_INTAKE_SKILL: "8a9b24fdb4d0646846a5ce55b5092387dc8606758ef77c811d6dafe5519d2f01",
     cc.GH_ACCOUNT_SKILL: "5f19b9221028ca41f568c8742f6ac2a204d359b1d616fc287c771b8fcf5e8ffa",

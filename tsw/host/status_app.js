@@ -29,6 +29,7 @@
     preferenceForms(token);
     answers(token);
     newTask(token);
+    const accepting = acceptDialog(token);
     document.addEventListener("input", event => {
       const box = event.target instanceof Element ? event.target.closest(".acts") : null;
       if (box && event.target.matches(".reason textarea")) { pending.add(box); hold(); }
@@ -40,6 +41,7 @@
       const box = button ? button.closest(".acts") : null;
       if (!box || button.disabled) return;
       if (button.dataset.act === "reject") toggleReason(box);
+      else if (button.dataset.act === "accept") accepting.open(box);
       else if (button.dataset.act) confirmAndSend(box, button.dataset.act, token);
       else if (button.dataset.reject === "send") sendReason(box, token);
       else if (button.dataset.reject === "close") toggleReason(box, false);
@@ -704,11 +706,31 @@
     });
   }
 
-  /* 「新建任务」 (DN006 §8.10, DN002 §5.9, T363): the 「备用 N」 tile opens it; the request goes to
-     the orchestrator as the user's words, which takes it in like any other task. */
+  /* Narrow, the title makes room for 「＋ 新建」 (T375): when 「TaskSteward Dashboard」 would be cut
+     off, it reads 「Dashboard」. Measured again on resize and once the fonts are in. */
+  function fitTitle() {
+    const h1 = document.querySelector("#hero h1");
+    if (!h1) return;
+    const full = h1.textContent;
+    const fit = () => {
+      h1.textContent = full;
+      h1.removeAttribute("title");
+      if (h1.scrollWidth > h1.clientWidth + 1) {
+        h1.textContent = full.replace(/^TaskSteward\s+/, "");
+        h1.title = full;
+      }
+    };
+    fit();
+    window.addEventListener("resize", fit);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
+  }
+
+  /* 「新建任务」 (DN006 §8.10, DN002 §5.9, T363, T375): 「＋ 新建任务」 beside the title opens it; the
+     request goes to the orchestrator as the user's words, which takes it in like any other task. */
   function newTask(token) {
-    const tile = document.getElementById("new-task");
-    if (!tile) return;
+    const entry = document.getElementById("new-task");
+    if (!entry) return;
+    fitTitle();
     let dialog = null;
     let body = null;
     let state = null;
@@ -755,8 +777,16 @@
     }
     function count(info) {
       const n = (info.available || []).length;
-      const b = tile.querySelector("b");
-      if (b) b.textContent = String(n);
+      const badge = entry.querySelector(".nt-n");
+      if (badge) {
+        badge.textContent = String(n);
+        badge.classList.toggle("zero", n === 0);
+        badge.title = n ? "可用的备用会话" : "没有可用的备用会话：任务会留在“待启动”";
+      }
+      // As the page writes it (status.py new_task_button).
+      entry.title = n
+        ? `新建任务：交给主会话受理；可用的备用会话 ${n} 个`
+        : "新建任务：交给主会话受理；现在没有可用的备用会话，任务会留在“待启动”";
       return n;
     }
     function pool(info) {
@@ -880,7 +910,7 @@
         return {available: [], target: 0, hint: `无法读取备用会话池（${error.message || error}）`};
       }
     }
-    tile.addEventListener("click", async () => {
+    entry.addEventListener("click", async () => {
       if (!dialog) build();
       if (state && state.sending) { if (!dialog.open) dialog.showModal(); return; }
       const mine = {command: null, sending: false};
@@ -894,6 +924,417 @@
       count(info);
       write(info, "");
     });
+  }
+
+  /* The 验收对话框 (DN006 §8.10, T376): 「验收」 lists the task's open follow-ups; the user may pick
+     转任务, 驳回 or 暂不处理 for each (or none) and add a comment. The app records the acceptance,
+     then sends the picks to the orchestrator as the user's words. Without open follow-ups it is
+     the plain confirmation, in the same dialog. */
+  function acceptDialog(token) {
+    const DECISIONS = [["convert", "转任务"], ["dismiss", "驳回"], ["defer", "暂不处理"]];
+    const SEVERITY = {high: "高", medium: "中", low: "低"};
+    const MAX_COMMENT = 300;
+    let dialog = null;
+    let s = null;  // {task, revision, title, items, picks: Map, command, sending, result, reload}
+    const el = (tag, cls, text) => {
+      const node = document.createElement(tag);
+      if (cls) node.className = cls;
+      if (text !== undefined) node.textContent = text;
+      return node;
+    };
+    const btn = (label, cls, onClick) => {
+      const b = el("button", cls, label);
+      b.type = "button";
+      if (onClick) b.addEventListener("click", onClick);
+      return b;
+    };
+    function commandId() {
+      const random = window.crypto && window.crypto.randomUUID
+        ? window.crypto.randomUUID()
+        : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+      return `acc-${random}`.slice(0, 64);
+    }
+    function shut() {
+      if (s && s.sending) return;
+      if (dialog && dialog.open) dialog.close();
+    }
+    function build() {
+      dialog = el("dialog", "doc acc");
+      dialog.id = "accept-dialog";
+      dialog.setAttribute("aria-labelledby", "acc-title");
+      dialog.addEventListener("close", () => {
+        // The event comes after close(): opened again since, it belongs to the old opening.
+        if (dialog.open) return;
+        delete document.documentElement.dataset.docOpen;
+        const reload = s && s.reload;
+        s = null;
+        hold();
+        if (reload) window.location.reload();
+      });
+      dialog.addEventListener("cancel", event => { if (s && s.sending) event.preventDefault(); });
+      dialog.addEventListener("click", event => {
+        if (event.target !== dialog) return;
+        const box = dialog.getBoundingClientRect();
+        const inside = event.clientX >= box.left && event.clientX <= box.right
+          && event.clientY >= box.top && event.clientY <= box.bottom;
+        if (!inside) shut();
+      });
+      dialog.addEventListener("keydown", event => {
+        if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+          const go = dialog.querySelector(".acc-go");
+          if (go && !go.disabled) { event.preventDefault(); go.click(); }
+        }
+      });
+      document.body.append(dialog);
+    }
+    function frame(title) {
+      const bar = el("div", "doc-bar");
+      const h = el("h2", "", title);
+      h.id = "acc-title";
+      const x = btn("✕", "ghost doc-close acc-x", shut);
+      x.setAttribute("aria-label", "关闭");
+      bar.append(h, x);
+      const banner = el("div", "acc-banner");
+      banner.hidden = true;
+      banner.setAttribute("role", "alert");
+      const list = el("div", "acc-list");
+      const foot = el("div", "acc-foot");
+      dialog.replaceChildren(bar, banner, list, foot);
+      return {banner, list, foot};
+    }
+    function banner(text, strong) {
+      const node = dialog.querySelector(".acc-banner");
+      node.replaceChildren();
+      if (strong) node.append(el("b", "", strong));
+      node.append(document.createTextNode(text || ""));
+      node.hidden = false;
+      return node;
+    }
+    function picked() {
+      const out = [];
+      for (const item of s.items) {
+        if (item.locked) continue;
+        const p = s.picks.get(item.follow_up_id) || {};
+        const comment = (p.comment || "").trim();
+        if (p.decision || comment) {
+          out.push({follow_up_id: item.follow_up_id, decision: p.decision || null, comment});
+        }
+      }
+      return out;
+    }
+    function counts() {
+      const n = {convert: 0, dismiss: 0, defer: 0, none: 0, locked: 0};
+      for (const item of s.items) {
+        if (item.locked) { n.locked += 1; continue; }
+        const p = s.picks.get(item.follow_up_id);
+        if (p && p.decision) n[p.decision] += 1; else n.none += 1;
+      }
+      return n;
+    }
+    function refresh() {
+      const n = counts();
+      const parts = [];
+      for (const [key, label] of DECISIONS) if (n[key]) parts.push(`${label} ${n[key]}`);
+      parts.push(`未选 ${n.none}`);
+      if (n.locked) parts.push(`已在别处处理 ${n.locked}`);
+      const sum = dialog.querySelector(".acc-sum");
+      if (sum) sum.textContent = parts.join(" · ");
+      const head = dialog.querySelector(".acc-head .n");
+      const open = s.items.filter(i => !i.locked).length;
+      if (head) head.textContent = `follow-up ${open} 条 · 已选 ${open - n.none}`;
+      const go = dialog.querySelector(".acc-go");
+      if (go && !s.result) go.textContent = picked().length ? "验收并发给主会话" : "验收";
+    }
+    function changed() {
+      s.command = null;  // changed choices are a new submission
+      refresh();
+    }
+    function detail(item) {
+      const box = el("div", "acc-fu-detail", item.detail || "");
+      const more = btn("展开", "acc-fu-more");
+      more.hidden = true;
+      more.setAttribute("aria-expanded", "false");
+      more.addEventListener("click", () => {
+        const folded = box.classList.toggle("fold");
+        more.textContent = folded ? "展开" : "收起";
+        more.setAttribute("aria-expanded", String(!folded));
+      });
+      return [box, more];
+    }
+    function fold(node) {
+      // Folded only where three lines do not hold it all.
+      for (const box of node.querySelectorAll(".acc-fu-detail")) {
+        box.classList.add("fold");
+        const more = box.nextElementSibling;
+        if (box.scrollHeight > box.clientHeight + 1) more.hidden = false;
+        else box.classList.remove("fold");
+      }
+    }
+    function locked(h) {
+      if (h.status === "converted") return `已在别处转为任务 ${h.converted_to || ""}`.trim();
+      if (h.status === "dismissed") return "已在别处驳回";
+      return "已不在待处理的 follow-up 中";
+    }
+    function card(item) {
+      const node = el("div", "acc-fu");
+      node.dataset.id = item.follow_up_id;
+      const top = el("div", "acc-fu-top");
+      top.append(el("span", "acc-fu-id", item.follow_up_id));
+      if (item.kind_label) top.append(el("span", "acc-fu-k", item.kind_label));
+      if (item.severity) top.append(el("span", `acc-fu-k sev-${item.severity}`, SEVERITY[item.severity] || item.severity));
+      if (item.recheck_after) top.append(el("span", "acc-fu-k later", `暂不处理至 ${item.recheck_after}`));
+      if (item.fresh) { node.classList.add("fresh"); top.append(el("span", "acc-fu-k new", "新")); }
+      top.append(el("span", "acc-fu-title", item.title || ""));
+      node.append(top);
+      if (item.locked) {
+        node.classList.add("locked");
+        node.append(el("div", "acc-fu-state", item.locked));
+        return node;
+      }
+      node.append(...detail(item));
+      const when = (item.recorded_at || "").replace("T", " ").slice(0, 16);
+      const by = [item.recorded_by, when].filter(Boolean).join(" · ");
+      if (by) node.append(el("div", "acc-fu-by", `记录：${by}`));
+      const p = s.picks.get(item.follow_up_id) || {decision: null, comment: ""};
+      s.picks.set(item.follow_up_id, p);
+      const seg = el("div", "acc-seg");
+      seg.setAttribute("role", "group");
+      seg.setAttribute("aria-label", `${item.follow_up_id} 的决定（再点一次取消）`);
+      for (const [key, label] of DECISIONS) {
+        const b = btn(label, `acc-${key}`);
+        b.dataset.decision = key;
+        b.setAttribute("aria-pressed", String(p.decision === key));
+        b.addEventListener("click", () => {
+          p.decision = p.decision === key ? null : key;
+          for (const other of seg.querySelectorAll("button")) {
+            other.setAttribute("aria-pressed", String(other.dataset.decision === p.decision));
+          }
+          changed();
+        });
+        seg.append(b);
+      }
+      const note = el("label", "acc-fu-note");
+      const input = el("input");
+      input.type = "text";
+      input.maxLength = MAX_COMMENT;
+      input.placeholder = "备注（可选），例如：和另一条合并成一个任务";
+      input.value = p.comment || "";
+      input.addEventListener("input", () => { p.comment = input.value; changed(); });
+      // The soft keyboard takes half the screen: keep the item being written in view.
+      input.addEventListener("focus", () => {
+        window.setTimeout(() => node.scrollIntoView({block: "nearest"}), 300);
+      });
+      note.append(el("span", "", "备注"), input);
+      node.append(seg, note);
+      return node;
+    }
+    function editing() {
+      const {list, foot} = frame(`验收 ${s.task} · revision ${s.revision}`);
+      const head = el("div", "acc-head");
+      head.append(el("span", "t", s.title || ""), el("span", "n", ""),
+        el("span", "h", "选择与备注会作为你的一句话发给主会话处理（转任务即派发）；都不选就是不决定，再点一次取消选择。"));
+      dialog.insertBefore(head, dialog.querySelector(".acc-banner"));
+      for (const item of s.items) list.append(card(item));
+      const row = el("span", "acc-btns");
+      row.append(btn("取消", "act act-cancel", shut), btn("验收", "act act-accept acc-go", () => submit(false)));
+      foot.append(el("span", "acc-sum"), row);
+      refresh();
+      fold(list);
+    }
+    function plain() {
+      const {list, foot} = frame(`验收 ${s.task} · revision ${s.revision}`);
+      const ask = el("div", "acc-ask", `验收 ${s.task}（revision ${s.revision}）？`);
+      if (s.title) ask.append(el("div", "meta", s.title));
+      list.append(ask);
+      const row = el("span", "acc-btns");
+      row.append(btn("取消", "act act-cancel", shut), btn("验收", "act act-accept acc-go", () => submit(false)));
+      foot.append(el("span", "acc-sum", "这个任务没有待处理的 follow-up"), row);
+      row.querySelector(".acc-go").focus();
+    }
+    function spoken(text) {
+      const d = el("details", "acc-words-box");
+      d.append(el("summary", "", "发出的原话"), el("div", "acc-words", text));
+      return d;
+    }
+    function link(message) {
+      const a = el("a", "session", "主会话");
+      if (message.href) a.href = message.href;
+      if (message.session_id) {
+        a.dataset.workdeckSession = message.session_id;
+        a.dataset.tswSession = message.session_id;
+      }
+      return a;
+    }
+    function result(body) {
+      s.result = body;
+      s.restart = null;
+      s.reload = true;
+      const {list, foot} = frame(`已验收 ${s.task}`);
+      const ul = el("ul", "acc-res");
+      const accept = body.accept || {};
+      const first = el("li");
+      first.append(el("span", "ok", "✓"), el("span", "", accept.accepted_before
+        ? `${s.task} 之前已验收`
+        : `已验收 ${s.task}（账本序号 ${accept.sequence}）${body.duplicate ? "，之前已提交" : ""}`));
+      ul.append(first);
+      const m = body.message || {state: "none"};
+      const row = el("span", "acc-btns");
+      if (m.state === "sent") {
+        const c = body.counts || {};
+        const what = DECISIONS.filter(([k]) => c[k]).map(([k, label]) => `${label} ${c[k]}`).join("、");
+        const li = el("li", "acc-sent");
+        const text = el("span");
+        text.append("已发给", link(m), `：${what || "备注"}。主会话会按你的话处理${c.convert ? "并派发" : ""}。`, spoken(body.words || ""));
+        li.append(el("span", "ok", "✓"), text);
+        ul.append(li);
+      } else if (m.state === "not_sent" || m.state === "unknown") {
+        const li = el("li", "acc-unsent");
+        const text = el("span");
+        const why = m.state === "unknown"
+          ? `结果未知：${m.reason || "消息可能已经到达主会话"}`
+          : `follow-up 的选择没有发给主会话：${m.reason || ""}`;
+        text.append(why, el("br"),
+          el("span", "why", "follow-up 仍为 open，看板与主会话照旧列出。可以再发送（主会话对同一次提交只处理一次）。要发的原话："),
+          el("div", "acc-words", body.words || ""));
+        li.append(el("span", "warn", "⚠"), text);
+        ul.append(li);
+        row.append(btn("重新发送", "act act-reject acc-resend", () => submit(true)));
+      }
+      list.append(ul);
+      const state = el("p", "acc-state");
+      state.hidden = true;
+      list.append(state);
+      row.append(btn("完成", "act act-accept acc-go acc-done", shut));
+      foot.append(el("span", "acc-sum", ""), row);
+      row.querySelector(".acc-done").focus();
+    }
+    function changedList(body) {
+      const before = new Set(s.items.map(i => i.follow_up_id));
+      const items = (body.follow_ups || []).map(i => ({...i, fresh: !before.has(i.follow_up_id)}));
+      for (const h of body.handled || []) {
+        const old = s.items.find(i => i.follow_up_id === h.follow_up_id);
+        items.push({...(old || {follow_up_id: h.follow_up_id, title: ""}), fresh: false, locked: locked(h)});
+      }
+      s.items = items;
+      s.command = null;
+      editing();
+      banner("follow-up 在你打开页面之后有变化：已处理的换成了它现在的状态，新出现的标“新”。其余的选择与备注已保留，检查后再点一次。",
+        "没有验收，也没有发出任何消息。");
+    }
+    function busy(on) {
+      s.sending = on;
+      for (const b of dialog.querySelectorAll(".acc-foot button, .acc-seg button, .acc-banner button, .acc-x")) b.disabled = on;
+      for (const i of dialog.querySelectorAll(".acc-fu-note input")) i.disabled = on;
+    }
+    async function submit(resend) {
+      if (s.sending) return;
+      const mine = s;
+      const body = {
+        revision: s.revision,
+        command_id: s.command || (s.command = commandId()),
+        follow_ups_seen: s.items.filter(i => !i.locked).map(i => i.follow_up_id),
+        follow_ups: picked(),
+        resend,
+      };
+      busy(true);
+      // After the acceptance went through, only the words are being sent again: the label that
+      // changes is 「重新发送」's, not 「完成」's (review r1 F3).
+      const again = s.result || s.restart;
+      const label = dialog.querySelector(again ? ".acc-resend" : ".acc-go");
+      const before = label ? label.textContent : "";
+      if (label) label.textContent = resend ? "正在发送…" : "正在提交…";
+      try {
+        const response = await fetch(`/api/tasks/${encodeURIComponent(s.task)}/accept`, {
+          method: "POST",
+          headers: {"Content-Type": "application/json", "X-TSW-Token": token},
+          body: JSON.stringify(body),
+          credentials: "same-origin",
+          referrerPolicy: "same-origin",
+        });
+        // A body that cannot be read (the connection dropped after the headers) is an unknown
+        // result, not a failure: the server may have done it all (review r2 F4).
+        const answer = await response.json();
+        if (s !== mine) return;
+        busy(false);
+        if (response.ok && answer.ok) { result(answer); return; }
+        if (answer.code === "follow_ups_changed") { changedList(answer); return; }
+        if (again) {
+          if (label) label.textContent = before;
+          note(`再次发送没有成功：${answer.message || `HTTP ${response.status}`}`);
+          return;
+        }
+        refresh();
+        if (answer.words) { restart(answer); return; }
+        const node = banner(` ${answer.message || `HTTP ${response.status}`}`, response.status >= 500 ? "出错了：" : "");
+        if (response.status === 409) node.append(" ", btn("刷新", "ghost", () => window.location.reload()));
+      } catch (error) {
+        if (s !== mine) return;
+        busy(false);
+        if (again) {
+          // The words may have reached the orchestrator this time: say so, and keep the button.
+          if (label) label.textContent = before;
+          note(`结果未知：再次发送没有得到回答（${error.message || error}），消息可能已经到达主会话。可以再点「${before}」：主会话对同一次提交只处理一次。`);
+          return;
+        }
+        refresh();
+        const go = dialog.querySelector(".acc-go");
+        if (go) go.textContent = "重试";
+        banner(` 请求没有得到回答（${error.message || error}），不知道是否已验收、消息是否发出。「重试」带同一个编号重发：已验收时不会重复记录，主会话也只处理一次。`,
+          "结果未知：");
+      }
+    }
+    // The state of a resend, in the result or restart view.
+    function note(text) {
+      const line = dialog.querySelector(".acc-state");
+      if (line) { line.textContent = text; line.hidden = false; }
+    }
+    // A retry refused after the app restarted (review r1 F2): the task is accepted, perhaps by this
+    // very submission. The words sit in the scrolling list, the button in the fixed footer.
+    function restart(answer) {
+      s.restart = answer.words;
+      s.reload = true;
+      const {list, foot} = frame(`验收 ${s.task}`);
+      list.append(
+        el("p", "acc-ask", `任务已经验收。${answer.message || ""}`),
+        el("p", "why", "如果这是你之前的那次提交（Dashboard 在此期间重启过），可以把 follow-up 的选择发给主会话（主会话对同一次提交只处理一次）："),
+        el("div", "acc-words", answer.words));
+      const state = el("p", "acc-state");
+      state.hidden = true;
+      list.append(state);
+      const row = el("span", "acc-btns");
+      row.append(btn("关闭", "act act-cancel acc-done", shut), btn("发给主会话", "act act-reject acc-resend", () => submit(true)));
+      foot.append(el("span", "acc-sum", ""), row);
+    }
+    async function open(box) {
+      if (!dialog) build();
+      if (s && s.sending) { if (!dialog.open) dialog.showModal(); return; }
+      const task = box.dataset.task;
+      const revision = Number(box.dataset.revision);
+      s = {task, revision, title: "", items: [], picks: new Map(), command: null, sending: false, result: null, reload: false};
+      const mine = s;
+      frame(`验收 ${task} · revision ${revision}`).list.append(el("p", "acc-ask", "正在读取 follow-up…"));
+      if (!dialog.open) dialog.showModal();
+      document.documentElement.dataset.docOpen = "";
+      hold();
+      try {
+        const response = await fetch(`/api/tasks/${encodeURIComponent(task)}/follow-ups`,
+          {credentials: "same-origin", referrerPolicy: "same-origin"});
+        const info = await response.json();
+        if (s !== mine) return;
+        if (!response.ok || !info.ok) throw new Error(info.message || `HTTP ${response.status}`);
+        s.title = info.title;
+        s.items = info.follow_ups || [];
+        if (s.items.length) editing(); else plain();
+      } catch (error) {
+        if (s !== mine) return;
+        frame(`验收 ${task} · revision ${revision}`);
+        banner(` ${error.message || error}`, "无法读取 follow-up：");
+        const row = el("span", "acc-btns");
+        row.append(btn("关闭", "act act-cancel", shut));
+        dialog.querySelector(".acc-foot").append(row);
+      }
+    }
+    return {open};
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
