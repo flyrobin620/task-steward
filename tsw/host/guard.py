@@ -463,20 +463,60 @@ def _grant_at(grants: Sequence[RepoGrant], here: Path) -> RepoGrant:
     return grants[0]
 
 
+# The options of ``gh pr create`` that take a value (``-R`` included): a cluster of short
+# options ends at the first of them, whose value is the rest of the cluster or the next argument.
+_GH_SHORT_VALUES = frozenset("aBbFHlmprtTR")
+_GH_LONG_VALUES = frozenset(
+    {
+        "--assignee",
+        "--base",
+        "--body",
+        "--body-file",
+        "--head",
+        "--label",
+        "--milestone",
+        "--project",
+        "--reviewer",
+        "--title",
+        "--template",
+        "--recover",
+        "--repo",
+    }
+)
+
+
 def _repo_options(args: Sequence[str]) -> list[str]:
-    """The values of every ``-R`` / ``--repo`` option, in any of gh's spellings: separate,
-    ``--repo=``, attached (``-ROWNER/NAME``) or at the end of a cluster of short options
-    (``-dR OWNER/NAME``)."""
+    """The values of every ``-R`` / ``--repo`` option of a ``gh pr create`` command line, read
+    as gh reads them: separate, ``--repo=VALUE``, ``-RVALUE`` or ``-R=VALUE``, or at the end of
+    a cluster of short options (``-dR VALUE``); a value another option takes (``-t -R…``,
+    ``-tR…``, ``--title -R``) is not one."""
     values: list[str] = []
-    for i, arg in enumerate(args):
+    i = 0
+    while i < len(args):
+        arg = args[i]
         following = args[i + 1] if i + 1 < len(args) else ""
-        if arg == "--repo":
-            values.append(following)
-        elif arg.startswith("--repo="):
-            values.append(arg.split("=", 1)[1])
-        elif arg.startswith("-") and not arg.startswith("--") and "R" in arg[1:]:
-            rest = arg[arg.index("R") + 1 :]
-            values.append(rest or following)
+        i += 1
+        if arg == "--":
+            break
+        if arg.startswith("--"):
+            name, eq, value = arg.partition("=")
+            if name == "--repo":
+                values.append(value if eq else following)
+            if name in _GH_LONG_VALUES and not eq:
+                i += 1  # the next argument is this option's value
+            continue
+        if not arg.startswith("-") or arg == "-":
+            continue
+        for k, letter in enumerate(arg[1:], start=1):
+            if letter not in _GH_SHORT_VALUES:
+                continue
+            rest = arg[k + 1 :]
+            value = rest.removeprefix("=") if rest else following
+            if not rest:
+                i += 1
+            if letter == "R":
+                values.append(value)
+            break
     return values
 
 

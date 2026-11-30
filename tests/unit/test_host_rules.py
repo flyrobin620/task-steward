@@ -450,6 +450,16 @@ def test_merge_refusals_name_the_repository_and_its_key(tmp_path: Path) -> None:
         # Attached and clustered spellings name the repository too (T381 r1 F2).
         ("gh pr create -Rghe.example.org/example/deck --fill", "", False),
         ("gh pr create -dR example/deck --fill", "", False),
+        ("gh pr create -R=ghe.example.org/example/deck --fill", "", False),
+        ("gh pr create -f -R example/deck", "", False),
+        ("gh pr create -dfR example/deck", "", False),
+        ("gh pr create --repo=example/deck --fill", "", False),
+        # A title that looks like a repository option is the title (T381 r2 F4).
+        ("gh pr create -tRexample/demo --fill", "deck", False),
+        ("gh pr create -t -Rexample/demo --fill", "deck", False),
+        ("gh pr create --title -R --fill", "deck", False),
+        ("gh pr create --title=-Rexample/deck --fill", "", True),
+        ("gh pr create -b 'see -R example/deck' --fill", "", True),
     ],
 )
 def test_push_and_pull_requests_follow_the_repository_worked_in(
