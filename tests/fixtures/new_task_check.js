@@ -78,6 +78,23 @@
       window.dispatchEvent(new Event("resize"));
       check("title: whole again when it fits", h1.textContent === "TaskSteward Dashboard" && !h1.title, h1.textContent);
     }
+    // Fields on a phone or tablet (T375): iOS zooms into one under 16px when it gets the focus.
+    const touch = mode === "narrow" || mode === "tablet";
+    const fields = () => Array.from(document.querySelectorAll("input:not([type=checkbox]):not([type=radio]), textarea, select"));
+    const fontOf = el => parseFloat(getComputedStyle(el).fontSize);
+    if (touch) {
+      check("touch: a coarse pointer", matchMedia("(pointer:coarse)").matches);
+      check("touch: every field is 16px", fields().length > 0 && fields().every(f => fontOf(f) >= 16), fields().map(fontOf).join(","));
+      const q = document.getElementById("q"), first = () => box(document.querySelector("#board .card")).top;
+      const at16 = [box(q).height, first(), box(hero).height];
+      q.style.setProperty("font-size", "14px", "important"); q.style.lineHeight = "1.6";
+      const at14 = [box(q).height, first(), box(hero).height];
+      q.style.removeProperty("font-size"); q.style.lineHeight = "";
+      sizes.search = [at16, at14].map(v => v.map(Math.round));
+      check("touch: the 16px search box keeps its height", at16.every((v, i) => Math.abs(v - at14[i]) < 0.5), sizes.search);
+    } else {
+      check("desktop: fields keep the page's size", fields().every(f => fontOf(f) < 16), fields().map(fontOf).join(","));
+    }
     const before = visible();
     click(entry);
     const dialog = await until(() => document.getElementById("new-task-dialog") && document.getElementById("new-task-dialog").open, 2000)
@@ -88,6 +105,7 @@
     check("dialog: titled 新建任务", dialog.querySelector("h2").textContent === "新建任务");
     const area = await until(() => dialog.querySelector("textarea"), 3000) && dialog.querySelector("textarea");
     check("dialog: a field for the request", area);
+    if (area && touch) check("touch: the dialog's field is 16px", fontOf(area) >= 16, getComputedStyle(area).fontSize);
     if (!area) return;
     check("dialog: the pool is shown", dialog.querySelector(".ns-pool"));
     check("entry: the count follows the pool", badge.textContent === "0" && badge.classList.contains("zero") && entry.title.includes("没有可用的备用会话"), entry.title);

@@ -46,6 +46,8 @@
     // Own words: the send button wakes up, confirm, send; the file page cannot reach a server.
     const area = qa.querySelector(".qa-free textarea"), send = qa.querySelector(".qa-send");
     check("text: send waits for words", send.disabled);
+    // Phones (T375): iOS zooms into a field under 16px.
+    if (mode === "narrow") check("narrow: the answer field is 16px", parseFloat(getComputedStyle(area).fontSize) >= 16, getComputedStyle(area).fontSize);
     area.value = "用方案 B，另外把图补上";
     area.dispatchEvent(new Event("input", {bubbles: true}));
     check("text: send enabled", !send.disabled);
