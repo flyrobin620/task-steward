@@ -60,6 +60,9 @@ HOST_CLI_COMMANDS = frozenset(
         # questions with ``setup models``. ``reviewer set`` is the user's own (DN006 §8.10).
         "setup models",
         "reviewer models",
+        # The reviewers' unarchived Codex threads (T372, DN004 §3.5): listing only reads; its
+        # ``--archive`` is refused by the command itself outside the main session.
+        "review threads",
     }
 )
 # The main session updates itself (T282, CC008 §5.7): inside a session only the orchestrator role
