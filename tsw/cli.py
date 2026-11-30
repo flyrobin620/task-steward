@@ -939,9 +939,10 @@ def _cmd_review_run(args: argparse.Namespace) -> dict[str, Any]:
 def _cmd_review_threads(args: argparse.Namespace) -> dict[str, Any]:
     """List the reviewer's unarchived Codex threads; ``--archive`` archives them (DN004 §3.5)."""
     if args.archive:
-        # Archiving is the user's or, once the user confirmed the list, the main session's
-        # (CC008 §5.7); listing only reads and runs in any session.
-        _check_main_session_command(args)
+        # Archiving is the user's own, in a terminal outside any session (T379, CC008 §5.7): tsw
+        # cannot check a confirmation, and the classifier rightly refuses one relayed from another
+        # session. Listing only reads and runs in any session.
+        _check_archive_outside_session(args)
     confirmed: list[str] | None = None
     if args.archive and (args.from_file or args.thread):
         confirmed = list(args.thread or [])
@@ -1281,7 +1282,8 @@ def build_parser() -> argparse.ArgumentParser:
     review_threads_cmd.add_argument(
         "--archive",
         action="store_true",
-        help="归档用户确认过的线程（--from 或 --thread 给出）中现在仍可归档的，并读回确认",
+        help="归档用户确认过的线程（--from 或 --thread 给出）中现在仍可归档的，并读回确认"
+        "（用户本人在会话外的终端运行）",
     )
     review_threads_cmd.add_argument(
         "--from",
@@ -1425,6 +1427,35 @@ def _check_main_session_command(args: argparse.Namespace) -> None:
         reason="host_session_cli",
         command=command,
         role=who.role if who is not None else "unknown",
+    )
+
+
+def _archive_command(args: argparse.Namespace) -> str:
+    """The ``review threads --archive`` command line to hand to the user, paths made absolute."""
+    words = ["tsw", "review", "threads", "--archive"]
+    if args.home:
+        words += ["--home", str(Path(args.home).resolve())]
+    if args.from_file:
+        words += ["--from", str(Path(args.from_file).resolve())]
+    threads: list[str] = list(args.thread or [])
+    for thread in threads:
+        words += ["--thread", thread]
+    return " ".join(f'"{w}"' if any(c.isspace() for c in w) else w for w in words)
+
+
+def _check_archive_outside_session(args: argparse.Namespace) -> None:
+    """``review threads --archive``: the user runs it in a terminal; every session is refused,
+    the main session included (T379, DN004 §3.5, CC008 §5.7)."""
+    if not direct.in_host_session(os.environ):
+        return
+    command = _archive_command(args)
+    raise TswError(
+        ErrorCode.REJECTED,
+        "归档评审线程是用户本人的操作，只能在会话外的终端中运行（任何会话中都拒绝，包括主会话）："
+        f"把清单交用户确认后，请用户在终端运行 {command}",
+        reason="host_session_cli",
+        command="review threads",
+        terminal_command=command,
     )
 
 

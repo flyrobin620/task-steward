@@ -451,8 +451,9 @@ def sweep(
     }
     if not archive:
         out["next"] = (
-            "把这份 JSON 保存为文件交用户确认；确认后运行 tsw review threads --archive "
-            "--from <文件>（或逐个 --thread <ID>），只归档其中现在仍可归档的线程"
+            "把这份 JSON 保存为文件交用户确认；确认后由用户本人在会话外的终端运行 "
+            "tsw review threads --archive --from <文件>（或逐个 --thread <ID>；任何会话中运行都会"
+            "被拒绝），只归档其中现在仍可归档的线程"
         )
         return out
     wanted = set(confirmed or ())
