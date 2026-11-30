@@ -7,7 +7,9 @@ import pytest
 
 from tsw.home import Home
 from tsw.host.guard import (
+    RepoGrant,
     bash_problem,
+    merge_targets_problem,
     owned_reason,
     owned_top,
     tsw_owned_path,
@@ -344,3 +346,115 @@ def test_only_the_main_session_may_run_host_render(
         assert problem is None
     else:
         assert problem is not None and expected in problem
+
+
+def _grants(tmp_path: Path, *, deck_merge: bool = True) -> tuple[RepoGrant, ...]:
+    work = tmp_path / "work" / "T001" / "a1"
+    return (
+        RepoGrant("demo", push=True, create_pr=True, merge=True, repository="example/demo"),
+        RepoGrant(
+            "deck",
+            push=False,
+            create_pr=False,
+            merge=deck_merge,
+            repository="example/deck",
+            host="ghe.example.org",
+            worktree=work / "deck",
+        ),
+        RepoGrant("misc", repository="example/misc"),
+    )
+
+
+@pytest.mark.use_case("UC-MULTIREPO-001")
+@pytest.mark.parametrize(
+    ("command", "allowed"),
+    [
+        ("gh pr merge 3 -R github.com/example/demo --squash", True),
+        ("gh pr merge 4 -R ghe.example.org/example/deck --squash", True),
+        ("gh pr merge https://ghe.example.org/example/deck/pull/4", True),
+        ("gh api --hostname ghe.example.org -X PUT repos/example/deck/pulls/4/merge", True),
+        ("gh api --hostname github.com -X PUT repos/example/deck/pulls/4/merge", False),
+        ("gh pr merge 4 -R github.com/example/deck", False),  # deck is on another host
+        ("gh pr merge 4 -R ghe.example.org/example/demo", False),
+        ("gh pr merge 5 -R github.com/example/misc", False),  # registered, not authorized
+        ("gh pr merge 6 -R github.com/example/other", False),  # not registered
+        (
+            "gh pr merge https://github.com/example/demo/pull/3 -R ghe.example.org/example/deck",
+            False,
+        ),
+        ("gh pr merge 4 --squash", False),
+        ("GH_REPO=example/deck gh pr merge 4 -R ghe.example.org/example/deck", False),
+    ],
+)
+def test_a_worker_merges_in_any_authorized_repository_of_its_task(
+    tmp_path: Path, command: str, allowed: bool
+) -> None:
+    """DN002 §5.10: each of the task's repositories by its own delivery.merge."""
+    home = Home(tmp_path / "home")
+    problem = bash_problem(
+        command,
+        home=home,
+        push_allowed=False,
+        pr_allowed=False,
+        worker=True,
+        grants=_grants(tmp_path),
+    )
+    assert (problem is None) is allowed, problem
+
+
+@pytest.mark.use_case("UC-MULTIREPO-001")
+def test_merge_refusals_name_the_repository_and_its_key(tmp_path: Path) -> None:
+    grants = _grants(tmp_path, deck_merge=False)
+    misc = merge_targets_problem(["pr", "merge", "5", "-R", "github.com/example/misc"], "", grants)
+    assert misc is not None and "repositories.misc.delivery.merge" in misc
+    deck = merge_targets_problem(
+        ["pr", "merge", "4", "-R", "ghe.example.org/example/deck"], "", grants
+    )
+    assert deck is not None and "repositories.deck.delivery.merge" in deck
+    other = merge_targets_problem(["pr", "merge", "6", "-R", "github.com/o/x"], "", grants)
+    assert other is not None and "example/demo" in other and "example/deck" in other
+    bare = merge_targets_problem(["pr", "merge", "4"], "", grants)
+    assert bare is not None and "-R github.com/example/demo" in bare
+    none = merge_targets_problem(
+        ["pr", "merge", "4", "-R", "github.com/example/demo"],
+        "",
+        (RepoGrant("demo", repository="example/demo"),),
+    )
+    assert none is not None and "merge_skipped" in none
+
+
+@pytest.mark.use_case("UC-MULTIREPO-001")
+@pytest.mark.parametrize(
+    ("command", "where", "allowed"),
+    [
+        ("git push origin HEAD", "", True),
+        ("git push origin HEAD", "demo", True),
+        ("git push origin HEAD", "deck", False),
+        ("git push origin HEAD", "deck/sub", False),
+        ("cd deck && git push", "", False),
+        ("git -C deck push", "", False),
+        ("git -C ../a1/demo push", "deck", True),
+        ("gh pr create --fill", "", True),
+        ("gh pr create --fill", "deck", False),
+        ("gh pr create -R example/deck --fill", "", False),
+        ("gh pr create --repo=ghe.example.org/example/deck --fill", "", False),
+        ("gh pr create -R example/demo --fill", "deck", True),
+    ],
+)
+def test_push_and_pull_requests_follow_the_repository_worked_in(
+    tmp_path: Path, command: str, where: str, allowed: bool
+) -> None:
+    home = Home(tmp_path / "home")
+    work = tmp_path / "work" / "T001" / "a1"
+    problem = bash_problem(
+        command,
+        home=home,
+        push_allowed=False,
+        pr_allowed=False,
+        worker=True,
+        cwd=work / where if where else work,
+        grants=_grants(tmp_path),
+    )
+    assert (problem is None) is allowed, problem
+    if not allowed:
+        assert problem is not None and "repositories.deck.delivery" in problem

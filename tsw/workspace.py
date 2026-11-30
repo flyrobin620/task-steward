@@ -72,14 +72,20 @@ def plan(  # noqa: PLR0917 - the workspace is planned from exactly these inputs
     attempt_id: str,
     workdir: str,
     takeover: str | None = None,
+    extra_repo: str | None = None,
 ) -> Workspace | None:
     """The workspace of the task in ``row``; None when its repository is not configured.
+
+    ``extra_repo`` names one of the task's extra repositories (DN002 §5.10, T381) to plan instead of
+    its own: its worktree is ``<workdir>/<its id>`` on a branch of the same name.
 
     ``takeover`` names the earlier attempt of the task whose execution directory this one takes
     over (DN002 §5.5): when a worktree of the configured repository is already there on a
     branch, that worktree and its branch are kept instead of a branch of this attempt's own.
     """
-    repo_id = resolve_repository(config, str(row["repo"] or ""))
+    repo_id = resolve_repository(
+        config, extra_repo if extra_repo is not None else str(row["repo"] or "")
+    )
     if repo_id is None:
         return None
     # Indexed by the ID itself: an ID may contain dots (``my.repo``), which config.get would
@@ -442,6 +448,48 @@ def brief_section(
             " skill。任务需要时直接读对应的 SKILL.md 并照做："
         )
         lines += [f"  - `{name}`：{desc}（`{path}`）" for name, desc, path in skills]
+    return "\n".join(lines) + "\n\n"
+
+
+def extra_brief_section(
+    ws: Workspace, delivery: dict[str, Any], *, gh_skill: Path | None = None
+) -> str:
+    """The brief's subsection on one of the task's extra repositories (DN002 §5.10, T381):
+    its worktree, instruction files, gh account and the delivery rules that differ from the
+    task's own repository."""
+    yes = {True: "是", False: "否"}
+    files = "、".join(f"`{p}`" for p in ws.instructions)
+    lines = [f"### 附加仓库 {ws.repo_id}", ""]
+    if ws.worktree is not None and ws.taken_over:
+        lines.append(
+            f"- worktree：`{ws.worktree}`，分支 `{ws.branch}`：沿用 {ws.taken_over} 的 worktree 与"
+            "当前分支，未提交的改动原样保留；开始前先看 `git status` 与 `git log`。"
+        )
+    elif ws.worktree is not None:
+        lines.append(
+            f"- worktree：`{ws.worktree}`，分支 `{ws.branch}`（由 tsw 创建；需要时自己与该仓库的"
+            "主分支同步）。在这个目录中改动、提交、推送该仓库，不要另建 worktree 或 clone。"
+        )
+    else:
+        lines.append(
+            f"- tsw 没有为仓库 {ws.repo_id} 创建 worktree：{ws.missing}。需要时在执行目录下建"
+            f" `{ws.repo_id}` worktree。"
+        )
+    lines += [
+        f"- 仓库指令文件：改动这个仓库之前完整阅读并遵守它根目录中的 {files}（不存在的跳过），"
+        "改动子目录前也读该子目录中的同名文件；报告中写明读了哪些。",
+        f"- 授权（`repositories.{ws.repo_id}.delivery`）：推送 {yes[bool(delivery.get('push'))]}；"
+        f"开 PR {yes[bool(delivery.get('create_pr'))]}；"
+        f"合并 {yes[bool(delivery.get('merge'))]}。",
+        "- 交付：按这个仓库自己的规则开 PR、过门禁与评审，意见都回复并解决；仓库规定须用户确认的"
+        "改动在本会话中问用户。授权合并时自己合并（命令明确指向这个仓库：`gh pr merge <编号> -R "
+        "<host>/<owner>/<name>`），等该仓库主分支上合并提交的 CI 通过，`submit` 时写进 "
+        "`extra_merges`；没有合并授权时不合并，报告写明 PR 由谁合并。自评审（`review_run`）只评审"
+        "主仓库，这个仓库的改动在报告中单独列出。",
+    ]
+    account_line = _account_line(ws, gh_skill)
+    if account_line:
+        lines.append(account_line)
     return "\n".join(lines) + "\n\n"
 
 

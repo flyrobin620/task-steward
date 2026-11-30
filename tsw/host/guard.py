@@ -10,6 +10,7 @@ crashes the session: an internal failure allows the action and reports the error
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import json
 import os
 import re
@@ -23,7 +24,7 @@ from tsw import lease
 from tsw.commands import Command, CommitContext
 from tsw.config import EffectiveConfig, lease_minutes, load_config, resolve_repository
 from tsw.events import EventDraft, utc_now
-from tsw.home import Home
+from tsw.home import Home, workdir_path
 from tsw.host import inbox as inbox_mod
 from tsw.host import shell
 from tsw.host.dashboard_service import SECRET_DIR
@@ -51,7 +52,7 @@ from tsw.machine.ask_user import (
     session_message_via,
     user_words,
 )
-from tsw.machine.guards import merge_authorized
+from tsw.machine.guards import extra_repo_ids, merge_authorized, repo_delivery
 from tsw.machine.model import row_dict
 from tsw.roles import RENDERED_DIR, WORKER, reread_notice
 from tsw.storage.fs import atomic_write
@@ -341,12 +342,27 @@ def bash_problem(
     cwd: Path | None = None,
     writable_roots: Sequence[Path] | None = None,
     orchestrator: bool = False,
+    grants: Sequence[RepoGrant] | None = None,
 ) -> str | None:
     """Why a shell command is refused, or None (best effort: see :mod:`tsw.host.shell`).
 
     ``orchestrator``: the main session, which may also run the commands that update the host
     (``host render``, T282); the user's confirmation is the orchestrate skill's business.
+
+    ``grants``: the worker's task's repositories, its own first (DN002 §5.10, T381); without
+    them the single repository described by ``push_allowed`` … ``merge_host``.
     """
+    if grants is None:
+        grants = (
+            RepoGrant(
+                repo_id="",
+                push=push_allowed,
+                create_pr=pr_allowed,
+                merge=merge_allowed,
+                repository=merge_repository,
+                host=merge_host,
+            ),
+        )
     if _HASH.search(command) and _EXECUTABLE.search(command):
         return "不对可执行文件求哈希（policies.executable_hashing），除非账本中有用户批准记录"
     facts = shell.analyze(command, cwd or home.root)
@@ -381,9 +397,11 @@ def bash_problem(
         if not worker:
             continue
         if program.name == "git":
-            sub, _ = shell.git_subcommand(program.args)
-            if sub == "push" and not push_allowed:
-                return "该仓库没有推送授权（repositories.*.delivery.push）"
+            sub, _, here = shell.git_invocation(program.args, program.cwd)
+            if sub == "push":
+                grant = _grant_at(grants, here)
+                if not grant.push:
+                    return f"该仓库没有推送授权（{_key(grant, 'push')}）"
         elif program.name == "gh":
             words, _ = shell.split_options(program.args, _GH_VALUE_OPTIONS)
             lowered = [w.lower() for w in words]
@@ -391,14 +409,71 @@ def bash_problem(
                 lowered[:1] == ["api"] and any("merge" in w.lower() for w in program.args)
             )
             if merging:
-                problem = merge_problem(
-                    program.args, command, merge_allowed, merge_repository, merge_host
-                )
+                problem = merge_targets_problem(program.args, command, grants)
                 if problem is not None:
                     return problem
             words = lowered
-            if words[:2] == ["pr", "create"] and not pr_allowed:
-                return "创建 PR 需要仓库的 delivery.create_pr 授权"
+            if words[:2] == ["pr", "create"]:
+                grant = _named_grant(grants, program.args) or _grant_at(grants, program.cwd)
+                if not grant.create_pr:
+                    return (
+                        f"创建 PR 需要仓库的 delivery.create_pr 授权（{_key(grant, 'create_pr')}）"
+                    )
+    return None
+
+
+@dataclasses.dataclass(frozen=True)
+class RepoGrant:
+    """One repository of a worker's task and what the worker may do in it (DN002 §3.5, §5.10).
+
+    ``repo_id`` is empty for a task described the old way (one repository, no ID at hand);
+    ``worktree`` is ``<execution directory>/<id>`` for an extra repository, where its commands
+    run."""
+
+    repo_id: str
+    push: bool = False
+    create_pr: bool = False
+    merge: bool = False
+    repository: str | None = None  # owner/name
+    host: str | None = None
+    worktree: Path | None = None
+
+    @property
+    def site(self) -> str:
+        return (self.host or "github.com").lower()
+
+    @property
+    def own(self) -> str:
+        return (self.repository or "").lower()
+
+
+def _key(grant: RepoGrant, name: str) -> str:
+    return f"repositories.{grant.repo_id or '*'}.delivery.{name}"
+
+
+def _grant_at(grants: Sequence[RepoGrant], here: Path) -> RepoGrant:
+    """The repository a command running in ``here`` works in: an extra repository when ``here``
+    is inside its worktree, the task's own otherwise (DN002 §5.10)."""
+    for grant in grants[1:]:
+        if grant.worktree is not None and within(here, grant.worktree):
+            return grant
+    return grants[0]
+
+
+def _named_grant(grants: Sequence[RepoGrant], args: Sequence[str]) -> RepoGrant | None:
+    """The task's repository a ``-R`` / ``--repo`` option names (``OWNER/NAME`` or
+    ``HOST/OWNER/NAME``), if it names one."""
+    for i, arg in enumerate(args):
+        if arg in ("-R", "--repo"):
+            value = args[i + 1] if i + 1 < len(args) else ""
+        elif arg.startswith("--repo="):
+            value = arg.split("=", 1)[1]
+        else:
+            continue
+        wanted = value.lower()
+        for grant in grants:
+            if grant.own and wanted in (grant.own, f"{grant.site}/{grant.own}"):
+                return grant
     return None
 
 
@@ -421,6 +496,8 @@ _MERGE_TEXT_OPTIONS = {
     "-H",
     "--header",
 }
+_PR_LINK = re.compile(r"https?://([^/]+)/([^/]+/[^/]+)/pull/\d+/?", re.I)
+_API_MERGE = re.compile(r"/?repos/([^/]+/[^/]+)/pulls/\d+/merge", re.I)
 
 
 def merge_problem(
@@ -430,15 +507,25 @@ def merge_problem(
     repository: str | None,
     host: str | None = None,
 ) -> str | None:
-    """Why a worker's ``gh`` merge is refused (decision 0003, DN002 §3.5): no authorization in
-    the task's repository, or a target that is not, or cannot be shown to be, that repository.
+    """:func:`merge_targets_problem` for a task with a single repository."""
+    grant = RepoGrant(repo_id="", merge=allowed, repository=repository, host=host)
+    return merge_targets_problem(args, command, (grant,))
+
+
+def merge_targets_problem(
+    args: Sequence[str], command: str, grants: Sequence[RepoGrant]
+) -> str | None:
+    """Why a worker's ``gh`` merge is refused (decision 0003, DN002 §3.5, §5.10): no repository
+    of the task lets the worker merge, or the target is not, or cannot be shown to be, one of
+    the task's repositories that does.
 
     The merge must name its target explicitly, so that neither the working directory nor gh's
     default remote decides it: ``gh pr merge`` with ``-R`` / ``--repo`` or a PR link on the
     repository's host, ``gh api`` with the REST merge path. Every argument that could name a
-    repository (anything with ``/`` or ``:``) and ``--hostname`` must agree with the task's
-    repository; anything else, including clustered short options, other hosts and
-    ``GH_REPO`` / ``GH_HOST``, is refused rather than guessed."""
+    repository (anything with ``/`` or ``:``) and ``--hostname`` must agree with one and the
+    same repository of the task; anything else, including clustered short options, other hosts
+    and ``GH_REPO`` / ``GH_HOST``, is refused rather than guessed."""
+    allowed = [g for g in grants if g.merge]
     if not allowed:
         return (
             "该任务的仓库没有合并授权（repositories.*.delivery.merge）："
@@ -446,18 +533,15 @@ def merge_problem(
         )
     if re.search(r"\bGH_(REPO|HOST)\b", command):
         return "合并时不能用 GH_REPO / GH_HOST 改变目标仓库"
-    own = (repository or "").lower()
-    site = (host or "github.com").lower()
-    pr_link = re.compile(rf"https?://{re.escape(site)}/{re.escape(own)}/pull/\d+/?", re.I)
-    api_path = re.compile(rf"/?repos/{re.escape(own)}/pulls/\d+/merge", re.I)
+    known = [g for g in grants if g.own]
     words = [a for a in args if not a.startswith("-")]
     is_api = bool(words) and words[0].lower() == "api"
     # The host is always named (``-R HOST/OWNER/NAME``, ``--hostname HOST`` or a PR link): a bare
     # owner/name and the REST API resolve their host from gh's settings and environment
     # (``GH_HOST``), which the session may have changed.
-    host_named = False
-    confirmed: list[str] = []
-    api_paths: list[str] = []
+    hostnames: list[str] = []
+    named: list[RepoGrant] = []
+    api_paths: list[RepoGrant] = []
     stray: list[str] = []
     skip_value = False
     for i, arg in enumerate(args):
@@ -479,37 +563,57 @@ def merge_problem(
             )
             skip_value = "=" not in arg
             if arg.startswith("--hostname"):
-                if value.lower() == site:
-                    host_named = True
-                else:
-                    stray.append(value)
-            elif value.lower() == f"{site}/{own}":
-                confirmed.append(value)
+                hostnames.append(value.lower())
+                continue
+            match = next((g for g in known if value.lower() == f"{g.site}/{g.own}"), None)
+            if match is not None:
+                named.append(match)
             else:
                 stray.append(value)
             continue
         if "/" not in arg and ":" not in arg:
             continue
-        if pr_link.fullmatch(arg) and not is_api:
-            confirmed.append(arg)  # a link carries its host
-            continue
-        if is_api and api_path.fullmatch(arg):
-            api_paths.append(arg)
-            continue
+        link = _PR_LINK.fullmatch(arg)
+        if link and not is_api:
+            site, own = link.group(1).lower(), link.group(2).lower()
+            match = next((g for g in known if g.site == site and g.own == own), None)
+            if match is not None:
+                named.append(match)  # a link carries its host
+                continue
+        path = _API_MERGE.fullmatch(arg) if is_api else None
+        if path:
+            match = next((g for g in known if g.own == path.group(1).lower()), None)
+            if match is not None:
+                api_paths.append(match)
+                continue
         stray.append(arg)
-    if is_api and api_paths and host_named:
-        # gh api goes to github.com unless --hostname says otherwise.
-        confirmed.extend(api_paths)
+    sites = {g.site for g in known}
+    stray += [h for h in hostnames if h not in sites]
+    # gh api goes to github.com unless --hostname says otherwise.
+    named += [g for g in api_paths if g.site in hostnames]
+    registered = "、".join(g.repository or "" for g in known) or "（未写明 repository）"
     if stray:
-        return f"只能合并本任务仓库（{repository}）的 PR；无法确认的目标：{', '.join(stray)}"
-    if is_api and not confirmed:
+        return f"只能合并本任务仓库（{registered}）的 PR；无法确认的目标：{', '.join(stray)}"
+    first = allowed[0]
+    if is_api and not named:
         return (
             "只能用 gh pr merge 或带 --hostname 的 REST 合并接口"
-            f"（--hostname {site} repos/<owner>/<name>/pulls/<n>/merge）合并"
+            f"（--hostname {first.site} repos/<owner>/<name>/pulls/<n>/merge）合并"
         )
-    if not confirmed:
-        target = f"{site}/{repository}"
-        return f"合并须明确指向本任务仓库：gh pr merge <编号> -R {target}，或使用该仓库的 PR 链接"
+    if not named:
+        targets = "；".join(f"-R {g.site}/{g.repository}" for g in allowed if g.repository)
+        return (
+            "合并须明确指向本任务仓库：gh pr merge <编号> "
+            f"{targets or '-R <host>/<owner>/<name>'}，或使用该仓库的 PR 链接"
+        )
+    if len({(g.site, g.own) for g in named}) > 1:
+        return "一条合并命令只能指向一个仓库：对每个仓库分别单独运行 gh pr merge"
+    target = named[0]
+    if not target.merge:
+        return (
+            f"仓库 {target.repo_id or target.repository} 没有合并授权"
+            f"（{_key(target, 'merge')}）：PR 由主会话合并，worker 在报告中写明"
+        )
     return None
 
 
@@ -802,21 +906,15 @@ class Guard:
                 )
             return None
         if tool == "Bash":
-            push_allowed = pr_allowed = merge_allowed = False
-            merge_repository: str | None = None
-            merge_host: str | None = None
+            grants: tuple[RepoGrant, ...] = (RepoGrant(repo_id=""),)
             if who.role == "worker" and who.task_id:
-                push_allowed, pr_allowed, merge_allowed, merge_repository, merge_host = (
-                    self._delivery(who.task_id)
-                )
+                grants = self._grants(who.task_id, who.attempt)
             problem = bash_problem(
                 str(tool_input.get("command") or ""),
                 home=self.home,
-                push_allowed=push_allowed,
-                pr_allowed=pr_allowed,
-                merge_allowed=merge_allowed,
-                merge_repository=merge_repository,
-                merge_host=merge_host,
+                push_allowed=False,
+                pr_allowed=False,
+                grants=grants,
                 worker=who.role == "worker",
                 orchestrator=who.role == "orchestrator",
                 cwd=self.cwd,
@@ -1389,27 +1487,51 @@ class Guard:
         target = shell.resolve(words[1], self.cwd)
         return target is not None and any(within(target, r) for r in who.writable_roots)
 
-    def _delivery(self, task_id: str) -> tuple[bool, bool, bool, str | None, str | None]:
-        """Push, PR and merge authorization of the task; its repository's ``owner/name`` and
-        host."""
+    def _grants(self, task_id: str, attempt_id: str | None) -> tuple[RepoGrant, ...]:
+        """Push, PR and merge authorization in each of the task's repositories, its own first,
+        then its extra repositories (DN002 §5.10, T381) with their worktrees in the attempt's
+        execution directory."""
         with self.ledger.view() as conn:
             row = row_dict(
-                conn.execute(
-                    "SELECT repo, kind FROM tasks WHERE task_id = ?", (task_id,)
-                ).fetchone()
+                conn.execute("SELECT * FROM tasks WHERE task_id = ?", (task_id,)).fetchone()
             )
+            place = conn.execute(
+                "SELECT workdir FROM attempts WHERE task_id = ? AND attempt = ?",
+                (task_id, attempt_id or ""),
+            ).fetchone()
         if row is None:
-            return False, False, False, None, None
-        repo = resolve_repository(self.config, str(row["repo"]))
-        delivery = self.config.get(f"repositories.{repo}.delivery", {}) if repo else {}
-        slug = self.config.get(f"repositories.{repo}.repository") if repo else None
-        host = self.config.get(f"repositories.{repo}.host") if repo else None
-        return (
-            bool(delivery.get("push")),
-            bool(delivery.get("create_pr")),
-            merge_authorized(self.config, row),
-            slug if isinstance(slug, str) else None,
-            host if isinstance(host, str) else None,
+            return (RepoGrant(repo_id=""),)
+        workdir = (
+            workdir_path(self.home, str(place["workdir"]))
+            if place is not None and place["workdir"]
+            else None
+        )
+        own = resolve_repository(self.config, str(row["repo"]))
+        grants = [self._grant(own, merge=merge_authorized(self.config, row))]
+        for name in extra_repo_ids(row):
+            repo = resolve_repository(self.config, name)
+            if repo is None:
+                continue
+            grant = self._grant(repo, merge=bool(repo_delivery(self.config, repo).get("merge")))
+            worktree = workdir / repo if workdir is not None else None
+            grants.append(dataclasses.replace(grant, worktree=worktree))
+        return tuple(grants)
+
+    def _grant(self, repo: str | None, *, merge: bool) -> RepoGrant:
+        if repo is None:
+            return RepoGrant(repo_id="")
+        delivery = repo_delivery(self.config, repo)
+        repositories: dict[str, Any] = self.config.get("repositories", {}) or {}
+        entry: Any = repositories.get(repo) or {}
+        slug = entry.get("repository") if isinstance(entry, dict) else None
+        host = entry.get("host") if isinstance(entry, dict) else None
+        return RepoGrant(
+            repo_id=repo,
+            push=bool(delivery.get("push")),
+            create_pr=bool(delivery.get("create_pr")),
+            merge=merge,
+            repository=slug if isinstance(slug, str) else None,
+            host=host if isinstance(host, str) else None,
         )
 
 
