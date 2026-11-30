@@ -171,7 +171,9 @@ def test_without_tsw_host_the_calls_meta_is_ignored(home: Home) -> None:
     assert (who["role"], who["session_id"]) == ("none", None)
 
 
-def test_the_session_variable_wins_over_the_calls_meta(home: Home) -> None:
+def test_the_calls_meta_wins_over_an_inherited_session_variable(home: Home) -> None:
+    # Codex started from inside a Claude session passes the Claude session's id on to the tsw
+    # server it starts: with TSW_HOST=codex the thread the call names is the caller (T371).
     workdir = attempt(home, bind=THREAD)
     replies = mcp(
         workdir,
@@ -179,6 +181,15 @@ def test_the_session_variable_wins_over_the_calls_meta(home: Home) -> None:
         call(2, "whoami", THREAD),
         TSW_HOST="codex",
         CLAUDE_CODE_HOST_SESSION_ID="local_other",
+    )
+    who = payload(by_id(replies, 2))
+    assert (who["role"], who["session_id"]) == ("worker", THREAD)
+
+
+def test_without_tsw_host_the_session_variable_still_decides(home: Home) -> None:
+    workdir = attempt(home, bind=THREAD)
+    replies = mcp(
+        workdir, INIT, call(2, "whoami", THREAD), CLAUDE_CODE_HOST_SESSION_ID="local_other"
     )
     who = payload(by_id(replies, 2))
     assert (who["role"], who["session_id"]) == ("none", "local_other")
