@@ -1,6 +1,6 @@
 # CC001 Claude Code 上的会话与 hooks
 
-- 状态：设计草案（T242 r2 自 DN001 拆出；T243 增加例行会话；T251 仓库任务的会话目录为执行目录下的 worktree；T262 worker 会话中的用户消息都记录；T276 worker 会话的 prompt 以 worker 说明开头，SessionStart 只给会话特有信息；T272 主会话 Stop hook 提醒处置 worker 会话的标题与归档；T332 §6.1 注入消息的标记表与 workdeck 消息的识别；T334 §7.1 计划任务启动器的宿主探针，用户决定不采用；T338 §6.1 一轮结束时从 transcript 读出消息来源；T363 §3.1 备用会话，Dashboard 新建任务写进主会话的 inbox）
+- 状态：设计草案（T242 r2 自 DN001 拆出；T243 增加例行会话；T251 仓库任务的会话目录为执行目录下的 worktree；T262 worker 会话中的用户消息都记录；T276 worker 会话的 prompt 以 worker 说明开头，SessionStart 只给会话特有信息；T272 主会话 Stop hook 提醒处置 worker 会话的标题与归档；T332 §6.1 注入消息的标记表与 workdeck 消息的识别；T334 §7.1 计划任务启动器的宿主探针，用户决定不采用；T338 §6.1 一轮结束时从 transcript 读出消息来源；T363 §3.1 备用会话，Dashboard 新建任务写进主会话的 inbox；T380 §3.1 进程停了的备用会话按 `get_session` 核对，不退役）
 - 日期：2026-11-08
 - 实现：[DN001 总体架构](../DN001-architecture.md)
 - 相关：[CC006 Claude Code 插件](CC006-plugins.md) · [CC008 Claude Code 上的护栏](CC008-guardrails.md)
@@ -40,7 +40,9 @@
 - **建立**：主会话在用户的 turn 中 `spare_start`（创建空目录 `spares/S<n>`）后调用 `start_session`：`initiation: user_asked`、`context: fresh`、`cwd` 为返回的目录、`use_worktree: false`、`name` 为 `spare-s<n>`、`title` 为 `[备用] S<n>`，`model` / `effort` / `permission_mode` 取 `roles.worker`（它可能被派去做任务），`prompt` 为返回的备用会话 prompt，`background` 写“TaskSteward 备用会话 S<n>，等待第一条消息”。再 `spare_reconcile`。
 - **认领为 worker**：主会话先 `attempt_reconcile` 绑定，再用 `mcp__ccd_session_mgmt__send_message` 发认领消息（任何一轮都可以，§4 第 2 条）。会话在这一轮里运行 tsw 给出的 `git worktree add`（或 `mkdir`），调用 `mcp__ccd_directory__change_directory` 移过去，再 `spare_moved` 唤醒主会话；主会话随后发“开始”消息。认领消息带 `<cross-session-message>` 包装，hook 不把它当作用户的话，也不因它认领为对话。
 - **认领为对话**：用户在 workdeck 门户中直接发消息时由 workdeck 写入（§6.1，发送者 `workdeck`），在 app 中直接输入的是用户的消息。这两种都不带包装，未认领的备用会话的 UserPromptSubmit hook 记 `spare.claimed`（`as: chat`）后放行。建立时的 prompt 也不带包装，hook 按 `spare.start_requested` 记下的 prompt 原文认出它，不认领。
-- **是否在运行**：与 Dashboard 答复问题相同，按会话登记（`~/.claude/sessions/<pid>.json` 的 `hostSessionId` 与 `messagingSocketPath`）判断。登记中找不到的备用会话列为退役；认领时跳过。
+- **是否在运行**：与 Dashboard 答复问题相同，按会话登记（`~/.claude/sessions/<pid>.json` 的 `hostSessionId` 与 `messagingSocketPath`）判断。登记只列出进程在运行的会话：app 重启后进程都停了，会话仍在侧栏中，给它发消息时 app 重新启动进程、会话开始新的一轮（DN002 §5.9）。所以登记中找不到不等于会话没了，不退役。
+- **是否还在、是否已归档**（T380）：登记读不出，只有宿主的会话工具知道。主会话对登记中找不到、还没有核对过的备用会话（`attention.spares.verify`）调用 `mcp__ccd_session_mgmt__get_session(session_id)`：返回它且 `isArchived` 为 `false` 为仍在（`spare_check` 的 `present`）；`isArchived: true` 为已归档；报告找不到为已删除。回执中的 `isRunning` 不表示进程：T380 核对时，一个进程在运行、登记中有它的空闲备用会话，`get_session` 给出 `isRunning: false`，所以不用它判断。app 也在自己的数据目录中按会话 ID 保存会话信息，但那不是公开接口，tsw 不读（DN002 附录 F）。
+- **认领时**：在运行的优先，其次是核对过仍在的；认领进程停了的会话时，主会话在绑定前再 `get_session` 一次，然后发认领消息，消息唤醒它。
 - **改标题**：作为对话时由会话自己调用 `mcp__ccd_session_mgmt__set_session_title`（会话 ID 为自己的 `CLAUDE_CODE_HOST_SESSION_ID`）；派给任务时由主会话按 DN002 §5.8 改名。
 - **Dashboard 新建任务**：Dashboard 不给备用会话发消息，而是把任务请求写进主会话的 inbox（§6.1，发送者 `tsw-dashboard`，第一行为 `[TaskSteward Dashboard 新建任务 <command_id>]`）；主会话的 Stop hook 读出这一轮由 `tsw-dashboard` 开始，不是用户的 turn。
 - **权限模式**：worker 用 bypass 模式时，要从 workdeck 给备用会话发消息，用户须在 Claude Code 用户设置中设 `crossSessionInbound: "accept"`（§6.1），否则消息被扣留。默认 auto 模式不需要。

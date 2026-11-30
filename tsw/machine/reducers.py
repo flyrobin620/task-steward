@@ -1044,6 +1044,13 @@ def spare_lost(conn: sqlite3.Connection, event: Event) -> None:
     )
 
 
+def spare_checked(conn: sqlite3.Connection, event: Event) -> None:
+    conn.execute(
+        "INSERT OR REPLACE INTO spare_checks(spare_id, checked_at, outcome) VALUES(?, ?, ?)",
+        (event.data["spare_id"], event.time, event.data["outcome"]),
+    )
+
+
 def spare_closed(conn: sqlite3.Connection, event: Event) -> None:
     data = event.data
     # A failed archive keeps the session out of the pool without calling it closed (§5.9).
@@ -1264,6 +1271,7 @@ REDUCERS: dict[str, Reducer] = {
     "spare.claimed": spare_claimed,
     "spare.moved": spare_moved,
     "spare.lost": spare_lost,
+    "spare.checked": spare_checked,
     "spare.closed": spare_closed,
     "routine.job_added": routine_job_added,
     "routine.job_updated": routine_job_updated,

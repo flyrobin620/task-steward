@@ -62,3 +62,26 @@ def test_target_problem(tmp_path: Path) -> None:
     assert "不存在" in str(spares.target_problem({"target_branch": None}, missing))
     tmp_path.joinpath("plain").mkdir()
     assert spares.target_problem({"target_branch": None}, tmp_path / "plain") is None
+
+
+@pytest.mark.use_case("UC-SPARE-001")
+def test_host_state() -> None:
+    """T380: running wins; otherwise checked still there, or waiting for the check."""
+    assert spares.host_state(True, "S1", set()) == spares.RUNNING
+    assert spares.host_state(True, "S1", {"S1"}) == spares.RUNNING
+    assert spares.host_state(False, "S1", {"S1"}) == spares.CHECKED
+    assert spares.host_state(False, "S1", {"S2"}) == spares.UNVERIFIED
+    assert set(spares.CLAIMABLE) == {spares.RUNNING, spares.CHECKED}
+    assert spares.CLAIMABLE[spares.RUNNING] < spares.CLAIMABLE[spares.CHECKED]
+
+
+@pytest.mark.use_case("UC-SPARE-001")
+def test_unverified_reads_the_hint() -> None:
+    assert spares.unverified() == []
+    token = spares.HOST_POOL.set(
+        {"S3": spares.UNVERIFIED, "S1": spares.RUNNING, "S2": spares.UNVERIFIED}
+    )
+    try:
+        assert spares.unverified() == ["S3", "S2"]
+    finally:
+        spares.HOST_POOL.reset(token)

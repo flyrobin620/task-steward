@@ -63,7 +63,23 @@ def test_a_spare_session_over_stdio_and_hooks(home: Home) -> None:
         )
     )
     assert "error" not in reconciled[1]
-    assert payload(reconciled[2])["spares"][0]["available"] == []  # not running: to retire
+    # Its process is not in the registry: kept and listed to check, not retired (T380).
+    spares = payload(reconciled[2])["spares"][0]
+    assert [(a["spare_id"], a["host"]) for a in spares["available"]] == [("S1", "unverified")]
+    assert [v["spare_id"] for v in spares["verify"]] == ["S1"] and spares["retire"] == []
+    checked = by_id(
+        mcp(
+            root,
+            root,
+            "orch-1",
+            INIT,
+            NOTE,
+            call(1, "spare_check", spare_id="S1", outcome="present", result="isArchived: false"),
+            call(2, "attention"),
+        )
+    )
+    assert "error" not in checked[1]
+    assert payload(checked[2])["spares"][0]["verify"] == []
     me = by_id(mcp(root, cwd, "s-1", INIT, NOTE, call(1, "whoami")))
     assert payload(me[1])["role"] == "spare" and payload(me[1])["spare_id"] == "S1"
     # The hooks: told to wait, nothing done before a claim; the user's words claim it.

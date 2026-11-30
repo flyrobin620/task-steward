@@ -143,27 +143,25 @@ def test_attention_needs_and_retire(home: Home, inboxes: Callable[[str], FakeInb
     assert pool(h)["needs"] == 2
     spare(h, "s-1")
     spare(h, "s-2")
-    inboxes("s-2")  # only s-2 runs
+    inboxes("s-1")
+    inboxes("s-2")
     found = pool(h)
-    assert [a["spare_id"] for a in found["available"]] == ["S2"]
-    assert found["retire"] == [
-        {
-            "spare_id": "S1",
-            "session_id": "s-1",
-            "created_at": found["retire"][0]["created_at"],
-            "running": False,
-            "reason": "not_running",
-        }
+    assert [(a["spare_id"], a["host"]) for a in found["available"]] == [
+        ("S2", "running"),
+        ("S1", "running"),
     ]
-    assert found["needs"] == 1
+    assert found["needs"] == 0 and found["retire"] == [] and found["verify"] == []
+    # Too old (scheduling.spare.max_age_hours, 24 by default): both to retire.
+    h.clock.now = "2026-11-06T01:00:00Z"
+    assert [(r["spare_id"], r["reason"]) for r in pool(h)["retire"]] == [
+        ("S2", "age"),
+        ("S1", "age"),
+    ]
     # Archived: closed, its folder removed, out of the pool.
-    out = h.run("spare_close", spare_id="S1", outcome="archived", reason="not_running")
+    out = h.run("spare_close", spare_id="S1", outcome="archived", reason="age")
     assert out["events"][0]["data"]["folder_removed"] is True
     assert not (home.root / "spares" / "S1").exists()
-    assert [r["spare_id"] for r in pool(h)["available"]] == ["S2"]
-    # Too old (scheduling.spare.max_age_hours, 24 by default).
-    h.clock.now = "2026-11-06T01:00:00Z"
-    assert pool(h)["retire"][0]["reason"] == "age"
+    assert [r["spare_id"] for r in pool(h)["retire"]] == ["S2"]
     # The host refused to archive it: no longer in the pool, not reminded again.
     h.run("spare_close", spare_id="S2", outcome="failed", result="拒绝：会话正显示在屏幕上")
     assert pool(h)["needs"] == 2 and pool(h)["retire"] == []
@@ -173,10 +171,65 @@ def test_attention_needs_and_retire(home: Home, inboxes: Callable[[str], FakeInb
 
 
 @pytest.mark.use_case(POOL)
+def test_a_stopped_spare_is_checked_not_retired(
+    home: Home, inboxes: Callable[[str], FakeInbox]
+) -> None:
+    """T380: after the app restarted no spare session's process runs. The sessions are still in
+    the host: kept and checked, not retired; only those the user archived or deleted leave."""
+    h = Harness(home, {"scheduling": {"spare": {"enabled": True, "count": 3}}})
+    for session in ("s-1", "s-2", "s-3"):
+        spare(h, session)
+    found = pool(h)  # none in the host's registry: the app restarted
+    assert [(a["spare_id"], a["running"], a["host"]) for a in found["available"]] == [
+        ("S3", False, "unverified"),
+        ("S2", False, "unverified"),
+        ("S1", False, "unverified"),
+    ]
+    assert [v["spare_id"] for v in found["verify"]] == ["S3", "S2", "S1"]
+    # Not retired, and nothing to add: they are still the pool.
+    assert found["retire"] == [] and found["needs"] == 0
+    # get_session: S1 still there, S2 archived in the sidebar, S3 deleted.
+    out = h.run("spare_check", spare_id="S1", outcome="present", result='{"isArchived": false}')
+    assert [e["type"] for e in out["events"]] == ["spare.checked"]
+    assert out["events"][0]["data"]["outcome"] == "present"
+    archived = h.run(
+        "spare_check", spare_id="S2", outcome="archived", result='{"isArchived": true}'
+    )
+    gone = h.run("spare_check", spare_id="S3", outcome="missing", result="session not found")
+    for result, host in ((archived, "archived"), (gone, "missing")):
+        event = result["events"][0]
+        assert event["type"] == "spare.closed"
+        assert event["data"]["outcome"] == "missing" and event["data"]["reason"] == "gone"
+        assert event["data"]["host"] == host and event["data"]["folder_removed"] is True
+    assert (home.root / "spares" / "S1").is_dir()
+    assert not (home.root / "spares" / "S2").exists() and not (home.root / "spares" / "S3").exists()
+    found = pool(h)
+    assert [(a["spare_id"], a["host"]) for a in found["available"]] == [("S1", "checked")]
+    # Checked once: not listed again; the two gone are added in the user's turn.
+    assert found["verify"] == [] and found["retire"] == [] and found["needs"] == 2
+    statuses = h.query("SELECT spare_id, status, close_reason FROM spares ORDER BY number")
+    assert [(r["spare_id"], r["status"], r["close_reason"]) for r in statuses] == [
+        ("S1", "available", None),
+        ("S2", "closed", "gone"),
+        ("S3", "closed", "gone"),
+    ]
+    # Only a spare still waiting in the pool is checked.
+    assert reason_of(lambda: h.run("spare_check", spare_id="S2", outcome="present")) == (
+        "invalid_spare"
+    )
+    assert reason_of(lambda: h.run("spare_check", spare_id="S1", outcome="gone")) == (
+        "invalid_input"
+    )
+    # Running again (here: a process published for it): running, whatever the check said.
+    inboxes("s-1")
+    assert pool(h)["available"][0]["host"] == "running"
+
+
+@pytest.mark.use_case(POOL)
 def test_stop_hook_reminds_in_the_users_turn(
     home: Home, inboxes: Callable[[str], FakeInbox]
 ) -> None:
-    h = Harness(home)
+    h = Harness(home, YOUNG)  # hooks read the real clock, the harness's is in the past
     prompt = {"prompt": "补充备用会话", "session_id": "orch-1"}
     # A fresh install where nothing has asked for a session yet: no reminder.
     assert hook(h, "orch-1", "UserPromptSubmit", home.root, **prompt) is None
@@ -191,12 +244,24 @@ def test_stop_hook_reminds_in_the_users_turn(
     # A turn begun by another session: no reminder to add (no session can be made then).
     hook(h, "orch-1", "UserPromptSubmit", home.root, prompt='<cross-session-message from="x">hi')
     assert hook(h, "orch-1", "Stop", home.root) is None
-    # Retiring archives: reminded in any turn.
+    # A spare session whose process is not running: reminded in any turn.
     spare(h, "s-1")
     hook(h, "orch-1", "UserPromptSubmit", home.root, prompt='<cross-session-message from="x">hi')
     stop = hook(h, "orch-1", "Stop", home.root)
+    # Its process is not running (no registry entry): checked, not archived (T380).
+    assert stop["decision"] == "block" and "spare_check" in stop["reason"]
+    assert "get_session" in stop["reason"] and "spares.verify" in stop["reason"]
+    assert "spare_close" not in stop["reason"] and "spare_start" not in stop["reason"]
+    h.run("spare_check", spare_id="S1", outcome="present")
+    hook(h, "orch-1", "UserPromptSubmit", home.root, prompt='<cross-session-message from="x">hi')
+    assert hook(h, "orch-1", "Stop", home.root) is None
+    # Too old (the default max_age_hours against the real clock): retiring archives, reminded
+    # in any turn.
+    Harness(home)
+    hook(h, "orch-1", "UserPromptSubmit", home.root, prompt='<cross-session-message from="x">hi')
+    stop = hook(h, "orch-1", "Stop", home.root)
     assert stop["decision"] == "block" and "spare_close" in stop["reason"]
-    assert "不在运行" in stop["reason"] and "spare_start" not in stop["reason"]
+    assert "S1（建立超过" in stop["reason"] and "spare_check" not in stop["reason"]
     del inboxes
 
 
@@ -337,6 +402,71 @@ def test_a_spare_not_reached_leaves_the_pool(home: Home) -> None:
 
 
 @pytest.mark.use_case(TASK)
+@pytest.mark.transition("T07")
+@pytest.mark.transition("T09")
+def test_after_an_app_restart_a_stopped_spare_is_claimed(
+    home: Home, inboxes: Callable[[str], FakeInbox]
+) -> None:
+    """T380: a spare session whose process stopped (the app restarted) is still claimed once the
+    main session checked it is there; a running one goes first; the claim says it is not running
+    so the main session looks again before binding."""
+    h = Harness(home, YOUNG)
+    spare(h, "s-1")
+    spare(h, "s-2")
+    for task_id in ("T001", "T002", "T003"):
+        h.register(task_id)
+        h.plan(task_id)
+    main = Server(home, {SESSION_ENV: "orch-1"}, home.root)
+
+    def dispatch(task_id: str, which: str = "auto") -> dict[str, Any]:
+        main.call("task_dispatch", {"task_id": task_id, "user_turn": False, "spare": True})
+        return main.call(
+            "attempt_start",
+            {"task_id": task_id, "purpose": "dispatch", "user_turn": False, "spare": which},
+        )
+
+    # No process runs and nothing was checked: no claim, the ones to check are named.
+    with pytest.raises(TswError) as exc:
+        main.call("task_dispatch", {"task_id": "T001", "user_turn": False, "spare": True})
+    assert exc.value.details["reason"] == "no_spare"
+    assert exc.value.details["unverified"] == ["S2", "S1"]
+    h.run("spare_check", spare_id="S2", outcome="present")
+    inboxes("s-1")  # S1 runs (older than S2): taken first
+    first = dispatch("T001")
+    assert first["spare_id"] == "S1" and first["running"] is True
+    second = dispatch("T002")
+    assert second["spare_id"] == "S2" and second["session_id"] == "s-2"
+    assert second["running"] is False and "[TaskSteward 派发]" in second["claim_message"]
+    # get_session found it archived meanwhile: not bound, the spare leaves the pool, T002 ready.
+    out = h.run(
+        "attempt_reconcile", task_id="T002", attempt="a1", generation=1, outcome="not_created"
+    )
+    assert [e["type"] for e in out["events"]][:2] == ["spare.lost", "attempt.not_created"]
+    assert h.status("T002") == "ready"
+    # Its own number, never checked: refused the same way (abandoned, T003 ready again), even
+    # with another spare to take.
+    spare(h, "s-3")
+    spare(h, "s-4")
+    inboxes("s-4")
+    main.call("task_dispatch", {"task_id": "T003", "user_turn": False, "spare": True})
+    start = {
+        "task_id": "T003",
+        "purpose": "dispatch",
+        "user_turn": False,
+        "spare": "S3",
+        "command_id": "claim-t003",
+    }
+    third = main.call("attempt_start", start)
+    assert third["abandoned"] is True and third["reason"] == "no_spare"
+    assert third["unverified"] == ["S3"] and h.status("T003") == "ready"
+    # The same command_id again: answered from the ledger, still naming the one to check
+    # (PR #110 review).
+    again = main.call("attempt_start", start)
+    assert again["duplicate"] is True and again["abandoned"] is True
+    assert again["reason"] == "no_spare" and again["unverified"] == ["S3"]
+
+
+@pytest.mark.use_case(TASK)
 def test_a_taken_over_worktree_cannot_take_a_spare(home: Home, tmp_path: Path) -> None:
     h, _ = repo_harness(home, tmp_path)
     h.register("T001")
@@ -394,17 +524,19 @@ def test_a_claim_that_fails_after_the_dispatch_is_abandoned(home: Home) -> None:
     h.clock.now = "2026-11-07T00:00:00Z"
     out = h.run("attempt_start", task_id="T001", purpose="dispatch", user_turn=False, spare="S2")
     assert out["reason"] == "spare_expired" and h.status("T001") == "ready"
-    # None that the host runs (the MCP server says so): abandoned as well.
+    # None the host runs or the main session checked (the MCP server says so): abandoned as
+    # well, naming those to check (T380).
     h.clock.now = "2026-11-05T00:00:00Z"
     h.run("task_dispatch", task_id="T001", user_turn=False, spare=True)
-    token = spares_mod.HOST_RUNNING.set(frozenset())
+    token = spares_mod.HOST_POOL.set({"S2": spares_mod.UNVERIFIED})
     try:
         out = h.run(
             "attempt_start", task_id="T001", purpose="dispatch", user_turn=False, spare="auto"
         )
     finally:
-        spares_mod.HOST_RUNNING.reset(token)
+        spares_mod.HOST_POOL.reset(token)
     assert out["reason"] == "no_spare" and h.status("T001") == "ready"
+    assert out["unverified"] == ["S2"]
     # The slot was freed each time: another task can be dispatched in the user's turn.
     h.register("T002")
     h.plan("T002")
@@ -533,10 +665,14 @@ def test_dashboard_new_task_goes_to_the_orchestrator(
     assert status == 409 and out["code"] == "not_running" and out["session_id"] == "orch-1"
     spare(h, "s-1")
     inboxes("s-1")
-    spare(h, "s-2")  # recorded, but the host does not run it
+    spare(h, "s-2")  # its process does not run (the app restarted): still there, listed (T380)
     main = inboxes("orch-1")
+    assert [a["spare_id"] for a in app.spares()["available"]] == ["S2", "S1"]
+    assert '<span class="nt-n" title="可用的备用会话">2</span>' in app.page("t" * 32)
+    # The main session found it archived: it left the pool. The count is what the dialog lists,
+    # not every recorded spare (PR #97 review).
+    h.run("spare_check", spare_id="S2", outcome="archived")
     assert [a["spare_id"] for a in app.spares()["available"]] == ["S1"]
-    # The count is what the dialog lists, not every recorded spare (PR #97 review).
     assert '<span class="nt-n" title="可用的备用会话">1</span>' in app.page("t" * 32)
     status, out = app.new_task({"text": words, "command_id": "new-task-0002"})
     assert status == 200 and out["state"] == "sent" and out["session_id"] == "orch-1"
@@ -547,7 +683,11 @@ def test_dashboard_new_task_goes_to_the_orchestrator(
     assert sent["message"]["content"] == f"[TaskSteward Dashboard 新建任务 new-task-0002]\n{words}"
     assert sent["message"]["content"] == tagged("new-task-0002", words)
     # Nothing recorded and no spare claimed: the orchestrator takes it from here.
-    assert {r["status"] for r in h.query("SELECT status FROM spares")} == {"available"}
+    statuses = h.query("SELECT spare_id, status FROM spares ORDER BY number")
+    assert [(r["spare_id"], r["status"]) for r in statuses] == [
+        ("S1", "available"),
+        ("S2", "closed"),  # the check above
+    ]
     # The same submission again: answered from memory, written once.
     status, again = app.new_task({"text": words, "command_id": "new-task-0002"})
     assert status == 200 and again["duplicate"] is True
