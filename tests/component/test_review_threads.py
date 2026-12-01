@@ -411,9 +411,22 @@ def test_any_session_may_list_review_threads_but_only_the_terminal_archives(
 
     h = Harness(home)
     session, workdir = worker_task(h, tmp_path)
-    for command in ("tsw review threads", "tsw review threads --archive --thread t"):
-        payload = {"tool_name": "Bash", "tool_input": {"command": command}}
-        assert guard(h, session, workdir, **payload).run("PreToolUse") is None
+    listing = {"tool_name": "Bash", "tool_input": {"command": "tsw review threads"}}
+    assert guard(h, session, workdir, **listing).run("PreToolUse") is None
+    # The hook refuses a worker's archiving too, so it holds where the command cannot tell a
+    # session (a Codex shell has no Claude marker; T371 review r5 F12).
+    archiving = {
+        "tool_name": "Bash",
+        "tool_input": {"command": "tsw review threads --archive --thread t"},
+    }
+    refused = guard(h, session, workdir, **archiving).run("PreToolUse")
+    assert refused is not None
+    assert refused["hookSpecificOutput"]["permissionDecision"] == "deny"
+    # ... and the main session's too: archiving is the user's own, in a terminal (T379).
+    refused = guard(h, "orch-1", h.home.root, **archiving).run("PreToolUse")
+    assert refused is not None
+    assert refused["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert guard(h, "orch-1", h.home.root, **listing).run("PreToolUse") is None
     calls: list[bool] = []
 
     def sweep(home: Home, config: Any, *, archive: bool, confirmed: Any) -> dict[str, Any]:

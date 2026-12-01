@@ -27,8 +27,7 @@ from typing import Any
 from tsw import lease
 from tsw.config import EffectiveConfig
 from tsw.errors import TswError
-from tsw.host import session_inbox
-from tsw.host.status import session_href
+from tsw.host import main_delivery, session_inbox
 from tsw.ledger import Ledger
 from tsw.machine.ask_user import DASHBOARD_ACCEPT_TAG
 from tsw.machine.model import loads
@@ -264,6 +263,7 @@ class Accepts:
                 self._done[command_id] = known
             return self._send(
                 ledger,
+                config,
                 (task_id, command_id),
                 known,
                 resend=resend,
@@ -354,6 +354,7 @@ class Accepts:
     def _send(
         self,
         ledger: Ledger,
+        config: EffectiveConfig,
         submission: tuple[str, str],
         known: dict[str, Any],
         *,
@@ -371,14 +372,18 @@ class Accepts:
                 known["message"] = {
                     "state": "not_sent",
                     "code": "no_orchestrator",
-                    "reason": "还没有主会话：在 Claude app 中打开数据目录中的会话"
-                    "（主会话）后再发送",
+                    "reason": f"还没有主会话：{main_delivery.open_main(config)}后再发送",
                 }
             else:
-                outcome = session_inbox.deliver(
-                    main, tagged(task_id, command_id, known["words"]), sessions_dir
+                # By the data directory's host (T371 review r9 F15).
+                outcome = main_delivery.deliver(
+                    ledger.home,
+                    config,
+                    main,
+                    tagged(task_id, command_id, known["words"]),
+                    sessions_dir,
                 )
-                link = {"session_id": main, "href": session_href("claude-app", main)}
+                link = outcome.link
                 if outcome.state == "written":
                     print(
                         f"tsw status: 已把 {task_id} 验收时的 follow-up 选择发给主会话", flush=True
@@ -389,6 +394,13 @@ class Accepts:
                         "state": "unknown",
                         **link,
                         "reason": outcome.detail or "写入时出错，不知道消息是否到达主会话",
+                    }
+                elif main_delivery.is_codex(config):
+                    known["message"] = {
+                        "state": "not_sent",
+                        "code": "not_running",
+                        **link,
+                        "reason": f"{outcome.detail}：确认 codex 命令可用后点「重新发送」",
                     }
                 else:
                     known["message"] = {

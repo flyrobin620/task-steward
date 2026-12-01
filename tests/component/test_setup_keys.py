@@ -78,12 +78,13 @@ def test_choices_are_made_with_keys_and_answered_questions_collapse(tmp_path: Pa
         "end",
         "up",
         "enter",  # human channels: in-session
+        "enter",  # host: Claude Code, the default
         "n",  # Dashboard service: no, at once
         ["line", ""],  # port: the default
         "enter",  # user settings: yes (the default)
         "down",
         "enter",  # the plan: change an answer …
-        "8",
+        "9",
         "enter",  # … the port
         ["line", "47802"],
         "enter",  # the new plan: install
@@ -104,7 +105,7 @@ def test_choices_are_made_with_keys_and_answered_questions_collapse(tmp_path: Pa
     assert "√ 怎样找到你：只在会话中（in-session）" in screen
     assert "√ Dashboard 常驻服务：否" in screen
     assert "√ Dashboard 端口：47802" in screen
-    assert "√ 宿主：Claude Code（claude-code）" in screen  # one host: chosen without asking
+    assert "√ 宿主：Claude Code（claude-code）" in screen  # the default host
     assert "须为绝对路径" not in screen
     assert "问题 1/" not in screen and "↑↓ 选择" not in screen
     # The effort was answered once on the screen although it was asked twice.
@@ -142,7 +143,7 @@ def test_cancelling_at_the_plan_keeps_the_answers(
 ) -> None:
     home = tmp_path / "data"
     keys: list[Any] = [["line", str(home)], ["line", "en-US"], "enter", "enter", "enter"]
-    keys += ["enter", "y"]
+    keys += ["enter", "enter", "y"]  # human channels, host, Dashboard
     keys += [["line", ""], "enter", "up", "enter"]  # the plan: “取消”, the last option
     out = drive(tmp_path, keys, *json_flag)
     assert out["code"] == 0 and out["left"] == []
@@ -159,7 +160,8 @@ def test_cancelling_at_the_plan_keeps_the_answers(
 def test_lines_that_wrap_on_a_narrow_console_are_erased_whole(tmp_path: Path) -> None:
     home = tmp_path / "a-data-directory-whose-path-wraps-on-a-console-sixty-columns-wide"
     keys: list[Any] = [["line", str(home)], ["line", ""], "enter", "esc", "esc"]
-    keys += [["line", "en-US"], "enter", "enter", "enter", "enter", "y", ["line", ""], "enter"]
+    keys += [["line", "en-US"], "enter", "enter", "enter", "enter", "enter", "y", ["line", ""]]
+    keys += ["enter"]
     keys += ["up", "enter"]
     out = drive(tmp_path, {"columns": 60, "keys": keys})
     assert out["code"] == 0 and out["left"] == [], out["screen"]
@@ -172,8 +174,9 @@ def test_lines_that_wrap_on_a_narrow_console_are_erased_whole(tmp_path: Path) ->
     assert saved_answers(out["env"])["language"] == "en-US"
 
 
-# After the language: reviewer, its model and effort, human channels, Dashboard, port, settings.
-FULL_ANSWERS: list[Any] = ["enter", "enter", "enter", "enter", "n", ["line", ""], "enter"]
+# After the language: reviewer, its model and effort, human channels, host, Dashboard, port,
+# settings.
+FULL_ANSWERS: list[Any] = ["enter", "enter", "enter", "enter", "enter", "n", ["line", ""], "enter"]
 
 
 @pytest.mark.use_case(UC)
@@ -194,7 +197,7 @@ def test_an_answers_file_given_with_interactive_supplies_the_defaults(tmp_path: 
     home = tmp_path / "from-file"
     answers = write_answers(tmp_path, home, language="en-US", dashboard_port=47803)
     keys: list[Any] = [["line", ""], ["line", ""], "enter", "enter", "enter", "enter", "enter"]
-    keys += [["line", ""]]
+    keys += ["enter", ["line", ""]]  # the host, then the port
     keys += ["enter", "up", "enter"]  # user settings, then “取消” at the plan
     out = drive(tmp_path, keys, "--answers", str(answers))
     assert out["code"] == 0 and out["left"] == [], out["screen"]

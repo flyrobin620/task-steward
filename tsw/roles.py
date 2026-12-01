@@ -9,6 +9,11 @@ one that differs from the source the running tsw ships with, refuses the start: 
 updated without ``tsw host render``, and a worker would otherwise get rules the running tsw no
 longer follows.
 
+The source is written once for every host, with host blocks for the few passages that differ
+(:mod:`tsw.host.host_blocks`, CX006 §3.2): the copy is the source expanded for the data
+directory's host (``plugins.host_integration``), and the consistency check compares the copy with
+that expansion.
+
 A session keeps the instructions it was created with. Which version that was is kept in
 ``cache/worker-instructions/<session name>``; the worker's hooks compare it with the copy and
 tell a session once, for each newer version, to read the copy again.
@@ -20,6 +25,7 @@ import hashlib
 from pathlib import Path
 
 from tsw.errors import rejected
+from tsw.host.host_blocks import expand_bytes
 from tsw.storage.fs import atomic_write
 
 # The product's own copy of the role instructions; not in the Python package, like ``plugin/``
@@ -34,6 +40,10 @@ RENDER_HINT = (
 )
 # Which version of the instructions each worker session was given (cache: rebuildable).
 GIVEN_DIR = Path("cache") / "worker-instructions"
+DEFAULT_HOST = "claude-code"
+# The first line of a Codex worker's first prompt: how ``session_launch`` finds a thread whose
+# launch left no record (the correlation tag, CX006 §5.3).
+SESSION_TAG = "tsw-session: "
 
 
 def worker_source() -> Path:
@@ -44,15 +54,22 @@ def worker_copy(root: Path) -> Path:
     return root / RENDERED_DIR / WORKER
 
 
-def render_roles(root: Path) -> list[Path]:
-    """Copy the worker instructions into the data directory; returns what was written."""
+def rendered_worker(host: str = DEFAULT_HOST) -> bytes:
+    """The worker instructions for ``host``: the source with that host's blocks."""
+    return expand_bytes(worker_source().read_bytes(), host)
+
+
+def render_roles(root: Path, host: str = DEFAULT_HOST) -> list[Path]:
+    """Copy the worker instructions for ``host`` into the data directory; returns what was
+    written."""
     copy = worker_copy(root)
-    atomic_write(copy, worker_source().read_bytes())
+    atomic_write(copy, rendered_worker(host))
     return [copy]
 
 
 def ensure_roles(root: Path) -> list[Path]:
-    """Write the copy when the data directory has none and the source is at hand (``tsw init``)."""
+    """Write the copy when the data directory has none and the source is at hand (``tsw init``:
+    a new data directory's host is the default one)."""
     if worker_copy(root).is_file() or not worker_source().is_file():
         return []
     return render_roles(root)
@@ -62,11 +79,12 @@ def _digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def worker_instructions(root: Path) -> tuple[str, str]:
+def worker_instructions(root: Path, host: str = DEFAULT_HOST) -> tuple[str, str]:
     """The worker instructions a session is created with, and their digest.
 
-    Refused when the copy is missing, or differs from the source next to the running tsw (when
-    that is at hand: an install without ``plugin/`` has only the copy).
+    Refused when the copy is missing, or differs from the source next to the running tsw
+    expanded for ``host`` (when that is at hand: an install without ``plugin/`` has only the
+    copy).
     """
     copy = worker_copy(root)
     try:
@@ -79,7 +97,7 @@ def worker_instructions(root: Path) -> tuple[str, str]:
             path=str(copy),
         ) from None
     source = worker_source()
-    if source.is_file() and source.read_bytes() != data:
+    if source.is_file() and rendered_worker(host) != data:
         raise rejected(
             f"数据目录中的 worker 说明 {RENDERED_DIR}/{WORKER} 与产品仓库的 plugin/roles/{WORKER} "
             f"不一致，不能创建 worker 会话：{RENDER_HINT}",
@@ -104,9 +122,13 @@ def session_line(task_id: str, attempt: str, purpose: str) -> str:
     )
 
 
-def worker_prompt(instructions: str, task_id: str, attempt: str, purpose: str) -> str:
-    """A worker session's prompt: the instructions, then the line for this session."""
-    return f"{instructions.rstrip()}\n\n---\n\n{session_line(task_id, attempt, purpose)}\n"
+def worker_prompt(
+    instructions: str, task_id: str, attempt: str, purpose: str, tag: str | None = None
+) -> str:
+    """A worker session's prompt: the instructions, then the line for this session. ``tag``
+    (a Codex thread's session name) comes first, as ``tsw-session: <name>`` (CX006 §5.3)."""
+    head = f"{SESSION_TAG}{tag}\n\n" if tag else ""
+    return f"{head}{instructions.rstrip()}\n\n---\n\n{session_line(task_id, attempt, purpose)}\n"
 
 
 def _given_path(root: Path, session_name: str) -> Path:

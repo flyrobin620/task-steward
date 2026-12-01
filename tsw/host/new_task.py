@@ -29,8 +29,7 @@ from tsw import lease
 from tsw.config import EffectiveConfig
 from tsw.errors import TswError
 from tsw.host import inbox as inbox_mod
-from tsw.host import session_inbox
-from tsw.host.status import session_href
+from tsw.host import main_delivery, session_inbox
 from tsw.ledger import Ledger
 from tsw.machine.ask_user import DASHBOARD_TASK_TAG
 
@@ -117,10 +116,13 @@ class Requests:
                 return 409, {
                     "ok": False,
                     "code": "no_orchestrator",
-                    "message": "还没有主会话：在 Claude app 中打开数据目录中的会话（主会话）后再试",
+                    "message": f"还没有主会话：{main_delivery.open_main(config)}后再试",
                 }
-            outcome = session_inbox.deliver(main, tagged(command_id, text), sessions_dir)
-            link = {"session_id": main, "href": session_href("claude-app", main)}
+            # By the data directory's host (T371 review r9 F15).
+            outcome = main_delivery.deliver(
+                ledger.home, config, main, tagged(command_id, text), sessions_dir
+            )
+            link = outcome.link
             if outcome.state == "written":
                 print("tsw status: 已把新建任务的请求发给主会话", flush=True)
                 status, result = 200, {"ok": True, "state": "sent", **link}
@@ -135,6 +137,14 @@ class Requests:
                         "message": outcome.detail or "写入时出错，不知道消息是否到达主会话",
                     },
                 )
+            elif main_delivery.is_codex(config):
+                # Nothing went out: the Codex thread did not take the turn.
+                return 409, {
+                    "ok": False,
+                    "code": "not_running",
+                    **link,
+                    "message": f"{outcome.detail}：确认 codex 命令可用后再试",
+                }
             else:
                 # Nothing was written: the orchestrator is not running (or its inbox refused).
                 return 409, {

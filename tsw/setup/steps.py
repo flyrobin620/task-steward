@@ -40,7 +40,8 @@ from tsw.home import (
     record_render,
     remember_home,
 )
-from tsw.host import claude_install, dashboard_service, workdeck
+from tsw.host import claude_install, codex_host, codex_install, dashboard_service, workdeck
+from tsw.host import render as host_render
 from tsw.host.claude_code import AUTO_MODE_RULES, render_instructions
 from tsw.host.plugin_copy import update as update_plugin
 from tsw.host.version import REPO_ROOT, head, render_record
@@ -75,6 +76,27 @@ STEPS = (
     "dashboard",
     "workdeck",
 )
+# A Codex data directory (CX006 §8): no Claude Code plugin or user settings; the Codex plugin
+# after ``host render`` has generated it.
+CODEX_STEPS = (
+    "machine",
+    "shim",
+    "path",
+    "home",
+    "render",
+    "codex",
+    "dashboard",
+    "workdeck",
+)
+CODEX_RESTART = (
+    "1. 在 Codex app 中信任 tsw 插件（task-steward）的 hooks，然后完全退出并重新打开 Codex app"
+    "（插件与 hooks 在重新打开后才生效）；"
+    "2. 在 Codex app 中以数据目录 {home} 为项目新建一个线程，它是主会话；"
+    "3. 在线程中输入 $orchestrate 开始主会话（以后每次开主会话都这样；换主会话时先在旧主会话中"
+    "交接调度租约）。"
+    "需要时在主会话或新的终端中运行 tsw setup verify --after-reload 核对重新加载之后的结果"
+)
+CODEX_START_COMMAND = "$orchestrate"
 # `workdeck plugin add` restarts the workdeck daemon and waits for it to connect (T309).
 WORKDECK_TIMEOUT_SECONDS = 180
 MIN_PYTHON = (3, 10)
@@ -116,6 +138,23 @@ class Context:
     def home_root(self) -> Path | None:
         value = self.answers.get("home") or self.record.get("home")
         return Path(value) if isinstance(value, str) and value else None
+
+    @property
+    def host_chosen(self) -> bool:
+        """Whether the host is answered (or recorded): its prerequisites are checked only then,
+        so a machine with only Codex is not stopped before the host question (T371 PR review
+        thread 6)."""
+        return bool(self.answers.get("host") or self.record.get("host"))
+
+    @property
+    def host(self) -> str:
+        """The main host being installed: the answer, else the recorded one (CX006 §8)."""
+        chosen = self.answers.get("host") or self.record.get("host")
+        return "codex" if chosen == "codex" else "claude-code"
+
+    @property
+    def steps(self) -> tuple[str, ...]:
+        return CODEX_STEPS if self.host == "codex" else STEPS
 
     @property
     def shims(self) -> Path:
@@ -252,13 +291,21 @@ def check(ctx: Context, *, with_questions: bool = False) -> dict[str, Any]:
         problems.append(f"python：需要 Python 3.10 以上（{ctx.python}）")
     if shutil.which("git", path=ctx.env.get("PATH")) is None:
         problems.append("git：找不到 git 命令")
-    if ctx.claude is None:
+    codex: dict[str, Any] | None = None
+    if not ctx.host_chosen:
+        pass  # the host's command line is checked once the host is chosen
+    elif ctx.host == "codex":
+        codex = _codex_check(ctx, problems)
+    elif ctx.claude is None:
         problems.append(
             "claude：找不到 Claude Code 的命令行（先查 PATH，再查 %LOCALAPPDATA%\\Programs\\"
             "ClaudeCode\\claude.exe）；用 --claude 指定，或先安装 Claude Code"
         )
     if state == "not_empty":
         problems.append(f"home：{root} 不是空目录，也不是 TaskSteward 数据目录")
+    configured = configured_host(root) if state == "existing" and root is not None else None
+    if configured is not None and configured != ctx.host:
+        problems.append(_host_mismatch(root, configured, ctx.host))
     if state == "missing_answer":
         problems.append("home：还没有给出数据目录位置（必填，没有默认值）")
     if root is not None and _inside(root, ctx.checkout):
@@ -294,9 +341,57 @@ def check(ctx: Context, *, with_questions: bool = False) -> dict[str, Any]:
         # Not "ok": check only reports, so a problem is not a failure of the command.
         "ready": not problems,
     }
+    if codex is not None:
+        result["codex"] = codex
     if with_questions:
         result["questions"] = [q.to_dict() for q in ctx.questions]
     return result
+
+
+def configured_host(root: Path) -> str:
+    """The main host an existing data directory is configured for (``plugins.host_integration``,
+    the default when unset or unreadable)."""
+    try:
+        value = load_config(open_home(root)).get("plugins.host_integration")
+    except (TswError, OSError, ValueError):
+        return "claude-code"
+    return "codex" if value == "codex" else "claude-code"
+
+
+def _host_mismatch(root: Path | None, configured: str, chosen: str) -> str:
+    """``tsw setup`` does not migrate a data directory to another host (T371 review r11 F18)."""
+    roles = (
+        "roles.orchestrator.session 与 roles.worker.session 为 codex-app-server、routine.enabled "
+        "为 false"
+        if chosen == "codex"
+        else "roles.orchestrator.session 与 roles.worker.session 为 claude-app"
+    )
+    return (
+        f"home：已有数据目录 {root} 的主宿主是 {configured}，答案选的是 {chosen}；tsw setup 不迁移"
+        f"宿主，没有改动任何东西。要换主宿主：在主会话中用配置工具把 plugins.host_integration 改为 "
+        f"{chosen}，并按 CX006 §2 把 {roles}，运行 tsw host render，再重跑 tsw setup。"
+        + (
+            "试用 Codex 时更推荐给一个新的数据目录（CX006 §2）"
+            if chosen == "codex"
+            else "或给一个新的数据目录"
+        )
+    )
+
+
+def _codex_check(ctx: Context, problems: list[str]) -> dict[str, Any]:
+    """The ``codex`` command line and its login (CX006 §8 step 1); the login's output is never
+    kept (it can show part of an API key)."""
+    found = codex_install.find_codex(ctx.env)
+    if found is None:
+        problems.append(
+            "codex：找不到 Codex 的命令行 codex；先安装 Codex（桌面 app 带有命令行）并确认 codex "
+            "在 PATH 中"
+        )
+        return {"path": None, "logged_in": None}
+    logged = codex_install.logged_in(found, ctx.env)
+    if not logged:
+        problems.append("codex：Codex 没有登录；先在终端运行 codex login（或在 Codex app 中登录）")
+    return {"path": found, "logged_in": logged}
 
 
 def _model_warning(answers: Mapping[str, Any]) -> list[str]:
@@ -518,6 +613,8 @@ def _user_settings(ctx: Context, apply: bool) -> dict[str, Any]:
 
 
 def _render(ctx: Context, apply: bool) -> dict[str, Any]:
+    if ctx.host == "codex":
+        return _render_codex(ctx, apply)
     root = ctx.home_root
     found = head(ctx.checkout)
     rendered: Any = None
@@ -542,6 +639,138 @@ def _render(ctx: Context, apply: bool) -> dict[str, Any]:
         }
         ctx.record.finish("render", commit=(found or {}).get("commit"))
     return result
+
+
+def _render_codex(ctx: Context, apply: bool) -> dict[str, Any]:
+    """``tsw host render`` for Codex (CX006 §3): ``AGENTS.md``, the skills, the worker
+    instructions and the plugin with this interpreter's and this checkout's absolute paths.
+    Installing the plugin into Codex is the next step's."""
+    root = ctx.home_root
+    found = head(ctx.checkout)
+    wanted = codex_host.plugin_files(python=ctx.python, checkout=ctx.checkout)  # refuses spaces
+    rendered: Any = None
+    if root is not None and (root / MARKER).is_file():
+        rendered = read_marker(root).get("rendered")
+    commit: Any = (
+        cast("dict[str, Any]", rendered).get("commit") if isinstance(rendered, dict) else None
+    )
+    files_ok = (
+        root is not None
+        and (root / codex_host.AGENTS_MD).is_file()
+        and all(_same_bytes(root / relative, data) for relative, data in wanted.items())
+    )
+    todo = bool(not files_ok or commit != (found or {}).get("commit"))
+    result: dict[str, Any] = {"state": "todo" if todo else "ok", "rendered": commit}
+    if apply and todo and root is not None:
+        home = open_home(root)
+        with FsStorage(home).writer():
+            out = host_render.render(home, "codex", python=ctx.python, checkout=ctx.checkout)
+            record_render(home, render_record(ctx.checkout))
+        result["written"] = len(out["written"])
+        if out["removed"]:
+            result["removed"] = out["removed"]
+        ctx.record.finish("render", commit=(found or {}).get("commit"))
+    return result
+
+
+def _same_bytes(path: Path, data: bytes) -> bool:
+    try:
+        return path.read_bytes() == data
+    except OSError:
+        return False
+
+
+def _codex(ctx: Context, apply: bool) -> dict[str, Any]:
+    """Install tsw into the user's Codex (CX006 §8): register the data directory's local
+    marketplace, install (or refresh) the plugin, back up and remove the T369 POC's
+    ``[mcp_servers.tsw]``; trusting the hooks and restarting the app are the user's."""
+    root = ctx.home_root
+    if root is None:
+        raise rejected("没有数据目录位置（必填）", reason="home_required")
+    codex = codex_install.find_codex(ctx.env)
+    if codex is None:
+        raise rejected("找不到 codex 命令行，不能安装 Codex 插件", reason="codex_missing")
+    found = codex_install.state(root, ctx.env, codex)
+    source = found["source"]
+    entry = found["user_entry"]
+    actions: list[str] = []
+    if found["marketplace"] == "unknown":
+        raise rejected(
+            "读不到 Codex 的市场列表（codex plugin marketplace list）", reason="codex_failed"
+        )
+    if found["marketplace"] == "other":
+        actions.append(
+            f"codex plugin marketplace remove {codex_host.MARKETPLACE}（现在登记的来源是 "
+            f"{found['marketplace_root']}）"
+        )
+    if found["marketplace"] != "same":
+        actions.append(f"codex plugin marketplace add {source}")
+    if not (found["installed"] and found["plugin_ours"] and found["cache_current"]):
+        actions.append(f"codex plugin add {codex_host.PLUGIN_ID}")
+    if entry["tables"] and not entry["unsupported"]:
+        actions.append(
+            f"备份 {entry['file']} 后删除其中的 {'、'.join(entry['tables'])}（T369 POC 的条目，"
+            "与插件的 tsw 服务器同名）；文件的其他内容不变"
+        )
+    result: dict[str, Any] = {
+        "state": "todo" if actions else "ok",
+        "actions": [*actions, f"手工（安装后，还没有做时）：{codex_install.TRUST_NOTE}"],
+        "marketplace": source,
+        "config": entry["file"],
+    }
+    if entry["unsupported"]:
+        result["problem"] = (
+            f"{entry['file']} 中以别的写法定义了 mcp_servers.tsw"
+            f"（{_where(entry['unsupported'])}），安装不改它：请备份后手工删除"
+        )
+    if not apply:
+        return result
+    ctx.record.begin(
+        "codex",
+        {
+            "source": source,
+            "marketplace_before": found["marketplace_root"],
+            "installed_before": found["installed"],
+        },
+    )
+    done: list[str] = []
+    if found["marketplace"] == "other":
+        _codex_run(ctx, codex, "plugin", "marketplace", "remove", codex_host.MARKETPLACE)
+        done.append("marketplace_removed")
+    if found["marketplace"] != "same":
+        _codex_run(ctx, codex, "plugin", "marketplace", "add", source, "--json")
+        done.append("marketplace_added")
+    if f"codex plugin add {codex_host.PLUGIN_ID}" in actions:
+        _codex_run(ctx, codex, "plugin", "add", codex_host.PLUGIN_ID, "--json")
+        done.append("plugin_added")
+    removed = codex_install.remove_user_entry(ctx.env)
+    step = ctx.record.step("codex")
+    backups = [*step.get("backups", [])]
+    if removed.get("backup"):
+        backups.append(removed["backup"])
+    ctx.record.finish("codex", marketplace=source, plugin=codex_host.PLUGIN_ID, backups=backups)
+    result["done"] = done
+    if removed.get("changed"):
+        result["user_entry"] = {"removed": removed["removed"], "backup": removed["backup"]}
+    elif removed.get("note"):
+        result["user_entry"] = {"note": removed["note"]}
+    result["manual"] = codex_install.TRUST_NOTE
+    return result
+
+
+def _where(found: list[dict[str, Any]]) -> str:
+    """Where ``mcp_servers.tsw`` is written some other way: line, key path and form only."""
+    return "；".join(f"第 {f['line']} 行 {f['key']}（{f['form']}）" for f in found)
+
+
+def _codex_run(ctx: Context, codex: str, *args: str) -> None:
+    code, output = codex_install.run(codex, ctx.env, *args)
+    if code != 0:
+        raise rejected(
+            f"codex {' '.join(a for a in args if a != '--json')} 失败（退出码 {code}）",
+            reason="codex_failed",
+            output=codex_install.tail(output),
+        )
 
 
 def _dashboard(ctx: Context, apply: bool, *, open_browser: bool = True) -> dict[str, Any]:
@@ -736,6 +965,7 @@ STEP_FUNCTIONS: dict[str, Step] = {
     "home": _home,
     "user_settings": _user_settings,
     "render": _render,
+    "codex": _codex,
 }
 
 
@@ -765,7 +995,7 @@ def _run_step(ctx: Context, name: str, apply: bool, *, open_browser: bool = True
 def plan(ctx: Context) -> dict[str, Any]:
     """Read-only: what ``install`` would do, with the user-settings and ``Path`` changes."""
     checked = check(ctx)
-    steps = [_run_step(ctx, name, apply=False) for name in STEPS]
+    steps = [_run_step(ctx, name, apply=False) for name in ctx.steps]
     return {
         "checkout": checked["checkout"],
         "home": checked["home"],
@@ -799,7 +1029,7 @@ def install(
     ctx.record.set(status="installing", started_at=utc_now(), installer_session=installer)
     results: list[dict[str, Any]] = []
     stood_down: str | None = None
-    for name in STEPS:
+    for name in ctx.steps:
         if progress:
             progress(name, None)
         results.append(_run_step(ctx, name, apply=True, open_browser=open_browser))
@@ -817,8 +1047,8 @@ def install(
         "steps": results,
         "verify": verification,
         "record": str(ctx.record.path),
-        "next": RESTART.format(home=root),
-        "start_command": START_COMMAND,
+        "next": (CODEX_RESTART if ctx.host == "codex" else RESTART).format(home=root),
+        "start_command": CODEX_START_COMMAND if ctx.host == "codex" else START_COMMAND,
         "demo_prompt": DEMO_PROMPT,
         "warnings": checked["warnings"],
         "repositories": "要管理的仓库不在安装中配置：重启后在主会话中告诉它要管理哪些仓库，由主会话"
@@ -947,18 +1177,20 @@ def verify(
     checks.append(_check("shims", all(s == "ok" for s in states.values()), states))
     value, _ = _user_path(ctx.env)
     checks.append(_check("path_persisted", winenv.has_entry(value, ctx.shims), str(ctx.shims)))
-    plugin = claude_install.plugin_state(ctx.env, ctx.checkout)
-    checks.append(_check("plugin_source", plugin["points_at_checkout"], plugin["marketplace"]))
-    checks.append(
-        _check(
-            "plugin_copy",
-            plugin["current"],
-            [
-                {k: c.get(k) for k in ("version", "current", "differs") if k in c}
-                for c in plugin["copies"]
-            ],
+    codex = ctx.host == "codex"
+    if not codex:
+        plugin = claude_install.plugin_state(ctx.env, ctx.checkout)
+        checks.append(_check("plugin_source", plugin["points_at_checkout"], plugin["marketplace"]))
+        checks.append(
+            _check(
+                "plugin_copy",
+                plugin["current"],
+                [
+                    {k: c.get(k) for k in ("version", "current", "differs") if k in c}
+                    for c in plugin["copies"]
+                ],
+            )
         )
-    )
     if root is None or not (root / MARKER).is_file():
         checks.append(_check("home", False, str(root) if root else None))
     else:
@@ -972,7 +1204,17 @@ def verify(
         )
         config = load_config(open_home(root))
         checks.append(_check("config_valid", config.valid, config.problems or None))
-        if ctx.answers.get("user_settings", ctx.record.step("user_settings") != {}):
+        host = configured_host(root)
+        checks.append(
+            _check(
+                "config_host",
+                host == ctx.host,
+                None if host == ctx.host else {"configured": host, "installed": ctx.host},
+            )
+        )
+        if codex:
+            checks.extend(_codex_checks(ctx, root, after_reload=after_reload))
+        elif ctx.answers.get("user_settings", ctx.record.step("user_settings") != {}):
             data, _ = claude_install.read_settings(ctx.env)
             diff = claude_install.settings_diff(data or {}, ctx.desired_env(), AUTO_MODE_RULES)
             checks.append(_check("user_settings", not diff, diff or None))
@@ -1032,6 +1274,67 @@ def verify(
     }
 
 
+def _codex_checks(ctx: Context, root: Path, *, after_reload: bool) -> list[dict[str, Any]]:
+    """What the Codex install left (CX006 §8): the marketplace, the plugin, no clashing user
+    entry, the ``tsw`` server from the plugin, and whether the user trusted the hooks (until
+    then not a failure of the install, but of the after-reload phase)."""
+    codex = codex_install.find_codex(ctx.env)
+    if codex is None:
+        return [_check("codex_marketplace", False, "找不到 codex 命令行")]
+    found = codex_install.state(root, ctx.env, codex)
+    entry = found["user_entry"]
+    clash = entry["tables"] or entry["unsupported"]
+    checks = [
+        _check(
+            "codex_marketplace",
+            found["marketplace"] == "same",
+            {"registered": found["marketplace_root"], "wanted": found["source"]},
+        ),
+        _check(
+            "codex_plugin",
+            found["installed"]
+            and found["enabled"]
+            and found["plugin_ours"]
+            and found["cache_current"],
+            {k: found[k] for k in ("installed", "enabled", "plugin_source", "cache_current")},
+        ),
+        _check(
+            "codex_user_entry",
+            not clash,
+            {"file": entry["file"], "found": clash} if clash else None,
+        ),
+    ]
+    status = codex_install.app_server_status(root, ctx.env)
+    if "error" in status:
+        # Not verified: a failure once the install should be complete (T371 review r11 F20).
+        detail = {"error": status["error"], "note": "没有核对：Codex app-server 的查询失败"}
+        failed = False if after_reload else None
+        checks.append(_check("codex_mcp", failed, detail))
+        checks.append(_check("codex_hooks", failed, detail))
+        return checks
+    servers: list[Any] = status["tsw_servers"]
+    checks.append(
+        _check(
+            "codex_mcp",
+            servers == [codex_host.PLUGIN_ID],
+            None if servers == [codex_host.PLUGIN_ID] else {"tsw_servers": servers},
+        )
+    )
+    hooks: dict[str, str] = status["hooks"]
+    trusted = bool(hooks) and all(t in codex_install.TRUSTED for t in hooks.values())
+    detail: dict[str, Any] = {"hooks": hooks, "trust": "trusted" if trusted else "untrusted"}
+    if not trusted:
+        detail["note"] = codex_install.TRUST_NOTE
+    checks.append(
+        _check(
+            "codex_hooks",
+            True if trusted else (False if after_reload else None),
+            detail,
+        )
+    )
+    return checks
+
+
 def _handshake_check(python: str, ctx: Context, root: Path) -> dict[str, Any]:
     result = handshake(python, ctx.checkout, root, ctx.env)
     return {"ok": bool(result.get("ok")), "detail": result}
@@ -1088,6 +1391,17 @@ def uninstall(ctx: Context) -> dict[str, Any]:
     wired = ctx.record.step("workdeck")
     if wired.get("added") or wired.get("state") == "started":
         done["workdeck"] = _remove_workdeck(ctx, wired)
+    if ctx.record.step("codex"):
+        done["codex"] = _remove_codex(ctx, ctx.record.step("codex"))
+        if not done["codex"].get("ok"):
+            ctx.record.set(status="uninstalling")
+            raise rejected(
+                "Codex 插件没有移除，卸载停在这一步（用户设置、垫片与 PATH 未动）；按 codex 中的"
+                "输出修正原因后重新运行 tsw setup uninstall",
+                reason="uninstall_incomplete",
+                step="codex",
+                removed=done,
+            )
     plugin = ctx.record.step("plugin")
     if not plugin:
         done["plugin"] = {"ok": True, "note": "安装没有动过插件，保留"}
@@ -1127,8 +1441,72 @@ def uninstall(ctx: Context) -> dict[str, Any]:
         },
         "note": "数据目录不会被删除（账本是你的数据）：需要"
         "时先 tsw backup <空目录> 备份；产品检出由你"
-        "自己删除。重启 Claude app 后插件与规则不再生效",
+        "自己删除。"
+        + (
+            "重启 Codex app 后 tsw 插件不再生效"
+            if ctx.record.step("codex")
+            else "重启 Claude app 后插件与规则不再生效"
+        ),
     }
+
+
+def _remove_codex(ctx: Context, entry: Mapping[str, Any]) -> dict[str, Any]:
+    """Take back what the Codex step added (CX006 §8 step 5): the plugin and the marketplace,
+    each only when the install added it and Codex still has it from this data directory. The
+    POC's ``[mcp_servers.tsw]`` is not put back: its backup is reported."""
+    source = str(entry.get("source") or "")
+    out: dict[str, Any] = {"ok": True}
+    kept: Any = entry.get("backups")
+    backups = [str(b) for b in cast("list[Any]", kept)] if isinstance(kept, list) else []
+    if backups:
+        out["backups"] = backups
+        out["note"] = (
+            "安装删除的 T369 POC 条目 [mcp_servers.tsw] 没有恢复（它与插件冲突）；需要时从备份中"
+            f"取回：{'、'.join(backups)}"
+        )
+    codex = codex_install.find_codex(ctx.env)
+    if codex is None:
+        return {**out, "ok": False, "problem": "找不到 codex 命令行，Codex 插件没有移除"}
+    root = Path(source).parent.parent if source else ctx.home_root
+    found = codex_install.state(root, ctx.env, codex) if root else None
+    if found is None or not found["plugin_listed"] or found["marketplace"] == "unknown":
+        # Without Codex's lists nothing tells our plugin and marketplace from ones the user
+        # put there since: stop like a failed removal (T371 review r11 F19).
+        return {
+            **out,
+            "ok": False,
+            "problem": "读不到 Codex 的插件或市场列表，没有移除任何东西；修正后重新运行 tsw setup "
+            "uninstall",
+        }
+    removed: list[str] = []
+    if entry.get("installed_before"):
+        out["plugin"] = f"安装前 Codex 已有 {codex_host.PLUGIN_ID}，保留"
+    elif found["installed"] and not found["plugin_ours"]:
+        out["plugin"] = (
+            f"Codex 中的 {codex_host.PLUGIN_ID} 现在来自 {found['plugin_source']}，不是安装登记的"
+            f"数据目录，保留；需要时手工运行 codex plugin remove {codex_host.PLUGIN_ID}"
+        )
+    elif found["installed"]:
+        code, output = codex_install.run(
+            codex, ctx.env, "plugin", "remove", codex_host.PLUGIN_ID, "--json"
+        )
+        if code != 0:
+            return {**out, "ok": False, "output": codex_install.tail(output)}
+        removed.append(f"plugin {codex_host.PLUGIN_ID}")
+    before = entry.get("marketplace_before")
+    ours = before is None or codex_install.norm_root(str(before)) != codex_install.norm_root(source)
+    if ours and found and found["marketplace"] == "same":
+        code, output = codex_install.run(
+            codex, ctx.env, "plugin", "marketplace", "remove", codex_host.MARKETPLACE, "--json"
+        )
+        if code != 0:
+            return {**out, "ok": False, "removed": removed, "output": codex_install.tail(output)}
+        removed.append(f"marketplace {codex_host.MARKETPLACE}")
+        if before is not None:
+            out["marketplace"] = f"安装前 {codex_host.MARKETPLACE} 登记的来源 {before} 没有恢复"
+    ctx.record.finish("codex", removed=removed)
+    out["removed"] = removed
+    return out
 
 
 def _remove_workdeck(ctx: Context, wired: Mapping[str, Any]) -> dict[str, Any]:

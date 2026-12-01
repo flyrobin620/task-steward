@@ -1548,7 +1548,7 @@
       "id": "UC-DIRECT-013",
       "title": "在 Dashboard 中回答 worker 的提问：答复作为用户的消息投递到 worker 会话（T357，DN006 §8.10）",
       "actor": "用户 / 本机或经 workdeck gateway 访问 Dashboard 的浏览器 / worker",
-      "acceptance": "等待用户、有待答会话内问题的卡片（看板、任务流弹框、单任务视图）显示答复区：问题编号、提问时间、去向、reserved 时“只能由你回答”、问题全文（长问题可展开）、卡片上其他地方没有显示的已登记产出（不再列在「详情」），Dashboard 应用中另有 worker 给的选项按钮（ask_user 的 options：至多 6 项、每项 1–80 个字符、互不相同，记在 input.escalated 与投影 input_options）与输入框；静态 STATUS.html 没有答复控件。确认后 POST /api/tasks/<任务>/answer（与验收按钮相同的准入）把原话写进问题所在 worker 会话的收件箱（$CLAUDE_CONFIG_DIR/sessions 中按 hostSessionId 找到会话，auth 与 user 两行，from 为 tsw-dashboard，令牌不出现在响应中），应用不写账本；hook 照常记为 input.session_message，worker 用 user_answer 登记后 T12。GET 同一路径按账本给出进度 sent / received（M-…）/ registered；同一 command_id 或会话已收到同样原话时不再投递；问题已由别处答复时 409 answered 并给出生效的答复，late 为 true 时仍投递；问题不存在、已取消或过时、attempt 已变、任务不在等待时 409 changed；没有运行中的会话或缺 key 文件时 409 not_running / failed，写入中途出错时 502 unknown，重试先核对账本；Stop hook 把 origin.from 为 tsw-dashboard 的消息记为 input.session_message_via（via: dashboard），任务详情注明“经 Dashboard”",
+      "acceptance": "等待用户、有待答会话内问题的卡片（看板、任务流弹框、单任务视图）显示答复区：问题编号、提问时间、去向、reserved 时“只能由你回答”、问题全文（长问题可展开）、卡片上其他地方没有显示的已登记产出（不再列在「详情」），Dashboard 应用中另有 worker 给的选项按钮（ask_user 的 options：至多 6 项、每项 1–80 个字符、互不相同，记在 input.escalated 与投影 input_options）与输入框；静态 STATUS.html 没有答复控件。确认后 POST /api/tasks/<任务>/answer（与验收按钮相同的准入）把原话写进问题所在 worker 会话的收件箱（$CLAUDE_CONFIG_DIR/sessions 中按 hostSessionId 找到会话，auth 与 user 两行，from 为 tsw-dashboard，令牌不出现在响应中），应用不写账本；hook 照常记为 input.session_message，worker 用 user_answer 登记后 T12。GET 同一路径按账本给出进度 sent / received（M-…）/ registered；同一 command_id 或会话已收到同样原话时不再投递；问题已由别处答复时 409 answered 并给出生效的答复，late 为 true 时仍投递；问题不存在、已取消或过时、attempt 已变、任务不在等待时 409 changed；没有运行中的会话或缺 key 文件时 409 not_running / failed，写入中途出错时 502 unknown，重试先核对账本；Stop hook 把 origin.from 为 tsw-dashboard 的消息记为 input.session_message_via（via: dashboard），任务详情注明“经 Dashboard”；主宿主为 codex 时，答复作为 worker 线程的一轮投递（codex exec resume，在 worker 的会话目录、带 worker 的模型与权限；app 持有线程时 codex queue），原样保留首行标记、不加 tsw-session-message 标记，结果未知时为 unknown、不再写入",
       "surfaces": [
         "cli",
         "hook",
@@ -1592,7 +1592,7 @@
       "id": "UC-DIRECT-015",
       "title": "Dashboard 的验收对话框：列出 open 的 follow-up，逐条选择转任务、驳回、暂不处理并附备注，验收后作为用户的一句话发给主会话（T376，DN006 §8.10）",
       "actor": "用户 / 本机或经 workdeck gateway 访问 Dashboard 的浏览器 / 主会话",
-      "acceptance": "Dashboard 应用中「验收」（看板卡片与单任务视图）打开验收对话框（宽屏与窄屏都居中、高度随内容、不铺到底部，只有列表在框内滚动）：GET /api/tasks/<任务>/follow-ups（与页面相同的 cookie 与 Host 准入，只读；不存在的任务 404）按记录顺序、编号按数字列出全部 open 的 follow-up（编号、类别、严重度、标题、说明、复查日期、记录者与时间）；没有时只是一句确认。每条说明默认显示，超过 3 行折叠并有「展开」「收起」；三个选项「转任务」「驳回」「暂不处理」一行（窄屏也一行，至少 44px 高），默认都不选，再点一次取消；每条可写至多 300 个字符的备注。POST /api/tasks/<任务>/accept 带 command_id、revision、follow_ups_seen 与 follow_ups（与验收按钮相同的准入）：open 的 follow-up 与 follow_ups_seen 不同时 409 follow_ups_changed（附当前条目与已处理条目的去向），不验收、不发消息；否则以 user 调用者、渠道 status-app 记 task.user_accepted（T22，G-USER），再把选择与备注写成一句话（第一行 [TaskSteward Dashboard 验收 <任务> <command_id>]，每条“编号（标题）选择。备注：…”，最后“未选：…”）写进主会话的收件箱（from tsw-dashboard），应用不记录 follow-up 的处理；没有选择与备注时不发消息；话超过 4000 字符时 400 too_long。消息状态 sent / not_sent（no_orchestrator、not_running）/ unknown，没有发出时对话框显示原话与「重新发送」。同一 command_id 的重试不再记录验收（账本按 command_id 返回第一次的结果），已写入的消息不再写，未写入的再写，结果未知的只在 resend 时再写；同一 command_id 换了内容为 command_reused；应用重启后的重试以 409 拒绝并附原话，resend 时只发消息（accepted_before）。主会话的 UserPromptSubmit hook 识别标记（没有其他会话的包装时），提示按 orchestrate skill 处理（不再登记验收，同一 command_id 只处理一次）。不带 command_id 的验收请求照旧只验收",
+      "acceptance": "Dashboard 应用中「验收」（看板卡片与单任务视图）打开验收对话框（宽屏与窄屏都居中、高度随内容、不铺到底部，只有列表在框内滚动）：GET /api/tasks/<任务>/follow-ups（与页面相同的 cookie 与 Host 准入，只读；不存在的任务 404）按记录顺序、编号按数字列出全部 open 的 follow-up（编号、类别、严重度、标题、说明、复查日期、记录者与时间）；没有时只是一句确认。每条说明默认显示，超过 3 行折叠并有「展开」「收起」；三个选项「转任务」「驳回」「暂不处理」一行（窄屏也一行，至少 44px 高），默认都不选，再点一次取消；每条可写至多 300 个字符的备注。POST /api/tasks/<任务>/accept 带 command_id、revision、follow_ups_seen 与 follow_ups（与验收按钮相同的准入）：open 的 follow-up 与 follow_ups_seen 不同时 409 follow_ups_changed（附当前条目与已处理条目的去向），不验收、不发消息；否则以 user 调用者、渠道 status-app 记 task.user_accepted（T22，G-USER），再把选择与备注写成一句话（第一行 [TaskSteward Dashboard 验收 <任务> <command_id>]，每条“编号（标题）选择。备注：…”，最后“未选：…”）写进主会话的收件箱（from tsw-dashboard），应用不记录 follow-up 的处理；没有选择与备注时不发消息；话超过 4000 字符时 400 too_long。消息状态 sent / not_sent（no_orchestrator、not_running）/ unknown，没有发出时对话框显示原话与「重新发送」。同一 command_id 的重试不再记录验收（账本按 command_id 返回第一次的结果），已写入的消息不再写，未写入的再写，结果未知的只在 resend 时再写；同一 command_id 换了内容为 command_reused；应用重启后的重试以 409 拒绝并附原话，resend 时只发消息（accepted_before）。主会话的 UserPromptSubmit hook 识别标记（没有其他会话的包装时），提示按 orchestrate skill 处理（不再登记验收，同一 command_id 只处理一次）。不带 command_id 的验收请求照旧只验收；主宿主为 codex 时，这句话作为主会话 Codex 线程的一轮投递（codex exec resume，app 持有线程时 codex queue），原样保留首行标记、不加 tsw-session-message 标记，结果未知时为 unknown、不自动重发，页面给出线程 ID 与 codex resume 命令，主会话 hook 提示在这一轮用 attempt_start → session_launch 派发",
       "surfaces": [
         "cli",
         "hook"
@@ -1823,7 +1823,7 @@
       "id": "UC-SPARE-004",
       "title": "Dashboard「新建任务」：页头的「＋ 新建任务」把任务请求作为用户的话交给主会话（DN006 §8.10、DN002 §5.9，T363、T375）",
       "actor": "用户 / 本机或经 workdeck gateway 访问 Dashboard 的浏览器 / 主会话",
-      "acceptance": "Dashboard 应用的页头标题旁有「＋ 新建任务」按钮（1120px 及以下与窄屏为「＋ 新建」，窄屏与「⋯」同高；宽屏账本信息行至多两行；宽屏、1024px 与窄屏的页头高度与首张任务卡位置不因它改变；标题放不下时只显示 Dashboard），小圆标为可用的备用会话数（为 0 时琥珀色、仍可点），状态卡片一行没有「备用 N」卡片，静态 STATUS.html 没有这个按钮；点开是「新建任务」对话框（宽屏与窄屏都居中、高度随内容），列出 GET /api/spares 给出的池的状态（只读）；POST /api/tasks/new（与验收按钮相同的准入，text 1–4000 字符，command_id）不记账、不认领备用会话，把“[TaskSteward Dashboard 新建任务 <command_id>]”与原话写进主会话（持有或最后持有调度租约的会话）的收件箱（from tsw-dashboard），返回主会话链接与池的状态；没有主会话为 409 no_orchestrator，主会话不在运行为 409 not_running（不写入）；写入中途出错为 502 unknown，不重试；同一 command_id 的重试不再写入，换了话为 command_reused；以这句话为依据的用户决定以渠道 main-session、via dashboard、message_ref dashboard:<command_id> 记录（via dashboard 只用于 main-session）；主会话 Stop hook 认出这一轮由 tsw-dashboard 开始，不是用户的 turn，不提醒补充；派发需要新会话时认领备用会话",
+      "acceptance": "Dashboard 应用的页头标题旁有「＋ 新建任务」按钮（1120px 及以下与窄屏为「＋ 新建」，窄屏与「⋯」同高；宽屏账本信息行至多两行；宽屏、1024px 与窄屏的页头高度与首张任务卡位置不因它改变；标题放不下时只显示 Dashboard），小圆标为可用的备用会话数（为 0 时琥珀色、仍可点），状态卡片一行没有「备用 N」卡片，静态 STATUS.html 没有这个按钮；点开是「新建任务」对话框（宽屏与窄屏都居中、高度随内容），列出 GET /api/spares 给出的池的状态（只读）；POST /api/tasks/new（与验收按钮相同的准入，text 1–4000 字符，command_id）不记账、不认领备用会话，把“[TaskSteward Dashboard 新建任务 <command_id>]”与原话写进主会话（持有或最后持有调度租约的会话）的收件箱（from tsw-dashboard），返回主会话链接与池的状态；没有主会话为 409 no_orchestrator，主会话不在运行为 409 not_running（不写入）；写入中途出错为 502 unknown，不重试；同一 command_id 的重试不再写入，换了话为 command_reused；以这句话为依据的用户决定以渠道 main-session、via dashboard、message_ref dashboard:<command_id> 记录（via dashboard 只用于 main-session）；主会话 Stop hook 认出这一轮由 tsw-dashboard 开始，不是用户的 turn，不提醒补充；派发需要新会话时认领备用会话；主宿主为 codex 时，这句话作为主会话 Codex 线程的一轮投递（codex exec resume，app 持有线程时 codex queue），原样保留首行标记、不加 tsw-session-message 标记，结果未知时为 unknown、不自动重发，页面给出线程 ID 与 codex resume 命令，主会话 hook 提示在这一轮用 attempt_start → session_launch 派发",
       "surfaces": [
         "cli",
         "mcp"
@@ -1845,7 +1845,7 @@
       "id": "UC-CODEX-001",
       "title": "Codex 线程经 tsw MCP 承担角色（T369 原型，CX001）",
       "actor": "Codex 中的 worker / 主会话线程",
-      "acceptance": "以 TSW_HOST=codex 注册、环境中没有 CLAUDE_CODE_HOST_SESSION_ID 的 MCP server 从每次 tools/call 的 _meta.threadId（或 x-codex-turn-metadata.thread_id）取得调用者：已绑定为 attempt 会话的线程是该 attempt 的 worker，数据目录中的线程是主会话，绑定前的线程按 not_bound 拒绝，_meta 中没有线程的调用按未知会话拒绝；tools/list 在还没有调用指明线程时按目录列出（数据目录为主会话、attempt 执行目录为 worker、例行目录为例行会话），只影响列表、不写账本；不设 TSW_HOST 或环境中已有会话变量时行为与此前相同（忽略 _meta）；tsw.host.codex_threads 经 codex app-server 在指定目录建线程（workspace-write、approval never、按线程注册 tsw MCP 并放行其工具）、按代次命名、发一轮并等待完成、按名称找回与归档",
+      "acceptance": "以 TSW_HOST=codex 注册的 MCP server：每次 tools/call 的调用者取自 _meta.threadId（或 x-codex-turn-metadata.thread_id），继承来的 CLAUDE_CODE_HOST_SESSION_ID 不参与（从 Claude 会话中启动的 Codex 会把它传下来）：已绑定为 attempt 会话的线程是该 attempt 的 worker，数据目录中的线程是主会话，绑定前的线程按 not_bound 拒绝，_meta 中没有线程的调用按未知会话拒绝；tools/list 一律按目录列出（数据目录为主会话、attempt 执行目录为 worker、例行目录为例行会话），只影响列表、不写账本；不设 TSW_HOST 时行为与此前相同（忽略 _meta，以 CLAUDE_CODE_HOST_SESSION_ID 为调用者）；tsw.host.codex_threads 经 codex app-server 在指定目录建线程（T369 原型：workspace-write、approval never、按线程注册 tsw MCP 并放行其工具）、按代次命名、发一轮并等待完成、按名称找回与归档",
       "surfaces": [
         "mcp"
       ],
@@ -1860,6 +1860,97 @@
       "omittedTiers": {
         "unit": "身份解析依赖投影，由 surface 经真实进程覆盖",
         "component": "不涉及并发与崩溃恢复，surface 已经过真实文件系统与账本"
+      }
+    },
+    {
+      "id": "UC-CODEX-002",
+      "title": "Codex 为主宿主的 render、配置校验与能力声明（CX006 §2、§3、§6）",
+      "actor": "用户 / 主会话 / tsw CLI",
+      "acceptance": "plugins.host_integration 为 codex 时 roles.orchestrator.session 与 roles.worker.session 须为 codex-app-server、routine.enabled 须为 false，为 claude-code 时 worker 不能用 codex-app-server；codex-app-server 声明 interactive、prestart、wake push、无 dispatch_window；中性权限映射为沙箱与批准策略（ask→read-only+on-request，edits→workspace-write+never，auto/full→danger-full-access+never）；tsw host render 只为配置的主宿主生成：codex 时写 AGENTS.md、.agents/skills（orchestrate、handle-input、task-intake、gh-account、tsw-update、tsw-demo）、Codex 版 roles/worker.md 与本地 marketplace codex/marketplace（插件 .mcp.json 为运行 render 的 Python 与检出中 tsw_launch.py 的绝对路径、env TSW_HOST=codex 与 TSW_REPO、不带 --home；hooks 命令不加引号并带 --host codex；路径含空格时拒绝且不写任何文件）；切换主宿主时只删除另一宿主的 render 记在 tsw-home.json 的文件；skill、worker 说明与 CLAUDE.md 由同一来源的宿主块展开，Claude Code 的产物与改动前逐字节相同；attempt_start 按配置的主宿主核对 worker 说明副本，Codex worker 的 prompt 首行为关联标记 tsw-session: <会话名>",
+      "surfaces": [
+        "cli",
+        "plugin"
+      ],
+      "component": "host",
+      "status": "active",
+      "claims": [],
+      "requiredTiers": [
+        "unit",
+        "component"
+      ],
+      "omittedTiers": {
+        "surface": "render 的命令行入口 cli:host render 由 UC-HOST-004 认领并经独立进程测试；这里是同一入口按配置选择的生成内容",
+        "conformance": "不经过会话适配器接口",
+        "live": "Codex 插件的安装与信任是 CX006 S3（tsw setup），在单独数据目录中由用户验收"
+      }
+    },
+    {
+      "id": "UC-CODEX-003",
+      "title": "Codex hooks 经 tsw guard --host codex 执行护栏（CX006 §4）",
+      "actor": "Codex 宿主",
+      "acceptance": "tsw guard <事件> --host codex 从 hook 输入的 session_id 取会话（忽略环境中的 CLAUDE_CODE_HOST_SESSION_ID）；PreToolUse 对 Bash 与 Claude 相同，对 apply_patch 解析补丁头中 Add File、Update File、Delete File、Move to 的路径（相对 payload 的 cwd），按与 Edit / Write 相同的规则拒绝写入 tsw 管理的目录、权限设置与 worker 可写路径之外，并拦截令牌目录；输出格式与 Claude 相同；SessionStart 记 cache/hooks-seen/<会话>，whoami 增加 host 与 hooks（active / unseen）；UserPromptSubmit 把首行带 tsw-session-message 标记且摘要相符的消息当作其他会话的消息，不登记为用户的话；不带 --host 时 Claude 的行为不变",
+      "surfaces": [
+        "hook",
+        "cli",
+        "mcp"
+      ],
+      "component": "host",
+      "status": "active",
+      "claims": [],
+      "requiredTiers": [
+        "unit",
+        "component",
+        "surface"
+      ],
+      "omittedTiers": {
+        "conformance": "不经过插件接口",
+        "live": "真实 Codex 的 hooks 输入已在 CX006 §9 M2 实测；live 场景 codex-dispatch 中的 worker 线程只在 hooks 被信任后经过它们，信任是 CX006 S3 的用户验收"
+      }
+    },
+    {
+      "id": "UC-CODEX-004",
+      "title": "codex-app-server 承载 worker：session_launch、session_send、session_apply（CX006 §5、§7）",
+      "actor": "Codex 中的主会话 / worker 线程",
+      "acceptance": "session_launch、主会话的 session_send 与 session_apply 只在主宿主为 codex、调用的主会话持有本机有效的调度租约时运行，否则在任何 Codex 命令之前拒绝；session_launch 只对当前有效代次、处于 starting 的 attempt：先读恢复文件 cache/codex-launch/<会话名>.json，没有时在 attempt 目录的线程中找第一条消息首行为 tsw-session: <会话名> 的线程，都没有时经短命的 codex app-server thread/start（cwd、模型、按权限映射的沙箱与批准、不按线程注册 MCP），先写恢复文件，再 thread/name/set 为 attempt_start 的标题、移入数据目录的侧栏分组（cache/codex-section.json，分组没了重建）；第一轮的投递 ID 与输出文件在启动前记进恢复文件，由分离启动的 codex exec resume <线程> --json -c … - 运行，prompt 在启动承载脚本之前完整写入投递旁的 .prompt、由承载脚本作为 Codex 的标准输入读入；承载脚本独占认领投递后才运行 Codex，同一次投递至多运行一次；重试时启动替代承载脚本失败，只有 tsw 自己作废认领成功才记 not_created，否则为 unknown；--json 输出出现 turn.started 为接受，接受后经 attempt_reconcile 记 attempt.bound（派发）或 attempt.prestarted（预启动）；明确失败（Codex 运行后没有开始这一轮就结束）记 not_created 并删除恢复文件；限时内没有开始：没有承载脚本认领时作废认领并记 not_created，已被认领时为 unknown；app 持有线程（active writer）时改用 codex queue，每次投递至多一次，队列命令超时或之后核对不到为 unknown；unknown 时保留恢复文件、不记 not_created、不再投递，同参数重试按记下的投递与关联标记核对，不新建线程或投递；session_send 只允许 worker 发给持租主会话、主会话发给本数据目录的 worker 与备用会话，消息首行为 <tsw-session-message id from> 并在 cache/session-messages 记摘要与投递记录，结果未知时为 unknown、不重发；session_apply 以 thread/read 的当前标题经 session_check / session_record 改名或归档，用户改过的标题不动，只有 app-server 明确的线程不存在才记为会话不存在，其他读取失败不记录、可重试；三个工具只在 codex 数据目录列出；Codex 数据目录中 worker 工具结果的 wake 指向 session_send；Dashboard 中 codex-app-server 会话显示线程 ID 与 codex resume 命令；worker 线程第一轮的 prompt（关联标记行加 worker 说明）在 UserPromptSubmit 中不记为用户的话，只有关联标记行或其后是用户自己的话时照常记录",
+      "surfaces": [
+        "mcp"
+      ],
+      "component": "host",
+      "status": "active",
+      "claims": [
+        "mcp:session_launch",
+        "mcp:session_send",
+        "mcp:session_apply"
+      ],
+      "requiredTiers": [
+        "component",
+        "surface",
+        "conformance",
+        "live"
+      ],
+      "omittedTiers": {
+        "unit": "流程依赖账本与子进程，由 component 与 conformance 覆盖"
+      }
+    },
+    {
+      "id": "UC-CODEX-005",
+      "title": "tsw setup 把 tsw 装进用户的 Codex：本地市场、插件、替换 T369 POC 条目、hooks 信任（CX006 §8，T371 S3）",
+      "actor": "用户 / 终端入口 / 主会话",
+      "acceptance": "宿主问题可选 codex（默认仍为 claude-code），选 codex 时不问 Claude 用户设置，新数据目录的配置为主会话与 worker 用 codex-app-server（Codex 模型）、routine.enabled 为 false；步骤为 machine、shim、path、home、render、codex、dashboard、workdeck（没有 Claude 插件与用户设置）；check 与 plan 要求 PATH 中有 codex 且 codex login status 成功（不输出登录命令的内容），否则前提不满足；render 为 Codex 生成 AGENTS.md、skill、worker 说明与带安装所用解释器和检出绝对路径的插件；codex 步骤在改动前把归属（marketplace_before、installed_before）写入 install.json，task-steward-local 未登记时 codex plugin marketplace add <数据目录>/codex/marketplace，已从同一来源登记时跳过，从别的来源登记时先 marketplace remove 再 add，插件没有安装、不来自本数据目录或缓存与生成的文件不同时 codex plugin add task-steward@task-steward-local；$CODEX_HOME/config.toml（默认 ~/.codex/config.toml）中的 [mcp_servers.tsw] 及其子表先在同一目录备份为 config.toml.tsw-backup-<时间>，再只删除这些表，其他内容（注释、顺序、换行符）逐字节不变，备份路径记入安装记录；以别的写法定义的 mcp_servers.tsw 不改、报告为要手工删除；Codex 命令失败时这一步失败并给出输出，重跑保留第一次的归属、只做未完成的部分；计划与结果列出手工步骤：在 Codex app 中信任 tsw 插件的 hooks 并重启 app；verify 核对市场登记的来源、插件已安装且启用且缓存为最新、config.toml 中没有 mcp_servers.tsw、app-server 的 mcpServerStatus/list 中 tsw 只由插件提供、hooks/list 中插件 hooks 的 trustStatus（未信任在安装阶段为未核对、在 --after-reload 时为失败）；uninstall 只移除安装加入的插件与市场（codex plugin remove、codex plugin marketplace remove），失败时停在这一步、不动垫片与 PATH，不恢复 POC 条目、报告备份路径；host render 之后 update_plugin 在 Codex 已安装插件且市场登记的是本数据目录时运行 codex plugin add，登记的是别的数据目录时不运行并说明；next 说明信任 hooks、重启 Codex app、在 Codex 中以数据目录为项目新建线程并输入 $orchestrate；复用的已有数据目录配置的主宿主与所选宿主不同时 check 与 plan 在任何改动之前报告前提不满足并说明换宿主的步骤或改用新数据目录，verify 核对配置的宿主等于安装的宿主；以别的写法定义的 mcp_servers.tsw 只报告行号、键路径与写法，计划、错误、核对结果与安装记录中不出现那一行的值或注释；卸载时插件不再来自本数据目录则保留并报告，读不到 Codex 的列表时不移除任何东西并停下；app-server 查询失败时 tsw 服务器与 hooks 两项在安装阶段为未核对、在 --after-reload 时为失败；宿主问题回答之前（终端入口提问前的检查、setup.ps1、没有答案的 check）不检查任何宿主的命令行，回答后的 plan 检查所选宿主的命令行；宿主为 codex 时人类渠道选 teams-chat 被答案与配置校验拒绝；update_plugin 读不到市场列表或没有登记时不运行 codex plugin add，报告为未核对；Codex 数据目录中 tsw host update 与 update-plan 不计划、不写 Claude Code 的 auto 模式规则，插件副本按 Codex 缓存是否等于生成的文件判断，刷新失败时保持待做、同一提交上再次运行时重新刷新",
+      "surfaces": [
+        "cli"
+      ],
+      "claims": [],
+      "component": "host",
+      "status": "active",
+      "requiredTiers": [
+        "unit",
+        "component"
+      ],
+      "omittedTiers": {
+        "surface": "tsw setup 经产品检出的启动器以子进程运行，已在 component 层覆盖（命令行与文件都是真实的，codex 命令行是替身）",
+        "conformance": "不经过插件接口的一致性套件",
+        "live": "真实 Codex 的安装会改用户的 ~/.codex，只在用户本机由用户运行 tsw setup 验收（CX006 §11 S3），不作自动化的 live 场景"
       }
     }
   ]

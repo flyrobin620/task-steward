@@ -72,7 +72,7 @@
 
 T08（`attempt.bound`）要求两个阶段都有完成证据：**会话存在不等于启动完成**。
 
-关联标记：承载 worker 的会话适配器**必须**声明一种“只凭代次就能找回会话”的方式（能力 `find_by_name` 或 `correlation_tag`），这是 `interactive` 能力的准入条件。Claude app 与 Copilot app 用会话名。Codex App Server 的线程名可以写入，但线程跑过第一轮之后才能按名称或目录列出（B7，T369 实测）：第一轮之前创建结果未知（例如取得线程 ID 后、登记之前进程退出）时不能按代次找回，所以 `codex-app-server` 还不满足这一条件，只是原型（[CX001 §4.2、§9 G5](codex/CX001-sessions-and-hosts.md)）。因此创建结果未知时总能对账，并按 DN002 的 T09 / attempt 阶段规则收口。
+关联标记：承载 worker 的会话适配器**必须**声明一种“只凭代次就能找回会话”的方式（能力 `find_by_name` 或 `correlation_tag`），这是 `interactive` 能力的准入条件。Claude app 与 Copilot app 用会话名。Codex App Server 的线程跑过第一轮之后才能按名称或目录列出（B7，T369 实测），`codex-app-server` 用关联标记：tsw 先把线程 ID 写进恢复文件、再让线程运行第一轮，第一条消息的首行为 `tsw-session: <会话名>`；结果未知时按恢复文件、再按目录与关联标记找回，没有运行过的线程什么都做不了（[CX006 §5.3](codex/CX006-host-integration.md)，T371 实现）。因此创建结果未知时总能对账，并按 DN002 的 T09 / attempt 阶段规则收口。
 
 预启动（DN002 §5.6）是同一个两阶段流程的提前执行：在用户 turn 中只完成“创建”（以待命说明启动会话），“投递 brief”推迟到派发时，可以在任何 turn 中进行。brief 在预启动时就按当前 revision 写出，需求变更时随之重写，派发时再按最新 revision 生成后投递（DN002 §5.1、§5.6）：任务的决定落在任务书里，不依赖主会话的上下文。
 
@@ -155,7 +155,7 @@ class HostIntegration(Protocol):
 | 实现 | 流程说明与工具注册 | 规则执行 | 规则强度 |
 | --- | --- | --- | --- |
 | `claude-code` | 插件：`.claude-plugin/plugin.json`、`.mcp.json`；数据目录：`CLAUDE.md`、主会话入口 skill `.claude/skills/orchestrate/SKILL.md`、主会话的 `handle-input`、`task-intake`（受理与写任务书）与渠道 skill、主会话与 worker 共用的 `gh-account`（按仓库选 gh 账号，CC006 §10），以及 worker 说明 `roles/worker.md`（`tsw host render` 生成） | PreToolUse / Stop / SessionStart hooks 调用 `tsw guard` | enforced |
-| `codex` | `AGENTS.md`、`.agents/skills/orchestrate`、Codex 插件（`.codex-plugin/plugin.json`，MCP 条目带 `TSW_HOST=codex`）（[CX001 §6](codex/CX001-sessions-and-hosts.md)） | Codex hooks（接受 Claude 格式的 `hooks.json`，须用户信任后才运行）；`workspace-write` 沙箱的可写根 | 当前 advisory（T369）：hooks 未实际运行过，升级为 enforced 需按 CX001 §6 实测身份字段、工具拒绝与 Stop |
+| `codex` | 数据目录：`AGENTS.md`、`.agents/skills`（`orchestrate` 等，与 Claude 的 skill 同一来源，宿主块取 Codex 的）、Codex 版 `roles/worker.md`；`tsw host render` 生成的本地 marketplace 与插件（MCP 条目与 hooks 写绝对路径，带 `TSW_HOST=codex`）（[CX006 §3](codex/CX006-host-integration.md)，T371 实现） | Codex hooks 调用 `tsw guard <事件> --host codex`：`Bash` 与 `apply_patch` 按 CC008 的 block list（须用户信任插件的 hooks 后才运行）；worker 线程 `danger-full-access`，没有宿主沙箱兜底（CX006 §4.4） | enforced（CX006 §4.3，M2 实测）；会话的 `whoami.hooks` 为 `unseen` 时按 advisory 对待 |
 | `copilot` | `.github/agents/task-worker.agent.md`、skill、Copilot MCP 配置 | 会话权限模式与允许的工具集 | advisory（待验证） |
 | `remote-hub` | 远程会话中枢的 controller 意图与 worker 指派模板 | 依所选会话宿主 | 依宿主 |
 
@@ -221,7 +221,7 @@ class SessionAdapter(Protocol):
 | --- | --- | --- | --- | --- | --- | --- |
 | `claude-app` | delegated | 是（做法见 [CC006 §3](claude-code/CC006-plugins.md)）；支持预启动 | 否（只能由模型调用，tsw 无法同步等结果） | — | 是（侧栏子会话） | 是 |
 | `claude-headless` | direct | 待验证（Agent SDK 会话） | 是：`claude -p`，只开放 `Read`、`Grep`、`Glob`，`dontAsk`，不加载插件、hooks 与 MCP（[CC004](claude-code/CC004-reviewer.md)，T331 实测） | 是（`--resume`） | 否 | 否 |
-| `codex-app-server` | direct | 原型（T369）：tsw 经 `thread/start` 在任意目录建线程、按线程注册 tsw MCP，第一轮后按名称找回（[CX001 §4.2](codex/CX001-sessions-and-hosts.md)）；尚未接入派发 | 是：一次性线程，`sandbox=read-only` | 是（resume thread；worker 提交时归档，DN004 §3.5） | 是（Codex 桌面 app 或 `codex resume`） | 否 |
+| `codex-app-server` | direct | 是（T371，主宿主为 `codex` 时）：主会话在 `attempt_start` 之后调用 `session_launch`，tsw 经 `thread/start` 建线程、先写恢复文件、每一轮由分离的 `codex exec resume` 承载（app 持有线程时经 `codex queue`），按恢复文件或关联标记找回；`session_send` 投递消息，`session_apply` 改标题与归档；支持预启动（[CX006 §5](codex/CX006-host-integration.md)） | 是：一次性线程，`sandbox=read-only` | 是（resume thread；worker 提交时归档，DN004 §3.5） | 是（Codex 桌面 app 或 `codex resume`） | 否 |
 | `codex-app` | delegated | 待实现：桌面 app 给模型的 `create_thread` / `send_message_to_thread`，只能在已登记的项目中建线程，每次调用默认要用户批准（[CX001 §4.1](codex/CX001-sessions-and-hosts.md)） | 否 | — | 是 | 待验证 |
 | `codex-exec` | direct | 否 | 是：`codex exec`，`--sandbox read-only` | 否（每轮全量 + 上轮意见） | 否 | 否 |
 | `copilot-app` | delegated | 是：`create_session` / `send_session_message`（interactive），按会话名对账 | 否 | — | 是（app 独立会话） | 待验证 |
@@ -1168,9 +1168,9 @@ worker 在 Claude app，评审用 Codex：
 }
 ```
 
-### 10.3 只有 Codex（原型，T369）
+### 10.3 只有 Codex（T371）
 
-`codex-app-server` 承载 worker 还只是原型（[CX001 §4.2](codex/CX001-sessions-and-hosts.md)），没有接入派发，这个组合目前不能通过配置校验。它展示的是正式实现后的形态；评审器也可以换成 Copilot CLI 的 Grok 或 MAI 模型（CX001 §3、§8）：
+主会话与 worker 都在 Codex 上（[CX006](codex/CX006-host-integration.md)）；例行会话在 Codex 上尚未实现，须关闭（`routine.enabled: false`，CX006 §1）。评审器也可以换成 Copilot CLI 的 Grok 或 MAI 模型（CX001 §3、§8），与 worker 同为 GPT 时配置校验警告评审视角的独立性下降：
 
 ```json
 {
@@ -1180,11 +1180,12 @@ worker 在 Claude app，评审用 Codex：
     "orchestrator": {"session": "codex-app-server", "model": "gpt-6-astra", "effort": "medium"},
     "worker": {"session": "codex-app-server", "model": "gpt-6-astra", "effort": "high", "permission_mode": "edits"},
     "reviewer": {"session": "codex-app-server", "fallback_session": "codex-exec", "model": "gpt-6-astra", "effort": "medium"}
-  }
+  },
+  "routine": {"enabled": false}
 }
 ```
 
-支持的前提：§4.1 的关联标记（线程第一轮之后按名称找回，第一轮之前以 `thread/start` 的同步返回值登记，T369 实测）与一个常驻承载线程的进程（CX001 §4.2）。届时它是 direct 方式，没有派发窗口限制，唤醒来自 tsw 监听 turn 完成事件。
+它是 direct 方式，没有派发窗口限制：§4.1 的关联标记由恢复文件与第一条消息首行的 `tsw-session: <会话名>` 提供，每一轮由 Codex 自己的 `codex exec resume` 进程承载，唤醒经 `session_send`（CX006 §5）。
 
 ### 10.4 GitHub Copilot app + remote-hub Portal
 
@@ -1244,7 +1245,7 @@ worker 用 direct 的 remote-hub 会话，主会话可以在任何宿主：
 | B4 | Hub 门户能调用 tsw 的本机端点，或由 tsw 主动拉取答复 | tsw 定时拉取 Portal 答复（poll） |
 | B5 | Codex App Server 的 `workspace-write` 可写根足以作为 worker 写入边界 | 降级为 advisory，并在 G-ACCEPT 核对。**T369 实测**：本机 Windows 上 `workspace-write` 线程的 shell 命令全部因沙箱初始化失败而失败（CX001 §9 G1），尚不能承载要运行命令的 worker |
 | B6 | 宿主会话内的定时唤醒可以承载例行会话（Claude Code 的验证项见 CC006 §6.5） | 例行会话的规则只在主会话运行 `sync` 或给例行会话发消息时执行 |
-| B7 | Codex App Server 创建线程时可写入可检索的标题或元数据 | **T369 实测成立（第一轮之后）**：codex-cli 0.163.0 中，线程跑完第一轮后 `thread/list` 按 `searchTerm`（名称）与 `cwd` 都能立即找到；第一轮之前列不出（PoC 时的现象）。tsw 以 `thread/start` 的同步返回值登记线程 ID（[CX001 §4.2](codex/CX001-sessions-and-hosts.md)） |
+| B7 | Codex App Server 创建线程时可写入可检索的标题或元数据 | **T369 实测成立（第一轮之后）**：codex-cli 0.163.0 中，线程跑完第一轮后 `thread/list` 按 `searchTerm`（名称）与 `cwd` 都能立即找到；第一轮之前列不出（PoC 时的现象）。T371 起 `session_launch` 先把 `thread/start` 返回的线程 ID 写进恢复文件、再运行第一轮，第一条消息首行为关联标记，结果未知时按恢复文件、再按目录与关联标记找回（[CX006 §5.3](codex/CX006-host-integration.md)） |
 | B8 | `claude -p` 能只读、非交互地运行，并可用 `--resume` 续用 | **T331 实测成立**：清除继承的宿主环境变量、`--tools` 只读工具、`dontAsk`、`--safe-mode` 不加载插件与 hooks、显式模型，`--session-id` / `--resume` 续用（[CC004 §2](claude-code/CC004-reviewer.md)）。T325 曾改用子代理（`claude-subagent`），T331 删除 |
 
 ## 附录 A：备选方案存档

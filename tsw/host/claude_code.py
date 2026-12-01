@@ -32,6 +32,7 @@ from typing import Any, cast
 
 from tsw.config import DEFAULTS, language_shown, load_config
 from tsw.home import Home
+from tsw.host.host_blocks import expand, expand_bytes
 from tsw.roles import render_roles
 from tsw.storage.fs import atomic_write
 
@@ -83,30 +84,47 @@ CAPABILITIES = {
     "covers": ["write_scope", "push", "pr", "ledger", "hashing", "session_start"],
 }
 
+# The data directory's ``CLAUDE.md`` (Claude Code) and ``AGENTS.md`` (Codex): one template with
+# host blocks (CX006 §3.2); ``tsw.host.codex_host`` renders the Codex part.
 CLAUDE_MD = """# TaskSteward 数据目录
 
 这里是 TaskSteward 的数据目录，在这里打开的会话是主会话。执行目录在本目录之下的
+<!-- host: claude-code -->
 worker 子会话与例行会话（`routine/`）也会读到本文件与项目 skill：`whoami` 的角色不是
 orchestrator 时，忽略二者：worker 按任务书工作，例行会话按会话开始时的说明运行例行表。
+<!-- host: codex -->
+worker 线程也可能读到本文件与 `.agents/skills` 中的 skill：`whoami` 的角色不是
+orchestrator 时，忽略二者，按提示语开头的 worker 说明与任务书工作。
+<!-- /host -->
 
 - 用户要求执行、继续、恢复或调整待办时，按 `orchestrate` skill 工作；
   普通解释与维护不开始执行真实待办。
 - 所有状态变更都经 `tsw` MCP 工具写入账本。不要直接编辑 `ledger/`、`runs/`、
   `todo/`、`config/`、`views/` 等目录（hooks 会拒绝）。
 - 只对任务启动、任务完成或需要用户补充与决定的事项汇报；普通进度留在账本。
+<!-- host: codex -->
+- `whoami` 的 `hooks` 为 `unseen` 时（tsw 插件的 hooks 没有运行过，多半还没有被信任），
+  在回复开头提醒用户在 Codex 中信任 tsw 插件的 hooks，并把 tsw 的规则视为提示级。
+<!-- /host -->
 - 回复用户使用{language}。
 """
 
 
-def claude_md_text(home: Home) -> str:
-    """The data directory's ``CLAUDE.md``: replies in the user's language, ``control.language``
-    (DN003 §3.5a); the default when the configuration cannot be read, 中文 when it is unset."""
+def claude_md_text(home: Home, host: str = "claude-code") -> str:
+    """The data directory's ``CLAUDE.md`` (or, for ``codex``, ``AGENTS.md``): replies in the
+    user's language, ``control.language`` (DN003 §3.5a); the default when the configuration
+    cannot be read, 中文 when it is unset."""
     try:
         tag = str(load_config(home).get("control.language", "") or "").strip()
     except (OSError, ValueError):
         tag = str(DEFAULTS["control"]["language"])
     language = f"{language_shown(tag)}（配置 `control.language`）" if tag else "中文"
-    return CLAUDE_MD.format(language=language)
+    return expand(CLAUDE_MD, host).format(language=language)
+
+
+def skill_bytes(source: Path, host: str = "claude-code") -> bytes:
+    """A skill source as ``host`` gets it: the source with that host's blocks (CX006 §3.2)."""
+    return expand_bytes(source.read_bytes(), host)
 
 
 def render_instructions(home: Home) -> list[Path]:
@@ -115,21 +133,21 @@ def render_instructions(home: Home) -> list[Path]:
     claude_md = home.root / "CLAUDE.md"
     atomic_write(claude_md, claude_md_text(home).encode("utf-8"))
     skill = home.root / SKILL_PATH
-    atomic_write(skill, ORCHESTRATE_SKILL.read_bytes())
+    atomic_write(skill, skill_bytes(ORCHESTRATE_SKILL))
     handle_input = home.root / HANDLE_INPUT_PATH
-    atomic_write(handle_input, HANDLE_INPUT_SKILL.read_bytes())
+    atomic_write(handle_input, skill_bytes(HANDLE_INPUT_SKILL))
     task_intake = home.root / TASK_INTAKE_PATH
-    atomic_write(task_intake, TASK_INTAKE_SKILL.read_bytes())
+    atomic_write(task_intake, skill_bytes(TASK_INTAKE_SKILL))
     gh_account = home.root / GH_ACCOUNT_PATH
-    atomic_write(gh_account, GH_ACCOUNT_SKILL.read_bytes())
+    atomic_write(gh_account, skill_bytes(GH_ACCOUNT_SKILL))
     update = home.root / UPDATE_SKILL_PATH
-    atomic_write(update, UPDATE_SKILL.read_bytes())
+    atomic_write(update, skill_bytes(UPDATE_SKILL))
     demo = home.root / DEMO_SKILL_PATH
-    atomic_write(demo, DEMO_SKILL.read_bytes())
+    atomic_write(demo, skill_bytes(DEMO_SKILL))
     channels: list[Path] = []
     for name, source in CHANNEL_SKILLS.items():
         channel = home.root / ".claude" / "skills" / name / "SKILL.md"
-        atomic_write(channel, source.read_bytes())
+        atomic_write(channel, skill_bytes(source))
         channels.append(channel)
     settings = home.root / SETTINGS_PATH
     allow_actions(settings, ORCHESTRATOR_ALLOW)

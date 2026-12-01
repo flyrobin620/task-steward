@@ -1,6 +1,6 @@
 ---
 name: gh-account
-description: "按仓库选用 gh 账号（Claude Code）：确定仓库应使用的 GitHub 账号、核对 gh 当前账号，以及只对一条命令生效的做法（GH_TOKEN 或 GH_CONFIG_DIR 前缀、git push 指定账号）。用 gh 建 PR、合并、查看 CI 或推送，而本机登录了多个账号、活动账号可能不是仓库账号时使用。主会话与 worker 都可用。"
+description: "<!-- host: claude-code -->按仓库选用 gh 账号（Claude Code）：<!-- host: codex -->按仓库选用 gh 账号：<!-- /host -->确定仓库应使用的 GitHub 账号、核对 gh 当前账号，以及只对一条命令生效的做法（GH_TOKEN 或 GH_CONFIG_DIR 前缀、git push 指定账号）。用 gh 建 PR、合并、查看 CI 或推送，而本机登录了多个账号、活动账号可能不是仓库账号时使用。主会话与 worker 都可用。"
 ---
 
 # 按仓库选用 gh 账号

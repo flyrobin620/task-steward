@@ -1,0 +1,16 @@
+{
+  "id": "codex-dispatch",
+  "title": "Codex 为主宿主：session_launch 建 worker 线程，worker 经 tsw MCP 报到并用 session_send 唤醒主会话（CX006 §10）",
+  "useCases": ["UC-CODEX-001", "UC-CODEX-004"],
+  "model": "gpt-6-luna",
+  "effort": "low",
+  "modelCalls": {"max": 2},
+  "operator": "无人值守：python tools/live.py --runs-dir <数据目录之外> codex-dispatch。前提：Codex 中已安装本检出 render 出的 task-steward 插件（CX006 §8，S3），worker 线程经插件得到 tsw MCP；没有安装时 D2 失败。",
+  "checks": [
+    "D1 脚本扮演主会话，经真实 stdio MCP（TSW_HOST=codex）调用 attempt_start 之后的 session_launch：tsw 建线程、先写恢复文件、命名、移入侧栏分组，第一轮由分离的 codex exec resume 运行并被接受，账本记 attempt.bound",
+    "D2 worker 线程中的 GPT 模型经 tsw MCP 调用 whoami 与 progress_note，被认作 T001 a1 的 worker",
+    "D3 worker 用 session_send 唤醒持租主会话：消息带 tsw 标记、记下摘要，主会话线程的一轮被接受",
+    "D4 同参数再调用 session_launch 不再建线程（outcome: already）",
+    "D5 清理：本次创建的 Codex 线程全部已归档并读回确认"
+  ]
+}

@@ -162,10 +162,19 @@ def user_words(prompt: str) -> str:
     return text
 
 
+# A Codex worker thread's first prompt opens with its correlation tag, then the worker
+# instructions (``tsw.roles.worker_prompt``, CX006 §5.3; T371 PR review thread 3). Only the two
+# together are the orchestrator's prompt: the tag line alone is not.
+_CODEX_START = re.compile(r"\Atsw-session: [^\r\n]*\r?\n\s*(?=# TaskSteward worker)")
+
+
 def is_automated(prompt: str) -> bool:
     """A message the host injected (another session, an app event, a scheduled task), or one
     with nothing but host reminders in it: never the user's own words."""
     words = user_words(prompt)
+    tagged = _CODEX_START.match(words)
+    if tagged is not None:
+        words = words[tagged.end() :]
     return not words or words.startswith(AUTOMATED_PREFIXES)
 
 

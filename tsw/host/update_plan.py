@@ -59,7 +59,15 @@ NOT_IN_MCP = frozenset(
     }
 )
 # Files whose output ``host render`` writes into the data directory or the plugin copy.
-RENDER_SOURCES = frozenset({"tsw/host/claude_code.py", "tsw/roles.py"})
+RENDER_SOURCES = frozenset(
+    {
+        "tsw/host/claude_code.py",
+        "tsw/host/codex_host.py",
+        "tsw/host/host_blocks.py",
+        "tsw/host/render.py",
+        "tsw/roles.py",
+    }
+)
 CLAUDE_CODE = "tsw/host/claude_code.py"
 # The install script and its entries (DN009 §10): a change reruns ``tsw setup install``. The
 # MCP server never imports ``tsw/setup/`` (checked with NOT_IN_MCP's test), so no reload.
@@ -493,6 +501,35 @@ def _active_sessions(conn: sqlite3.Connection) -> dict[str, Any]:
     }
 
 
+def is_codex(home: Home, config: Mapping[str, Any] | None = None) -> bool:
+    """Whether the data directory's main host is Codex (CX006 §2): no Claude Code plugin copy
+    or user settings to keep current there."""
+    values = dict(config) if config is not None else load_config(home).values
+    return config_get(values, "plugins.host_integration") == "codex"
+
+
+def plugin_state(home: Home, env: Mapping[str, str], *, codex: bool) -> dict[str, Any]:
+    """The host's installed copy of the plugin: Claude Code's copies, or Codex's cached copy of
+    the plugin rendered in the data directory (current when its files equal the rendered ones;
+    not installed counts as nothing to refresh, T371 PR review thread 5)."""
+    if not codex:
+        copies = installed_copies(env)
+        return {
+            "installed": bool(copies),
+            "current": bool(copies) and all(c.get("current") for c in copies),
+            "copies": copies,
+        }
+    from tsw.host import codex_host, codex_install  # noqa: PLC0415  (command line only)
+
+    installed = codex_host.installed(env)
+    return {
+        "host": "codex",
+        "installed": installed,
+        "current": installed and codex_install.cache_current(home.root, env),
+        "copies": [],
+    }
+
+
 def user_auto_rules(env: Mapping[str, str]) -> list[str] | None:
     """``autoMode.allow`` in the user's Claude Code settings, or None when unreadable. No file
     means no rules: every rule is missing (T367 r1 F5)."""
@@ -533,7 +570,9 @@ def build(
     marker = read_marker(home.root)
     rendered: Any = marker.get("rendered")
     render_commit = _field(rendered, "commit")
-    copies = installed_copies(env)
+    codex = is_codex(home, config)
+    plugin = plugin_state(home, env, codex=codex)
+    copies: list[dict[str, Any]] = plugin["copies"]
     sources: list[dict[str, str]] = []
     unresolved: list[str] = []
     if start:
@@ -581,7 +620,9 @@ def build(
         }
         for task in task_ids(subjects)
     ]
-    allowed = user_auto_rules(env)
+    # A Codex data directory has no Claude Code auto-mode rules to keep (CX006 §8; T371 PR
+    # review thread 2): neither planned nor written by ``tsw host update``.
+    allowed: list[str] | None = [] if codex else user_auto_rules(env)
     from tsw.setup.record import InstallRecord  # noqa: PLC0415  (command line only)
 
     record = InstallRecord.load(env)
@@ -592,14 +633,10 @@ def build(
         "completed_at": record.get("completed_at"),
         "workdeck_stale": workdeck_stale(record, home.root, connect=workdeck_wanted(env)),
     }
-    rules = [] if allowed is None else missing_rules(allowed, AUTO_MODE_RULES)
+    rules = [] if allowed is None or codex else missing_rules(allowed, AUTO_MODE_RULES)
     state: dict[str, Any] = {
         "render": rendered if isinstance(rendered, dict) else None,
-        "plugin": {
-            "installed": bool(copies),
-            "current": bool(copies) and all(c.get("current") for c in copies),
-            "copies": copies,
-        },
+        "plugin": plugin,
         "dashboard": dict(dashboard) if dashboard is not None else None,
         "host_rules": rules,
         "host_rules_readable": allowed is not None,

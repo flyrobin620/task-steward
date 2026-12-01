@@ -149,12 +149,12 @@ def test_the_initial_configuration_follows_the_answers(home: Home) -> None:
 
 @pytest.mark.use_case(UC)
 def test_the_terminal_asks_again_until_the_data_directory_is_given() -> None:
-    replies = iter(["", str(Path.cwd() / "data"), "", "", "", "", "", ""])
+    replies = iter(["", str(Path.cwd() / "data"), "", "", "", "", "", "", ""])
     said: list[str] = []
     answers = q.ask(qs(), {}, lambda _prompt: next(replies), said.append)
     assert answers["home"] == str(Path.cwd() / "data")
     assert "  这一项必须由你给出。" in said
-    assert answers["host"] == "claude-code"  # only one host: chosen without asking
+    assert answers["host"] == "claude-code"  # the default host (CX006 §8 added codex)
     assert "checkout" not in answers  # the entry decided it
 
 
@@ -321,7 +321,7 @@ def test_the_workdeck_question_is_asked_only_where_workdeck_is_found(tmp_path: P
     question = next(x for x in found if x.id == "workdeck")
     assert question.default is False and "找不到 workdeck" in question.note
     # Nothing to ask without the command: the answer is no, and no reply is used for it.
-    replies = iter([str(tmp_path / "data"), "", "", "", "", "", ""])
+    replies = iter([str(tmp_path / "data"), "", "", "", "", "", "", ""])
     answers = q.ask(found, {}, lambda _prompt: next(replies), lambda _text: None)
     assert answers["workdeck"] is False and answers["user_settings"] is True
     folder = tmp_path / "npm"
@@ -359,3 +359,52 @@ def test_only_implemented_reviewers_are_offered_and_a_missing_codex_is_a_warning
     assert "copilot" in str(q.reviewer_warning({"PATH": ""}, "copilot-cli"))
     assert "claude -p" in str(q.reviewer_warning({"PATH": ""}, "claude-headless"))
     assert q.reviewer_warning({"PATH": ""}, "none") is None
+
+
+@pytest.mark.use_case("UC-CODEX-005")
+def test_a_codex_host_skips_the_claude_settings_and_configures_codex_roles(home: Home) -> None:
+    prompts: list[str] = []
+
+    def read(prompt: str) -> str:
+        prompts.append(prompt)
+        if "数据目录" in prompt:
+            return str(Path.cwd() / "data")
+        return "codex" if prompt.startswith("宿主") else ""
+
+    answers = q.ask(qs(), {}, read, lambda _text: None)
+    assert answers["host"] == "codex"
+    assert "user_settings" not in answers  # Claude Code's settings: not asked
+    assert not any("用户设置" in p for p in prompts)
+    normalized, problems = q.normalize(answers, qs())
+    assert problems == []
+    layer = q.config_layer(normalized)
+    assert layer["plugins"]["host_integration"] == "codex"
+    assert layer["roles"]["orchestrator"]["session"] == "codex-app-server"
+    assert layer["roles"]["worker"] == {"session": "codex-app-server", "model": "gpt-6-astra"}
+    assert layer["roles"]["reviewer"]["session"] == "codex-app-server"
+    assert layer["routine"] == {"enabled": False}
+    # The configuration is valid for a Codex data directory (CX006 §6).
+    from tsw.config import load_config  # noqa: PLC0415
+
+    assert load_config(home, main_layer=layer).valid
+    claude = q.config_layer({**normalized, "host": "claude-code"})
+    assert "orchestrator" not in claude["roles"] and "routine" not in claude
+
+
+@pytest.mark.use_case("UC-CODEX-005")
+def test_teams_chat_is_refused_with_codex_in_answers_and_configuration(home: Home) -> None:
+    """PR review thread 7: Teams self-chat needs the routine session Codex does not have."""
+    base = {"home": str(Path.cwd() / "data"), "host": "codex", "human_channels": "teams-chat"}
+    _, problems = q.normalize(base, qs())
+    assert q.TEAMS_ON_CODEX in problems and "in-session" in q.TEAMS_ON_CODEX
+    _, fine = q.normalize({**base, "human_channels": "in-session"}, qs())
+    assert fine == []
+    _, claude = q.normalize({**base, "host": "claude-code"}, qs())
+    assert claude == []
+    from tsw.config import load_config  # noqa: PLC0415
+
+    layer = q.config_layer(q.normalize({**base, "human_channels": "in-session"}, qs())[0])
+    layer["plugins"]["human_channels"] = ["in-session", "teams-chat"]
+    config = load_config(home, main_layer=layer)
+    assert not config.valid
+    assert any(p.startswith("plugins.human_channels") and "codex" in p for p in config.problems)

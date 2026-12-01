@@ -28,11 +28,13 @@ from tsw.events import utc_now
 from tsw.home import Home, open_home, workdir_path
 from tsw.host import inbox as inbox_mod
 from tsw.host.claude_code import clear_worker_settings
+from tsw.host.codex_sessions import CodexSessions
 from tsw.host.identity import (
     HOST_ENV,
     META_HOSTS,
     SESSION_ENV,
     Identity,
+    hooks_seen_path,
     listing_identity,
     resolve,
     session_from_meta,
@@ -311,6 +313,51 @@ HOST_TOOLS: dict[str, tuple[tuple[str, ...], str, dict[str, Any]]] = {
         "丢弃并重建检索索引 cache/context.sqlite（tsw context rebuild）：不改变账本与投影",
         EMPTY,
     ),
+    # The codex-app-server worker adapter (CX006 §5): listed only when the data directory's main
+    # host is Codex (``CODEX_TOOLS``).
+    "session_launch": (
+        ("orchestrator",),
+        "Codex：在 attempt_start 之后由 tsw 建 worker 线程并运行第一轮（代替 start_session 与 "
+        "attempt_reconcile，CX006 §5.1）：先写恢复文件再运行，第一轮被接受后记绑定（派发）或"
+        "预启动；结果未知时用同样的参数再调用一次（续上而不是再建）",
+        {
+            "type": "object",
+            "properties": {
+                "task_id": {"type": "string"},
+                "attempt": {"type": "string", "description": "attempt_start 返回的 attempt"},
+                "generation": {"type": "integer", "description": "attempt_start 返回的代次"},
+            },
+            "required": ["task_id", "attempt", "generation"],
+        },
+    ),
+    "session_send": (
+        ("orchestrator", "worker"),
+        "Codex：给另一个 tsw 会话发一条消息（一轮，CX006 §5.4）：worker 只能发给 whoami 的 "
+        "orchestrator_session（唤醒），主会话发给本数据目录的 worker 与备用会话；消息带 tsw "
+        "的标记，对方不会当成用户的话；结果未知（unknown）时 tsw 不重发",
+        {
+            "type": "object",
+            "properties": {
+                "to": {"type": "string", "description": "收件会话（线程）ID"},
+                "message": {"type": "string"},
+            },
+            "required": ["to", "message"],
+        },
+    ),
+    "session_apply": (
+        ("orchestrator",),
+        "Codex：按 attention 的 sessions 由 tsw 改 worker 线程的标题或归档并记录（DN002 §5.8，"
+        "CX006 §5.5）；用户改过的标题不动",
+        {
+            "type": "object",
+            "properties": {
+                "task_id": {"type": "string"},
+                "attempt": {"type": "string"},
+                "action": {"enum": ["title", "archive"]},
+            },
+            "required": ["task_id", "attempt", "action"],
+        },
+    ),
     "review_run": (
         ("worker",),
         "运行一轮自评审（DN004）：记录 review_start，调用配置的评审器，"
@@ -326,6 +373,9 @@ HOST_TOOLS: dict[str, tuple[tuple[str, ...], str, dict[str, Any]]] = {
         },
     ),
 }
+
+
+CODEX_TOOLS = frozenset({"session_launch", "session_send", "session_apply"})
 
 
 # What a retried call (the same command_id) gives back: the ledger returns the first call's events,
@@ -409,12 +459,33 @@ class Server:
         return getattr(self._caller, "env", None) or self.env
 
     def meta_host(self) -> bool:
-        """Registered for a host that names the session per call, and started without one."""
-        return not self.env.get(SESSION_ENV) and self.env.get(HOST_ENV) in META_HOSTS
+        """Registered for a host that names the session per call (``TSW_HOST=codex``). A
+        ``SESSION_ENV`` it inherits (Codex started from a Claude session) names that other
+        session, never the caller: lists follow the place and calls their ``_meta``
+        (T371 review r1 F5)."""
+        return self.env.get(HOST_ENV) in META_HOSTS
 
     def identity(self) -> Identity:
         with Ledger(self.home, machine=self.machine).view() as conn:
             return resolve(conn, self.home, self.caller_env(), self.cwd)
+
+    def codex_home(self) -> bool:
+        """Whether the data directory's main host is Codex (CX006 §2): its own tools are listed."""
+        try:
+            return self._config().get("plugins.host_integration") == "codex"
+        except (OSError, ValueError, TswError):
+            return False
+
+    def session_host(self) -> str:
+        """The host the calling session runs in (``whoami.host``, CX006 §3.3)."""
+        return "codex" if self.env.get(HOST_ENV) == "codex" else "claude-code"
+
+    def hooks_state(self, who: Identity) -> str:
+        """``active`` once the host ran tsw's SessionStart hook for this session, else
+        ``unseen`` (CX006 §3.3: a cache marker, not a ledger fact)."""
+        if not who.session_id:
+            return "unseen"
+        return "active" if hooks_seen_path(self.home, who.session_id).is_file() else "unseen"
 
     def listed_identity(self) -> Identity:
         """Who the tool list is for: as :meth:`identity`, but a meta host's list follows the
@@ -429,7 +500,10 @@ class Server:
         # its first listing (hosts may never ask again); calls still wait for the binding.
         role = (who.pending_role or "worker") if who.pending else who.role
         listed: list[dict[str, Any]] = []
+        codex = self.codex_home()
         for name, (roles, description, schema) in HOST_TOOLS.items():
+            if name in CODEX_TOOLS and not codex:
+                continue
             if role in roles:
                 listed.append({"name": name, "description": description, "inputSchema": schema})
         if role in ("orchestrator", "worker", "routine"):
@@ -463,7 +537,13 @@ class Server:
             with Ledger(self.home, machine=self.machine).view() as conn:
                 # Where a worker or the routine session sends its wake-up message (DN001 §6.3).
                 target = lease.orchestrator_session(conn)
-            return {**who.to_dict(), "orchestrator_session": target, "runtime": self.runtime}
+            return {
+                **who.to_dict(),
+                "orchestrator_session": target,
+                "runtime": self.runtime,
+                "host": self.session_host(),
+                "hooks": self.hooks_state(who),
+            }
         if who.pending and who.pending_role == "spare":
             raise rejected(
                 "备用会话还没有对账：等主会话 spare_reconcile 后再调用",
@@ -504,6 +584,19 @@ class Server:
                 notes=_opt_str(args, "notes"),
                 machine=self.machine,
             )
+        if name in CODEX_TOOLS:
+            sessions = CodexSessions(
+                self.home,
+                ledger,
+                config.require_valid(),
+                Caller(role=who.role, session_id=who.session_id, machine=self.machine),
+                self.env,
+            )
+            if name == "session_launch":
+                return sessions.launch(args)
+            if name == "session_send":
+                return sessions.send(who, args)
+            return sessions.apply(args)
         if name in HOST_TOOLS:
             return self._host_tool(name, args, who, config, ledger)
         if who.role == "worker":
@@ -549,6 +642,10 @@ class Server:
             if name == "spare_moved" and out.get("events"):
                 wake = self._moved_wake(out, ledger)
             if wake is not None:
+                if wake.get("send") and self.codex_home():
+                    # Codex threads have no messages between sessions: tsw delivers it (§5.4).
+                    wake["tool"] = "session_send"
+                    wake["how"] = "调用 session_send：to 为 session_id，message 为 message（原样）"
                 out["wake"] = wake
         if name == "task_dispatch":
             self._prepare_workdir(out)
@@ -1179,7 +1276,13 @@ class Server:
 
     def _tool_result(self, name: str, args: Mapping[str, Any], meta: Any = None) -> dict[str, Any]:
         session = session_from_meta(self.env, meta)
-        self._caller.env = {**self.env, SESSION_ENV: session} if session else None
+        if session:
+            self._caller.env = {**self.env, SESSION_ENV: session}
+        elif self.meta_host():
+            # A call naming no thread is nobody's, whatever session id the server inherited.
+            self._caller.env = {k: v for k, v in self.env.items() if k != SESSION_ENV}
+        else:
+            self._caller.env = None
         try:
             return self._result_of(name, args)
         finally:

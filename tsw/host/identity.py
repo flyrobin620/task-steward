@@ -61,7 +61,8 @@ HOST_CLI_COMMANDS = frozenset(
         "setup models",
         "reviewer models",
         # The reviewers' unarchived Codex threads (T372, DN004 §3.5): listing only reads; its
-        # ``--archive`` is refused by the command itself in every session (T379: the user's own).
+        # ``--archive`` is refused by the command itself in every session (T379: the user's own),
+        # and by the hook too: a Codex shell has no Claude marker for the command to see (T371).
         "review threads",
     }
 )
@@ -77,6 +78,16 @@ MAIN_SESSION_CLI_COMMANDS = frozenset({"host render", "dashboard restart"})
 # session (upgrade, repair, uninstall) may run these, including the Dashboard registration and the
 # render inside them; a worker, the routine session, a revoked or a pending session may not.
 SETUP_CLI_COMMANDS = frozenset({"setup install", "setup uninstall"})
+
+
+# Under the data directory's cache/: one empty file per session whose SessionStart hook ran, so
+# ``whoami`` can tell whether the host runs tsw's hooks for it (CX006 §3.3).
+HOOKS_SEEN = "hooks-seen"
+
+
+def hooks_seen_path(home: Home, session_id: str) -> Path:
+    name = "".join(c if c.isalnum() or c in "-_." else "_" for c in session_id)
+    return home.cache_dir / HOOKS_SEEN / name
 
 
 def _norm(path: Path) -> str:
@@ -258,12 +269,14 @@ def resolve(conn: sqlite3.Connection, home: Home, env: Mapping[str, str], cwd: P
 def session_from_meta(env: Mapping[str, str], meta: Any) -> str | None:
     """The calling session a host names in an MCP call's ``_meta`` (T369, CX001 §5).
 
-    Only for a server registered with ``TSW_HOST=codex`` and started without ``SESSION_ENV``:
-    Codex puts the thread id in ``_meta.threadId`` (and in ``x-codex-turn-metadata.thread_id``)
-    of every ``tools/call``. The host writes ``_meta``, not the model, so it is as trustworthy as
-    the environment variable is for Claude Code. Anything else yields ``None``.
+    Only for a server registered with ``TSW_HOST=codex``: Codex puts the thread id in
+    ``_meta.threadId`` (and in ``x-codex-turn-metadata.thread_id``) of every ``tools/call``. The
+    host writes ``_meta``, not the model, so it is as trustworthy as the environment variable is for
+    Claude Code. A ``SESSION_ENV`` such a server inherits (Codex started from inside a Claude
+    session passes it on) names that other session, not the caller, so the call's thread wins
+    (T371, CX001 §5). Anything else yields ``None``.
     """
-    if env.get(SESSION_ENV) or env.get(HOST_ENV) not in META_HOSTS or not isinstance(meta, dict):
+    if env.get(HOST_ENV) not in META_HOSTS or not isinstance(meta, dict):
         return None
     fields = cast("dict[str, Any]", meta)
     candidates: list[Any] = [fields.get("threadId")]

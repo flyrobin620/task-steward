@@ -1083,7 +1083,8 @@ def attempt_start(inp: Mapping[str, Any], env: ToolEnv) -> Command:
         # The session is created with the worker instructions at the top of its prompt
         # (DN006 §6.2): refuse before the directory and the worktree are made when the data
         # directory's copy is missing or not the current one.
-        instructions, digest = worker_instructions(ctx.home.root)
+        host = str(env.config.get("plugins.host_integration"))
+        instructions, digest = worker_instructions(ctx.home.root, host)
         previous = attempt(ctx.conn, task_id, attempt_id)
         # Every prestart generation records its directory, the default included, so a retry
         # never inherits the directory of a generation that was not created. A new attempt
@@ -1124,7 +1125,10 @@ def attempt_start(inp: Mapping[str, Any], env: ToolEnv) -> Command:
         }
         # What the main session passes to start_session unchanged, and which version of the
         # instructions this session gets (the worker's hooks tell it of a newer one).
-        output["prompt"] = worker_prompt(instructions, task_id, attempt_id, purpose)
+        # A Codex thread's prompt starts with its session name: the correlation tag that finds
+        # it again when its launch left no record (CX006 §5.3).
+        tag = str(data["session_name"]) if host == "codex" else None
+        output["prompt"] = worker_prompt(instructions, task_id, attempt_id, purpose, tag)
         output["session_title"] = session_title
         record_given(ctx.home.root, str(data["session_name"]), digest)
         if purpose == "prestart":
@@ -1237,7 +1241,7 @@ def _claim(  # noqa: PLR0917 - a claim is made of exactly these
     guards.g_one_attempt(ctx.conn, task_id, allowed=None)
     # The claimed session gets the worker instructions from the copy (its prompt has none): the
     # copy must be there and current, as for a created session (DN006 §6.2).
-    _, digest = worker_instructions(ctx.home.root)
+    _, digest = worker_instructions(ctx.home.root, str(env.config.get("plugins.host_integration")))
     sid = spare
     host = _spares.HOST_POOL.get()
     if sid == "auto":
