@@ -275,7 +275,7 @@
 
 ### 3.4 `repositories` 与 `accounts`
 
-结构沿用 orchestrator-agent 的 `config/repositories.json` 与 `config/accounts.json`，合并为两个小节（账号只记录名称与认证目录引用，凭据本身不进数据目录），并新增 `aliases`（原 `repositories.md` 中的缩写表）。导入时自动转换（DN005 §4.4）。`delivery.push` / `create_pr` / `merge` 是该仓库的默认交付授权，具体任务仍以用户当次指令为准。`merge`（默认关闭）为 `true` 时，该仓库的任务（不看任务类型）由 worker 在门禁、评审与意见都解决后自行合并 PR，等主分支上合并提交的 CI 通过后再提交（DN002 §3.5）；此时必须写明 `repository`（`owner/name`），hooks 据此只放行合并本仓库的 PR。三者都是权限类键（§7.2）。`self_review`（`required` / `off`，可选）对该仓库的任务覆盖 `review.self_review`（DN004 §9），同样是权限类键。
+结构沿用 orchestrator-agent 的 `config/repositories.json` 与 `config/accounts.json`，合并为两个小节（账号只记录名称与认证目录引用，凭据本身不进数据目录），并新增 `aliases`（原 `repositories.md` 中的缩写表）。导入时自动转换（DN005 §4.4）。`delivery.push` / `create_pr` / `merge` 是该仓库的默认交付授权，具体任务仍以用户当次指令为准。`merge`（默认关闭）为 `true` 时，该仓库的任务（不看任务类型）由 worker 在门禁、评审与意见都解决后自行合并 PR，等主分支上合并提交的 CI 通过后再提交（DN002 §3.5）；此时必须写明 `repository`（`owner/name`），hooks 据此只放行合并本仓库的 PR。一个任务登记了附加仓库时（DN002 §5.10），每个仓库按自己的 `delivery` 授权，不互相继承。三者都是权限类键（§7.2）。`self_review`（`required` / `off`，可选）对该仓库的任务覆盖 `review.self_review`（DN004 §9），同样是权限类键。
 
 `path`（本机 git 检出）、`remote`、`base_ref`、`instructions` 决定仓库任务的 worktree 与任务书中的仓库说明（[CC006 §8](claude-code/CC006-plugins.md)）：`attempt_start` 在执行目录下创建 `<执行目录>/<仓库 id>` 的 worktree（分支按 `worktrees.branch_pattern`，基线为 `base_ref`，未配置时取远端默认分支），worker 会话以它为会话目录；没有可用检出时不建 worktree。`instructions` 是相对仓库根的指令文件列表（如 `AGENTS.md`、`CLAUDE.md`、`.github/copilot-instructions.md`），该仓库的每份任务书都要求 worker 完整阅读并遵守；未配置时默认这三个文件，存在哪个读哪个。`worktrees.root` 在 `claude-code` 宿主中不使用（worktree 在执行目录下，字段保留）；`worktree_files` 尚未实现。
 

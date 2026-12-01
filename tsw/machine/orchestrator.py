@@ -54,6 +54,7 @@ from tsw.workspace import (
     Workspace,
     brief_section,
     ensure,
+    extra_brief_section,
     home_skills,
     plan,
     spare_command,
@@ -82,13 +83,17 @@ def _decision_id(conn: sqlite3.Connection, task_id: str) -> str:
 
 @tool("task_register", "orchestrator", description="登记任务（T01）")
 def task_register(inp: Mapping[str, Any], env: ToolEnv) -> Command:
+    repo = text(inp, "repo")
+    extra = strings(items(inp, "extra_repos", required=False), "extra_repos")
     spec = TaskSpec(
         task_id=opt_text(inp, "task_id"),
         title=text(inp, "title"),
-        repo=text(inp, "repo"),
+        repo=repo,
         kind=text(inp, "kind"),
         goal=text(inp, "goal"),
         acceptance=strings(items(inp, "acceptance"), "acceptance"),
+        # DN002 §5.10 (T381): checked against the configuration and recorded by ID.
+        extra_repos=guards.check_extra_repos(env.config, repo, extra) if extra else (),
     )
     return register(spec, actor=env.caller.actor(), command_id=opt_text(inp, "command_id"))
 
@@ -331,12 +336,19 @@ def requirement_change_event(
     transition: str | None,
     extra: Mapping[str, Any] | None = None,
     tell_session: bool = True,
+    extra_repos: list[str] | None = None,
 ) -> EventDraft:
     """``task.requirement_changed`` at revision+1 (DN002 §5.1): the task card and the brief of
     the task's current session are rewritten in the same event. Used by the orchestrator's
-    ``task_update`` and by the worker's ``requirement_change`` (§5.1a)."""
+    ``task_update`` and by the worker's ``requirement_change`` (§5.1a).
+
+    ``extra_repos``, given only by the orchestrator, is the task's new list of extra
+    repositories (DN002 §5.10): a worktree is made for each one added while the task's session
+    has a brief, before anything is recorded."""
     task_id = str(row["task_id"])
     revision = int(row["revision"]) + 1
+    before = guards.extra_repo_ids(row)
+    repos_now = before if extra_repos is None else extra_repos
     spec = TaskSpec(
         title=str(row["title"]),
         repo=str(row["repo"]),
@@ -344,15 +356,13 @@ def requirement_change_event(
         goal=goal,
         acceptance=acceptance,
         task_id=task_id,
+        extra_repos=repos_now,
     )
     validate_spec(spec)
-    body = render_spec(task_id, spec) + f"\n（revision {revision}）\n"
-    spec_sha = ctx.storage.put_artifact(str(row["spec_path"]), body.encode("utf-8"))
     data: dict[str, Any] = {
         "revision": revision,
         "goal": goal,
         "acceptance": acceptance,
-        "spec_sha256": spec_sha,
         "user_source": dict(source),
         # The requests the change makes void (DN002 §5.1, T292): a question the user is
         # waiting on stays open, whatever changed; an intake question or a stale request does
@@ -369,6 +379,9 @@ def requirement_change_event(
         ],
         **(extra or {}),
     }
+    if extra_repos is not None:
+        data["extra_repos"] = extra_repos
+        data["previous_extra_repos"] = before
     current = current_attempt(ctx.conn, task_id)
     # A session prestarted before briefs were written at prestart has none yet: it gets one.
     unwritten = (
@@ -387,7 +400,22 @@ def requirement_change_event(
         path = str(current["brief_path"] or _brief_path(task_id, attempt_id))
         read_set = _read_set(ctx.conn, task_id) if unwritten else loads(current["read_set"], [])
         workdir = str(current["workdir"] or f"work/{task_id}/{attempt_id}")
-        updated = {**row, "revision": revision, "goal": goal, "acceptance": dumps(acceptance)}
+        updated = {
+            **row,
+            "revision": revision,
+            "goal": goal,
+            "acceptance": dumps(acceptance),
+            "extra_repos": dumps(repos_now),
+        }
+        made = [
+            ensure(ws)
+            for repo in repos_now
+            if repo not in before
+            and (ws := _plan(ctx, config, updated, attempt_id, workdir, repo=repo)) is not None
+            and ws.worktree is not None
+        ]
+        if made:
+            data["extra_worktrees"] = made
         brief = _brief(ctx, updated, attempt_id, workdir, read_set, config)
         ctx.storage.put_artifact(path, brief.encode("utf-8"))
         data["brief"] = {
@@ -405,6 +433,10 @@ def requirement_change_event(
                 else {}
             ),
         }
+    # The task card is written once nothing that may refuse the change is left: a worktree that
+    # cannot be made must not leave the card ahead of the ledger (PR #112 review).
+    body = render_spec(task_id, spec) + f"\n（revision {revision}）\n"
+    data["spec_sha256"] = ctx.storage.put_artifact(str(row["spec_path"]), body.encode("utf-8"))
     if transition:
         data["transition"] = transition
     return EventDraft(
@@ -418,9 +450,16 @@ def task_update(inp: Mapping[str, Any], env: ToolEnv) -> Command:
     goal = text(inp, "goal")
     acceptance = strings(items(inp, "acceptance"), "acceptance")
     source_in = mapping(inp, "user_source")
+    repos_given = "extra_repos" in inp and inp["extra_repos"] is not None
+    repos_in = strings(items(inp, "extra_repos", required=False), "extra_repos")
 
     def build(ctx: CommitContext) -> list[EventDraft]:
         row = task(ctx.conn, task_id)
+        repos = (
+            guards.check_extra_repos(env.config, str(row["repo"]), repos_in)
+            if repos_given
+            else None
+        )
         if row["status"] in ("accepted", "cancelled", "archived"):
             raise rejected(
                 "已验收、取消或归档的任务不接受修改，请新建关联任务", reason="invalid_state"
@@ -438,6 +477,7 @@ def task_update(inp: Mapping[str, Any], env: ToolEnv) -> Command:
                 acceptance=acceptance,
                 source=source,
                 transition=transition,
+                extra_repos=repos,
             )
         ]
 
@@ -511,7 +551,7 @@ def stale_keep(inp: Mapping[str, Any], env: ToolEnv) -> Command:
 def _delivery_line(config: EffectiveConfig, row: Mapping[str, Any]) -> str:
     """How the work leaves the worker (DN002 §3.5, G-SUBMIT; decision 0003)."""
     repo = resolve_repository(config, str(row["repo"]))
-    delivery = config.get(f"repositories.{repo}.delivery", {}) if repo else {}
+    delivery = guards.repo_delivery(config, repo)
     yes = {True: "是", False: "否"}
     merge = (
         "worker 在门禁、评审与意见都解决后自行合并；等主分支上合并提交的 CI 通过（失败时在本任务内"
@@ -520,10 +560,28 @@ def _delivery_line(config: EffectiveConfig, row: Mapping[str, Any]) -> str:
         if guards.merge_authorized(config, row)
         else "worker 不合并"
     )
-    return (
-        f"- 交付：推送 {yes[bool(delivery.get('push'))]}；"
+    extras = guards.extra_repo_ids(row)
+    which = f"（主仓库 {row['repo']}）" if extras else ""
+    lines = (
+        f"- 交付{which}：推送 {yes[bool(delivery.get('push'))]}；"
         f"开 PR {yes[bool(delivery.get('create_pr'))]}；合并：{merge}\n"
-        "- live：仓库规则要求的 live 场景在最终 head 上运行；需要在合并后的主分支上才能验证的"
+    )
+    for extra in extras:
+        # Each extra repository by its own authorization (DN002 §5.10, T381).
+        own = guards.repo_delivery(config, extra)
+        extra_merge = (
+            "worker 在该仓库的门禁、评审与意见都解决后自行合并（自评审只覆盖主仓库），"
+            "等该仓库主分支上合并提交的 CI 通过，提交时写进 `extra_merges`"
+            if own.get("merge")
+            else "worker 不合并，报告写明 PR 由谁合并"
+        )
+        lines += (
+            f"- 交付（附加仓库 {extra}）：推送 {yes[bool(own.get('push'))]}；"
+            f"开 PR {yes[bool(own.get('create_pr'))]}；合并：{extra_merge}\n"
+        )
+    return (
+        lines
+        + "- live：仓库规则要求的 live 场景在最终 head 上运行；需要在合并后的主分支上才能验证的"
         "（例如要更新插件或重新生成宿主文件才生效的改动），合并后运行；不能运行的在提交与报告中"
         "写明原因\n"
     )
@@ -577,9 +635,21 @@ def _brief(  # noqa: PLR0917 - the brief is rendered from exactly these inputs
     )
     if spare is not None and not ws:
         repository = _spare_section(spare)
+    # The task's extra repositories (DN002 §5.10, T381), each under its own authorization.
+    extras = _extra_plans(ctx, config, row, attempt_id, workdir)
+    if extras and not repository:
+        repository = "## 仓库与 worktree\n\n"
+    for extra in extras:
+        repository += extra_brief_section(
+            extra,
+            guards.repo_delivery(config, extra.repo_id),
+            gh_skill=gh_skill if gh_skill.is_file() else None,
+        )
+    named = guards.extra_repo_ids(row)
+    also = f"- 附加仓库：{'、'.join(named)}\n" if named else ""
     return (
         f"# 任务书 {row['task_id']} {attempt_id}\n\n"
-        f"- 标题：{row['title']}\n- 仓库：{row['repo']}\n- revision：{row['revision']}\n"
+        f"- 标题：{row['title']}\n- 仓库：{row['repo']}\n{also}- revision：{row['revision']}\n"
         f"- 执行目录：{workdir}\n- 授权读取集合：{', '.join(tasks)}\n"
         + _language_line(config)
         + _delivery_line(config, row)
@@ -599,11 +669,42 @@ def _plan(
     row: Mapping[str, Any],
     attempt_id: str,
     workdir: str,
+    *,
+    repo: str | None = None,
 ) -> Workspace | None:
     """The task's workspace, keeping the worktree of an attempt whose directory this one takes
-    over (DN002 §5.5): the brief and attempt_start decide the branch the same way."""
+    over (DN002 §5.5): the brief and attempt_start decide the branch the same way. ``repo``
+    names one of the task's extra repositories (§5.10) instead of its own."""
     takeover = _taken_over(ctx, str(row["task_id"]), attempt_id, workdir)
-    return plan(ctx.home, config, row, attempt_id, workdir, takeover=takeover)
+    return plan(ctx.home, config, row, attempt_id, workdir, takeover=takeover, extra_repo=repo)
+
+
+def _extra_plans(
+    ctx: CommitContext,
+    config: EffectiveConfig,
+    row: Mapping[str, Any],
+    attempt_id: str,
+    workdir: str,
+) -> list[Workspace]:
+    """The workspaces of the task's extra repositories (DN002 §5.10), in the task's order."""
+    found: list[Workspace] = []
+    for repo in guards.extra_repo_ids(row):
+        ws = _plan(ctx, config, row, attempt_id, workdir, repo=repo)
+        if ws is not None:
+            found.append(ws)
+    return found
+
+
+def _ensure_extras(
+    ctx: CommitContext,
+    config: EffectiveConfig,
+    row: Mapping[str, Any],
+    attempt_id: str,
+    workdir: str,
+) -> list[dict[str, Any]]:
+    """Make the worktrees of the task's extra repositories that have a local checkout
+    (DN002 §5.10); a failure refuses the command before anything is recorded."""
+    return [ensure(ws) for ws in _extra_plans(ctx, config, row, attempt_id, workdir) if ws.worktree]
 
 
 def _attempt_number(attempt_id: str) -> int:
@@ -999,6 +1100,8 @@ def attempt_start(inp: Mapping[str, Any], env: ToolEnv) -> Command:
         # failure refuses the start like a directory that cannot be created.
         ws = _plan(ctx, env.config, row, attempt_id, str(recorded or workdir))
         made = ensure(ws) if ws is not None and ws.worktree is not None else None
+        # The task's extra repositories get worktrees beside it (DN002 §5.10, T381).
+        extra_made = _ensure_extras(ctx, env.config, row, attempt_id, str(recorded or workdir))
         if purpose == "dispatch" and made is not None and current is not None:
             _sync_dispatched_brief(ctx, env.config, row, current)
         generation = (int(previous["generation"]) if previous else 0) + 1
@@ -1014,6 +1117,7 @@ def attempt_start(inp: Mapping[str, Any], env: ToolEnv) -> Command:
             "controller": env.caller.session_id,
             "adapter": str(env.config.get("roles.worker.session")),
             **({"worktree": made} if made is not None else {}),
+            **({"extra_worktrees": extra_made} if extra_made else {}),
             "worker_instructions_sha256": digest,
             "title_base": base,
             "session_title": session_title,
@@ -1177,6 +1281,9 @@ def _claim(  # noqa: PLR0917 - a claim is made of exactly these
                 path=str(target),
             )
         command = "mkdir -p " + shlex.quote(str(target).replace("\\", "/"))
+    # The extra repositories' worktrees are no folder the session moves into: tsw makes them
+    # (DN002 §5.10).
+    extra_made = _ensure_extras(ctx, env.config, row, attempt_id, workdir)
     spare_row, claim = _spares.task_claim(
         ctx.conn, sid, task_id, attempt_id, target, branch, env.config, ctx.now
     )
@@ -1198,6 +1305,7 @@ def _claim(  # noqa: PLR0917 - a claim is made of exactly these
         **({"spare_running": running} if running is not None else {}),
         "claim_message": _spares.claim_message(task_id, attempt_id, sid, command, target),
         **({"worktree": worktree} if worktree is not None else {}),
+        **({"extra_worktrees": extra_made} if extra_made else {}),
         "worker_instructions_sha256": digest,
         "title_base": base,
         # The session keeps the spare's title until the main session renames it (§5.8).
@@ -1935,20 +2043,24 @@ def task_accept(inp: Mapping[str, Any], env: ToolEnv) -> Command:
         if not verified:
             raise rejected("没有已核验登记的 PR 或产出", reason="g_accept", check="outputs")
         merge = submission.get("merge")
-        if merge:
+        # The merges in the task's extra repositories are checked the same way (DN002 §5.10).
+        extra_merges: list[dict[str, Any]] = list(submission.get("extra_merges") or [])
+        merges = ([merge] if merge else []) + extra_merges
+        if merges:
             # The worker merged and waited for the merge commit's CI before submitting: the
             # orchestrator checks the evidence it attached (DN002 G-ACCEPT, decision 0003).
-            if not ctx.conn.execute(
-                "SELECT 1 FROM outputs WHERE task_id = ? AND type = 'pr' AND ref = ? "
-                "AND verified_at IS NOT NULL",
-                (task_id, merge["pr"]),
-            ).fetchone():
-                raise rejected(
-                    "worker 合并的 PR 尚未核验登记",
-                    reason="g_accept",
-                    check="merged_pr",
-                    pr=merge["pr"],
-                )
+            for each in merges:
+                if not ctx.conn.execute(
+                    "SELECT 1 FROM outputs WHERE task_id = ? AND type = 'pr' AND ref = ? "
+                    "AND verified_at IS NOT NULL",
+                    (task_id, each["pr"]),
+                ).fetchone():
+                    raise rejected(
+                        "worker 合并的 PR 尚未核验登记",
+                        reason="g_accept",
+                        check="merged_pr",
+                        pr=each["pr"],
+                    )
             if not (post_merge and post_merge.strip()):
                 raise rejected(
                     "worker 已合并：须写明对 worker 所附合并证据（合并提交、CI 链接、live）的核对",
@@ -1976,20 +2088,20 @@ def task_accept(inp: Mapping[str, Any], env: ToolEnv) -> Command:
             f"- {c['item']}：{'已完成' if c['status'] == 'done' else '用户明确替代'}"
             for c in checked
         ]
-        if merge:
-            lines += [
-                "",
-                "## 合并后核对",
-                "",
-                f"- worker 合并：{merge['pr']}（合并提交 {merge['merge_commit']}）",
-                *(
-                    [f"- 合并提交的 CI：{merge['ci']['conclusion']}（{merge['ci']['url']}）"]
-                    if merge.get("ci")
-                    else []
-                ),
-                *([f"- live：{merge['live']}"] if merge.get("live") else []),
-                f"- 主会话核对：{post_merge}",
-            ]
+        if merges:
+            lines += ["", "## 合并后核对", ""]
+            for each in merges:
+                where = f"（附加仓库 {each['repo']}）" if each.get("repo") else ""
+                lines += [
+                    f"- worker 合并{where}：{each['pr']}（合并提交 {each['merge_commit']}）",
+                    *(
+                        [f"- 合并提交的 CI：{each['ci']['conclusion']}（{each['ci']['url']}）"]
+                        if each.get("ci")
+                        else []
+                    ),
+                    *([f"- live：{each['live']}"] if each.get("live") else []),
+                ]
+            lines.append(f"- 主会话核对：{post_merge}")
         decisions = ctx.conn.execute(
             "SELECT decision_id, decision, rationale FROM decisions WHERE task_id = ? ORDER BY "
             "sequence",
@@ -2012,7 +2124,7 @@ def task_accept(inp: Mapping[str, Any], env: ToolEnv) -> Command:
                     "review_path": review_path,
                     "reviews": recheck["rounds"],
                     **({"review_mode": "off"} if review_mode == "off" else {}),
-                    **({"post_merge": post_merge} if merge else {}),
+                    **({"post_merge": post_merge} if merges else {}),
                 },
             )
         ]

@@ -79,6 +79,11 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         kind={"enum": ["research", "design", "code"]},
         goal=S,
         acceptance=STRS,
+        extra_repos={
+            **STRS,
+            "description": "附加仓库（DN002 §5.10）：任务还要改的其他已配置仓库，每个按自己的 "
+            "delivery 授权",
+        },
     ),
     "task_plan": schema(
         ["task_id", "reason"],
@@ -105,6 +110,11 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         goal=S,
         acceptance=STRS,
         user_source=SOURCE,
+        extra_repos={
+            **STRS,
+            "description": "附加仓库的新的完整列表（DN002 §5.10，可增可减；不给时不变），"
+            "须经用户确认",
+        },
     ),
     "dependency_rebind": schema(
         ["task_id", "dep_id", "revalidate_scope"], task_id=S, dep_id=S, revalidate_scope=S
@@ -351,6 +361,25 @@ SCHEMAS: dict[str, dict[str, Any]] = {
             },
         },
         merge_skipped={**S, "description": "授权合并但没有合并时的原因（任务书或仓库规则）"},
+        extra_merges={
+            "type": "array",
+            "description": "附加仓库中已合并的 PR（DN002 §5.10）：每个仓库一条，字段同 merge，"
+            "另加 repo",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "repo": S,
+                    "pr": S,
+                    "merge_commit": S,
+                    "merged_head": S,
+                    "ci": {
+                        "type": "object",
+                        "properties": {"commit": S, "conclusion": S, "url": S},
+                    },
+                    "live": S,
+                },
+            },
+        },
     ),
     "sync": schema([]),
     "ask_user": schema(

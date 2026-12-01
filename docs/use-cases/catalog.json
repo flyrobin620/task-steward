@@ -707,6 +707,28 @@
       }
     },
     {
+      "id": "UC-MULTIREPO-001",
+      "title": "一个任务登记多个仓库，worker 按各仓库的授权推送、开 PR 与合并（DN002 §5.10，T381）",
+      "actor": "主会话 / worker",
+      "acceptance": "task_register 与 task_update 可带 extra_repos（配置中登记的其他仓库，别名解析为 ID 后记录；未登记、等于主仓库或重复时拒绝；task_update 给出时为新的完整列表并在事件中记录原列表，不给时不变），任务卡片与任务书列出附加仓库，G-PLAN 检查它们都已登记；attempt_start（派发、预启动与认领备用会话）为每个有本机检出的附加仓库在执行目录下创建 <执行目录>/<仓库 id> worktree（同一分支名），任何一个失败都拒绝，事件记录 extra_worktrees；task_update 增加附加仓库而当前 attempt 已有任务书时同一命令中创建 worktree 并重写任务书；任务书按仓库写交付方式，并为每个附加仓库写 worktree、指令文件、授权与交付规则；hooks 只放行合并任务登记的、有 delivery.merge 的仓库的 PR（未登记、未授权、一条命令指向不同仓库都拒绝），推送与开 PR 按命令所在的附加仓库 worktree 或 -R 指向的登记仓库的授权判断，其余按主仓库；submit 可带 extra_merges，tsw 检查仓库为本任务的附加仓库且有合并授权、不重复、字段完整、CI 为合并提交且 success",
+      "surfaces": [
+        "mcp",
+        "hook"
+      ],
+      "claims": [],
+      "component": "machine",
+      "status": "active",
+      "requiredTiers": [
+        "unit",
+        "component"
+      ],
+      "omittedTiers": {
+        "surface": "没有新增工具或命令：task_register、task_update、submit 的新字段经 MCP / CLI 共用实现，hooks 规则在 unit 层验证",
+        "conformance": "不经过插件接口",
+        "live": "放行与拒绝是 hook 中的确定性判断，在 unit 与 component 层经真实 Guard 与真实 git worktree 验证；真实宿主中 worker 合并命令的放行由 host-e2e（UC-MERGE-001）覆盖"
+      }
+    },
+    {
       "id": "UC-LIFE-001",
       "title": "暂停恢复、用户验收退回、取消归档与依赖传播（T14、T16、T19–T27、sync）",
       "actor": "主会话 / 用户 / 系统",

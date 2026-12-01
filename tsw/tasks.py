@@ -45,6 +45,8 @@ class TaskSpec:
     acceptance: Sequence[str]
     task_id: str | None = None
     notes: Sequence[str] = field(default_factory=lambda: ())
+    # Repositories besides ``repo`` the task works in (DN002 §5.10, T381): configured IDs.
+    extra_repos: Sequence[str] = field(default_factory=lambda: ())
 
     def to_input(self) -> dict[str, Any]:
         return {
@@ -55,6 +57,7 @@ class TaskSpec:
             "goal": self.goal,
             "acceptance": list(self.acceptance),
             "notes": list(self.notes),
+            **({"extra_repos": list(self.extra_repos)} if self.extra_repos else {}),
         }
 
 
@@ -84,6 +87,7 @@ def render_spec(task_id: str, spec: TaskSpec) -> str:
     lines = [
         f"### {task_id}：{spec.title}",
         f"- 仓库：{spec.repo}",
+        *([f"- 附加仓库：{'、'.join(spec.extra_repos)}"] if spec.extra_repos else []),
         f"- 类型：{KINDS[spec.kind]}",
         f"- 目标：{spec.goal}",
         "- 验收：",
@@ -156,6 +160,7 @@ def registration(
             "acceptance": [item for item in spec.acceptance if item.strip()],
             "spec_path": spec_path,
             "spec_sha256": spec_sha,
+            **({"extra_repos": list(spec.extra_repos)} if spec.extra_repos else {}),
             **(extra or {}),
         },
     )
