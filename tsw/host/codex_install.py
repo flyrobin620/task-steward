@@ -41,6 +41,7 @@ from tsw.host.codex_host import (
     PLUGIN_ROOT,
     codex_home,
 )
+from tsw.review.process import NO_WINDOW
 from tsw.storage.fs import atomic_write
 
 CONFIG_FILE = "config.toml"
@@ -357,6 +358,7 @@ def run(codex: str, env: Mapping[str, str], *args: str) -> tuple[int, str]:
         proc = subprocess.run(
             [codex, *args],
             capture_output=True,
+            creationflags=NO_WINDOW,
             text=True,
             encoding="utf-8",
             errors="replace",

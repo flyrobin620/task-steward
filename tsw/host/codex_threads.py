@@ -53,6 +53,7 @@ from tsw.errors import ErrorCode, TswError
 from tsw.faults import FaultInjected, fault
 from tsw.host.identity import HOST_ENV, within
 from tsw.review.codex import AppServer, resolve_executable
+from tsw.review.process import NO_WINDOW
 
 CLIENT_NAME = "tsw_codex_threads"  # recorded as the thread's originator
 MCP_SERVER = "tsw"
@@ -62,9 +63,11 @@ ACCEPT_SECONDS = 120.0  # how long a turn may take to start before it counts as 
 QUEUE_SECONDS = 60.0
 ACTIVE_WRITER = "active writer"  # what ``exec resume`` says when the app holds the thread
 OUTPUT_CHARS = 2000
-# DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP, and CREATE_BREAKAWAY_FROM_JOB to outlive a job
-# that kills its members when it is closed (Windows only).
-DETACHED = 0x00000008 | 0x00000200
+# CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP, and CREATE_BREAKAWAY_FROM_JOB to outlive a job
+# that kills its members when it is closed (Windows only). The runner gets a hidden console of its
+# own (not DETACHED_PROCESS: a process without a console makes every console program it starts
+# open a visible window; T371).
+DETACHED = NO_WINDOW | 0x00000200
 BREAKAWAY = 0x01000000
 
 
@@ -453,6 +456,7 @@ def _end_tree(pid: int) -> None:
                 ["taskkill", "/PID", str(pid), "/T", "/F"],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
+                creationflags=NO_WINDOW,
                 timeout=30,
                 check=False,
             )
@@ -664,6 +668,7 @@ def queue_turn(
         proc = subprocess.run(
             [*(program or [codex]), "queue", "--thread", thread_id, "--message", text],
             capture_output=True,
+            creationflags=NO_WINDOW,
             text=True,
             encoding="utf-8",
             errors="replace",

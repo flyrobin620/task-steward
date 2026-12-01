@@ -203,3 +203,43 @@ def test_a_batch_shim_is_started_without_cmd_so_line_breaks_arrive(tmp_path: Pat
     other.write_text("@echo off\r\nset X=1\r\nfoo.exe %*\r\n", encoding="utf-8")
     assert direct_program(str(other)) is None
     assert direct_program("C:\\bin\\codex.exe") == ["C:\\bin\\codex.exe"]
+
+
+def test_codex_processes_never_open_a_console_window(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A console program started from a process without a console opens a window of its own on
+    Windows: every process the Codex host starts asks for none (CREATE_NO_WINDOW), and the turn
+    runner gets a hidden console instead of none (T371)."""
+    import subprocess  # noqa: PLC0415
+    import sys  # noqa: PLC0415
+
+    from tsw.host import codex_install, codex_threads  # noqa: PLC0415
+    from tsw.review.process import NO_WINDOW  # noqa: PLC0415
+
+    if sys.platform != "win32":
+        assert NO_WINDOW == 0
+        return
+    assert NO_WINDOW == 0x08000000
+    assert codex_threads.DETACHED & NO_WINDOW
+    assert not codex_threads.DETACHED & 0x00000008  # never DETACHED_PROCESS
+    seen: list[int] = []
+
+    class Done:
+        returncode = 0
+        stdout = ""
+        stderr = ""
+        pid = 1
+
+    def record(*_args: Any, **kwargs: Any) -> Done:
+        seen.append(int(kwargs.get("creationflags", 0)))
+        return Done()
+
+    monkeypatch.setattr(subprocess, "Popen", record)
+    monkeypatch.setattr(subprocess, "run", record)
+    codex_threads._spawn(["codex"], env=None, cwd=tmp_path)  # pyright: ignore[reportPrivateUsage]
+    codex_threads._end_tree(1)  # pyright: ignore[reportPrivateUsage]
+    codex_threads.queue_turn("t1", "hi", cwd=tmp_path, executable=sys.executable)
+    codex_install.run(sys.executable, {}, "--version")
+    assert len(seen) == 4
+    assert all(flags & NO_WINDOW for flags in seen), [hex(f) for f in seen]

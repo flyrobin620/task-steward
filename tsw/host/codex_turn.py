@@ -79,7 +79,7 @@ def main(argv: list[str]) -> int:
             out.open("ab") as stdout,
             err.open("ab") as stderr,
         ):
-            # No console window: this script runs detached, with none to share (Windows).
+            # No console window: the hidden console this script runs in is enough (Windows).
             flags = 0x08000000 if sys.platform == "win32" else 0  # CREATE_NO_WINDOW
             code = subprocess.call(
                 command, stdin=stdin, stdout=stdout, stderr=stderr, creationflags=flags
