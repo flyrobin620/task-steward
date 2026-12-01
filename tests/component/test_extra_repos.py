@@ -326,3 +326,32 @@ def test_an_extra_repository_merge_needs_its_authorization(home: Home) -> None:
         )
     )
     assert (reason, details.get("check")) == ("g_submit", "merge_authorized")
+
+
+def test_a_worktree_that_cannot_be_made_leaves_the_task_card_as_it_was(
+    home: Home, tmp_path: Path
+) -> None:
+    """The change is refused before the card is rewritten (PR #112 review)."""
+    demo, deck = checkout(tmp_path), deck_checkout(tmp_path)
+    h = harness(home, demo, deck)
+    h.register("T001")
+    h.plan("T001")
+    h.dispatch("T001")
+    card = home.path("todo/T001.md")
+    before = card.read_bytes()
+    blocker = workdir_path(home, "~/wt/T001") / "deck"
+    blocker.mkdir(parents=True)
+    (blocker / "x.txt").write_text("x", encoding="utf-8")
+    reason, _ = reason_of(
+        lambda: h.run(
+            "task_update",
+            task_id="T001",
+            goal="也改 deck",
+            acceptance=["完成"],
+            user_source=h.source("T001", 1, "change", "也改 deck"),
+            extra_repos=["deck"],
+        )
+    )
+    assert reason == "worktree_conflict"
+    assert card.read_bytes() == before
+    assert h.task("T001")["revision"] == 1 and h.task("T001")["extra_repos"] == "[]"

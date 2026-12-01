@@ -494,3 +494,18 @@ def test_a_pull_request_may_name_only_one_of_the_tasks_repositories(tmp_path: Pa
         grants=_grants(tmp_path),
     )
     assert problem is not None and "不同的仓库" in problem
+    # A registered and an unregistered target: gh may take the latter, which must not borrow
+    # the former's authorization (PR #112 review).
+    mixed = bash_problem(
+        "gh pr create -R ghe.example.org/example/deck -R example/unregistered --fill",
+        home=home,
+        push_allowed=False,
+        pr_allowed=False,
+        worker=True,
+        cwd=tmp_path / "work" / "T001" / "a1",
+        grants=(
+            RepoGrant("demo", create_pr=False, repository="example/demo"),
+            RepoGrant("deck", create_pr=True, repository="example/deck", host="ghe.example.org"),
+        ),
+    )
+    assert mixed is not None and "不同的仓库" in mixed

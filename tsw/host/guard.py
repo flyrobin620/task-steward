@@ -523,16 +523,18 @@ def _repo_options(args: Sequence[str]) -> list[str]:
 def _named_grant(grants: Sequence[RepoGrant], args: Sequence[str]) -> tuple[RepoGrant | None, bool]:
     """The task's repository the ``-R`` / ``--repo`` options name (``OWNER/NAME`` or
     ``HOST/OWNER/NAME``), if they name one; and whether they name different ones (refused: gh
-    takes one of them, which one is not ours to guess)."""
+    takes one of them, which one is not ours to guess), a registered and an unregistered one
+    included (PR #112 review)."""
     found: list[RepoGrant] = []
+    other = False
     for value in _repo_options(args):
         wanted = value.lower()
-        for grant in grants:
-            if grant.own and wanted in (grant.own, f"{grant.site}/{grant.own}"):
-                if grant not in found:
-                    found.append(grant)
-                break
-    return (found[0] if found else None), len(found) > 1
+        match = next((g for g in grants if g.own and wanted in (g.own, f"{g.site}/{g.own}")), None)
+        if match is None:
+            other = True
+        elif match not in found:
+            found.append(match)
+    return (found[0] if found else None), len(found) > 1 or (bool(found) and other)
 
 
 # Options of ``gh pr merge`` / ``gh api`` whose values are free text, never a target repository.

@@ -359,13 +359,10 @@ def requirement_change_event(
         extra_repos=repos_now,
     )
     validate_spec(spec)
-    body = render_spec(task_id, spec) + f"\n（revision {revision}）\n"
-    spec_sha = ctx.storage.put_artifact(str(row["spec_path"]), body.encode("utf-8"))
     data: dict[str, Any] = {
         "revision": revision,
         "goal": goal,
         "acceptance": acceptance,
-        "spec_sha256": spec_sha,
         "user_source": dict(source),
         # The requests the change makes void (DN002 §5.1, T292): a question the user is
         # waiting on stays open, whatever changed; an intake question or a stale request does
@@ -436,6 +433,10 @@ def requirement_change_event(
                 else {}
             ),
         }
+    # The task card is written once nothing that may refuse the change is left: a worktree that
+    # cannot be made must not leave the card ahead of the ledger (PR #112 review).
+    body = render_spec(task_id, spec) + f"\n（revision {revision}）\n"
+    data["spec_sha256"] = ctx.storage.put_artifact(str(row["spec_path"]), body.encode("utf-8"))
     if transition:
         data["transition"] = transition
     return EventDraft(
