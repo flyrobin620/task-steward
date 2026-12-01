@@ -605,7 +605,7 @@ T363 第一版的 Dashboard「新建会话」（认领一个备用会话作为�
 - 自评审只覆盖主仓库（`review_run` 评审会话目录中的提交范围）；附加仓库的改动由该仓库自己的评审规则把关，worker 在报告中列出。多仓库的自评审另记 follow-up。
 - `submit` 可带 `extra_merges`：每个已合并的附加仓库一条，字段与 `merge` 相同（`pr`、`merge_commit`、`merged_head`、`ci`、`live`），另加 `repo`。tsw 检查 `repo` 是本任务的附加仓库且有 `delivery.merge`、不重复、字段完整，`ci` 与主仓库的规则相同（运行的提交等于合并提交、结论为 `success`、带链接）；`merged_head` 不与提交 HEAD 比较（它属于另一个仓库，自评审不覆盖）。附加仓库不要求都有合并记录：没有改动或没有授权的不写。主仓库没有改动、但授权 worker 合并时，照常用 `merge_skipped` 写明原因。主会话在 `verifying` 中按 §3.5 一并核对 `extra_merges` 的证据（G-ACCEPT）。
 
-**护栏**（Claude Code 见 [CC008](claude-code/CC008-guardrails.md) CC-B3–CC-B7）：按任务的全部仓库（主仓库与附加仓库）判断。合并必须连同 host 明确指向其中一个仓库，且该仓库有 `delivery.merge` 并写明 `repository`；指向未登记的仓库、没有合并授权的仓库，或一条命令指向不同的仓库（含多个 `--hostname`），都拒绝。推送与开 PR 按命令所在的仓库判断：在某个附加仓库的 worktree 中运行（含 `cd`、`git -C`）用该仓库的授权，`gh pr create -R` 指向某个登记的仓库时用该仓库的授权，多个 `-R` 指向不同的目标（含登记与未登记的混用）时拒绝，其余按主仓库判断（与此前相同）。写进任何一个登记仓库的主检出都按 CC-B3 拦下。用户设置中的 auto 模式规则“TaskSteward Worker Merge”的说明随之写明覆盖附加仓库中的 PR（CC008 §6），用户按 `tsw host install-hint` 更新。
+**护栏**（Claude Code 见 [CC008](claude-code/CC008-guardrails.md) CC-B3–CC-B7）：按任务的全部仓库（主仓库与附加仓库）判断。合并必须连同 host 明确指向其中一个仓库，且该仓库有 `delivery.merge` 并写明 `repository`；指向未登记的仓库、没有合并授权的仓库，或一条命令指向不同的仓库（含多个 `--hostname`），都拒绝。推送与开 PR 按命令所在的仓库判断：在某个附加仓库的 worktree 中运行（含 `cd`、`git -C`）用该仓库的授权，`gh pr create -R` 指向某个登记的仓库时用该仓库的授权，多个 `-R` 中至少一个指向登记的仓库、且它们指向不同的目标（含登记与未登记的混用）时拒绝，其余按主仓库判断（与此前相同）。写进任何一个登记仓库的主检出都按 CC-B3 拦下。用户设置中的 auto 模式规则“TaskSteward Worker Merge”的说明随之写明覆盖附加仓库中的 PR（CC008 §6），用户按 `tsw host install-hint` 更新。
 
 考虑过的其他做法见附录 G。
 
