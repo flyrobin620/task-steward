@@ -16,6 +16,7 @@ import pytest
 
 from tsw.errors import TswError
 from tsw.host import claude_code as cc
+from tsw.host import codex_host
 from tsw.host.host_blocks import expand
 from tsw.roles import rendered_worker
 
@@ -52,11 +53,24 @@ def test_the_claude_worker_instructions_and_claude_md_are_unchanged() -> None:
 
 
 def test_the_codex_texts_name_codex_tools_only() -> None:
+    """Every file a Codex render writes from an instruction source: AGENTS.md, each skill and
+    the worker instructions (T371 PR review thread 4)."""
     worker = rendered_worker("codex").decode("utf-8")
     orchestrate = cc.skill_bytes(cc.ORCHESTRATE_SKILL, "codex").decode("utf-8")
-    for text in (worker, orchestrate):
-        assert "<!-- host:" not in text and "<!-- /host -->" not in text
-        assert not [word for word in CLAUDE_ONLY if word in text]
+    texts = {
+        "AGENTS.md": expand(cc.CLAUDE_MD, "codex"),
+        "roles/worker.md": worker,
+        **{
+            f".agents/skills/{name}": cc.skill_bytes(source, "codex").decode("utf-8")
+            for source, name in codex_host.SKILLS.items()
+        },
+    }
+    for name, text in texts.items():
+        assert "<!-- host:" not in text and "<!-- /host -->" not in text, name
+        assert not [word for word in CLAUDE_ONLY if word in text], name
+    handle = texts[".agents/skills/handle-input"]
+    assert "`session_send` 把决定告诉 worker" in handle
+    assert "`$orchestrate`" in texts[".agents/skills/tsw-demo"]
     assert "`session_send`" in worker
     assert "session_launch" in orchestrate and "session_apply" in orchestrate
     agents = expand(cc.CLAUDE_MD, "codex")
@@ -86,3 +100,21 @@ def test_a_broken_block_is_refused(broken: str) -> None:
     with pytest.raises(TswError) as raised:
         expand(broken, "codex")
     assert raised.value.details["reason"] == "host_block_invalid"
+
+
+@pytest.mark.use_case("UC-CODEX-004")
+def test_a_codex_workers_first_prompt_is_the_orchestrators_not_the_users() -> None:
+    """PR review thread 3: the correlation tag comes before the worker instructions."""
+    from tsw.machine.ask_user import is_automated  # noqa: PLC0415
+    from tsw.roles import worker_prompt  # noqa: PLC0415
+
+    instructions = rendered_worker("codex").decode("utf-8")
+    for purpose in ("dispatch", "prestart"):
+        prompt = worker_prompt(instructions, "T001", "a1", purpose, tag="T001-a1-worker")
+        assert prompt.startswith("tsw-session: T001-a1-worker\n\n# TaskSteward worker")
+        assert is_automated(prompt)
+        assert is_automated(prompt.replace("\n", "\r\n"))
+    # The tag alone, or the tag before the user's own words, is not the orchestrator's prompt.
+    assert not is_automated("tsw-session: T001-a1-worker\n\n请改用方案 B")
+    assert not is_automated("tsw-session: T001-a1-worker")
+    assert not is_automated("请看 tsw-session: x\n\n# TaskSteward worker")

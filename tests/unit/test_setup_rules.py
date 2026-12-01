@@ -389,3 +389,22 @@ def test_a_codex_host_skips_the_claude_settings_and_configures_codex_roles(home:
     assert load_config(home, main_layer=layer).valid
     claude = q.config_layer({**normalized, "host": "claude-code"})
     assert "orchestrator" not in claude["roles"] and "routine" not in claude
+
+
+@pytest.mark.use_case("UC-CODEX-005")
+def test_teams_chat_is_refused_with_codex_in_answers_and_configuration(home: Home) -> None:
+    """PR review thread 7: Teams self-chat needs the routine session Codex does not have."""
+    base = {"home": str(Path.cwd() / "data"), "host": "codex", "human_channels": "teams-chat"}
+    _, problems = q.normalize(base, qs())
+    assert q.TEAMS_ON_CODEX in problems and "in-session" in q.TEAMS_ON_CODEX
+    _, fine = q.normalize({**base, "human_channels": "in-session"}, qs())
+    assert fine == []
+    _, claude = q.normalize({**base, "host": "claude-code"}, qs())
+    assert claude == []
+    from tsw.config import load_config  # noqa: PLC0415
+
+    layer = q.config_layer(q.normalize({**base, "human_channels": "in-session"}, qs())[0])
+    layer["plugins"]["human_channels"] = ["in-session", "teams-chat"]
+    config = load_config(home, main_layer=layer)
+    assert not config.valid
+    assert any(p.startswith("plugins.human_channels") and "codex" in p for p in config.problems)

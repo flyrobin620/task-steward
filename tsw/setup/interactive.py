@@ -114,7 +114,10 @@ def _machine(args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
         os.environ, answers={}, python=args.python, claude=args.claude, require_answers=False
     )
     checked = setup_steps.check(bare)
-    return checked, [p for p in checked["problems"] if not p.startswith("home：")]
+    # The data directory and the host's command line (claude or codex) are checked by the plan,
+    # once the questions are answered (T371 PR review thread 6).
+    later = ("home：", "claude：", "codex：")
+    return checked, [p for p in checked["problems"] if not p.startswith(later)]
 
 
 def _preconditions(problems: list[str]) -> TswError:
@@ -132,7 +135,7 @@ def run_lines(args: argparse.Namespace, style: Style) -> dict[str, Any]:
     checked, blocking = _machine(args)
     print(f"产品检出：{checked['checkout']['path']}（{checked['checkout']['head']}）")
     print(f"Python：{checked['python']['path']}（{checked['python']['version']}）")
-    print(f"Claude Code 命令行：{checked['claude']}")
+    print(f"Claude Code 命令行：{checked['claude'] or '未找到（宿主选 Claude Code 时需要）'}")
     if blocking:
         raise _preconditions(blocking)
     print(style.bold("\n请回答下面的问题（直接回车采用默认值）："))
@@ -271,7 +274,10 @@ def _run_keys(args: argparse.Namespace, screen: _Screen) -> dict[str, Any]:
     python = checked["python"]
     screen.say(f" {style.mark('ok')} Python    {python['path']}  {style.dim(python['version'])}")
     claude = checked["claude"]
-    screen.say(f" {style.mark('ok' if claude else 'bad')} Claude Code 命令行  {claude}")
+    if claude:
+        screen.say(f" {style.mark('ok')} Claude Code 命令行  {claude}")
+    else:
+        screen.say(f" {style.mark('warn')} Claude Code 命令行  未找到（宿主选 Claude Code 时需要）")
     if blocking:
         for problem in blocking:
             screen.say(f" {style.mark('bad')} {style.bad(problem)}")

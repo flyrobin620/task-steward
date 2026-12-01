@@ -105,6 +105,8 @@ def fail(message: str) -> int:
 
 def marketplace(words: list[str], data: dict) -> int:
     if words[0] == "list":
+        if failing("marketplace list"):
+            return fail("marketplace list failed")
         listed = [{"name": n, "root": r} for n, r in data["marketplaces"].items()]
         print(json.dumps({"marketplaces": listed}, indent=2))
         return 0

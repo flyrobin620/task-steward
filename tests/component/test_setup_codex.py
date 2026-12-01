@@ -10,6 +10,7 @@ touches the user's own ``~/.codex``.
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import subprocess
@@ -438,3 +439,68 @@ def test_a_failed_app_server_query_fails_verify_after_reload(
     found = {c["check"]: c for c in out["checks"]}
     assert found["codex_mcp"]["ok"] is True and found["codex_hooks"]["ok"] is True
     assert not [name for name in out["failed"] if name.startswith("codex")]
+
+
+@pytest.mark.use_case(UC)
+def test_update_plugin_does_not_run_when_the_marketplace_source_cannot_be_read(
+    tmp_path: Path, product: Path, fake: FakeCodex, env: dict[str, str]
+) -> None:
+    """PR review thread 1: an unread or missing registration is not taken for ours."""
+    home = tmp_path / "data"
+    assert install(product, codex_answers(tmp_path, home), env)[0] == 0
+    adds = sum("plugin add" in c for c in codex_calls(fake))
+    failing = {**env, "FAKE_CODEX_PLUGIN_FAIL": "marketplace list"}
+    report = codex_host.update_plugin(open_home(home), failing)
+    assert report["update"]["ran"] is False and report["update"]["verified"] is False
+    assert "读不到" in report["update"]["reason"]
+    command = [str(fake.bin / "codex.cmd"), "plugin", "marketplace", "remove"]
+    subprocess.run([*command, "task-steward-local"], env=env, check=True, capture_output=True)
+    report = codex_host.update_plugin(open_home(home), env)
+    assert report["update"]["ran"] is False and "没有登记" in report["update"]["reason"]
+    assert sum("plugin add" in c for c in codex_calls(fake)) == adds
+
+
+@pytest.mark.use_case(UC)
+def test_the_entry_checks_the_chosen_hosts_command_line_only_after_the_question(
+    tmp_path: Path, product: Path, env: dict[str, str]
+) -> None:
+    """PR review thread 6: a machine with Codex and no Claude Code is not stopped before the
+    host question; the plan then checks the chosen host's command line."""
+    names = ("claude.cmd", "claude.exe", "claude")
+    kept = [
+        p for p in env["PATH"].split(os.pathsep) if not any((Path(p) / n).is_file() for n in names)
+    ]
+    bare = {**env, "PATH": os.pathsep.join(kept)}
+    _, checked, _ = run_setup(product, "check", env=bare)
+    assert not [p for p in checked["problems"] if p.startswith(("claude：", "codex："))]
+    codex = codex_answers(tmp_path, tmp_path / "data")
+    _, planned, _ = run_setup(product, "plan", "--answers", str(codex), env=bare)
+    assert not [p for p in planned["problems"] if p.startswith("claude：")] and planned["ok"]
+    claude = write_answers(tmp_path, tmp_path / "data")  # host: claude-code
+    _, planned, _ = run_setup(product, "plan", "--answers", str(claude), env=bare)
+    assert any(p.startswith("claude：找不到") for p in planned["problems"])
+    # The interactive entry's machine check before the questions blocks on neither.
+    from tsw.setup import interactive  # noqa: PLC0415
+
+    saved = dict(os.environ)
+    try:
+        os.environ.clear()
+        os.environ.update(bare)
+        args = argparse.Namespace(python=None, claude=None)
+        _, blocking = interactive._machine(args)  # pyright: ignore[reportPrivateUsage]
+    finally:
+        os.environ.clear()
+        os.environ.update(saved)
+    assert not [p for p in blocking if p.startswith(("claude：", "codex："))]
+
+
+@pytest.mark.use_case(UC)
+def test_teams_chat_is_refused_for_a_codex_data_directory(
+    tmp_path: Path, product: Path, env: dict[str, str]
+) -> None:
+    """PR review thread 7: no routine session on Codex, so no Teams self-chat."""
+    answers = write_answers(tmp_path, tmp_path / "data", host="codex", human_channels="teams-chat")
+    _, planned, _ = run_setup(product, "plan", "--answers", str(answers), env=env)
+    assert any("teams-chat" in p and "in-session" in p for p in planned["problems"])
+    code, out, _ = install(product, answers, env)
+    assert code != 0 and out["details"]["reason"] == "setup_preconditions"

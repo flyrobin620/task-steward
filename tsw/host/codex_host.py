@@ -213,10 +213,19 @@ def update_plugin(home: Home, env: Mapping[str, str]) -> dict[str, Any]:
         return report
     from tsw.host import codex_install  # noqa: PLC0415  (it imports this module)
 
-    _, registered = codex_install.marketplace_root(executable, env)
-    if registered is not None and codex_install.norm_root(registered) != codex_install.norm_root(
-        str(source)
-    ):
+    listed, registered = codex_install.marketplace_root(executable, env)
+    if not listed or registered is None:
+        # Without the registered source nothing says `codex plugin add` would copy from this
+        # data directory's marketplace: not run, not verified (T371 PR review thread 1).
+        reason = (
+            "读不到 Codex 的市场列表（codex plugin marketplace list），没有核对来源"
+            if not listed
+            else f"Codex 中没有登记 {MARKETPLACE}"
+        )
+        report["update"] = {"ran": False, "verified": False, "reason": reason, "command": command}
+        report["note"] = "修正后重新运行 tsw host render；或在本数据目录重跑 tsw setup install"
+        return report
+    if codex_install.norm_root(registered) != codex_install.norm_root(str(source)):
         # `codex plugin add` copies from the registered marketplace: from another data
         # directory's, the plugin would not follow this render (T371 S3).
         report["update"] = {

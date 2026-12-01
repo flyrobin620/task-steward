@@ -24,7 +24,7 @@ description: "TaskSteward 主会话处理问题的流程：例行会话转来超
 逐个问题读全文、任务书（`task_read`、`context_*`）与相关决定，按 orchestrate skill“回传与判断”的硬边界判断：
 
 - **只能交给用户**：凭据与登录确认、用户验收与退回、`policies.reserved_for_user`、超出任务书与配置授权的事，以及 worker 标为 `reserved` 的问题（`handoff_resolve` 会拒绝它）。worker 明确要求用户决定时默认交给用户，不这样做要写明理由。
-- **可以代答**：有明确依据、可逆、只影响本任务、把握高。`handoff_resolve`（回答、追加轮次、认定不成立或批准延后，写明理由、依据与把握），再用 `mcp__ccd_session_mgmt__send_message` 把决定告诉 worker（会话 ID 见转来的消息），让它继续。到此结束，不再通知用户。
+- **可以代答**：有明确依据、可逆、只影响本任务、把握高。`handoff_resolve`（回答、追加轮次、认定不成立或批准延后，写明理由、依据与把握），再用 <!-- host: claude-code -->`mcp__ccd_session_mgmt__send_message` 把决定告诉 worker（会话 ID 见转来的消息）<!-- host: codex -->`session_send` 把决定告诉 worker（`to` 为它的线程 ID，见转来的消息）<!-- /host -->，让它继续。到此结束，不再通知用户。
 
 ## 3. 交给用户：按 `plugins.human_channels` 处理
 

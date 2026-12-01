@@ -24,6 +24,12 @@ from tsw.review.models import ModelList
 
 # The hosts ``tsw setup`` installs, the default first: Claude Code (CC009) and Codex (CX006 §8).
 SETUP_HOSTS = ("claude-code", "codex")
+# Teams self-chat needs the routine session, which Codex does not have yet (CX006 §1, §3.2;
+# T371 PR review thread 7).
+TEAMS_ON_CODEX = (
+    "human_channels：宿主为 codex 时不能用 teams-chat（Teams 自聊经例行会话收回答复，Codex 上还"
+    "没有例行会话，CX006 §1）；请选 in-session（只在会话中）"
+)
 # Questions about Claude Code only: not asked for a Codex data directory (CX006 §8).
 CLAUDE_ONLY = ("user_settings",)
 # Reviewers without a fallback (DN006 §10.2, §10.2a): ``claude -p`` and Copilot CLI started by
@@ -420,6 +426,8 @@ def normalize(answers: Mapping[str, Any], qs: list[Question]) -> tuple[dict[str,
             out[q.id] = text
         else:
             out[q.id] = str(value).strip()
+    if out.get("host") == "codex" and out.get("human_channels") == "teams-chat":
+        problems.append(TEAMS_ON_CODEX)
     return out, problems
 
 

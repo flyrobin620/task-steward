@@ -140,6 +140,13 @@ class Context:
         return Path(value) if isinstance(value, str) and value else None
 
     @property
+    def host_chosen(self) -> bool:
+        """Whether the host is answered (or recorded): its prerequisites are checked only then,
+        so a machine with only Codex is not stopped before the host question (T371 PR review
+        thread 6)."""
+        return bool(self.answers.get("host") or self.record.get("host"))
+
+    @property
     def host(self) -> str:
         """The main host being installed: the answer, else the recorded one (CX006 §8)."""
         chosen = self.answers.get("host") or self.record.get("host")
@@ -285,7 +292,9 @@ def check(ctx: Context, *, with_questions: bool = False) -> dict[str, Any]:
     if shutil.which("git", path=ctx.env.get("PATH")) is None:
         problems.append("git：找不到 git 命令")
     codex: dict[str, Any] | None = None
-    if ctx.host == "codex":
+    if not ctx.host_chosen:
+        pass  # the host's command line is checked once the host is chosen
+    elif ctx.host == "codex":
         codex = _codex_check(ctx, problems)
     elif ctx.claude is None:
         problems.append(

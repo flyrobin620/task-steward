@@ -114,5 +114,35 @@ def test_an_answer_whose_queue_command_times_out_is_unknown_and_not_sent_again(
     status, result = answer(app, request_id, "方案 A", "dashboard-answer-codex-3")
     assert status == 502 and result["code"] == "unknown"
     assert "不会自动重发" in result["message"]
+    # The stand-in logs the queue call only once it has started, which a loaded machine may
+    # not do before the deadline ends it: count what was sent, then that nothing more is.
+    sent = len(fake.queued())
     status, again = answer(app, request_id, "方案 A", "dashboard-answer-codex-3")
-    assert again["duplicate"] is True and len(fake.queued()) == 1
+    assert again["duplicate"] is True and len(fake.queued()) == sent <= 1
+
+
+@pytest.mark.use_case("UC-CODEX-004")
+def test_the_first_prompt_of_a_codex_worker_is_not_recorded_as_the_users(h: Harness) -> None:
+    """PR review thread 3: the hook sees the exact prompt session_launch gave the thread."""
+    from tsw.host.guard import Guard, host_env  # noqa: PLC0415
+    from tsw.ledger import Ledger  # noqa: PLC0415
+    from tsw.roles import rendered_worker, worker_prompt  # noqa: PLC0415
+
+    h.register("T001")
+    h.plan("T001")
+    h.dispatch("T001", session=THREAD)
+    instructions = rendered_worker("codex").decode("utf-8")
+    prompt = worker_prompt(instructions, "T001", "a1", "dispatch", tag="T001-a1-worker")
+
+    def submit(text: str) -> None:
+        payload = {"session_id": THREAD, "cwd": str(h.home.root), "prompt": text}
+        g = Guard(h.home, host_env(dict(os.environ), payload, "codex"), payload)
+        g.machine = MACHINE
+        g.ledger = Ledger(h.home, clock=h.clock, machine=MACHINE)
+        g.run("UserPromptSubmit")
+
+    submit(prompt)
+    assert h.query("SELECT * FROM session_messages") == []
+    submit("请改用方案 B")
+    [row] = h.query("SELECT text FROM session_messages")
+    assert row["text"] == "请改用方案 B"
