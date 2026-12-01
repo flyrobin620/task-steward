@@ -750,6 +750,9 @@ def start_turn(
         thread_id,
         "--json",
         *config_args(model=model, effort=effort, sandbox=sandbox, approval=approval),
+        # The main session's thread is in the data directory, which is no git repository: without
+        # this Codex refuses to run ("Not inside a trusted directory", live codex-dispatch, T371).
+        "--skip-git-repo-check",
         "-",
     ]
     try:
