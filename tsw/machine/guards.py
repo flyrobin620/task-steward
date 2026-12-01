@@ -49,7 +49,40 @@ def g_plan(row: Mapping[str, Any], config: EffectiveConfig) -> str:
     repo = resolve_repository(config, str(row["repo"]))
     if repo is None:
         raise rejected("仓库未在配置中登记", reason="g_plan", repo=row["repo"])
+    unknown = [r for r in extra_repo_ids(row) if resolve_repository(config, r) is None]
+    if unknown:
+        raise rejected("附加仓库未在配置中登记", reason="g_plan", extra_repos=unknown)
     return repo
+
+
+def extra_repo_ids(task_row: Mapping[str, Any]) -> list[str]:
+    """The task's extra repositories (DN002 §5.10, T381), as recorded; none before T381."""
+    try:
+        raw = task_row["extra_repos"]
+    except (KeyError, IndexError):
+        return []
+    return [str(r) for r in json.loads(raw or "[]")]
+
+
+def check_extra_repos(config: EffectiveConfig, primary: str, given: Iterable[str]) -> list[str]:
+    """The extra repositories a task is given (DN002 §5.10): each a configured repository,
+    recorded by its ID (an alias resolved), neither the task's own repository nor repeated."""
+    own = resolve_repository(config, primary) or primary
+    found: list[str] = []
+    for name in given:
+        repo = resolve_repository(config, name)
+        if repo is None:
+            raise rejected(
+                "附加仓库未在配置中登记", reason="invalid_input", field="extra_repos", repo=name
+            )
+        if repo == own:
+            raise rejected(
+                "附加仓库不能是任务的主仓库", reason="invalid_input", field="extra_repos", repo=name
+            )
+        if repo in found:
+            raise rejected("附加仓库重复", reason="invalid_input", field="extra_repos", repo=name)
+        found.append(repo)
+    return found
 
 
 def dependency_problems(
@@ -463,6 +496,17 @@ def review_off_evidence(
     return {"cycle": cycle_no, "rounds": rounds}
 
 
+def repo_delivery(config: EffectiveConfig, repo: str | None) -> dict[str, Any]:
+    """A configured repository's delivery authorization (DN003 §3.4); empty when unknown.
+    Indexed by the ID itself: an ID may contain dots, which ``config.get`` reads as nesting."""
+    repositories: dict[str, Any] = config.get("repositories", {}) or {}
+    entry: Any = repositories.get(repo) if repo else None
+    found: Any = (
+        cast("Mapping[str, Any]", entry).get("delivery") if isinstance(entry, Mapping) else None
+    )
+    return dict(cast("Mapping[str, Any]", found)) if isinstance(found, Mapping) else {}
+
+
 def merge_authorized(config: EffectiveConfig, task_row: Mapping[str, Any]) -> bool:
     """A task whose repository lets the worker merge, whatever its kind (DN002 §3.5, 0003)."""
     repo = resolve_repository(config, str(task_row["repo"]))
@@ -577,6 +621,59 @@ def g_merge(
             )
         return {"merge_skipped": skipped.strip()}
     return {}
+
+
+def g_extra_merges(
+    config: EffectiveConfig, task_row: Mapping[str, Any], merges: Iterable[Any]
+) -> list[dict[str, Any]]:
+    """The merges in the task's extra repositories a submission reports (DN002 §5.10, T381):
+    each in an extra repository of the task that lets the worker merge, at most one per
+    repository, complete, with the merge commit's passing CI. ``merged_head`` is not compared
+    with the submitted HEAD: it belongs to another repository, which self-review does not
+    cover."""
+    extras = extra_repo_ids(task_row)
+    found: list[dict[str, Any]] = []
+    for item in merges:
+        if not isinstance(item, Mapping):
+            raise rejected(
+                "extra_merges 的每一项应为对象", reason="invalid_input", field="extra_merges"
+            )
+        merge = cast("Mapping[str, Any]", item)
+        repo = resolve_repository(config, str(merge.get("repo") or "").strip())
+        if repo is None or repo not in extras:
+            raise rejected(
+                "extra_merges 只记录本任务的附加仓库中的合并",
+                reason="g_submit",
+                check="extra_merge_repo",
+                repo=merge.get("repo"),
+                extra_repos=extras,
+            )
+        if any(f["repo"] == repo for f in found):
+            raise rejected(
+                "同一附加仓库只写一条合并记录",
+                reason="g_submit",
+                check="extra_merge_repo",
+                repo=repo,
+            )
+        if not repo_delivery(config, repo).get("merge"):
+            raise rejected(
+                f"附加仓库 {repo} 没有合并授权（repositories.{repo}.delivery.merge）",
+                reason="g_submit",
+                check="merge_authorized",
+                repo=repo,
+            )
+        missing = [k for k in MERGE_KEYS if not str(merge.get(k) or "").strip()]
+        if missing:
+            raise rejected(
+                "附加仓库的合并记录不完整（字段与 merge 相同）",
+                reason="g_submit",
+                check="merge",
+                repo=repo,
+                missing=missing,
+            )
+        record = {k: str(merge[k]).strip() for k in MERGE_KEYS}
+        found.append({"repo": repo, **record, "ci": _merge_ci(merge)})
+    return found
 
 
 def controls(

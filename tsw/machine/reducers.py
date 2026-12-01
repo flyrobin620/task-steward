@@ -158,6 +158,8 @@ def requirement_changed(conn: sqlite3.Connection, event: Event) -> None:
         spec_sha256=data["spec_sha256"],
         stale=0,
     )
+    if "extra_repos" in data:  # the orchestrator changed them (DN002 §5.10, T381)
+        _set(conn, task_id, extra_repos=dumps(data["extra_repos"]))
     status = _status(conn, task_id)
     if tid in ("T17", "T28") or (tid is None and status == "in_progress"):
         # E07 inside in_progress; T17 from verifying; T28 from done (DN002 §5.1a)

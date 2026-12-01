@@ -40,6 +40,7 @@ description: "TaskSteward 主会话的受理与写任务书：检索历史与查
 - 登记：`task_register`：
   - `title`：`[仓库或项目简称] 摘要`，例如 `[tsw] …`；
   - `repo`、`kind`（`code` / `design` / `research`）；
+  - 请求明确要同时改几个仓库时，`repo` 写主要的那个（会话目录、自评审与提交按它），其余写进 `extra_repos`（DN002 §5.10）：每个仓库按自己配置的 `delivery` 授权，worker 在各自的 worktree 中工作、按授权合并；拿不准涉及哪些仓库时先 `intake_question`；
   - `goal` 与 `acceptance` 按下面两节写。
 - 随后 `task_summary`（`stage: intake`）按任务书写 4–8 个具体关键词（模块、接口、现象、方案名，不写“实现”“修复”这类泛词）。
 - 目标、范围或验收有疑问时 `intake_question`，用户答复后 `input_resolve`（附用户原话的 `user_source`，`request_id` 指向该问题）。
@@ -80,6 +81,7 @@ description: "TaskSteward 主会话的受理与写任务书：检索历史与查
 - 用户实质修改需求：`task_update`（附用户来源）。用户在 worker 会话里直接给 worker 追加或修改要求时，不用你转录：只要任务还没被用户验收（不是 `accepted`、`cancelled`、`archived`），worker 会引用 hook 记录的用户原话自己登记（`requirement_change`，revision+1，DN002 §5.1a），在同一 attempt 内继续评审并重新提交。
 - 之后的决定或其他任务的结论（例如另一个任务定下的设计、文档结构、接口约定）影响到已登记、尚未完成的任务时，立即用 `task_update` 写回该任务的目标与验收，附用户来源；用户还没有就这个任务表态时，先问用户，不要只记在本会话里等派发时再补。
 - 任务在等用户回答 worker 的问题（`waiting_user`）时，用户在主会话中修改需求，先判断这句话是否回答了待答的问题（DN002 §5.1）：用 `context_task` 读本任务的输入请求，取 `pending` 的问题正文与选项，与用户的话对照。直接回应了问题（确认、选择、否定或修改问题所问的方案）就是回答：先 `input_resolve` 登记答复（`request_id` 为问题编号，`user_source` 为用户在主会话的原话，渠道 `main-session`，任务经 T12 回到执行中），再 `task_update` 登记变更，然后用一条消息告诉 worker：问题的答复（已登记，不用它再登记）与任务书已更新到新 revision，请重读后继续。只增改与问题无关的目标、范围或验收就不是回答：只 `task_update`，问题继续等用户，告诉 worker 任务书已更新、问题仍在等待。拿不准时先问用户这句话是不是在回答这个问题（附问题编号与正文），不要替用户认定。反例：worker 问“设计可以确认吗”，用户说“补图”，这是回答（不确认、要补图），不能只登记变更（T285）。
+- 改动要涉及任务没有登记的仓库时（用户在主会话提出，或 worker 用 `question` 转来用户在 worker 会话中的要求），向用户确认后用 `task_update` 的 `extra_repos` 给出新的完整列表（目标与验收照抄当前的或一并修改，附用户来源）：增加仓库扩大了 worker 能推送与合并的范围，不替用户决定（DN002 §5.10）。tsw 在同一命令中为新增的仓库建 worktree 并重写任务书。
 - `task_update` 的结果带 `brief` 时，任务书已按新 revision 重新生成；其中有 `session_ref`（待命或执行中的会话）时，用消息告诉该会话：任务书已更新到 revision N（路径 `brief.path`），请重新读取。
 
 ## 按任务类型的附加说明

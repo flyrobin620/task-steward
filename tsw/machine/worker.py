@@ -526,6 +526,7 @@ def submit(inp: Mapping[str, Any], env: ToolEnv) -> Command:
     diff_note = opt_text(inp, "diff_note")
     merge = mapping(inp, "merge", required=False)
     merge_skipped = opt_text(inp, "merge_skipped")
+    extra_merges = items(inp, "extra_merges", required=False)
 
     def build(ctx: CommitContext) -> list[EventDraft]:
         row, current = task_and_attempt(ctx.conn, env, task_id)
@@ -543,6 +544,10 @@ def submit(inp: Mapping[str, Any], env: ToolEnv) -> Command:
         else:
             evidence = guards.g_submit(ctx.conn, env.config, row, attempt_id, head)
         merged = guards.g_merge(env.config, row, head, merge, merge_skipped)
+        # Merges in the task's extra repositories (DN002 §5.10, T381), when there were any.
+        extra = guards.g_extra_merges(env.config, row, extra_merges)
+        if extra:
+            merged["extra_merges"] = extra
         copied: dict[str, str] = {}
         for key, rel, name in (
             ("md", report_md, "result.md"),

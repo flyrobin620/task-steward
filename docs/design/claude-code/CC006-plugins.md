@@ -1,6 +1,6 @@
 # CC006 Claude Code 插件
 
-- 状态：设计草案（T242 r2 自 DN006 拆出；T243 增加 §6 例行会话与 §7 `teams-chat` 渠道；T250 例行会话启动后分离，R1 结论更正；T251 增加 §8 会话能用到的 skill、MCP 与插件、仓库任务的 worktree；T256 §4 与 human_channels 的关系，§6.4 问题流程 skill，§7 渠道 skill、富文本卡片；T276 §2 worker 说明由 render 放入数据目录、放在 worker 会话 prompt 开头；T272 §9 worker 会话的标题与归档；T302 §9.2 待命前缀、任务归档后归档会话；T279 §10 gh 账号 skill 与受理与写任务书 skill；T282 §2 插件不一致时由主会话经用户确认运行 `host render`；T283 §11 自我更新的载入时机与生效方式，§12 Dashboard 常驻服务；T287 §10.2 受理与派发时检查长期偏好；T293 §6.2 teams-replies 列出最后修改时间、已判定消息记在 `teams_checked`；T305 §2 安装与改指插件来源见 CC009；T309 §13 workdeck 插件 manifest；T344 §8.3 新 attempt 接手原 worktree；T367 §11.5 终端一条命令的自我更新 `tsw host update`）
+- 状态：设计草案（T242 r2 自 DN006 拆出；T243 增加 §6 例行会话与 §7 `teams-chat` 渠道；T250 例行会话启动后分离，R1 结论更正；T251 增加 §8 会话能用到的 skill、MCP 与插件、仓库任务的 worktree；T256 §4 与 human_channels 的关系，§6.4 问题流程 skill，§7 渠道 skill、富文本卡片；T276 §2 worker 说明由 render 放入数据目录、放在 worker 会话 prompt 开头；T272 §9 worker 会话的标题与归档；T302 §9.2 待命前缀、任务归档后归档会话；T279 §10 gh 账号 skill 与受理与写任务书 skill；T282 §2 插件不一致时由主会话经用户确认运行 `host render`；T283 §11 自我更新的载入时机与生效方式，§12 Dashboard 常驻服务；T287 §10.2 受理与派发时检查长期偏好；T293 §6.2 teams-replies 列出最后修改时间、已判定消息记在 `teams_checked`；T305 §2 安装与改指插件来源见 CC009；T309 §13 workdeck 插件 manifest；T344 §8.3 新 attempt 接手原 worktree；T367 §11.5 终端一条命令的自我更新 `tsw host update`；T381 §8.3 附加仓库的 worktree 与任务书）
 - 日期：2026-11-08
 - 实现：[DN006 插件层](../DN006-plugin-layer.md)
 - 相关：[CC001 Claude Code 上的会话与 hooks](CC001-sessions-and-hooks.md) · [CC004 Claude Code 评审器](CC004-reviewer.md) · [CC008 Claude Code 上的护栏](CC008-guardrails.md) · [CC009 Claude Code 上的安装](CC009-install.md)
@@ -259,12 +259,14 @@ T251 依据实测与官方文档（[skills](https://code.claude.com/docs/en/skil
   - `attempt.start_requested` 的 `worktree` 字段记录路径、分支、基线、是否新建与是否 fetch 成功。执行目录（`workdir`）仍是 `<执行目录>`，报告草稿与可写范围不变。
   - MCP 返回的 `cwd` 是 worktree，主会话用它创建 worker 会话。
   - 没有可用检出（未配置 `path`、目录不存在、不是 git 仓库）时不建 worktree，会话在执行目录中启动，任务书写明原因。
+  - **附加仓库**（DN002 §5.10，T381）：任务登记了附加仓库时，每个有本机检出的附加仓库同样建 `<执行目录>/<仓库 id>` 的 worktree（同一分支名，各自的基线与 fetch），规则与上面相同：任何一个失败都拒绝、接手时各自沿用、记在 `attempt.start_requested` 的 `extra_worktrees` 中。会话目录与 MCP 返回的 `cwd` 仍是主仓库的 worktree。认领备用会话时附加仓库的 worktree 由 `attempt_start` 直接创建（会话只自己建它要移进去的主仓库 worktree，DN002 §5.9）。需求变更增加附加仓库时，`task_update` 在重写任务书之前为它建 worktree。
 - **任务书的“仓库与 worktree”一节**（仓库已配置时生成）：
   - 会话目录与分支（或没有 worktree 的原因），不要另建 worktree 或 clone；报告写在执行目录。
   - 仓库指令文件：`repositories.<id>.instructions`（相对仓库根的路径列表），未配置时默认 `AGENTS.md`、`CLAUDE.md`、`.github/copilot-instructions.md`；worker 开始前完整阅读并遵守，改动子目录前也读该子目录中的同名文件，报告写明读了哪些。各仓库的列表由主会话经 `config_change` 维护。
   - gh 账号（T279，F-T279-1）：仓库在 GitHub 上（`provider: github`，或没有 `provider` 但写了 `repository`，且 `auth_profile` 指向的账号没有写明别的提供方）时写一行。配置了 `auth_profile`、指向 `provider: github` 的 `accounts` 条目时，写出账号、主机与配置项，要求用 gh 建 PR、合并、查看 CI 或推送之前核对 gh 当前账号，不一致时按 `gh-account` skill 只对一条命令选择账号（skill 已渲染到数据目录时附它的绝对路径）；没有配置时写明按该 skill 第 1 节确定账号。都写“不用 `gh auth switch`”。其他提供方（如 Azure DevOps）不写。
   - 有 worktree 时列出数据目录的 skill（`orchestrate`、`handle-input`、`task-intake`、`teams-chat` 只用于主会话，不列；`gh-account` 列出，§10.1）。
-- **评审**：`review_run` 在 worktree 中评审，按其中的提交确定范围。
+  - 附加仓库（DN002 §5.10）：主仓库之后每个附加仓库一小节，写 worktree 与分支（或没有 worktree 的原因）、仓库指令文件、gh 账号与该仓库的交付授权，并写明自评审只覆盖主仓库、附加仓库合并后同样等合并提交的 CI、`submit` 用 `extra_merges` 记录。
+- **评审**：`review_run` 在 worktree 中评审，按其中的提交确定范围；有附加仓库时只评审主仓库的 worktree（DN002 §5.10）。
 - 数据目录的 `CLAUDE.md` 不变，不为 `AGENTS.md` 原生加载改写它（用户决定）。
 - `worktrees.root` 在 `claude-code` 宿主中不使用（字段保留）；`worktrees.work_dir` 仍是执行目录的默认位置。
 

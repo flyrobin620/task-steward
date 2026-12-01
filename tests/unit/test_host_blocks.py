@@ -4,8 +4,8 @@ The Claude Code output of every source is locked byte for byte to what it was be
 blocks existed: the digests below were taken from the sources at the commit before T371's
 implementation (``git show 67518fd:<file> | sha256sum``), so an existing data directory renders
 exactly the same files. A source that ``main`` changed since is locked to ``main``'s version when
-it is merged in (the orchestrate skill at 5d73879, T375/T376/T379/T380). The Codex output keeps
-none of the Claude-only tools.
+it is merged in (the orchestrate and task-intake skills and the worker instructions at 46b0046).
+The Codex output keeps none of the Claude-only tools.
 """
 
 from __future__ import annotations
@@ -23,9 +23,9 @@ from tsw.roles import rendered_worker
 pytestmark = pytest.mark.use_case("UC-CODEX-002")
 
 BEFORE = {
-    cc.ORCHESTRATE_SKILL: "6f29e61ef3022119e4bc8ad0e7bbc6448c92164c4b1800c4e06d4b70a7abd82e",
+    cc.ORCHESTRATE_SKILL: "2890cda5c37ac88f6cc932b064b85801daa3b3c7f5ceaa603d0b9c5cc95f004e",
     cc.HANDLE_INPUT_SKILL: "5472aa662f287e3b50943e2b60ec4a312bec6003d1e390306161b27868e53574",
-    cc.TASK_INTAKE_SKILL: "8a9b24fdb4d0646846a5ce55b5092387dc8606758ef77c811d6dafe5519d2f01",
+    cc.TASK_INTAKE_SKILL: "cf5f5f271734c5cad2a880456a1ef57b33494f3c37eb0691b5451a6007669b6d",
     cc.GH_ACCOUNT_SKILL: "5f19b9221028ca41f568c8742f6ac2a204d359b1d616fc287c771b8fcf5e8ffa",
     cc.UPDATE_SKILL: "0444f3d647d42dd33c530ae12e7b978221f93d409ce1d6043635ca03eac38479",
     cc.DEMO_SKILL: "6cfee2b587bd66a7558f1a8d63dc13fe82b988059343b579cf8304790a0938b9",
@@ -33,7 +33,7 @@ BEFORE = {
         "976025864c1ce108d980c5a9d0702e89873760e6009d843b7858f21fde3a1082"
     ),
 }
-WORKER_BEFORE = "d1d71d270d8b5e492953da8d491e6d3038f509dacf50003e09628cd566caf066"
+WORKER_BEFORE = "66a5702cd67184dbbc5ca36e7974491bb1075e400fee90cb03b7801a0d6a65cd"
 CLAUDE_MD_BEFORE = "fa4478ceaf62f5a22ca915c74bcb7ec2373b3d01a41bfa791dfdbb86c90d1288"
 CLAUDE_ONLY = ("start_session", "send_message", "SendMessage", "wrap_up", "ccd_", "CronCreate")
 
