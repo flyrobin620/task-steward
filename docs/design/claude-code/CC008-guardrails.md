@@ -1,6 +1,6 @@
 # CC008 Claude Code 上的护栏
 
-- 状态：设计草案（T242 r2；T243 增加例行会话的规则；T251 Worker Merge 规则覆盖仓库 worktree；T276 §6 worker 会话的 prompt 以 worker 说明开头，Worker Dispatch 规则随之更新；T272 CC-S4 提醒处置 worker 会话的标题与归档，主会话允许 `set_session_title`；T279 §6 Worker Merge 认可 `gh-account` skill 规定的单个环境变量前缀，§3 命令替换的分词；T282 §5.7 主会话自我更新：在会话中运行 `tsw host render`，其他会话仍拒绝；T284 实现 §5.1 中文本兜底与 `import tsw` 拒绝两项删除；T283 CC-B9 对接班主会话例外、新增 CC-B12（Dashboard 令牌）、§5.7 主会话可运行 `dashboard restart`；T305 §5.8 安装脚本 `tsw setup` 的会话例外；T343 CC-S6 按开始这一轮的条目来源判断，§6 新增 auto 模式规则“TaskSteward Worker Answer”；T363 CC-B10 覆盖未认领的备用会话，CC-S4 提醒补充与退役备用会话；T372 §5.7 `review threads --archive` 只给主会话；T380 CC-S4 提醒核对进程不在的备用会话；T381 CC-B3–CC-B7 按任务登记的全部仓库判断（DN002 §5.10），§6 Worker Merge 规则覆盖附加仓库）
+- 状态：设计草案（T242 r2；T243 增加例行会话的规则；T251 Worker Merge 规则覆盖仓库 worktree；T276 §6 worker 会话的 prompt 以 worker 说明开头，Worker Dispatch 规则随之更新；T272 CC-S4 提醒处置 worker 会话的标题与归档，主会话允许 `set_session_title`；T279 §6 Worker Merge 认可 `gh-account` skill 规定的单个环境变量前缀，§3 命令替换的分词；T282 §5.7 主会话自我更新：在会话中运行 `tsw host render`，其他会话仍拒绝；T284 实现 §5.1 中文本兜底与 `import tsw` 拒绝两项删除；T283 CC-B9 对接班主会话例外、新增 CC-B12（Dashboard 令牌）、§5.7 主会话可运行 `dashboard restart`；T305 §5.8 安装脚本 `tsw setup` 的会话例外；T343 CC-S6 按开始这一轮的条目来源判断，§6 新增 auto 模式规则“TaskSteward Worker Answer”；T363 CC-B10 覆盖未认领的备用会话，CC-S4 提醒补充与退役备用会话；T372 §5.7 `review threads --archive` 只给主会话；T380 CC-S4 提醒核对进程不在的备用会话；T379 §5.7 `review threads --archive` 改为只由用户在终端运行；T381 CC-B3–CC-B7 按任务登记的全部仓库判断（DN002 §5.10），§6 Worker Merge 规则覆盖附加仓库）
 - 日期：2026-11-08
 - 实现：[DN008 校验原则](../DN008-guardrails.md)
 - 相关：[CC001 Claude Code 上的会话与 hooks](CC001-sessions-and-hooks.md) · [CC006 Claude Code 插件](CC006-plugins.md)
@@ -156,7 +156,9 @@ G-PLAN、G-DEP、G-LEASE、G-SLOT、G-RES、G-WINDOW、G-ONE-ATTEMPT、G-PAUSE�
 
 **同样只给主会话的命令（T283）**：`tsw dashboard restart` 与 `host render` 采用同一判断（主会话与会话外的终端运行，其他会话以 `host_session_cli` 拒绝，PreToolUse 对 worker、已撤销、待绑定会话同样拦下）：它只让操作系统重启用户已安装的 Dashboard 服务，服务自己读取令牌，会话看不到令牌（CC006 §12）。只读的 `tsw host update-plan` 与 `tsw dashboard status` 任何会话都可以运行（与 `config show` 等相同）。
 
-**评审线程的清理（T372）**：`tsw review threads`（DN004 §3.5）只列出评审器留下的未归档 Codex 线程，任何会话都可以运行；`--archive` 归档它们，采用与 `host render` 同一判断：用户本人在终端运行，或主会话在用户确认清单后运行，worker 与其他会话由命令自己以 `host_session_cli` 拒绝（PreToolUse 只看命令名，不拦列出）。它不写账本，只归档 originator 为 `tsw-review` 的线程，归档可以撤销。
+**评审线程的清理（T372、T379）**：`tsw review threads`（DN004 §3.5）只列出评审器留下的未归档 Codex 线程，任何会话都可以运行；`--archive` 归档它们，只由用户本人在会话外的终端运行（与 `task accept` 相同），任何会话中都由命令自己以 `host_session_cli` 拒绝，包括主会话；拒绝信息与 `details.terminal_command` 给出可复制的终端命令（带数据目录与清单的绝对路径，参数按 PowerShell 或 POSIX shell 引用；PreToolUse 只看命令名，不拦列出）。它不写账本，只归档 originator 为 `tsw-review` 的线程，归档可以撤销。
+
+用户 2026-11-30 决定（T379，F-T372-1）：T372 原定主会话在用户确认清单后也可以运行，但同一天主会话运行时被 auto 模式分类器拦下。用户的确认是在 worker 会话中说的，worker 再请主会话运行；主会话的分类器只看到另一个会话转来的请求，看不到用户的原话，拦下是对的。考虑过在用户设置中加一条 auto 模式规则（“TaskSteward Review Threads Archive”）放行主会话，没有采用：tsw 不核对“确认”（同 `host render`，见下文），规则若认 worker 会话中的确认，就是让分类器信任另一个会话转来的授权；若只认主会话中用户的原话，分类器本来就按用户意图判断，规则作用不大；而这条命令很少用（提交时已经自动归档本 attempt 的线程），不值得多一条长期规则。所以不新增 auto 模式规则，`tsw host install-hint`、`tsw setup` 与 `tsw host update` 维护的规则不变；提交时的自动归档在 MCP server 中进行，不经过 Bash，也不受影响。
 
 其他命令不变：`task accept` / `reject` / `cancel`、`dashboard` / `status serve`、`dashboard install` / `uninstall` / `open` / `service` 与不带 `--user-source` 的 `lease takeover` 在任何会话中都拒绝（§5.5，用户本人的操作）；`restore`、`quiesce` / `resume-writes` 仍由用户在终端运行；`tool run --role` 等写入口仍以 `host_session_cli` 拒绝（§5.2）。
 
