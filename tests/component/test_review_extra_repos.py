@@ -228,10 +228,13 @@ def test_a_reviewer_without_a_shell_gets_a_diff_file_per_repository(
     monkeypatch.setitem(review_run.REVIEWERS, "claude-headless", fake)
     review(h, root)
     folder = home.root / "runs" / "T001" / "a1" / "review"
-    assert "deck change" in (folder / "r1-diff-deck.patch").read_text(encoding="utf-8")
+    # Each extra repository's diffs in a folder of its own: no repository ID (``since`` for
+    # one) can make them collide with the primary's or another repository's (PR review F1).
+    patch = folder / "r1-repos" / "deck" / "diff.patch"
+    assert "deck change" in patch.read_text(encoding="utf-8")
     assert (folder / "r1-diff.patch").is_file()
     request = (folder / "r1-request.md").read_text(encoding="utf-8")
-    assert str(folder / "r1-diff-deck.patch") in request
+    assert str(patch) in request
     assert root / "deck" in fake.calls[0]["add_dirs"]
 
 
@@ -356,3 +359,22 @@ def test_submit_refuses_a_merge_in_a_repository_the_last_round_did_not_review(
         )
     assert refused.value.details["check"] == "extra_merged_head"
     assert "没有覆盖" in str(refused.value)
+
+
+def test_an_unknown_fork_point_is_not_taken_for_no_changes(
+    tmp_path: Path, home: Home, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """History with no common ancestor leaves the range unknown: the round is refused before it
+    opens instead of skipping the repository as unchanged (PR review F2)."""
+    h, root = started(tmp_path, home)
+    commit(root / "demo", "a.txt")
+    git(root / "deck", "checkout", "-q", "--orphan", "unrelated")
+    commit(root / "deck", "b.txt")
+    monkeypatch.setitem(review_run.REVIEWERS, "codex-app-server", FakeReviewer())
+    with pytest.raises(TswError) as refused:
+        review(h, root)
+    assert (refused.value.details["reason"], refused.value.details["repo"]) == (
+        "base_missing",
+        "deck",
+    )
+    assert not started_events(h)

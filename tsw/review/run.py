@@ -559,16 +559,18 @@ def _fork_point(ctx: Context, repo: str, wt: Path, head: str) -> tuple[str | Non
     """Where an extra repository's work starts, and whether the task has commits there."""
     repositories: dict[str, Any] = ctx.config.get("repositories", {}) or {}
     configured = (repositories.get(repo) or {}).get("base_ref")
-    resolvable = False
+    merged = False  # a fork point was found, and it is the HEAD itself
     for candidate in (configured, *BASE_CANDIDATES):
         if not isinstance(candidate, str) or commit_id(wt, candidate) is None:
             continue
-        resolvable = True
         fork = git(wt, "merge-base", candidate, head)
         if fork and fork != head:
             return fork, True
-    if resolvable:
+        merged = merged or fork == head
+    if merged:
         return None, False
+    # No candidate gave a fork point (unrelated or shallow history, git failing): the range is
+    # unknown, which is not the same as having no changes.
     raise rejected(
         f"无法确定附加仓库 {repo} 的评审范围起点：用 repos.{repo}.base 指定任务开始前的提交",
         reason="base_missing",
@@ -642,7 +644,7 @@ def _review(
                 base=extra.base,
                 since=str(since) if since else None,
                 increment_only=resume is not None and bool(since),
-                suffix=f"-{extra.repo}",
+                repo=extra.repo,
             )
         reviewed_extras.append(
             {
@@ -802,10 +804,11 @@ def _write_diffs(
     base: str | None,
     since: str | None,
     increment_only: bool,
-    suffix: str = "",
+    repo: str | None = None,
 ) -> dict[str, str]:
     """The diffs a reviewer without a shell reads instead of running git (DN004 §3.1); an extra
-    repository's carry its ID as ``suffix`` (DN004 §3.6)."""
+    ``repo``'s go to a folder of its own, ``rK-repos/<id>/``, so that no repository ID can make
+    them collide with another range's (DN004 §3.6)."""
     written: dict[str, str] = {}
     ranges: list[tuple[str, str]] = []
     if base and not increment_only:
@@ -818,13 +821,19 @@ def _write_diffs(
         )
         if text is None:
             continue
-        name = (
-            f"r{round_no}-diff{suffix}.patch"
-            if key == "full"
-            else f"r{round_no}-diff-since{suffix}.patch"
-        )
-        _write(ctx.home, review_dir / name, text + "\n")
-        written[key] = str(review_dir / name)
+        if repo is None:
+            target = review_dir / (
+                f"r{round_no}-diff.patch" if key == "full" else f"r{round_no}-diff-since.patch"
+            )
+        else:
+            target = (
+                review_dir
+                / f"r{round_no}-repos"
+                / repo
+                / ("diff.patch" if key == "full" else "diff-since.patch")
+            )
+        _write(ctx.home, target, text + "\n")
+        written[key] = str(target)
     return written
 
 
