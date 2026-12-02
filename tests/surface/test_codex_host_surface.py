@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 
 from tests.machine_harness import ORCH, Harness
-from tests.support import REPO_ROOT, child_env
+from tests.support import REPO_ROOT, child_env, slack
 from tsw import lease
 from tsw.home import Home
 from tsw.storage.fs import FsStorage
@@ -61,7 +61,7 @@ def mcp(cwd: Path, *messages: Any, **env: str) -> list[dict[str, Any]]:
         encoding="utf-8",
         env=child,
         cwd=cwd,
-        timeout=120,
+        timeout=slack(120),
         check=False,
     )
     assert proc.returncode == 0, proc.stderr

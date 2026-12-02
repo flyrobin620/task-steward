@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from tests.support import REPO_ROOT, child_env, run_json, run_tsw
+from tests.support import REPO_ROOT, child_env, run_json, run_tsw, slack
 from tsw.host.mcp import HOST_TOOLS
 from tsw.preferences import cited
 from tsw.review.models import COMMANDS as REVIEWER_COMMANDS
@@ -44,7 +44,7 @@ def mcp(home: Path, cwd: Path, session: str | None, *messages: Any) -> list[dict
         encoding="utf-8",
         env=env,
         cwd=cwd,
-        timeout=120,
+        timeout=slack(120),
         check=False,
     )
     assert proc.returncode == 0, proc.stderr
@@ -138,7 +138,7 @@ def test_guard_entry_point_denies_ledger_edits(home: Path) -> None:
         text=True,
         encoding="utf-8",
         env=env,
-        timeout=60,
+        timeout=slack(60),
         check=False,
     )
     assert proc.returncode == 0, proc.stderr
@@ -150,7 +150,7 @@ def test_guard_entry_point_denies_ledger_edits(home: Path) -> None:
         text=True,
         encoding="utf-8",
         env=env,
-        timeout=60,
+        timeout=slack(60),
         check=False,
     )
     assert (garbage.returncode, garbage.stdout) == (0, "")
@@ -515,7 +515,7 @@ def launch(
         encoding="utf-8",
         env=env,
         cwd=cwd,
-        timeout=120,
+        timeout=slack(120),
         check=False,
     )
 

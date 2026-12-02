@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.support import TEST_ACTOR, register_task
+from tests.support import TEST_ACTOR, register_task, slack
 from tsw.errors import ErrorCode, TswError
 from tsw.home import Home, open_home
 from tsw.ledger import Ledger
@@ -41,18 +41,18 @@ def test_quiesce_waits_for_a_writer_that_was_already_admitted(home: Home) -> Non
     def writer() -> None:
         with storage.writer():
             admitted.set()
-            release.wait(10)
+            release.wait(slack(10))
             finished.append(time.monotonic())
 
     thread = threading.Thread(target=writer)
     thread.start()
-    assert admitted.wait(10)
+    assert admitted.wait(slack(10))
     quiesced: list[float] = []
     quiescer = threading.Thread(
         target=lambda: (storage.quiesce(), quiesced.append(time.monotonic()))
     )
     quiescer.start()
-    deadline = time.monotonic() + 10
+    deadline = time.monotonic() + slack(10)
     while not storage.is_quiesced() and time.monotonic() < deadline:
         time.sleep(0.01)
     assert storage.is_quiesced()

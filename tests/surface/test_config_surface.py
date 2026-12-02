@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from tests.support import child_env, run_json
+from tests.support import child_env, run_json, slack
 from tests.surface.test_host_surface import INIT, LIST, NOTE, PLUGIN, call, mcp, payload
 
 
@@ -115,7 +115,7 @@ def test_other_sessions_cannot_use_the_configuration_tools(home: Path, tmp_path:
         text=True,
         encoding="utf-8",
         env=env,
-        timeout=60,
+        timeout=slack(60),
         check=False,
     )
     out = json.loads(proc.stdout)["hookSpecificOutput"]

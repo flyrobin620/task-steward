@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from tests.component import _workers
-from tests.support import TEST_ACTOR, child_env, register_task, spec
+from tests.support import TEST_ACTOR, child_env, register_task, slack, spec
 from tsw.errors import ErrorCode, TswError
 from tsw.faults import CRASH_EXIT_CODE, FaultInjected
 from tsw.home import Home
@@ -130,7 +130,7 @@ def test_crash_during_append_leaves_a_consistent_ledger(
         [sys.executable, "-c", _CRASH_SCRIPT, str(ledger.home.root), task_id],
         env=child_env(TSW_TEST_FAULTS=f"{point}:exit"),
         capture_output=True,
-        timeout=60,
+        timeout=slack(60),
         check=False,
     )
     assert proc.returncode == CRASH_EXIT_CODE
@@ -157,7 +157,7 @@ def test_concurrent_writers_produce_one_contiguous_chain(ledger: Ledger) -> None
     for proc in procs:
         proc.start()
     for proc in procs:
-        proc.join(timeout=120)
+        proc.join(timeout=slack(120))
         assert proc.exitcode == 0
     report = ledger.audit()
     assert report["ok"], report
@@ -175,9 +175,9 @@ def test_lock_held_by_a_dead_process_is_released(home: Home, tmp_path: Path) -> 
     ctx = multiprocessing.get_context("spawn")
     proc = ctx.Process(target=_workers.hold_lock_then_die, args=(str(path), str(ready)))
     proc.start()
-    proc.join(timeout=60)
+    proc.join(timeout=slack(60))
     assert ready.read_text(encoding="utf-8") == "held"
-    with FileLock(path, timeout=5):
+    with FileLock(path, timeout=slack(5)):
         pass
 
 
@@ -188,5 +188,5 @@ def test_shared_gate_blocks_exclusive_until_released(home: Home) -> None:
         with pytest.raises(TswError) as info:
             FileLock(path, shared=False, timeout=0.2).acquire()
         assert info.value.code is ErrorCode.UNAVAILABLE
-    with FileLock(path, shared=False, timeout=1):
+    with FileLock(path, shared=False, timeout=slack(1)):
         pass

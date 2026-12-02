@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 
 from tests.machine_harness import ORCH, Harness
-from tests.support import REPO_ROOT, child_env, run_tsw
+from tests.support import REPO_ROOT, child_env, run_tsw, slack
 from tsw import lease
 from tsw.home import Home
 from tsw.machine.base import Caller
@@ -58,7 +58,7 @@ def mcp_call(name: str, arguments: dict[str, Any], env: dict[str, str], cwd: Pat
         encoding="utf-8",
         env=env,
         cwd=cwd,
-        timeout=120,
+        timeout=slack(120),
         check=False,
     )
     assert proc.returncode == 0, proc.stderr

@@ -15,6 +15,37 @@ from tsw.tasks import TaskSpec, register
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 TEST_ACTOR = {"role": "cli"}
+TIME_SCALE_ENV = "TSW_TEST_TIME_SCALE"
+# Outside CI a test waits this many times longer (docs/development/testing-layers.md): a busy
+# machine only makes the local gate slower, never red (T393).
+LOCAL_TIME_SCALE = 5.0
+
+
+def time_scale() -> float:
+    """How many times its CI value a test waits for something that takes wall-clock time.
+
+    ``TSW_TEST_TIME_SCALE`` when set (at least 1); else 1 in GitHub Actions, where the values
+    were measured, and :data:`LOCAL_TIME_SCALE` anywhere else.
+    """
+    raw = os.environ.get(TIME_SCALE_ENV, "").strip()
+    if raw:
+        value = float(raw)
+        if not value >= 1:
+            raise ValueError(f"{TIME_SCALE_ENV} must be at least 1, not {raw!r}")
+        return value
+    return 1.0 if os.environ.get("GITHUB_ACTIONS") == "true" else LOCAL_TIME_SCALE
+
+
+def slack(seconds: float) -> float:
+    """``seconds``, the CI value of a wait for something that will happen, scaled by
+    :func:`time_scale`.
+
+    Only for upper bounds that a slow machine may reach while the behavior is right: a child
+    process, a server, a browser or a thread that has not finished yet. Not for a wait that
+    must run out (nothing arrives, a held lock refuses) or a time limit the test asserts of the
+    product: scaling those would weaken the check instead of only giving it room.
+    """
+    return seconds * time_scale()
 
 
 def spec(**overrides: Any) -> TaskSpec:
@@ -54,7 +85,7 @@ def run_tsw(*args: str, env: dict[str, str] | None = None, cwd: Path | None = No
         encoding="utf-8",
         env=env or child_env(),
         cwd=cwd,
-        timeout=120,
+        timeout=slack(120),
         check=False,
     )
 

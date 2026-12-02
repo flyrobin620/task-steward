@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 
 from tests.machine_harness import ORCH, Harness
-from tests.support import flow_layouts
+from tests.support import flow_layouts, slack
 from tsw.cli import main as cli_main
 from tsw.commands import Command
 from tsw.errors import TswError
@@ -693,7 +693,7 @@ def test_an_idle_client_hears_about_its_new_tools(h: Harness, tmp_path: Path) ->
 
     def incoming() -> Iterator[str]:
         yield json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}) + "\n"
-        done.wait(30)  # the client sends nothing more until it is told the list changed
+        done.wait(slack(30))  # the client sends nothing more until it is told the list changed
 
     thread = threading.Thread(
         target=serve,
@@ -709,13 +709,13 @@ def test_an_idle_client_hears_about_its_new_tools(h: Harness, tmp_path: Path) ->
         daemon=True,
     )
     thread.start()
-    assert listed.wait(30)
+    assert listed.wait(slack(30))
     worker_task(h, tmp_path)  # bound while the client is idle
-    deadline = time.monotonic() + 30
+    deadline = time.monotonic() + slack(30)
     while time.monotonic() < deadline and len(lines) < 2:
         time.sleep(0.05)
     done.set()
-    thread.join(30)
+    thread.join(slack(30))
     assert lines[1:] == [{"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}]
 
 

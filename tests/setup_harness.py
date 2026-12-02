@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from tests.support import REPO_ROOT
+from tests.support import REPO_ROOT, slack
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 GIT_ENV = {
@@ -121,7 +121,7 @@ def run_setup(
         encoding="utf-8",
         env=env,
         cwd=str(cwd or product.parent),
-        timeout=300,
+        timeout=slack(300),
         check=False,
     )
     # A result with "ok": false goes to stdout with exit code 3; an error goes to stderr.

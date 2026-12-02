@@ -29,6 +29,7 @@ from tests.setup_harness import (
     workdeck_calls,
     write_answers,
 )
+from tests.support import slack
 from tsw.home import Home
 from tsw.host import workdeck
 from tsw.host.status_app import StatusApp, make_server
@@ -53,7 +54,7 @@ def served(home: Home) -> Iterator[StatusApp]:
 
 
 def get(app: StatusApp, path: str, host: str | None = None) -> tuple[int, dict[str, str], bytes]:
-    conn = http.client.HTTPConnection("127.0.0.1", app.port, timeout=30)
+    conn = http.client.HTTPConnection("127.0.0.1", app.port, timeout=slack(30))
     conn.request("GET", path, headers={"Host": host or f"127.0.0.1:{app.port}"})
     response = conn.getresponse()
     out = (response.status, dict(response.getheaders()), response.read())

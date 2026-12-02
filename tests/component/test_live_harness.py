@@ -23,6 +23,7 @@ from typing import Any, ClassVar, cast
 import pytest
 
 from tests.machine_harness import MACHINE, ORCH, Harness
+from tests.support import slack
 from tools import live, live_drive
 from tsw import lease
 from tsw.errors import TswError
@@ -339,7 +340,7 @@ def test_concurrent_pull_requests_keep_every_record(tmp_path: Path) -> None:
         )
         for branch in ("b1", "b2", "b3", "b4")
     ]
-    urls = sorted(p.communicate(timeout=120)[0].strip() for p in procs)
+    urls = sorted(p.communicate(timeout=slack(120))[0].strip() for p in procs)
     assert len(set(urls)) == 4
     state = json.loads((run / "gh-state.json").read_text(encoding="utf-8"))
     assert sorted(p["head"] for p in state["pulls"]) == ["b1", "b2", "b3", "b4"]
@@ -1171,12 +1172,12 @@ class FakeWorkdeck:
 def test_the_workdeck_client_reads_the_tree_and_waits_for_the_delivery() -> None:
     nodes = [{"id": "local_m", "cwd": "x", "children": [{"id": "local_w", "children": []}]}]
     fake = FakeWorkdeck(nodes, "delivered")
-    with live_drive.WorkdeckClient(fake.port, timeout=5) as client:
-        found = live_drive.tree(client, time.monotonic() + 5)
+    with live_drive.WorkdeckClient(fake.port, timeout=slack(5)) as client:
+        found = live_drive.tree(client, time.monotonic() + slack(5))
         assert {n["id"] for n in found} == {"local_m", "local_w"}
-        result = live_drive.deliver(client, "local_w", "用 add", "r1", time.monotonic() + 5)
+        result = live_drive.deliver(client, "local_w", "用 add", "r1", time.monotonic() + slack(5))
     assert result["state"] == "delivered" and result["deliveredHow"] == "new-turn"
-    fake.thread.join(timeout=5)
+    fake.thread.join(timeout=slack(5))
     assert fake.received == [
         {"type": "send", "sessionId": "local_w", "text": "用 add", "priority": "later", "ref": "r1"}
     ]

@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 import pytest
 
 from tests.machine_harness import MACHINE, ORCH, Harness
-from tests.support import REPO_ROOT, child_env, flow_layouts, run_json, run_tsw
+from tests.support import REPO_ROOT, child_env, flow_layouts, run_json, run_tsw, slack
 from tsw import lease
 from tsw.home import Home
 from tsw.host.status_assets import APP_SCRIPT
@@ -182,7 +182,7 @@ class App:
         body: dict[str, Any] | None = None,
         headers: dict[str, str] | None = None,
     ) -> tuple[int, dict[str, str], bytes]:
-        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=slack(30))
         sent = {"Host": f"127.0.0.1:{self.port}"}
         if self.cookie:
             sent["Cookie"] = self.cookie
@@ -235,7 +235,7 @@ def _serve(*command: str) -> Iterator[App]:
         yield App(proc, found.group(0))
     finally:
         proc.terminate()
-        proc.wait(timeout=30)
+        proc.wait(timeout=slack(30))
         for stream in (proc.stdout, proc.stderr):
             if stream is not None:
                 stream.close()
@@ -257,7 +257,7 @@ def test_a_request_refused_before_its_body_is_read_still_gets_its_answer(app: Ap
         assert app.request("POST", path, body)[0] == 403
     # A client that keeps trickling a refused body is cut off about two seconds after the
     # answer in all, not two seconds after each piece.
-    with socket.create_connection(("127.0.0.1", app.port), timeout=10) as raw:
+    with socket.create_connection(("127.0.0.1", app.port), timeout=slack(10)) as raw:
         head = (
             f"POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{app.port}\r\n"
             "Origin: http://evil.example\r\nContent-Type: application/json\r\n"

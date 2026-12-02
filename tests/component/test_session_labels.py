@@ -11,6 +11,7 @@ import threading
 import pytest
 
 from tests.machine_harness import MACHINE, ORCH, Harness
+from tests.support import slack
 from tsw import lease
 from tsw.errors import TswError
 from tsw.home import Home
@@ -112,7 +113,7 @@ def test_an_unreadable_projection_answers_503_over_http(home: Home) -> None:
     thread.start()
     try:
         home.path("cache/state.sqlite").write_bytes(b"not a database" * 100)
-        conn = http.client.HTTPConnection("127.0.0.1", app.port, timeout=30)
+        conn = http.client.HTTPConnection("127.0.0.1", app.port, timeout=slack(30))
         conn.request(
             "POST",
             "/workdeck/labels",

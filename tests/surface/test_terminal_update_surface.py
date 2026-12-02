@@ -29,7 +29,7 @@ from tests.setup_harness import (
     workdeck_calls,
     write_answers,
 )
-from tests.support import child_env
+from tests.support import child_env, slack
 from tsw.host import update_plan as up
 from tsw.host.claude_code import AUTO_MODE_RULES
 
@@ -49,7 +49,7 @@ def _tsw(
         env=env,
         cwd=str(cwd),
         stdin=subprocess.DEVNULL,
-        timeout=600,
+        timeout=slack(600),
         check=False,
     )
     found = [
@@ -148,7 +148,7 @@ def test_no_host_session_may_run_it(tmp_path: Path) -> None:
         encoding="utf-8",
         env=env,
         cwd=str(tmp_path),
-        timeout=120,
+        timeout=slack(120),
         check=False,
     )
     assert proc.returncode != 0

@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 
 from tests.machine_harness import Harness
+from tests.support import slack
 from tsw.config import load_config
 from tsw.direct import SESSION_MARKERS
 from tsw.errors import TswError
@@ -495,7 +496,7 @@ def test_the_terminal_command_reads_back_unchanged_in_powershell(tmp_path: Path)
             capture_output=True,
             text=True,
             encoding="utf-8",
-            timeout=120,
+            timeout=slack(120),
             check=True,
         )
         .stdout.lstrip("﻿")  # a UTF-8 BOM PowerShell may write first

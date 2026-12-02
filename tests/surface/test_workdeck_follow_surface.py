@@ -20,7 +20,7 @@ from typing import Any
 import pytest
 
 from tests.setup_harness import fake_workdeck, workdeck_calls
-from tests.support import child_env, run_tsw
+from tests.support import child_env, run_tsw, slack
 from tests.surface.test_direct_surface import _serve
 from tsw.home import Home
 from tsw.host import dashboard_service, workdeck
@@ -55,7 +55,7 @@ def _start(env: dict[str, str]) -> tuple[subprocess.Popen[str], int]:
 def _stop(proc: subprocess.Popen[str]) -> None:
     if proc.poll() is None:
         proc.terminate()
-    proc.wait(timeout=30)
+    proc.wait(timeout=slack(30))
     for stream in (proc.stdout, proc.stderr):
         if stream is not None:
             stream.close()
@@ -109,7 +109,7 @@ def test_a_respawned_dashboard_ends_once_the_projection_is_newer(home: Home) -> 
                 (str(REDUCER_VERSION + 1),),
             )
         conn.close()
-        deadline = time.monotonic() + 30
+        deadline = time.monotonic() + slack(30)
         while respawned.poll() is None and time.monotonic() < deadline:
             time.sleep(0.1)
         assert respawned.poll() == 0

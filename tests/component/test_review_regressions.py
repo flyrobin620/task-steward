@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from tests.support import TEST_ACTOR, child_env, register_task, spec
+from tests.support import TEST_ACTOR, child_env, register_task, slack, spec
 from tsw.errors import ErrorCode, TswError
 from tsw.events import GENESIS, EventDraft, seal
 from tsw.faults import CRASH_EXIT_CODE
@@ -66,7 +66,9 @@ def test_direct_appends_racing_on_one_expected_sequence_never_both_succeed(
     def gated_write(path: Path, data: bytes) -> None:
         if threading.current_thread().name == "first":
             first_replacing.set()  # A holds the append path and is about to replace
-            assert second_reached.wait(10), "second appender never reached the critical section"
+            assert second_reached.wait(slack(10)), (
+                "second appender never reached the critical section"
+            )
         else:
             second_reached.set()
         real_write(path, data)
@@ -89,7 +91,7 @@ def test_direct_appends_racing_on_one_expected_sequence_never_both_succeed(
 
     first = threading.Thread(target=append, args=("a",), name="first")
     first.start()
-    assert first_replacing.wait(10)
+    assert first_replacing.wait(slack(10))
     second = threading.Thread(target=append, args=("b",), name="second")
     second.start()
     first.join(20)
@@ -136,7 +138,9 @@ def test_sealing_waits_for_a_reader_holding_the_segment_open(
     try:
         writer.start()
         if sys.platform == "win32":
-            assert conflict_seen.wait(10), "the seal never hit the reader's sharing violation"
+            assert conflict_seen.wait(slack(10)), (
+                "the seal never hit the reader's sharing violation"
+            )
             assert writer.is_alive()
     finally:
         reader.close()
@@ -168,7 +172,7 @@ def test_registration_interrupted_after_append_recovers_the_index_on_retry(
         [sys.executable, "-c", _REGISTER_SCRIPT, str(home.root)],
         env=child_env(TSW_TEST_FAULTS="ledger.commit.after_append:exit"),
         capture_output=True,
-        timeout=60,
+        timeout=slack(60),
         check=False,
     )
     assert proc.returncode == CRASH_EXIT_CODE

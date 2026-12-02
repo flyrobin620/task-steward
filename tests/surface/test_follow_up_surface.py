@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from tests.support import child_env, run_json
+from tests.support import child_env, run_json, slack
 from tests.surface.test_requirement_change_surface import (
     INIT,
     LIST,
@@ -36,7 +36,7 @@ def mcp(cwd: Path, session: str, *messages: Any) -> dict[int, dict[str, Any]]:
         encoding="utf-8",
         env=child_env(CLAUDE_CODE_HOST_SESSION_ID=session),
         cwd=cwd,
-        timeout=120,
+        timeout=slack(120),
         check=False,
     )
     assert proc.returncode == 0, proc.stderr

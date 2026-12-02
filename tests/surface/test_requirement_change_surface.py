@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from tests.support import REPO_ROOT, child_env, run_json
+from tests.support import REPO_ROOT, child_env, run_json, slack
 
 MACHINE = socket.gethostname()  # the hook and MCP processes record on this machine
 ORCH = ["--role", "orchestrator", "--session", "orch-1", "--machine", MACHINE]
@@ -37,7 +37,7 @@ def hook(session: str, home: Path, prompt: str) -> str:
         text=True,
         encoding="utf-8",
         env=child_env(CLAUDE_CODE_HOST_SESSION_ID=session),
-        timeout=60,
+        timeout=slack(60),
         check=False,
     )
     assert proc.returncode == 0, proc.stderr
@@ -53,7 +53,7 @@ def mcp(cwd: Path, session: str, *messages: Any) -> dict[int, dict[str, Any]]:
         encoding="utf-8",
         env=child_env(CLAUDE_CODE_HOST_SESSION_ID=session),
         cwd=cwd,
-        timeout=120,
+        timeout=slack(120),
         check=False,
     )
     assert proc.returncode == 0, proc.stderr
