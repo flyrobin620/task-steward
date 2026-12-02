@@ -21,10 +21,44 @@
     else delete document.documentElement.dataset.holdRefresh;
   }
 
+  /* A write request refused for its page token (reason token_invalid): the Dashboard started
+     again since this page was opened (DN006 §9.8.2 T6). Say so once, with a reload button,
+     instead of leaving only the card's own failure line: at the top of the page and inside an
+     open dialog, where the page behind it cannot be reached (PR #116 review). */
+  function staleTokenNotice() {
+    const fetchFirst = window.fetch.bind(window);
+    let shown = false;
+    window.fetch = async (...args) => {
+      const response = await fetchFirst(...args);
+      if (response.status === 403 && !shown) {
+        response.clone().json().then(body => {
+          if (shown || !body || body.reason !== "token_invalid") return;
+          shown = true;
+          const bar = () => {
+            const node = document.createElement("div");
+            node.className = "stale-token";
+            node.setAttribute("role", "alert");
+            node.append("Dashboard 已重启，这个页面的令牌已失效：请刷新页面 ");
+            const again = document.createElement("button");
+            again.type = "button";
+            again.textContent = "刷新";
+            again.addEventListener("click", () => window.location.reload());
+            node.append(again);
+            return node;
+          };
+          document.body.prepend(bar());
+          for (const dialog of document.querySelectorAll("dialog[open]")) dialog.prepend(bar());
+        }).catch(() => {});
+      }
+      return response;
+    };
+  }
+
   function start() {
     const meta = document.querySelector('meta[name="tsw-token"]');
     if (!meta) return;
     const token = meta.content;
+    staleTokenNotice();
     documents();
     preferenceForms(token);
     answers(token);

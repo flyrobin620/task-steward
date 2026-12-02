@@ -1,6 +1,6 @@
 # DN006 插件层：宿主集成、会话、人类渠道与数据存储
 
-- 状态：设计草案（T233 r5，已按 PoC 结果修订；T243 增加 §8.9 例行会话，重写 §8.7；T250 例行会话启动后从主会话名下分离；T251 §9.1 仓库任务的 worktree 在执行目录下；T256 §8.1b 问题流程三步，§8.6 worker 提问不受 human_channels 控制、human_channels 决定主会话交给用户的方式与渠道命名，§8.7 Teams 卡片用富文本；T276 §6.2 worker 说明的单一来源与数据目录 roles/；T272 §8.9.4a 默认例行项 session-scan；T279 §6.3 claude-code 生成的 skill 清单，§8.1a 每一轮结束都 `wrap_up`；T282 §9.7 主会话自我更新：主会话可以运行 `host render`；T283 §9.8 按改动决定步骤的自我更新、§9.9 运行版本的记录、§8.10 Dashboard 常驻服务；T293 §8.9.5 读过正文、判定不转出的消息记在缓存中，之后不再读正文；T305 分发与安装移到 DN009：§6.2 宿主集成增加安装操作、§8.10 与 §9.7 安装脚本的会话例外、§9.1 安装脚本管理的检出、§9.8 `install` 与 `host_rules` 改为重跑安装；T309 §8.10 workdeck 插件 manifest 与会话链接的 `data-workdeck-session`；T332 §8.11 经 workdeck 发到会话的消息按用户本人的话处理，§8.5 `VerifiedSource.via`，§9.7 自我更新的确认；T334 §8.11 第 7 条运行中注入已在 Claude Code 上实测；T338 §8.11 一轮结束时从宿主记录读出 workdeck 来源：worker 会话的消息注明经由，workdeck 开始的一轮不提醒预启动；T343 §8.11 第 2 条以 hook 记录为准、宿主误拦按规则放行，第 4 条按开始这一轮的消息来源判断用户的 turn；T353 §8.10 看板的页面布局：窄屏页头、计数卡一行且只留状态、筛选面板、任务流工具栏一行、随页面展开的任务流区域与拖拽平移；T355 §8.10 添加到主屏幕：manifest、图标与访问权限；T357 §8.10 在 Dashboard 中回答问题：答复作为用户的消息投递到 worker 会话，`ask_user` 的选项；T363 §8.10 Dashboard 新建会话与备用会话的标签，修订为「备用 N」卡片与新建任务：请求交给主会话，§8.5 `via` 增加 dashboard；T375 §8.10 新建任务的入口改为页头标题旁的「＋ 新建任务」（T370 方案 A，用户 2026-11-30 选定）；T367 §9.8.1 终端一条命令的自我更新 `tsw host update`；T369 §4.1、§7.3 Codex 线程第一轮后可按名称找回，`codex-app-server` 承载 worker 的原型与 `codex-app`，§6.3 Codex 的 hooks，§7.5 宿主没有父子会话时的分组，§10.3、§13 B5 / B7 按实测修订，见 [CX001](codex/CX001-sessions-and-hosts.md)，用户 2026-11-29 确认；T372 §7.1、§7.2 一次性线程的归档 `oneshot_archive`，待用户确认；T378 §8.10 workdeck 插件 manifest 声明 `senders`；T376 §8.10 Dashboard 的验收对话框：列出 open 的 follow-up，逐条选择转任务、驳回、暂不处理并附备注，验收后作为用户的一句话发给主会话；T380 §8.10「＋ 新建任务」的小圆标包括进程停了而会话仍在的备用会话）
+- 状态：设计草案（T233 r5，已按 PoC 结果修订；T243 增加 §8.9 例行会话，重写 §8.7；T250 例行会话启动后从主会话名下分离；T251 §9.1 仓库任务的 worktree 在执行目录下；T256 §8.1b 问题流程三步，§8.6 worker 提问不受 human_channels 控制、human_channels 决定主会话交给用户的方式与渠道命名，§8.7 Teams 卡片用富文本；T276 §6.2 worker 说明的单一来源与数据目录 roles/；T272 §8.9.4a 默认例行项 session-scan；T279 §6.3 claude-code 生成的 skill 清单，§8.1a 每一轮结束都 `wrap_up`；T282 §9.7 主会话自我更新：主会话可以运行 `host render`；T283 §9.8 按改动决定步骤的自我更新、§9.9 运行版本的记录、§8.10 Dashboard 常驻服务；T293 §8.9.5 读过正文、判定不转出的消息记在缓存中，之后不再读正文；T305 分发与安装移到 DN009：§6.2 宿主集成增加安装操作、§8.10 与 §9.7 安装脚本的会话例外、§9.1 安装脚本管理的检出、§9.8 `install` 与 `host_rules` 改为重跑安装；T309 §8.10 workdeck 插件 manifest 与会话链接的 `data-workdeck-session`；T332 §8.11 经 workdeck 发到会话的消息按用户本人的话处理，§8.5 `VerifiedSource.via`，§9.7 自我更新的确认；T334 §8.11 第 7 条运行中注入已在 Claude Code 上实测；T338 §8.11 一轮结束时从宿主记录读出 workdeck 来源：worker 会话的消息注明经由，workdeck 开始的一轮不提醒预启动；T343 §8.11 第 2 条以 hook 记录为准、宿主误拦按规则放行，第 4 条按开始这一轮的消息来源判断用户的 turn；T353 §8.10 看板的页面布局：窄屏页头、计数卡一行且只留状态、筛选面板、任务流工具栏一行、随页面展开的任务流区域与拖拽平移；T355 §8.10 添加到主屏幕：manifest、图标与访问权限；T357 §8.10 在 Dashboard 中回答问题：答复作为用户的消息投递到 worker 会话，`ask_user` 的选项；T363 §8.10 Dashboard 新建会话与备用会话的标签，修订为「备用 N」卡片与新建任务：请求交给主会话，§8.5 `via` 增加 dashboard；T375 §8.10 新建任务的入口改为页头标题旁的「＋ 新建任务」（T370 方案 A，用户 2026-11-30 选定）；T367 §9.8.1 终端一条命令的自我更新 `tsw host update`；T369 §4.1、§7.3 Codex 线程第一轮后可按名称找回，`codex-app-server` 承载 worker 的原型与 `codex-app`，§6.3 Codex 的 hooks，§7.5 宿主没有父子会话时的分组，§10.3、§13 B5 / B7 按实测修订，见 [CX001](codex/CX001-sessions-and-hosts.md)，用户 2026-11-29 确认；T372 §7.1、§7.2 一次性线程的归档 `oneshot_archive`，待用户确认；T378 §8.10 workdeck 插件 manifest 声明 `senders`；T376 §8.10 Dashboard 的验收对话框：列出 open 的 follow-up，逐条选择转任务、驳回、暂不处理并附备注，验收后作为用户的一句话发给主会话；T380 §8.10「＋ 新建任务」的小圆标包括进程停了而会话仍在的备用会话；T382 §9.8.2 workdeck 拉起的 Dashboard 与插件条目随更新跟上，提议）
 - 日期：2026-11-05
 - 相关：[DN001 总体架构](DN001-architecture.md) · [DN002 任务状态机](DN002-task-state-machine.md) · [DN003 统一配置](DN003-unified-config.md) · [DN004 worker 自评审](DN004-worker-self-review.md) · [DN005 历史导入与 resume](DN005-history-import-and-resume.md) · [DN008 校验原则](DN008-guardrails.md) · [DN009 分发与安装](DN009-distribution-and-install.md) · 实现：[CC006 Claude Code 插件](claude-code/CC006-plugins.md)
 
@@ -1044,10 +1044,10 @@ class StorageBackend(Protocol):
 | `instructions` | 数据目录的主会话说明文件（Claude Code 为 `CLAUDE.md`）的内容 | `render` 后按 `update.instructions` 让主会话重新载入 | 有（清掉或压缩主会话上下文） |
 | `plugin` | 宿主插件包中的注册与启动器（hooks 的事件与匹配、MCP 注册、启动器） | `render`（更新插件副本）后重新加载会话 | 有（`reload`） |
 | `host_rules` | 写在宿主用户设置中的宿主规则（Claude Code 的 auto 模式规则） | 用户同意由安装脚本维护时重跑 `tsw setup install`（DN009 §7、§10），否则请用户在终端运行 `tsw host update`（§9.8.1，先备份、只替换 TaskSteward 的规则；T367 前为用户按 install hint 手工更新）；`update-plan` 直接核对用户设置中是否已有当前文本 | 用户动作或重跑安装 |
-| `install` | 包元数据（命令入口、依赖）、垫片模板与安装步骤；以及按状态判断的一项：安装脚本加入 workdeck 的 Dashboard 插件是旧的 manifest（安装记录中的摘要与按记录的解释器、检出与数据目录现在生成的 manifest 不同，例如 T368 新增 `files`），这时同样要重跑安装，由它重新 `workdeck plugin add --replace`。只在安装现在仍会接入 workdeck 时这样判断（保存的答案 `workdeck` 为 true，且本机有 `workdeck` 命令，与安装步骤的条件相同）：用户后来选择不接入时，不要求重装、也不重新启用插件。这一项不看提交差异，所以在这次检查出现之前已经更新过的安装也会被发现，重跑安装前一直 pending | 重新运行 `tsw setup install`（DN009 §10；仍用可编辑安装的开发者重新运行它） | 用户动作或主会话重跑安装 |
+| `install` | 包元数据（命令入口、依赖）、垫片模板与安装步骤；以及按状态判断的一项：安装脚本加入 workdeck 的 Dashboard 插件是旧的 manifest（安装记录中的摘要与按记录的解释器、检出与数据目录现在生成的 manifest 不同，例如 T368 新增 `files`），这时同样要重跑安装，由它重新 `workdeck plugin add --replace`。只在安装现在仍会接入 workdeck 时这样判断（保存的答案 `workdeck` 为 true，且本机有 `workdeck` 命令，与安装步骤的条件相同）：用户后来选择不接入时，不要求重装、也不重新启用插件。这一项不看提交差异，所以在这次检查出现之前已经更新过的安装也会被发现，重跑安装前一直 pending。T382 提议把这一项并入 `dashboard_restart`，按 workdeck 报告的条目判断、不看安装记录（§9.8.2） | 重新运行 `tsw setup install`（DN009 §10；仍用可编辑安装的开发者重新运行它） | 用户动作或主会话重跑安装 |
 | `projection` | 投影归约版本（DN007） | 用新运行时执行 `ledger rebuild`：拉取后旧投影即被新的命令行与 hooks 拒绝，要先于其他动作 | 有（重建前写入被拒绝） |
 | `index` | 检索索引版本 | 无：下次检索时自动重建（DN007 §5.4） | 无 |
-| `dashboard` | Dashboard 页面与服务 | 重启 Dashboard 服务（已托管时，§8.10） | 无 |
+| `dashboard` | Dashboard 页面与服务 | 重启 Dashboard 服务（已托管时，§8.10）；workdeck 拉起的实例与插件条目一并跟上（§9.8.2，T382 提议） | 无 |
 
 一个文件可以属于多个类别（例如运行时代码中生成说明的部分同属 `runtime` 与 `rendered`）。`update-plan` 还列出本次包含的提交中提到的任务（提交标题中的任务编号）及其报告，主会话从中读取“合并后用户需要做的操作”。
 
@@ -1115,6 +1115,62 @@ class StorageBackend(Protocol):
 | `--json` | 输出 JSON | 文字 |
 
 **第一次**：这条命令要拉取到包含它的版本之后才有；在那之前照旧在主会话中说“更新 tsw”。
+
+#### 9.8.2 workdeck 拉起的 Dashboard 跟上更新（T382，提议）
+
+用户 2026-11-30 接受主会话的建议，把 T368 的 F7 与 F-T375-3 合成本任务：tsw 更新后，经 workdeck 打开的 Dashboard 要用上新代码，workdeck 中的插件条目要与当前 manifest 一致；不论本机是否经 `tsw setup` 安装都要适用。
+
+**2026-11-30 实际遇到的问题**（T375、T376 的合并后实测因此失败了好几次）：
+
+1. 更新中的 `dashboard_restart`（`tsw dashboard restart`）只重启常驻服务。workdeck 按 manifest 的 `spawn` 拉起的那个 Dashboard 进程（§8.10“workdeck 插件 manifest”第 2 条）照旧运行旧代码，手机经 workdeck 看不到新功能。
+2. `workdeck plugin add http://127.0.0.1:<端口>/ --replace` 在条目没变时只报告 “config unchanged”，不重启插件。
+3. 结束 workdeck 拉起的 Dashboard 进程后，workdeck 不会重新拉起，门户中的插件停在 `error … exited with …`。
+4. workdeck 没有只重启一个插件的办法，只能重启整个 daemon：这会断开门户中所有会话的连接，主会话做时被 auto 模式拦下，要用户同意；还出现过两个 daemon 同时运行。
+5. 本机的 tsw 不是由 `tsw setup` 安装的，`update-plan` 只按安装记录判断 workdeck 中的条目是否过期（§9.8 表中 `install` 一行），查不出缺 `files`、`senders` 的旧条目。
+
+**目标**：更新之后，(a) workdeck 中本数据目录的插件条目等于按当前检出生成的 manifest；(b) workdeck 拉起的 Dashboard 运行产品检出的当前提交。两者都由更新流程中已有的“重启 Dashboard”一步完成并由 `update-plan` 核对；不重启 workdeck daemon，不结束任何进程，不依赖安装记录。
+
+**workdeck 要改的**（通用能力，不认识 tsw，workdeck 决定 0030；具体写进 workdeck 的 DN005 §11 与 DN011，按 workdeck 仓库的规则评审与合并）：
+
+| 编号 | 改动 | 解决 |
+| --- | --- | --- |
+| W1 | `spawn` 的插件进程在 daemon 没有要停止它时退出，daemon 自动重新拉起：等待从 1 秒起每次加倍、至多 60 秒，进程连续运行 60 秒后清零；等待期间门户照常显示状态与最近一次退出码。拉起时在进程环境中设 `WORKDECK_PLUGIN_RESPAWN=1`，让插件知道自己退出后会被重新拉起；`url` 插件不重新拉起 | 问题 3（进程崩溃或被结束后自己恢复） |
+| W2 | 新命令 `workdeck plugin restart <id>`：请运行中的 daemon 只重启这一个插件（`spawn` 的结束进程再拉起，`url` 的重新登录），等它 `ready` 或报错（至多 30 秒），退出码反映结果；不改配置，不重启 daemon | 问题 2、4 |
+| W3 | 配置变化只重启变化的插件：`plugin add` / `remove` 写入配置后，运行中的 daemon 自己应用：同一 `id` 下内容变化的条目只重启这一个插件并用上新字段（`files`、`senders` 等），其余不动。新增或删除插件、标签端点变化（daemon 启动时接好）仍重启 daemon（少见，tsw 的更新不涉及） | 问题 4（改条目不再打断门户中的会话） |
+| W4 | `workdeck plugin list --json`：每个条目与 `workdeck.json` 中相同的字段，加上 daemon 报告的运行状态：`state`、`error`、`startedAt`，以及实例的上游地址 `upstream`（只有协议、主机与端口，不含令牌）。形如 `{"daemon": {"running", "why", "capabilities"}, "plugins": [{"entry", "status"}]}` | 问题 5（tsw 不读 workdeck 的配置文件就能核对条目与实例） |
+
+W2、W3 需要命令行与运行中的 daemon 通信；service 模式的 daemon 不开端口，所以命令行在它的状态目录的 `requests/` 中留下请求文件，daemon 取走、处理后把答复写在旁边（workdeck DN005 §11.4）。daemon 在状态文件中声明能力 `capabilities`（`plugin-restart`、`plugin-reload`、`plugin-respawn`），命令行与 tsw 据此判断；旧版本的 daemon 不声明，命令照旧（W3 退回重启 daemon），W2 报告不支持。
+
+**tsw 要改的**：
+
+| 编号 | 改动 |
+| --- | --- |
+| T1 | `tsw status serve`（workdeck 拉起的就是它）也提供不要令牌的 `/healthz`，字段与常驻服务相同（`service`、`commit`、`home_key`、`started_at`，§8.10“常驻服务”、CC006 §12），让更新流程核对实例运行的提交 |
+| T2 | 找本数据目录的条目不再依赖安装记录：从 `workdeck plugin list --json` 中找 `spawn` 为 `-m tsw status serve … --home <本数据目录>` 的条目（不论 `id`，用户手工接入的也算）。期望值按条目自己的解释器（`spawn.command`）与 `id`、当前产品检出与数据目录生成 manifest，与条目按规范化 JSON 比较。安装记录只用于判断“该不该接入”（保存的答案），`tsw setup` 的摘要在条目替换后同步更新 |
+| T3 | `update-plan` 的状态增加 `workdeck`：命令是否可用、是否支持 W2–W4，本数据目录的条目（`id`、是否等于当前 manifest、运行状态、实例 `/healthz` 报告的提交）。`dashboard_restart` 在以下任一情况出现并为 `pending`：常驻服务的提交不是终点（现有）；条目与当前 manifest 不同；workdeck 实例的提交不是终点。§9.8 表中 `install` 类别按安装记录判断 workdeck 条目过期的那一项并入这里，不再要求为此重跑安装 |
+| T4 | `tsw dashboard restart` 扩为“让本数据目录的所有 Dashboard 用上当前的代码与条目”：① 已安装常驻服务时重启它（现有）；② workdeck 中有本数据目录的条目且与当前 manifest 不同时，把 manifest 写到临时文件后运行 `workdeck plugin add <文件> --replace`（W3：只重启这一个插件）；③ 条目一致而实例的提交不是 `HEAD` 时运行 `workdeck plugin restart <id>`（W2）；④ 等实例的 `/healthz`（地址来自 W4）报告的提交等于 `HEAD`，至多 30 秒。逐项输出结果；没有 workdeck 命令或没有本数据目录的条目时跳过 ②–④ 并说明 |
+| T5 | workdeck 不支持 W2–W4 时，`dashboard restart` 不结束进程、不重启 daemon，把 ②–④ 报告为未完成，给出用户步骤：先更新 workdeck（`workdeck update`），再运行一次 `tsw dashboard restart`（或在主会话中说一句由主会话运行）。`update-plan` 把这一项的 `who` 写为 `user`。同样作为用户步骤、不自动做的还有两种：条目的标签端点与当前 manifest 不同（workdeck 替换它要重启整个 daemon，W3），以及 `workdeck plugin list` 失败（状态未知，不当作“没有条目”）。终端更新中同步失败（不是等用户步骤）时 `dashboard_restart` 记为失败 |
+| T6 | 已打开的 Dashboard 页面在实例重启后带着旧的页面令牌，按钮请求被拒绝：页面收到令牌失效的拒绝时，提示“Dashboard 已重启，请刷新页面”并给出刷新按钮，不显示成一般的失败 |
+| T7 | 兜底（2026-12-01 实测：终端更新重建投影后，workdeck 拉起的旧进程仍被当作 `ready`，每个请求都报“投影版本与当前 tsw 不一致”）：workdeck 拉起的实例遇到比自己代码新的投影（投影记录的归约版本大于自己的 `REDUCER_VERSION`，说明自己是旧代码、投影已由新运行时重建）时，若环境声明会被重新拉起（W1 的 `WORKDECK_PLUGIN_RESPAWN=1`），就退出，由 workdeck 用当前代码重新拉起；没有这个声明时照旧报错。实例每 5 秒只读地查看一次投影记录的归约版本（不建投影、不写），发现后停止服务、正常退出。这一步不提前换代码：投影已经重建，旧进程什么也读不了 |
+
+**谁触发，哪些步骤要用户确认**：
+
+- **主会话中说“更新 tsw”**：`dashboard_restart` 仍是无影响的动作（只换 Dashboard 进程与本数据目录的插件条目，不碰任何会话，也不重启 workdeck daemon），用户的这句话就是确认（偏好 P-1，§9.8“谁触发”）。主会话运行 `tsw dashboard restart`，这本来就是主会话可以运行的命令（CC008 §5.7）；它内部调用的 workdeck 命令只改本数据目录的条目、只重启这一个插件。
+- **终端 `tsw host update`**（§9.8.1）：同一个动作，不再另外确认。
+- **要用户做的只有一种情况**：本机的 workdeck 太旧（T5）。用户在终端更新 workdeck（更新 workdeck 本身会重启它的 daemon，这是用户自己的操作），之后再运行一次 `tsw dashboard restart`。只需要一次：此后的 tsw 更新都由上面的流程完成。
+- **不经更新流程时**：Dashboard 进程崩溃或被结束，由 W1 自动恢复，不需要任何人；用户想手动重启时运行 `workdeck plugin restart tsw` 或 `tsw dashboard restart`。worker 与例行会话照旧不能运行 `tsw dashboard restart`（以 `host_session_cli` 拒绝）。
+
+**不是 `tsw setup` 安装的机器**：T2、T3 只看 workdeck 报告的条目，不看安装记录。用户手工 `workdeck plugin add http://127.0.0.1:<端口>/` 接入的条目来自常驻服务的 `/.well-known/workdeck-plugin.json`，它的 `spawn` 同样带 `--home <本数据目录>`，可以识别；本机从没接入 workdeck（没有这样的条目）时什么都不做，也不提示接入（是否接入仍是 `tsw setup` 的问题，DN009 §5）。
+
+**验证**：生效后再运行 `update-plan`，`dashboard_restart` 不再 `pending`：条目等于当前 manifest、实例报告的提交等于终点。本任务合并后实测一次：更新 tsw 之后经 workdeck 打开的 Dashboard 是新版本，条目含当前 manifest 的字段。
+
+**落地顺序**：workdeck 的改动先合并并由用户更新本机的 workdeck；tsw 的改动按 T5 兼容旧 workdeck，可以先于或后于它合并。
+
+**不采用的做法**（理由）：
+
+- **Dashboard 实例自己发现提交变化后退出，靠 W1 重新拉起**：拉取之后、render 与重建投影之前就换上新代码，绕过更新流程的顺序与 CI 门槛（§9.8 原则 2、5）；实例也看不到 workdeck 中的条目是否过期。W1 只用于崩溃恢复。
+- **继续重启整个 workdeck daemon**：断开门户中所有会话的连接，要用户同意，并出现过两个 daemon 同时运行。
+- **tsw 直接读写 `workdeck.json` 或结束进程**：越过 workdeck 的命令接口（workdeck 决定 0030），运行中的 daemon 也不会因此生效；结束进程被 auto 模式拦下，且 W1 之前 workdeck 不会重新拉起。
 
 ### 9.9 运行版本的记录
 

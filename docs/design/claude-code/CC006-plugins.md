@@ -450,6 +450,7 @@ DN006 §8.10“workdeck 插件 manifest”在本宿主与 Windows 上的做法�
 - **宿主会话之外**：`tsw status serve` 在宿主会话的环境中拒绝运行（DN006 §8.10 第 2 条）。workdeck daemon 由它自己的登录计划任务启动，不在 Claude Code 会话的环境中；用户若在会话中前台启动 daemon，插件启动会被拒绝，门户显示插件的错误。
 - **`/.well-known/workdeck-plugin.json`**：生成时用 Dashboard 进程自己的解释器、产品检出与数据目录，所以常驻服务（`pythonw.exe`）给出的与终端运行的 Dashboard 给出的相同。
 - **`tsw setup` 的步骤**：`workdeck` 命令按 PATH 查找（npm 全局安装的是 `workdeck.cmd`）；manifest 写到临时文件后运行 `workdeck plugin add <文件> --replace`，结束后删除临时文件。workdeck 先备份它的配置再写入，并重启它的 daemon。
+- **更新后跟上（T382，提议，DN006 §9.8.2）**：`tsw dashboard restart` 与 `update-plan` 用同样的方式找到 `workdeck` 命令并运行它（`workdeck plugin list --json`、`plugin add <临时文件> --replace`、`plugin restart <id>`），不经 shell。比较条目时路径按 Windows 的写法规范化（不区分大小写、统一分隔符），与 `--home` 的比较相同。主会话运行 `tsw dashboard restart` 时 auto 模式只看到这一条 tsw 命令；它是主会话可以运行的命令（CC008 §5.7），不新增规则。
 
 ## 附录 A：接手原 worktree 的备选方案（T344，存档）
 

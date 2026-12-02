@@ -29,6 +29,7 @@ from __future__ import annotations
 import hmac
 import json
 import mimetypes
+import os
 import re
 import secrets
 import socket
@@ -61,12 +62,19 @@ from tsw.host.task_view import card_state, not_found, render_task, timeline
 from tsw.host.version import REPO_ROOT
 from tsw.ledger import Ledger
 from tsw.machine.ask_user import dashboard_tagged
+from tsw.projection import REDUCER_VERSION, stored_version
 from tsw.storage.fs import FsStorage
 
 HEALTH_PATH = "/healthz"
+# How often a Dashboard that workdeck starts again checks whether a newer tsw rebuilt the
+# projection (DN006 §9.8.2 T7); tests check more often.
+OUTDATED_CHECK_SECONDS = 5.0
+OUTDATED_CHECK_ENV = "TSW_OUTDATED_CHECK_SECONDS"
 # The cookie is named per port: browsers share cookies across the ports of one host.
 COOKIE = "tsw_status"
 TOKEN_HEADER = "X-TSW-Token"
+# The reason a write request with a stale page token is refused with (T6; status_app.js).
+TOKEN_INVALID = "token_invalid"
 # Files a page may link to (``tsw.host.status.link_for``), served read-only.
 SERVED_DIRS = ("runs", "legacy")
 # In ``work/`` only the registered outputs, and the styles, images and fonts in their directories
@@ -820,7 +828,16 @@ def _handler(app: StatusApp) -> type[BaseHTTPRequestHandler]:
             given = self.headers.get(TOKEN_HEADER) or ""
             token = self._cookie_token()
             if token is None or not hmac.compare_digest(given, token):
-                self._json(HTTPStatus.FORBIDDEN, {"ok": False, "message": "令牌无效"})
+                # A page opened before this Dashboard (re)started carries the old page token
+                # (DN006 §9.8.2 T6): the page offers a reload instead of a plain failure.
+                self._json(
+                    HTTPStatus.FORBIDDEN,
+                    {
+                        "ok": False,
+                        "message": "令牌无效：Dashboard 可能已重启，请刷新页面",
+                        "reason": TOKEN_INVALID,
+                    },
+                )
                 return
             parts = [p for p in urlsplit(self.path).path.split("/") if p]
             task = len(parts) == 4 and parts[:2] == ["api", "tasks"] and parts[3] in direct.ACTIONS
@@ -994,15 +1011,64 @@ def make_server(app: StatusApp, port: int = 0) -> ThreadingHTTPServer:
     return server
 
 
-def serve_status(home: Home, *, port: int = 0, open_browser: bool = True) -> None:
-    """Run the Dashboard app until Ctrl+C."""
-    app = StatusApp(home)
+def _outdated_seconds() -> float:
+    try:
+        return float(os.environ.get(OUTDATED_CHECK_ENV) or OUTDATED_CHECK_SECONDS)
+    except ValueError:
+        return OUTDATED_CHECK_SECONDS
+
+
+def outdated(home: Home) -> int | None:
+    """The projection's reducer version when it is newer than this code's: the projection was
+    rebuilt by a newer tsw, so this process can read nothing (DN006 §9.8.2 T7); else None."""
+    found = stored_version(home.cache_dir / "state.sqlite")
+    return found if found is not None and found > REDUCER_VERSION else None
+
+
+def _watch_outdated(home: Home, server: ThreadingHTTPServer, seconds: float) -> None:
+    """End the server once the projection is newer than this code (T7): workdeck starts the
+    Dashboard again on the product checkout's current code (it said so in the environment)."""
+    while True:
+        time.sleep(seconds)
+        found = outdated(home)
+        if found is not None:
+            print(
+                f"投影已由新版本的 tsw 重建（归约版本 {found}，本进程 {REDUCER_VERSION}）："
+                "退出，由 workdeck 用当前代码重新启动",
+                flush=True,
+            )
+            server.shutdown()
+            return
+
+
+def serve_status(
+    home: Home,
+    *,
+    port: int = 0,
+    open_browser: bool = True,
+    health: Mapping[str, Any] | None = None,
+    respawned: bool = False,
+) -> None:
+    """Run the Dashboard app until Ctrl+C.
+
+    ``health`` is served at ``/healthz`` (DN006 §9.8.2 T1: which commit this process runs).
+    ``respawned``: whoever started it starts it again when it exits (workdeck, T7), so it ends
+    itself once a newer tsw has rebuilt the projection.
+    """
+    app = StatusApp(home, health=health)
     server = make_server(app, port)
     url = f"http://127.0.0.1:{app.port}/?token={app.token}"
     print(f"TaskSteward Dashboard：{url}", flush=True)
     print("这个地址带本次启动的令牌，只给你自己用；按 Ctrl+C 停止。", flush=True)
     if open_browser:
         webbrowser.open(url)
+    if respawned:
+        threading.Thread(
+            target=_watch_outdated,
+            args=(home, server, _outdated_seconds()),
+            name="tsw-outdated",
+            daemon=True,
+        ).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:

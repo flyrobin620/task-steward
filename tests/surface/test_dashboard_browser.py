@@ -378,6 +378,7 @@ def test_the_accept_dialog_in_a_browser_wide_and_narrow(
             "resend: a lost answer is an unknown result",
             "resend: a lost body is an unknown result",
             "restart: 发给主会话 can be tapped",
+            "stale: its reload button can be tapped",
         ):
             assert name in names, (mode, name)
         if mode == "narrow":

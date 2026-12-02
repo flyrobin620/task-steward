@@ -34,7 +34,7 @@ from tsw.home import (
     remember_home,
     resolve_home,
 )
-from tsw.host import claude_install, dashboard_service, self_update, workdeck
+from tsw.host import claude_install, dashboard_service, self_update, workdeck, workdeck_sync
 from tsw.host.claude_code import install_hint, render_instructions
 from tsw.host.guard import run as run_guard
 from tsw.host.identity import (
@@ -317,7 +317,23 @@ def _cmd_preference_revoke(args: argparse.Namespace) -> dict[str, Any]:
 
 def _cmd_status_serve(args: argparse.Namespace) -> dict[str, Any]:
     direct.require_outside_session(os.environ, "tsw status serve ")
-    serve_status(_home(args), port=args.port, open_browser=not args.no_open)
+    home = _home(args)
+    found = product_head()
+    # /healthz like the hosted service's (DN006 §9.8.2 T1): an update checks which commit the
+    # Dashboard workdeck started runs.
+    health = {
+        "service": dashboard_service.SERVICE_NAME,
+        "commit": found.get("commit") if found else None,
+        "home_key": dashboard_service.home_key(home),
+        "started_at": utc_now(),
+    }
+    serve_status(
+        home,
+        port=args.port,
+        open_browser=not args.no_open,
+        health=health,
+        respawned=os.environ.get(workdeck.RESPAWN_ENV) == "1",
+    )
     return {"_silent": True}
 
 
@@ -360,7 +376,8 @@ def _cmd_dashboard_open(args: argparse.Namespace) -> dict[str, Any]:
 
 def _cmd_dashboard_restart(args: argparse.Namespace) -> dict[str, Any]:
     home = _home(args)
-    return dashboard_service.restart(home, os.environ, _dashboard_port(home))
+    # The hosted service, and the Dashboard workdeck starts with its entry (DN006 §9.8.2 T4).
+    return workdeck_sync.restart_all(home, os.environ, _dashboard_port(home))
 
 
 def _cmd_dashboard_status(args: argparse.Namespace) -> dict[str, Any]:
@@ -1378,7 +1395,12 @@ def _add_dashboard_service(dashboard: argparse.ArgumentParser, add: Any) -> None
     add(service, "uninstall", _cmd_dashboard_uninstall, "删除常驻服务与令牌")
     opened = add(service, "open", _cmd_dashboard_open, "用浏览器打开常驻服务（带令牌）")
     opened.add_argument("--no-browser", action="store_true", help="不打开浏览器，只核对令牌")
-    add(service, "restart", _cmd_dashboard_restart, "重启常驻服务（主会话或终端）")
+    add(
+        service,
+        "restart",
+        _cmd_dashboard_restart,
+        "重启常驻服务，并让 workdeck 启动的 Dashboard 与插件条目跟上（主会话或终端）",
+    )
     add(service, "status", _cmd_dashboard_status, "常驻服务的状态（只读）")
     add(service, "service", _cmd_dashboard_service, "运行常驻服务（由计划任务调用）")
     manifest = add(

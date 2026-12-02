@@ -200,6 +200,30 @@
     await plain();
     await many();
     await restarted();
+    await stale();
+  }
+
+  async function stale() {
+    // The Dashboard started again while the dialog was open: the page token is refused. The
+    // notice with its reload button is inside the modal dialog, where it can be tapped (T382,
+    // PR #116 review); the page behind the dialog cannot be reached.
+    const dialog = document.getElementById("accept-dialog");
+    dialog.close();
+    await pause(50);
+    click(acceptOf("T001"));
+    const ready = await until(() => dialog.open && dialog.querySelectorAll(".acc-fu").length > 0, 3000);
+    check("stale: the dialog is open", ready);
+    if (!ready) return;
+    next = {reply: {ok: false, message: "令牌无效：Dashboard 可能已重启，请刷新页面", reason: "token_invalid"}, status: 403};
+    click(dialog.querySelector(".acc-go"));
+    const shown = await until(() => dialog.querySelector(".stale-token button"), 2000);
+    check("stale: the notice is inside the open dialog", shown);
+    if (!shown) return;
+    const again = dialog.querySelector(".stale-token button");
+    again.scrollIntoView({block: "nearest"});
+    const r = box(again);
+    check("stale: its reload button can be tapped", document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === again);
+    check("stale: the page has it too", document.querySelector("body > .stale-token"));
   }
 
   run().catch(error => check("no exception", false, error && error.stack)).finally(() => {

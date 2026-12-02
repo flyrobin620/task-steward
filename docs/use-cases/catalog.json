@@ -1409,6 +1409,27 @@
       }
     },
     {
+      "id": "UC-HOST-011",
+      "title": "tsw 更新后 workdeck 拉起的 Dashboard 与插件条目跟上（T382，DN006 §9.8.2，CC006 §13）",
+      "actor": "主会话 / 用户（终端）/ workdeck",
+      "acceptance": "tsw status serve 提供不要令牌的 /healthz（service、commit、home_key、started_at）；按 workdeck plugin list --json 找 spawn 为 -m tsw status serve … --home <本数据目录> 的条目（不论 id、不看安装记录），按条目自己的解释器与 id、当前检出与数据目录生成 manifest 比较；update-plan 的 state.workdeck 报告命令、是否支持、daemon 能力与本数据目录的条目（current、state、实例 /healthz 的 commit），条目与 manifest 不同或 daemon 运行它的提交不是终点时 dashboard_restart 出现并 pending（带 workdeck 列表），旧 workdeck（不支持 --json）的条目只在 dashboard 类别有改动时计入，且 who 为 user、how 写更新 workdeck；workdeck 支持时 install 类别不再因 workdeck_stale 要求重跑安装；tsw dashboard restart（主会话与终端；tsw host update 的 dashboard_restart 同一个函数）在常驻服务之外：条目不同时 workdeck plugin add <manifest> --replace 并同步安装记录的摘要，只是进程旧时 workdeck plugin restart <id>，然后等实例的 /healthz 报告 HEAD；daemon 缺少 plugin-reload / plugin-restart 能力或 workdeck 不支持 --json 时不结束进程、不重启 daemon，报告 not_supported 与用户步骤（终端更新把它列入剩余步骤）；没有 workdeck 命令或没有本数据目录的条目时跳过；环境中 WORKDECK_PLUGIN_RESPAWN=1 时 tsw status serve 定期检查投影，投影的归约版本大于本进程的 REDUCER_VERSION 时退出（交 workdeck 重新拉起），没有这个变量时不检查；页面的写请求因页面令牌失效被拒绝时（reason token_invalid）页面顶部提示 Dashboard 已重启并给出刷新按钮",
+      "surfaces": [
+        "cli"
+      ],
+      "claims": [],
+      "component": "host",
+      "status": "active",
+      "requiredTiers": [
+        "unit",
+        "component",
+        "surface"
+      ],
+      "omittedTiers": {
+        "conformance": "不经过插件接口",
+        "live": "workdeck 由替身代替（模拟）；真实 workdeck 中更新 tsw 后 Dashboard 跟上由合并后实测，作为任务证据"
+      }
+    },
+    {
       "id": "UC-DIRECT-006",
       "title": "Dashboard 常驻服务：登录时启动的计划任务、固定端口、持久令牌与会话读不到令牌（T283，DN006 §8.10，CC006 §12，CC-B12）",
       "actor": "用户 / 主会话",
