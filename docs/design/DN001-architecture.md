@@ -345,4 +345,5 @@ runs/Txxx/aN/
 | [CC008 Claude Code 上的护栏](claude-code/CC008-guardrails.md) | 分工、block list 规则与 escape、现有校验逐项归类、允许规则 |
 | [CX001 Codex 上的会话与角色](codex/CX001-sessions-and-hosts.md) | 没有 Claude 时的角色组合、Codex 宿主能力对照、worker 线程的两种适配器、按调用 `_meta` 的角色解析、没有父子会话时的聚合显示与 workdeck（T369，原型） |
 | [CX004 Codex 评审器](codex/CX004-reviewer.md) | `codex-app-server` 一次性线程与 `codex-exec` 回退 |
+| [CX006 Codex 宿主集成](codex/CX006-host-integration.md) | Codex 插件与 render、hooks 与护栏、worker 线程的承载、`session_launch` / `session_send`、侧栏分组与标题、安装与阶段（T371，已搁置，实现在标签 `archive/codex-host-t371`） |
 | [CP004 Copilot CLI 评审器](copilot/CP004-reviewer.md) | `copilot-cli`：`copilot -p` 一次性只读评审 |

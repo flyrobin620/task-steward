@@ -411,9 +411,28 @@ def test_any_session_may_list_review_threads_but_only_the_terminal_archives(
 
     h = Harness(home)
     session, workdir = worker_task(h, tmp_path)
-    for command in ("tsw review threads", "tsw review threads --archive --thread t"):
-        payload = {"tool_name": "Bash", "tool_input": {"command": command}}
-        assert guard(h, session, workdir, **payload).run("PreToolUse") is None
+    listing = {"tool_name": "Bash", "tool_input": {"command": "tsw review threads"}}
+    assert guard(h, session, workdir, **listing).run("PreToolUse") is None
+    # The hook refuses archiving in every session, ahead of the command's own check (T379, T371):
+    # with any tsw entry point, and with an abbreviation argparse would take (``--arch``), but not
+    # an interpreter's own ``--`` or what follows tsw's ``--``.
+    launcher = "python -- plugin/bin/tsw_launch.py"
+    entries = ("tsw", "python -m tsw", launcher, "python -X utf8 -- plugin/bin/tsw_launch.py")
+    for entry, flag in [(e, "--archive") for e in entries] + [("tsw", "--arch"), ("tsw", "--a")]:
+        archiving = {
+            "tool_name": "Bash",
+            "tool_input": {"command": f"{entry} review threads {flag} --thread t"},
+        }
+        for who, where in ((session, workdir), ("orch-1", h.home.root)):
+            refused = guard(h, who, where, **archiving).run("PreToolUse")
+            assert refused is not None, (entry, flag, who)
+            assert refused["hookSpecificOutput"]["permissionDecision"] == "deny"
+            reason = refused["hookSpecificOutput"]["permissionDecisionReason"]
+            assert "review threads --archive" in reason
+    separated = "tsw review threads -- --archive"
+    after_separator = {"tool_name": "Bash", "tool_input": {"command": separated}}
+    assert guard(h, session, workdir, **after_separator).run("PreToolUse") is None
+    assert guard(h, "orch-1", h.home.root, **listing).run("PreToolUse") is None
     calls: list[bool] = []
 
     def sweep(home: Home, config: Any, *, archive: bool, confirmed: Any) -> dict[str, Any]:

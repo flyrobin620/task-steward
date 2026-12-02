@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from tsw.errors import ErrorCode, TswError
-from tsw.review.process import ProcessTree
+from tsw.review.process import NO_WINDOW, ProcessTree
 
 # The client name every review connection gives: Codex records it as the thread's originator, and
 # ``tsw review threads`` takes only threads with exactly this one (DN004 §3.5).
@@ -70,6 +70,7 @@ class AppServer:
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
+            creationflags=NO_WINDOW,
             text=True,
             encoding="utf-8",
             errors="replace",
