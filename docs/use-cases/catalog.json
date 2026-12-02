@@ -328,6 +328,27 @@
       }
     },
     {
+      "id": "UC-PLAN-002",
+      "title": "主会话的调度规则：按任务内容决定能否并行、每个仓库的 code 任务上限、派发时预留决定编号（T389、T391，orchestrate 与 task-intake skill）",
+      "actor": "主会话 / worker",
+      "acceptance": "orchestrate skill 的“受理与规划”写明：规划与派发前按任务内容判断与执行中、待命或就绪任务会不会改同一处（护栏或契约、设计文档章节、宿主分支点、测试替身、Dashboard 文件、编号），会的用 task_plan 的 dependencies 排先后，或双方都在待受理时在 resources 中声明同一个 <仓库>:<热点> 独占资源（派发时被占用以 g_res 拒绝；task_plan 只在 intake 可用），派发前才发现已规划任务与执行中任务冲突时暂不派发、等对方提交，附热点参考表；每个仓库同时执行的 code 任务有上限（每个仓库可以有自己的上限，默认 2，可以改），tsw 的配置与校验（T392）之前由主会话在派发前按主仓库计数 dispatching、in_progress、waiting_user 的 code 任务（附加仓库与待命会话不计），达到上限时不派发；“预启动与派发”第 2 步先核对这两项与决定编号。task-intake skill 的“决定编号的预留”写明查号（origin/main 的 docs/decisions/、未合并 PR 新增的文件、逐个读未完成任务（不论主仓库）目标与判断记录中的“预留决定编号”，context_search 只作辅助）与在目标中写“预留决定编号：<仓库> <编号>”；worker 说明要求只用预留的编号，没有预留时用 question 请主会话预留。tsw host render 把这些来源原样生成到数据目录（UC-HOST-004）",
+      "surfaces": [
+        "cli"
+      ],
+      "claims": [],
+      "component": "host",
+      "status": "active",
+      "requiredTiers": [
+        "unit"
+      ],
+      "omittedTiers": {
+        "component": "只是主会话与 worker 说明的文字，没有可在进程内驱动的行为",
+        "surface": "render 原样生成 skill 与 worker 说明已由 UC-HOST-004 等的 surface 测试覆盖",
+        "conformance": "不经过插件接口",
+        "live": "规则由真实主会话的模型执行，在合并更新后的真实规划与派发中核对（T391 报告）"
+      }
+    },
+    {
       "id": "UC-DISPATCH-001",
       "title": "派发与 attempt（T07–T10、T15、R-ATTEMPT、预启动）",
       "actor": "主会话",
@@ -1363,7 +1384,7 @@
       "id": "UC-HOST-009",
       "title": "自我更新按改动决定步骤：update-plan、render 记录、whoami runtime、update_record、接班主会话（T283，DN006 §9.8–§9.9，CC006 §11）",
       "actor": "主会话 / 用户",
-      "acceptance": "tsw host render 把产品仓库当时的 HEAD 记入 tsw-home.json 的 rendered（commit、dirty、at）；MCP server 启动时记下产品仓库的 HEAD 与 CLAUDE_PLUGIN_ROOT 的目录名，whoami 在 runtime 中返回；tsw host update-plan（只读，任何会话都可运行）以 --from 或 --running 与 render 记录中最旧的提交为起点（--running 可同时给出 MCP 的提交与会话加载的插件副本版本，不是提交的列为 unresolved；都没有时用可识别的插件副本版本，仍没有时以 from_unknown 拒绝）、--to（默认 HEAD）为终点，按文件把改动分为 docs / install / rendered / plugin / runtime / dashboard，按内容判定 projection（REDUCER_VERSION）、index（SCHEMA_VERSION）与 instructions（CLAUDE_MD 模板；claude_code.py 只有模板变化时不算 runtime），按顺序给出动作（ledger_rebuild、reinstall、render、plugin_copy、reread_skills、dashboard_restart、host_rules、reload 或 instructions），每项带 impact、who、how 与 pending；只有 MCP server 载入的运行时代码与插件包需要 reload（命令行专用模块的清单由测试核对 MCP server 不导入它们），reload 按 update.reload（restart_host 由用户、new_session 由主会话），只有 instructions 时按 update.instructions；列出提交标题中的任务及其报告、执行中的 worker attempt 与例行会话、render 记录、插件副本、Dashboard 服务与用户设置中缺少或过期的 auto 模式规则；重读 skill 与 compact / clear 是 manual（不进 pending）；render、需要重新加载的运行时与服务都是终点时 pending 为空；投影需要重建时仍输出计划、ledger_rebuild 在最前、会话列表不可用；update_record（主会话、持有租约）记 maintenance.performed（kind host_update）；主会话 start_session 的 cwd 就是数据目录本身时 CC-B9 放行（接班主会话），其他目录仍要求先 attempt_start；render 安装 tsw-update skill，orchestrate skill 引用它；ledger_rebuild 的 pending 按当前投影是否可读判定（可读即已重建），reinstall 为 manual；配置无效时按默认值计划并报告 config_problems；host_rules 由用户做时与 ledger_rebuild 都请用户在终端运行 tsw host update（不再要求手工复制 install-hint 的输出），terminal 在要重建投影、按 restart_host 重启或规则要由用户改时推荐终端，state.last_update 报告终端更新的记录（T367）",
+      "acceptance": "tsw host render 把产品仓库当时的 HEAD 记入 tsw-home.json 的 rendered（commit、dirty、at）；MCP server 启动时记下产品仓库的 HEAD 与 CLAUDE_PLUGIN_ROOT 的目录名，whoami 在 runtime 中返回；tsw host update-plan（只读，任何会话都可运行）以 --from 或 --running 与 render 记录中最旧的提交为起点（--running 可同时给出 MCP 的提交与会话加载的插件副本版本，不是提交的列为 unresolved；都没有时用可识别的插件副本版本，仍没有时以 from_unknown 拒绝）、--to（默认 HEAD）为终点，按文件把改动分为 docs / install / rendered / plugin / runtime / dashboard，按内容判定 projection（REDUCER_VERSION）、index（SCHEMA_VERSION）与 instructions（CLAUDE_MD 模板；claude_code.py 只有模板变化时不算 runtime），按顺序给出动作（ledger_rebuild、reinstall、render、plugin_copy、reread_skills、dashboard_restart、host_rules、reload 或 instructions），每项带 impact、who、how 与 pending；只有 MCP server 载入的运行时代码与插件包需要 reload（命令行专用模块的清单由测试核对 MCP server 不导入它们），reload 按 update.reload（restart_host 由用户、new_session 由主会话），只有 instructions 时按 update.instructions；列出提交标题中的任务及其报告、执行中的 worker attempt 与例行会话、render 记录、插件副本、Dashboard 服务与用户设置中缺少或过期的 auto 模式规则；重读 skill 与 compact / clear 是 manual（不进 pending）；render、需要重新加载的运行时与服务都是终点时 pending 为空；投影需要重建时仍输出计划、ledger_rebuild 在最前、会话列表不可用；update_record（主会话、持有租约）记 maintenance.performed（kind host_update）；主会话 start_session 的 cwd 就是数据目录本身时 CC-B9 放行（接班主会话），其他目录仍要求先 attempt_start；render 安装 tsw-update skill，orchestrate skill 引用它；ledger_rebuild 的 pending 按当前投影是否可读判定（可读即已重建），reinstall 为 manual；配置无效时按默认值计划并报告 config_problems；host_rules 由用户做时与 ledger_rebuild 都请用户在终端运行 tsw host update（不再要求手工复制 install-hint 的输出），terminal 在要重建投影、按 restart_host 重启或规则要由用户改时推荐终端，state.last_update 报告终端更新的记录（T367）；tsw-update skill 先看时机（有 worker 在跑 tools/gate.py 或 tools/live.py 时、产品仓库当天还有将要合并的任务时建议推迟），快进之前以 update-plan --to <目标提交> 预览，terminal.recommended 时不快进、由用户在终端运行 tsw host update 一步完成，否则快进后在同一轮中接着做完（T391）",
       "surfaces": [
         "cli",
         "mcp",
