@@ -7,7 +7,7 @@ import sqlite3
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any, cast
 
-from tsw.config import EffectiveConfig, resolve_repository, self_review_mode
+from tsw.config import EffectiveConfig, max_code_tasks, resolve_repository, self_review_mode
 from tsw.errors import rejected
 from tsw.lease import stood_down
 from tsw.machine.model import (
@@ -202,6 +202,69 @@ def g_slot(conn: sqlite3.Connection, config: EffectiveConfig) -> None:
     limit = int(config.get("scheduling.max_workers"))
     if used >= limit:
         raise rejected("没有空闲名额", reason="g_slot", used=used, max_workers=limit)
+
+
+# Statuses in which a code task holds a place under its repositories' cap (DN002 §5.11): sent
+# out and not yet submitted. ``verifying`` does not: a worker that merges has merged by then.
+CODE_CAP_STATUSES = ("dispatching", "in_progress", "waiting_user")
+
+
+def task_repos(config: EffectiveConfig, task_row: Mapping[str, Any]) -> list[str]:
+    """The repositories a task is registered in, by ID: the primary one (recorded as given,
+    perhaps an alias) and its extra ones (DN002 §5.10)."""
+    repos: list[str] = []
+    for name in (str(task_row["repo"]), *extra_repo_ids(task_row)):
+        resolved = resolve_repository(config, name) or name
+        if resolved not in repos:
+            repos.append(resolved)
+    return repos
+
+
+def code_cap_problems(
+    conn: sqlite3.Connection, config: EffectiveConfig, task_row: Mapping[str, Any]
+) -> list[dict[str, Any]]:
+    """The task's repositories whose cap on running code tasks the other tasks already fill
+    (DN002 G-CAP): each with its cap, where the cap came from and the tasks holding it. Empty
+    for research and design tasks, which the cap does not concern."""
+    if task_row["kind"] != "code":
+        return []
+    repos = task_repos(config, task_row)
+    holders: dict[str, list[str]] = {repo: [] for repo in repos}
+    placeholders = ", ".join("?" for _ in CODE_CAP_STATUSES)
+    for other in conn.execute(
+        f"SELECT * FROM tasks WHERE kind = 'code' AND status IN ({placeholders}) "
+        "AND task_id != ? ORDER BY registered_seq",
+        (*CODE_CAP_STATUSES, task_row["task_id"]),
+    ):
+        for repo in task_repos(config, other):
+            if repo in holders:
+                holders[repo].append(str(other["task_id"]))
+    problems: list[dict[str, Any]] = []
+    for repo in repos:
+        limit, source = max_code_tasks(config, repo)
+        if len(holders[repo]) >= limit:
+            problems.append(
+                {
+                    "repo": repo,
+                    "max_code_tasks": limit,
+                    "source": source,
+                    "used": len(holders[repo]),
+                    "holders": holders[repo],
+                }
+            )
+    return problems
+
+
+def g_cap(conn: sqlite3.Connection, config: EffectiveConfig, task_row: Mapping[str, Any]) -> None:
+    """G-CAP: a code task starts only while each of its repositories has a free place."""
+    problems = code_cap_problems(conn, config, task_row)
+    if problems:
+        names = "、".join(p["repo"] for p in problems)
+        raise rejected(
+            f"仓库 {names} 同时执行的 code 任务已达上限；任务保持就绪，名额空出后再派发",
+            reason="code_cap",
+            repositories=problems,
+        )
 
 
 def g_res(conn: sqlite3.Connection, task_id: str, resources: Iterable[str]) -> None:

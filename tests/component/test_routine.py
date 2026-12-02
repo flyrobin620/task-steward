@@ -236,7 +236,14 @@ def test_handoff_scan_hands_off_and_forwards(home: Home) -> None:
 
 @pytest.mark.use_case("UC-CHANNEL-001")
 def test_teams_round_trip(home: Home) -> None:
-    h = Harness(home, TEAMS)
+    # Three code tasks of one repository run at once here (DN002 §5.11: the default cap is 2).
+    h = Harness(
+        home,
+        {
+            **TEAMS,
+            "repositories": {"demo": {"path": "~/src/demo", "scheduling": {"max_code_tasks": 3}}},
+        },
+    )
     routine = start_routine(h)
     _, request_id = asked(h)
     h.clock.now = "2026-11-05T00:10:00Z"

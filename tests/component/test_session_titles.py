@@ -238,7 +238,11 @@ def test_a_title_the_user_changed_is_left_alone(home: Home) -> None:
 
 @mark.use_case("UC-SESSION-001")
 def test_already_missing_and_failed(home: Home) -> None:
-    h = Harness(home)
+    # Four code tasks of one repository run at once here (DN002 §5.11: the default cap is 2).
+    h = Harness(
+        home,
+        {"repositories": {"demo": {"path": "~/src/demo", "scheduling": {"max_code_tasks": 4}}}},
+    )
     for task_id in ("T001", "T002", "T003"):
         session = prestarted(h, task_id, title=None)
         deliver(h, task_id)

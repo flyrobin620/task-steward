@@ -107,6 +107,61 @@ def test_g_slot(conn: sqlite3.Connection, home: Home) -> None:
     assert _reason(lambda: guards.g_slot(conn, config)) == "g_slot"
 
 
+@pytest.mark.use_case("UC-DISPATCH-003")
+@pytest.mark.transition("G-CAP")
+def test_g_cap(conn: sqlite3.Connection, home: Home) -> None:
+    config = _config(
+        home,
+        repositories={
+            "demo": {"aliases": ["d"]},
+            "lib": {"scheduling": {"max_code_tasks": 1}},
+            "wide": {"scheduling": {"max_code_tasks": 3}},
+        },
+    )
+
+    def row(task_id: str) -> Any:
+        return conn.execute("SELECT * FROM tasks WHERE task_id = ?", (task_id,)).fetchone()
+
+    # demo has no cap set: 2. An alias counts as the repository it names.
+    _task(conn, "T001", "in_progress", registered_seq=1)
+    _task(conn, "T002", "waiting_user", repo="d", registered_seq=2)
+    _task(conn, "T003", "ready", registered_seq=3)
+    assert _reason(lambda: guards.g_cap(conn, config, row("T003"))) == "code_cap"
+    (full,) = guards.code_cap_problems(conn, config, row("T003"))
+    assert full == {
+        "repo": "demo",
+        "max_code_tasks": 2,
+        "source": "default",
+        "used": 2,
+        "holders": ["T001", "T002"],
+    }
+    # Only dispatching, in_progress and waiting_user code tasks hold a place.
+    conn.execute("UPDATE tasks SET status = 'verifying' WHERE task_id = 'T002'")
+    for status in ("paused", "done", "ready", "waiting_dependency"):
+        _task(conn, f"T0{status[:2]}", status, registered_seq=4)
+    _task(conn, "T010", "in_progress", kind="research", registered_seq=5)
+    _task(conn, "T011", "dispatching", kind="design", registered_seq=6)
+    guards.g_cap(conn, config, row("T003"))
+    conn.execute("UPDATE tasks SET status = 'dispatching' WHERE task_id = 'T002'")
+    assert _reason(lambda: guards.g_cap(conn, config, row("T003"))) == "code_cap"
+    # Research and design tasks are not capped.
+    _task(conn, "T012", "ready", kind="research", registered_seq=7)
+    _task(conn, "T013", "ready", kind="design", registered_seq=8)
+    guards.g_cap(conn, config, row("T012"))
+    guards.g_cap(conn, config, row("T013"))
+    # A configured cap, smaller or larger; an extra repository takes a place in it too.
+    _task(conn, "T020", "in_progress", repo="wide", extra_repos='["lib"]', registered_seq=9)
+    _task(conn, "T021", "ready", repo="lib", registered_seq=10)
+    _task(conn, "T022", "ready", repo="wide", registered_seq=11)
+    assert _reason(lambda: guards.g_cap(conn, config, row("T021"))) == "code_cap"
+    assert guards.code_cap_problems(conn, config, row("T021"))[0]["holders"] == ["T020"]
+    guards.g_cap(conn, config, row("T022"))  # wide: 1 of 3
+    # A task with an extra repository needs a place in each.
+    _task(conn, "T023", "ready", repo="wide", extra_repos='["demo"]', registered_seq=12)
+    problems = guards.code_cap_problems(conn, config, row("T023"))
+    assert [p["repo"] for p in problems] == ["demo"]
+
+
 @pytest.mark.transition("G-RES")
 def test_g_res(conn: sqlite3.Connection) -> None:
     conn.execute("INSERT INTO resource_claims VALUES('db', 'T001', 'held')")

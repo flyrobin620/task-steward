@@ -17,7 +17,7 @@ from tsw.machine import routine as routine_mod
 from tsw.machine import session_titles as session_titles_mod
 from tsw.machine import spares as spares_mod
 from tsw.machine.ask_user import handoff_due
-from tsw.machine.guards import dependency_problems, invalidated, topological
+from tsw.machine.guards import code_cap_problems, dependency_problems, invalidated, topological
 from tsw.machine.model import OCCUPYING, loads
 from tsw.storage.base import StorageBackend
 
@@ -157,6 +157,8 @@ def attention(
             for r in conn.execute("SELECT task_id FROM tasks WHERE stale = 1")
         ],
         "to_start": [],
+        # Ready code tasks a full repository keeps from being dispatched (DN002 §5.11).
+        "code_cap": code_capped(conn, config),
         "needs_prestart": needs_prestart(conn, config),
         "verifying": [
             {"task_id": r["task_id"]}
@@ -189,6 +191,19 @@ def attention(
         if current is None or current["phase"] in ("planned", "replaced", "closed"):
             items["to_start"].append({"task_id": row["task_id"]})
     return items
+
+
+def code_capped(conn: sqlite3.Connection, config: EffectiveConfig) -> list[dict[str, Any]]:
+    """Ready code tasks that G-CAP refuses now, with or without a standby session: each with its
+    full repositories (cap, tasks holding it), in registration order."""
+    found: list[dict[str, Any]] = []
+    for row in conn.execute(
+        "SELECT * FROM tasks WHERE status = 'ready' AND kind = 'code' ORDER BY registered_seq"
+    ):
+        problems = code_cap_problems(conn, config, row)
+        if problems:
+            found.append({"task_id": row["task_id"], "repositories": problems})
+    return found
 
 
 def spare_running(session_ref: str | None, directory: Any = None) -> bool:

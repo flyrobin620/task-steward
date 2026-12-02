@@ -836,6 +836,7 @@ def task_dispatch(inp: Mapping[str, Any], env: ToolEnv) -> Command:
         row = task(ctx.conn, task_id)
         require_status(row, "ready")
         guards.g_slot(ctx.conn, env.config)
+        guards.g_cap(ctx.conn, env.config, row)
         resources = loads(row["resources"], [])
         guards.g_res(ctx.conn, task_id, resources)
         guards.g_dep(ctx.conn, task_id)
@@ -1719,6 +1720,7 @@ def task_resume(inp: Mapping[str, Any], env: ToolEnv) -> Command:
         def admissible() -> bool:
             try:
                 guards.g_slot(ctx.conn, env.config)
+                guards.g_cap(ctx.conn, env.config, row)
                 guards.g_res(ctx.conn, task_id, resources)
                 guards.g_dep(ctx.conn, task_id)
             except Exception:
