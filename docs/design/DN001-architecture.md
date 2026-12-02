@@ -181,7 +181,7 @@ cwd 只作一致性校验：会话 ID 对应的执行目录与会话目录不一
 | `review_run` / `review_triage` / `review_decide` | — | ✓ | DN004 |
 | `submit` | — | ✓ | T13，执行 G-SUBMIT 检查；worker 已合并时带合并记录（DN002 §3.5） |
 | `report_back` | — | ✓ | `[report]` 回传 |
-| `attention` | ✓ | — | 只读自检：缺证、过期问题、已停未收口、待预启动（`needs_prestart`，DN002 §5.6）、会话的标题与归档待处置（`sessions`，DN002 §5.8） |
+| `attention` | ✓ | — | 只读自检：缺证、过期问题、已停未收口、待预启动（`needs_prestart`，DN002 §5.6）、会话的标题与归档待处置（`sessions`，DN002 §5.8）、因仓库的 code 任务上限不能派发的任务（`code_cap`，DN002 §5.11） |
 | `operations_pending` / `operation_receipt` | ✓ | — | 委托操作的领取与回执（DN006 §4） |
 | `input_triage` / `input_escalate` | ✓ | — | 主会话判断：回答、追加评审轮次、认定意见不成立、批准延后或交给人类（DN006 §8） |
 | `input_response` | 渠道回调 | — | 人类渠道写回答复，核实后生效 |

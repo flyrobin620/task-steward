@@ -423,6 +423,16 @@
       "milestone": "M3"
     },
     {
+      "id": "G-CAP",
+      "kind": "guard",
+      "status": "active",
+      "requiredTiers": [
+        "unit",
+        "component"
+      ],
+      "milestone": "M3"
+    },
+    {
       "id": "G-RES",
       "kind": "guard",
       "status": "active",
