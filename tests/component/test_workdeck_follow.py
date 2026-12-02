@@ -368,3 +368,41 @@ def test_a_custom_id_gets_its_own_manifest_and_a_failure_beside_a_user_step_stil
     assert value["id"] == "tsw-work" and workdeck_sync.ours(value, home.root)
     # the other data directory's "tsw" is untouched
     assert json.loads(config.read_text(encoding="utf-8"))["plugins"][0] == other
+
+
+@mark.use_case(UC)
+def test_a_restarted_plugin_still_on_the_old_commit_fails_beside_a_user_step(
+    home: Home, tmp_path: Path, deck: tuple[dict[str, str], Path, Path]
+) -> None:
+    # PR #116 review: waiting for the user on one entry does not hide another that the restart
+    # did not bring to HEAD
+    env, config, _ = deck
+    env["TSW_DASHBOARD_WAIT_SECONDS"] = "0.5"
+    env["FAKE_WORKDECK_NEW_COMMIT"] = OLD  # the restarted process still runs the old code
+    status = Path(env["FAKE_WORKDECK_STATUS"])
+    upstream = json.loads(status.read_text(encoding="utf-8"))["tsw"]
+    status.write_text(json.dumps({"tsw-a": upstream, "tsw-b": upstream}), encoding="utf-8")
+    _configure(config, _entry(home, "tsw-a", labels=True), _entry(home, "tsw-b"))
+    out = workdeck_sync.restart_all(home, env, 1)
+    results = {e["id"]: e for e in out["workdeck"]["entries"]}
+    assert results["tsw-a"]["result"] == "not_supported"
+    assert (results["tsw-b"]["result"], results["tsw-b"]["why"]) == (
+        "failed",
+        "not_current_after_wait",
+    )
+    assert out["ok"] is False and out["workdeck"]["user_step"]
+
+
+@mark.use_case(UC)
+def test_a_daemon_that_stops_during_the_restart_is_not_done(
+    home: Home, tmp_path: Path, deck: tuple[dict[str, str], Path, Path]
+) -> None:
+    # PR #116 review: a stopped daemon reports no process, which is not a confirmed HEAD
+    env, config, _ = deck
+    env["TSW_DASHBOARD_WAIT_SECONDS"] = "0.5"
+    env["FAKE_WORKDECK_STOPS"] = str(tmp_path / "stopped")
+    _configure(config, _entry(home))
+    result = workdeck_sync.restart(home, env)
+    assert (tmp_path / "stopped").exists()
+    assert result["done"] is False and result["failed"] is True
+    assert result["entries"][0]["why"] == "not_current_after_wait"

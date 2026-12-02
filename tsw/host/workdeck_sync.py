@@ -400,12 +400,22 @@ def restart(home: Home, env: Mapping[str, str]) -> dict[str, Any]:
         else:
             results.append({"id": plugin_id, "result": "current"})
     ids = {str(e.get("id")) for e in entries}
-    after = _wait(home, env, to, dashboard_service.wait_seconds(env), ids)
+    after = _wait(home, env, to, dashboard_service.wait_seconds(env), ids=ids, was_running=running)
     late = behind(after, to)
+    # an entry this run replaced or restarted that still does not follow the update failed, even
+    # beside another entry's user step (PR #116 review); so did a daemon that stopped meanwhile
+    acted = {r["id"] for r in results if r["result"] in ("replaced", "restarted")}
+    unconfirmed = not _converged(after, to, acted, running)
+    for r in results:
+        if r["id"] in acted and (
+            unconfirmed or any(x["id"] == r["id"] for x in late) or after.get("error")
+        ):
+            r["result"] = "failed"
+            r["why"] = "not_current_after_wait"
     step = "；".join(dict.fromkeys(steps)) or None
     failed = any(r["result"] == "failed" for r in results)
     return {
-        "done": _converged(after, to, ids) and not failed and step is None,
+        "done": _converged(after, to, ids, running) and not failed and step is None,
         "failed": failed,
         "head": to,
         "entries": results,
@@ -436,23 +446,38 @@ def _listed_entry(program: str, env: Mapping[str, str], plugin_id: str) -> dict[
     return None
 
 
-def _converged(found: Mapping[str, Any], to: str | None, ids: set[str]) -> bool:
-    """workdeck answered, still lists every entry seen before, and none is behind ``to`` (a
-    failed or empty answer is not convergence, self-review r1 F3)."""
+def _converged(found: Mapping[str, Any], to: str | None, ids: set[str], was_running: bool) -> bool:
+    """workdeck answered, still lists every entry in ``ids``, and none is behind ``to`` (a
+    failed or empty answer is not convergence, self-review r1 F3). When the daemon ran before,
+    each of them must also answer ``/healthz`` with ``to``: a daemon that stopped meanwhile
+    starts nothing to check (PR #116 review)."""
     if found.get("error") or not found.get("supported"):
         return False
-    listed = {str(e.get("id")) for e in cast("list[dict[str, Any]]", found.get("entries") or [])}
-    return ids <= listed and not behind(found, to)
+    entries = cast("list[dict[str, Any]]", found.get("entries") or [])
+    listed = {str(e.get("id")) for e in entries}
+    if not ids <= listed or behind(found, to):
+        return False
+    if was_running:
+        return bool(found.get("running")) and all(
+            e.get("commit") == to for e in entries if str(e.get("id")) in ids
+        )
+    return True
 
 
 def _wait(
-    home: Home, env: Mapping[str, str], to: str | None, seconds: float, ids: set[str]
+    home: Home,
+    env: Mapping[str, str],
+    to: str | None,
+    seconds: float,
+    *,
+    ids: set[str],
+    was_running: bool,
 ) -> dict[str, Any]:
     """workdeck's report once every entry follows ``to``, or the last one at the deadline."""
     deadline = time.monotonic() + seconds
     while True:
         found = state(home, env)
-        if _converged(found, to, ids) or time.monotonic() >= deadline:
+        if _converged(found, to, ids, was_running) or time.monotonic() >= deadline:
             return found
         time.sleep(0.5)
 

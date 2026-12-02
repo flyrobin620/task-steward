@@ -38,7 +38,10 @@ data = json.loads(config.read_text(encoding="utf-8")) if config.is_file() else {
 plugins = data.setdefault("plugins", [])
 verb = args[1] if len(args) > 1 else ""
 modern = os.environ.get("FAKE_WORKDECK_JSON") == "1"
-running = bool(os.environ.get("FAKE_WORKDECK_RUNNING"))
+# FAKE_WORKDECK_STOPS=<file>: a restart stops the daemon (the file appears), so later calls see
+# it not running
+stops = os.environ.get("FAKE_WORKDECK_STOPS")
+running = bool(os.environ.get("FAKE_WORKDECK_RUNNING")) and not (stops and Path(stops).exists())
 ALL_CAPS = "plugin-restart,plugin-reload,plugin-respawn"
 caps = (os.environ.get("FAKE_WORKDECK_CAPS") or ALL_CAPS).split(",")
 verbs = ("add", "list", "remove", "restart") if modern else ("add", "list", "remove")
@@ -90,6 +93,8 @@ elif verb == "restart":
         print(f'no plugin "{args[2]}"', file=sys.stderr)
         sys.exit(1)
     restarted()
+    if stops:
+        Path(stops).write_text("stopped", encoding="utf-8")
     print(f"[restart] {args[2]} ready")
 elif verb == "list":
     if not plugins:
