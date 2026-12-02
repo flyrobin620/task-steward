@@ -447,7 +447,7 @@ DN006 §9.8.3 在 Claude Code（Windows 上的 Claude app）中的做法。只�
 
 **会话进程与 worker 进程**：app 退出后，等命令行含 `tsw_launch.py` 与 ` mcp`、且插件副本属于本机 Claude Code 的进程全部退出（至多 60 秒，超过时跳过，原因“会话进程没有结束”）。worker 进程：可执行文件或命令行在 `<数据目录>\work\` 下（不区分大小写，统一分隔符），或命令行含 `tools/gate.py`、`tools\gate.py`、`tools/live.py`、`tools\live.py`；有这样的进程时跳过，原因中列出进程编号与命令行开头。
 
-**计划任务**：Dashboard 常驻服务的任务 XML（§12）在登录触发器上加 `<Repetition><Interval>PT1M</Interval></Repetition>`（之后每分钟重复、不限期）。多实例策略本来就是 `IgnoreNew`：服务在运行时这些重复触发被忽略；服务退出后至多 1 分钟由计划任务用产品检出的当前代码重新启动。这也让服务崩溃后自己恢复。服务需要重启自己时（自动更新的最后一步）直接正常退出，不调用 `schtasks`：`schtasks /End` 会结束服务所在的任务，正在运行的更新子进程可能被一起结束。
+**计划任务**：Dashboard 常驻服务的任务 XML（§12）在登录触发器上加 `<Repetition><Interval>PT1M</Interval></Repetition>`（之后每分钟重复、不限期）。多实例策略本来就是 `IgnoreNew`：服务在运行时这些重复触发被忽略；服务退出后至多 1 分钟由计划任务用产品检出的当前代码重新启动。这也让服务崩溃后自己恢复。服务需要重启自己时（自动更新的最后一步，等更新子进程结束之后）直接正常退出，不调用 `schtasks`：现有的重启是 `schtasks /End` 再 `/Run`，由谁运行都不行。服务自己运行时，`/End` 先结束了服务，没有机会再 `/Run`；放在更新子进程里运行（终端 `tsw host update` 的做法）时，子进程是服务启动的、在同一个任务中，`/End` 同样会结束它自己。所以重启交给计划任务的重复触发。
 
 - 旧版本登记的任务没有重复触发：守候查询任务 XML（`schtasks /Query /XML`），没有重复触发时不自动更新，`auto_update` 记跳过，原因“Dashboard 服务的计划任务需要重新登记：在终端运行 tsw dashboard install”。终端的 `tsw host update` 在 `dashboard_restart` 中发现任务 XML 与当前不同时直接重新登记（`tsw dashboard install` 的做法，令牌记录沿用）；`tsw dashboard status` 报告任务 XML 是否为当前版本。
 - `tsw host update --auto` 的 `dashboard_restart` 不 `schtasks /End` / `/Run` 常驻服务，只做 workdeck 部分（§13）；服务在子进程结束后自己退出。
