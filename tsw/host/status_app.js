@@ -21,10 +21,39 @@
     else delete document.documentElement.dataset.holdRefresh;
   }
 
+  /* A write request refused for its page token (reason token_invalid): the Dashboard started
+     again since this page was opened (DN006 §9.8.2 T6). Say so once, with a reload button,
+     instead of leaving only the card's own failure line. */
+  function staleTokenNotice() {
+    const fetchFirst = window.fetch.bind(window);
+    let shown = false;
+    window.fetch = async (...args) => {
+      const response = await fetchFirst(...args);
+      if (response.status === 403 && !shown) {
+        response.clone().json().then(body => {
+          if (shown || !body || body.reason !== "token_invalid") return;
+          shown = true;
+          const bar = document.createElement("div");
+          bar.className = "stale-token";
+          bar.setAttribute("role", "alert");
+          bar.append("Dashboard 已重启，这个页面的令牌已失效：请刷新页面 ");
+          const again = document.createElement("button");
+          again.type = "button";
+          again.textContent = "刷新";
+          again.addEventListener("click", () => window.location.reload());
+          bar.append(again);
+          document.body.prepend(bar);
+        }).catch(() => {});
+      }
+      return response;
+    };
+  }
+
   function start() {
     const meta = document.querySelector('meta[name="tsw-token"]');
     if (!meta) return;
     const token = meta.content;
+    staleTokenNotice();
     documents();
     preferenceForms(token);
     answers(token);

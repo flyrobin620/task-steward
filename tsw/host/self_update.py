@@ -32,7 +32,7 @@ from tsw.config import DEFAULTS, load_config
 from tsw.errors import TswError, rejected
 from tsw.events import EventDraft, utc_now
 from tsw.home import Home, read_marker, record_render, record_update
-from tsw.host import claude_install, dashboard_service, update_plan
+from tsw.host import claude_install, dashboard_service, update_plan, workdeck_sync
 from tsw.host.claude_code import AUTO_MODE_RULES, render_instructions
 from tsw.host.plugin_copy import installed_copies
 from tsw.host.plugin_copy import update as update_plugin
@@ -562,12 +562,19 @@ def run(
             steps.append(f"插件副本：{follow}")
 
     dashboard = actions.get("dashboard_restart")
-    if dashboard is not None and dashboard.get("pending"):
-        attempt(
+    if (
+        dashboard is not None
+        and dashboard.get("pending")
+        and attempt(
             "dashboard_restart",
-            lambda: dashboard_service.restart(home, env, _port(home)),
+            lambda: workdeck_sync.restart_all(home, env, _port(home)),
             "在终端运行 tsw dashboard restart",
         )
+    ):
+        # A workdeck too old to restart one plugin (DN006 §9.8.2 T5): the user's step.
+        deck = cast("dict[str, Any]", results["dashboard_restart"].get("workdeck") or {})
+        if deck.get("user_step"):
+            steps.append(str(deck["user_step"]))
 
     if apply_rules:
         backups = dashboard_service.state_dir(env) / "backups"

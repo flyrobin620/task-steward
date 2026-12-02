@@ -603,3 +603,6 @@ background:#e11d48;color:#fff;font:700 13px/20px system-ui,sans-serif;text-align
 @media (max-width:640px),(pointer:coarse){
 input:not([type=checkbox]):not([type=radio]),textarea,select{font-size:16px!important}
 .fbar #q{line-height:1.4}}
+/* The page token went stale: the Dashboard started again (DN006 §9.8.2 T6). */
+.stale-token{position:sticky;top:0;z-index:50;padding:10px 14px;background:#fef3c7;color:#92400e;font-weight:600;font-size:14px;border-bottom:1px solid #f59e0b}
+.stale-token button{margin-left:8px;font:inherit}

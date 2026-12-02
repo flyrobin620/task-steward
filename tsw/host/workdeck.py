@@ -37,6 +37,10 @@ FILE_FOLDERS = ("work", "runs", "legacy")
 # here), and the portal shows the Dashboard's messages in it (``senders``; the user agreed to it in
 # T373, T378).
 ACCENT = "#3b5bdb"
+# What workdeck puts in the environment of a process it starts for a ``spawn`` plugin when it
+# starts it again after it exits (workdeck DN005 §2, W1): only then may the Dashboard end itself
+# to be started on the current code (DN006 §9.8.2 T7, T382).
+RESPAWN_ENV = "WORKDECK_PLUGIN_RESPAWN"
 # workdeck's rule for a plugin id (DN005 §11.2): the mount name /plugins/<id>/.
 ID_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 

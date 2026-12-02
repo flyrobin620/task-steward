@@ -1,0 +1,264 @@
+"""The Dashboard workdeck starts, and its entry there, follow a tsw update (DN006 §9.8.2, T382).
+
+On real files, sockets and subprocesses. workdeck is the stand-in
+``tests/fixtures/fake_workdeck.py`` (simulated: ``FAKE_WORKDECK_JSON`` for a workdeck with
+W2–W4); the process workdeck runs is a ``/healthz`` stand-in reporting the commit the stand-in
+wrote when it "restarted" it. The projection check of T7 runs on a real projection file.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import sys
+import threading
+from collections.abc import Iterator
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from tests.setup_harness import fake_workdeck, workdeck_calls
+from tsw.home import Home
+from tsw.host import dashboard_service, status_app, workdeck, workdeck_sync
+from tsw.host.version import REPO_ROOT, head
+from tsw.ledger import Ledger
+from tsw.projection import REDUCER_VERSION, stored_version
+from tsw.setup.record import InstallRecord
+
+mark = pytest.mark
+UC = "UC-HOST-011"
+OLD = "0" * 40
+
+
+def _head() -> str:
+    found = head()
+    assert found is not None
+    return str(found["commit"])
+
+
+class Instance:
+    """The Dashboard process workdeck runs: answers ``/healthz`` with the commit in ``file``."""
+
+    def __init__(self, home: Home, file: Path) -> None:
+        key = dashboard_service.home_key(home)
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self) -> None:
+                body = json.dumps(
+                    {
+                        "service": dashboard_service.SERVICE_NAME,
+                        "commit": file.read_text(encoding="utf-8") or None,
+                        "home_key": key,
+                    }
+                ).encode("utf-8")
+                self.send_response(HTTPStatus.OK if self.path == "/healthz" else 404)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, format: str, *args: Any) -> None:
+                return
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.upstream = f"http://127.0.0.1:{self.server.server_address[1]}"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def _entry(home: Home, plugin_id: str = "tsw", **drop: bool) -> dict[str, Any]:
+    value = workdeck.manifest(
+        home.root, python=sys.executable, checkout=REPO_ROOT, plugin_id=plugin_id
+    )
+    return {k: v for k, v in value.items() if k != "workdeckPlugin" and not drop.get(k)}
+
+
+@pytest.fixture
+def deck(home: Home, tmp_path: Path) -> Iterator[tuple[dict[str, str], Path, Path]]:
+    """A workdeck with W2–W4 whose daemon runs this data directory's Dashboard (old commit)."""
+    env = dict(os.environ)
+    config = fake_workdeck(tmp_path, env)
+    health = tmp_path / "instance-commit.txt"
+    health.write_text(OLD, encoding="utf-8")
+    instance = Instance(home, health)
+    status = tmp_path / "workdeck-status.json"
+    status.write_text(json.dumps({"tsw": {"state": "ready", "upstream": instance.upstream}}))
+    env.update(
+        FAKE_WORKDECK_JSON="1",
+        FAKE_WORKDECK_RUNNING="1",
+        FAKE_WORKDECK_STATUS=str(status),
+        FAKE_WORKDECK_HEALTH=str(health),
+        FAKE_WORKDECK_NEW_COMMIT=_head(),
+        TSW_DASHBOARD_WAIT_SECONDS="10",
+    )
+    try:
+        yield env, config, health
+    finally:
+        instance.close()
+
+
+def _configure(config: Path, *entries: dict[str, Any]) -> None:
+    config.parent.mkdir(parents=True, exist_ok=True)
+    config.write_text(json.dumps({"plugins": list(entries)}), encoding="utf-8")
+
+
+@mark.use_case(UC)
+def test_an_old_entry_is_replaced_and_only_that_plugin_restarts(
+    home: Home, tmp_path: Path, deck: tuple[dict[str, str], Path, Path]
+) -> None:
+    env, config, health = deck
+    old = _entry(home, files=True, senders=True)
+    _configure(config, old)
+    found = workdeck_sync.state(home, env)
+    assert found["supported"] is True and found["running"] is True
+    assert found["entries"] == [
+        {
+            "id": "tsw",
+            "current": False,
+            "state": "ready",
+            "error": None,
+            "started_at": None,
+            "commit": OLD,
+        }
+    ]
+    result = workdeck_sync.restart(home, env)
+    assert result["done"] is True, result
+    assert [e["result"] for e in result["entries"]] == ["replaced"]
+    saved = json.loads(config.read_text(encoding="utf-8"))["plugins"]
+    assert saved == [_entry(home)]
+    assert health.read_text(encoding="utf-8") == _head()
+    calls = workdeck_calls(tmp_path)
+    assert any(c.startswith("plugin add ") and c.endswith(" --replace") for c in calls)
+    assert not any(c.startswith("plugin restart") for c in calls)
+    assert workdeck_sync.behind(workdeck_sync.state(home, env), _head()) == []
+
+
+@mark.use_case(UC)
+def test_a_current_entry_on_an_old_commit_restarts_that_plugin_only(
+    home: Home, tmp_path: Path, deck: tuple[dict[str, str], Path, Path]
+) -> None:
+    env, config, health = deck
+    _configure(config, _entry(home))
+    result = workdeck_sync.restart(home, env)
+    assert result["done"] is True, result
+    assert result["entries"] == [
+        {"id": "tsw", "result": "restarted", "why": "process", "output": ["[restart] tsw ready"]}
+    ]
+    assert health.read_text(encoding="utf-8") == _head()
+    assert not any(c.startswith("plugin add") for c in workdeck_calls(tmp_path))
+    # Nothing left to do: a second run changes nothing.
+    again = workdeck_sync.restart(home, env)
+    assert again["done"] is True and [e["result"] for e in again["entries"]] == ["current"]
+
+
+@mark.use_case(UC)
+def test_entries_are_found_by_data_directory_without_an_install_record(
+    home: Home, tmp_path: Path, deck: tuple[dict[str, str], Path, Path]
+) -> None:
+    env, config, _ = deck
+    other_home = tmp_path / "other-home"
+    other = workdeck.manifest(other_home, python=sys.executable, checkout=REPO_ROOT, plugin_id="o")
+    other.pop("workdeckPlugin")
+    mine = _entry(home, "tsw-work", senders=True)
+    _configure(config, other, mine)
+    assert InstallRecord.load(env).step("workdeck") == {}
+    found = workdeck_sync.state(home, env)
+    assert [e["id"] for e in found["entries"]] == ["tsw-work"]
+    assert found["entries"][0]["current"] is False
+    result = workdeck_sync.restart(home, env)
+    assert [e["id"] for e in result["entries"]] == ["tsw-work"]
+    saved = {p["id"]: p for p in json.loads(config.read_text(encoding="utf-8"))["plugins"]}
+    assert saved["o"] == other and saved["tsw-work"] == _entry(home, "tsw-work")
+
+
+@mark.use_case(UC)
+def test_a_missing_capability_is_reported_and_nothing_is_changed(
+    home: Home, tmp_path: Path, deck: tuple[dict[str, str], Path, Path]
+) -> None:
+    env, config, health = deck
+    env["FAKE_WORKDECK_CAPS"] = "none"
+    env["TSW_DASHBOARD_WAIT_SECONDS"] = "0.2"
+    _configure(config, _entry(home, files=True))
+    result = workdeck_sync.restart(home, env)
+    assert result["done"] is False
+    assert result["entries"] == [{"id": "tsw", "result": "not_supported", "why": "entry"}]
+    assert result["user_step"] == workdeck_sync.UPDATE_WORKDECK
+    calls = workdeck_calls(tmp_path)
+    assert not any(c.startswith(("plugin add", "plugin restart")) for c in calls)
+    assert health.read_text(encoding="utf-8") == OLD
+
+
+@mark.use_case(UC)
+def test_an_older_workdeck_is_found_in_its_text_list_and_left_alone(
+    home: Home, tmp_path: Path, deck: tuple[dict[str, str], Path, Path]
+) -> None:
+    env, config, _ = deck
+    del env["FAKE_WORKDECK_JSON"]
+    _configure(config, _entry(home, files=True))
+    found = workdeck_sync.state(home, env)
+    assert found["supported"] is False
+    assert found["entries"] == [{"id": "tsw", "current": None, "state": None, "commit": None}]
+    result = workdeck_sync.restart(home, env)
+    assert result["done"] is False and result["user_step"] == workdeck_sync.UPDATE_WORKDECK
+    assert not any(c.startswith("plugin add") for c in workdeck_calls(tmp_path))
+
+
+@mark.use_case(UC)
+def test_a_stopped_daemon_gets_the_new_entry_and_no_workdeck_is_skipped(
+    home: Home, tmp_path: Path, deck: tuple[dict[str, str], Path, Path]
+) -> None:
+    env, config, _ = deck
+    del env["FAKE_WORKDECK_RUNNING"]
+    env["FAKE_WORKDECK_CAPS"] = "none"
+    _configure(config, _entry(home, senders=True))
+    result = workdeck_sync.restart(home, env)
+    assert result["done"] is True and [e["result"] for e in result["entries"]] == ["replaced"]
+    no_deck = {
+        **env,
+        "PATH": os.pathsep.join(
+            p for p in env["PATH"].split(os.pathsep) if "workdeck-bin" not in p
+        ),
+    }
+    assert workdeck_sync.restart(home, no_deck) == {
+        "done": True,
+        "skipped": "本机没有 workdeck 命令",
+    }
+
+
+@mark.use_case(UC)
+def test_replacing_an_entry_the_install_added_records_its_digest(
+    home: Home, tmp_path: Path, deck: tuple[dict[str, str], Path, Path]
+) -> None:
+    env, config, _ = deck
+    _configure(config, _entry(home, files=True))
+    record = InstallRecord.load(env)
+    record.finish("workdeck", id="tsw", added=True, digest="old")
+    workdeck_sync.restart(home, env)
+    wanted = workdeck.manifest(home.root, python=sys.executable, checkout=REPO_ROOT)
+    assert InstallRecord.load(env).step("workdeck")["digest"] == workdeck.digest(wanted)
+
+
+@mark.use_case(UC)
+def test_a_projection_newer_than_the_code_is_seen_read_only(home: Home) -> None:
+    ledger = Ledger(home)
+    with ledger.projection.connection():
+        pass
+    path = home.cache_dir / "state.sqlite"
+    assert stored_version(path) == REDUCER_VERSION
+    assert status_app.outdated(home) is None
+    with sqlite3.connect(path) as conn:
+        conn.execute(
+            "UPDATE meta SET value = ? WHERE key = 'reducer_version'", (str(REDUCER_VERSION + 1),)
+        )
+    conn.close()
+    before = path.stat().st_mtime_ns
+    assert status_app.outdated(home) == REDUCER_VERSION + 1
+    assert path.stat().st_mtime_ns == before
+    assert stored_version(home.cache_dir / "missing.sqlite") is None

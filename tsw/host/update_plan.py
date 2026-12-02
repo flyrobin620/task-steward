@@ -25,7 +25,7 @@ from tsw.config import DEFAULTS, load_config
 from tsw.config import get as config_get
 from tsw.errors import TswError, rejected
 from tsw.home import Home, read_marker
-from tsw.host import dashboard_service, workdeck
+from tsw.host import dashboard_service, workdeck, workdeck_sync
 from tsw.host.claude_code import AUTO_MODE_RULES
 from tsw.host.plugin_copy import installed_copies
 from tsw.host.version import REPO_ROOT, commit_of, git
@@ -56,6 +56,7 @@ NOT_IN_MCP = frozenset(
         "tsw/host/update_plan.py",
         "tsw/host/dashboard_service.py",
         "tsw/host/self_update.py",
+        "tsw/host/workdeck_sync.py",
     }
 )
 # Files whose output ``host render`` writes into the data directory or the plugin copy.
@@ -300,7 +301,10 @@ def actions(
     ) < str(last.get("at") or "")
     # The Dashboard plugin the install script added to workdeck is an older manifest: the
     # portal does not get what it declares now (``files``, T368) until the install re-adds it.
-    stale_plugin = bool(setup.get("workdeck_stale"))
+    # A workdeck that reports its entries has them brought up to date by ``dashboard_restart``
+    # instead (DN006 §9.8.2 T3); only an older one still needs the install to re-add it.
+    deck_state = cast("Mapping[str, Any]", state.get("workdeck") or {})
+    stale_plugin = bool(setup.get("workdeck_stale")) and not deck_state.get("supported")
     if "install" in categories or retry_install or stale_plugin:
         out.append(
             {
@@ -365,14 +369,33 @@ def actions(
             }
         )
     dashboard = cast("Mapping[str, Any]", state.get("dashboard") or {})
-    if dashboard.get("installed") and ("dashboard" in categories or dashboard.get("commit") != to):
+    # The Dashboard workdeck starts and its entry there (DN006 §9.8.2, T382): an older workdeck
+    # cannot say which commit runs, so its entries count when the Dashboard's code changed.
+    deck = cast("Mapping[str, Any]", state.get("workdeck") or {})
+    late = [
+        item
+        for item in workdeck_sync.behind(deck, to)
+        if item["why"] != "unknown" or "dashboard" in categories
+    ]
+    hosted = bool(dashboard.get("installed")) and (
+        "dashboard" in categories or dashboard.get("commit") != to
+    )
+    if hosted or late:
+        user = workdeck_sync.needs_user(deck, late)
         out.append(
             {
                 "action": "dashboard_restart",
                 "impact": "none",
-                "who": "orchestrator",
-                "how": "运行 tsw dashboard restart（不读取令牌）",
-                "pending": dashboard.get("commit") != to,
+                "who": "user" if user else "orchestrator",
+                "how": (
+                    workdeck_sync.UPDATE_WORKDECK
+                    if user
+                    else "运行 tsw dashboard restart（不读取令牌；也让 workdeck 启动的 Dashboard "
+                    "与插件条目跟上）"
+                ),
+                "pending": (bool(dashboard.get("installed")) and dashboard.get("commit") != to)
+                or bool(late),
+                **({"workdeck": late} if late else {}),
             }
         )
     rules = cast("list[Any]", state.get("host_rules") or [])
@@ -601,6 +624,7 @@ def build(
             "copies": copies,
         },
         "dashboard": dict(dashboard) if dashboard is not None else None,
+        "workdeck": workdeck_sync.state(home, env),
         "host_rules": rules,
         "host_rules_readable": allowed is not None,
         "running": [s["commit"] for s in sources if s["source"] == "running"],

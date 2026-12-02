@@ -9,9 +9,20 @@ changes anything; ``FAKE_WORKDECK_FAIL=restart`` makes ``add`` fail after writin
 configuration, as workdeck does when its daemon does not come back. ``FAKE_WORKDECK_RUNNING=1``:
 ``list`` reports the daemon running every plugin (``running: <id> ready``).
 
+``FAKE_WORKDECK_JSON=1`` stands in for a workdeck with DN006 §9.8.2 W2–W4 (T382): ``plugin list
+--json`` answers ``{"daemon": {"running", "capabilities"}, "plugins": [{"entry", "status"}]}``
+(the capabilities from ``FAKE_WORKDECK_CAPS``, comma-separated, default all three; each plugin's
+status from the JSON object at ``FAKE_WORKDECK_STATUS`` by id, else ``ready`` while running),
+and ``plugin restart <id>`` restarts one plugin. A restart, and an ``add`` that changes an entry
+while the daemon runs with ``plugin-reload``, write ``FAKE_WORKDECK_NEW_COMMIT`` to
+``FAKE_WORKDECK_HEALTH``: the test's ``/healthz`` stand-in reports it as the restarted process's
+commit. Without ``FAKE_WORKDECK_JSON`` it is an older workdeck: ``--json`` is ignored (text) and
+``restart`` is an unknown command.
+
     plugin add <manifest file> [--replace]
-    plugin list            <id> <name> <kind> <upstream>, tab-separated (describeUpstream)
+    plugin list [--json]   <id> <name> <kind> <upstream>, tab-separated (describeUpstream)
     plugin remove <id>
+    plugin restart <id>    (FAKE_WORKDECK_JSON only)
 """
 
 import json
@@ -26,7 +37,12 @@ config = Path(os.environ["FAKE_WORKDECK_CONFIG"])
 data = json.loads(config.read_text(encoding="utf-8")) if config.is_file() else {}
 plugins = data.setdefault("plugins", [])
 verb = args[1] if len(args) > 1 else ""
-if args[:1] != ["plugin"] or verb not in ("add", "list", "remove"):
+modern = os.environ.get("FAKE_WORKDECK_JSON") == "1"
+running = bool(os.environ.get("FAKE_WORKDECK_RUNNING"))
+ALL_CAPS = "plugin-restart,plugin-reload,plugin-respawn"
+caps = (os.environ.get("FAKE_WORKDECK_CAPS") or ALL_CAPS).split(",")
+verbs = ("add", "list", "remove", "restart") if modern else ("add", "list", "remove")
+if args[:1] != ["plugin"] or verb not in verbs:
     print(f"unknown command {' '.join(args)}", file=sys.stderr)
     sys.exit(2)
 if os.environ.get("FAKE_WORKDECK_FAIL") == verb:
@@ -34,12 +50,48 @@ if os.environ.get("FAKE_WORKDECK_FAIL") == verb:
     sys.exit(1)
 
 
+def restarted() -> None:
+    """The plugin process started again: it runs the commit the test gave."""
+    health = os.environ.get("FAKE_WORKDECK_HEALTH")
+    if health:
+        Path(health).write_text(os.environ.get("FAKE_WORKDECK_NEW_COMMIT", ""), encoding="utf-8")
+
+
+def statuses() -> dict:
+    path = os.environ.get("FAKE_WORKDECK_STATUS")
+    if not path or not Path(path).is_file():
+        return {}
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
 def save() -> None:
     config.parent.mkdir(parents=True, exist_ok=True)
     config.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
 
-if verb == "list":
+if verb == "list" and modern and "--json" in args:
+    known = statuses()
+    print(
+        json.dumps(
+            {
+                "daemon": {"running": running, "capabilities": [c for c in caps if c]},
+                "plugins": [
+                    {
+                        "entry": p,
+                        "status": known.get(p["id"]) or ({"state": "ready"} if running else {}),
+                    }
+                    for p in plugins
+                ],
+            }
+        )
+    )
+elif verb == "restart":
+    if not any(p["id"] == args[2] for p in plugins):
+        print(f'no plugin "{args[2]}"', file=sys.stderr)
+        sys.exit(1)
+    restarted()
+    print(f"[restart] {args[2]} ready")
+elif verb == "list":
     if not plugins:
         print("no plugins (add one with workdeck plugin add)")
     for p in plugins:
@@ -74,6 +126,8 @@ elif verb == "add":
         plugins[at] = manifest
     save()
     print(f"[config] {'added' if at is None else 'replaced'}: {config}")
+    if modern and running and "plugin-reload" in caps:
+        restarted()
     if os.environ.get("FAKE_WORKDECK_FAIL") == "restart":
         print("[restart] FAILED: the daemon did not come back (stand-in)", file=sys.stderr)
         sys.exit(1)
