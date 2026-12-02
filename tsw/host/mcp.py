@@ -96,7 +96,10 @@ HOST_TOOLS: dict[str, tuple[tuple[str, ...], str, dict[str, Any]]] = {
     ),
     "attention": (
         ("orchestrator",),
-        "只读自检：待判断、待答复、需对账、需停止、stale、待启动、待核验、暂停、待处理的 follow-up",
+        (
+            "只读自检：待判断、待答复、需对账、需停止、stale、待启动、因仓库 code 任务上限等待、"
+            "待核验、暂停、待处理的 follow-up"
+        ),
         EMPTY,
     ),
     "lease_status": (("orchestrator",), "调度租约状态", EMPTY),

@@ -1,6 +1,6 @@
 # DN002 任务状态机
 
-- 状态：设计草案（T233 r5，已按 PoC 结果修订；T251 §5.6 开始时为仓库任务创建 worktree；T262 §5.1a worker 登记会话中的需求变更；T270 §5.7 follow-up；T276 §5.7 follow-up 的定义与边界；T272 §5.8 worker 会话的标题与验收后归档；T292 §5.1 等待用户时的需求变更不作废待答问题；T302 §5.8 待命标题改为前缀、任务归档后归档会话；T332 G-USER、G-CHANGE 经 workdeck 发到会话的消息；T344 §5.5 新 attempt 接手原执行目录；T363 §5.9 备用会话池；T375 §5.9 Dashboard 新建任务的入口在页头；T380 §5.9 进程停了的备用会话保留、核对后仍可认领，只退役已归档或删除的；T376 §5.7 用户在 Dashboard 验收时对 follow-up 的选择发给主会话；T381 §5.10 一个任务的多个仓库；T387 §5.10 自评审覆盖附加仓库，G-SUBMIT 比较附加仓库的合并 head，用户 2026-12-02 确认）
+- 状态：设计草案（T233 r5，已按 PoC 结果修订；T251 §5.6 开始时为仓库任务创建 worktree；T262 §5.1a worker 登记会话中的需求变更；T270 §5.7 follow-up；T276 §5.7 follow-up 的定义与边界；T272 §5.8 worker 会话的标题与验收后归档；T292 §5.1 等待用户时的需求变更不作废待答问题；T302 §5.8 待命标题改为前缀、任务归档后归档会话；T332 G-USER、G-CHANGE 经 workdeck 发到会话的消息；T344 §5.5 新 attempt 接手原执行目录；T363 §5.9 备用会话池；T375 §5.9 Dashboard 新建任务的入口在页头；T380 §5.9 进程停了的备用会话保留、核对后仍可认领，只退役已归档或删除的；T376 §5.7 用户在 Dashboard 验收时对 follow-up 的选择发给主会话；T381 §5.10 一个任务的多个仓库；T387 §5.10 自评审覆盖附加仓库，G-SUBMIT 比较附加仓库的合并 head，用户 2026-12-02 确认；T392 G-CAP 与 §5.11 每个仓库同时执行的 code 任务上限）
 - 日期：2026-11-05
 - 相关：[DN001 总体架构](DN001-architecture.md) · [DN003 统一配置](DN003-unified-config.md) · [DN004 worker 自评审](DN004-worker-self-review.md) · [DN005 历史导入与 resume](DN005-history-import-and-resume.md) · [DN006 插件层](DN006-plugin-layer.md)
 
@@ -77,7 +77,7 @@
 | T04 | intake | ready | `task.planned` | O | G-PLAN；无未答问题；全部依赖满足 G-DEP | 同上 |
 | T05 | waiting_dependency | ready | `dependency.satisfied` | S / O | 全部依赖满足 G-DEP。若某依赖的当前 revision 晚于本任务绑定的 revision，须先由主会话记录 `dependency.rebound`（采用的新 revision、需要重新验证的范围），再判定 | 重绑定写入任务书背景；重新验证范围随下次 brief 下发 |
 | T06 | ready | waiting_dependency | `dependency.invalidated` | S | 任一依赖不再满足 G-DEP | 无 |
-| T07 | ready | dispatching | `task.dispatch_started` | O | G-LEASE、G-SLOT、G-RES、G-DEP；按 R-ATTEMPT 需要新建会话时还须满足 G-WINDOW（续用或投递给待命会话不需要） | 原子占用名额与资源；创建或复用执行目录，生成 `brief.md`（绑定 revision）；按 R-ATTEMPT 选择投递给待命会话、续用原会话或新建；G-WINDOW 不满足且无可用会话时不迁移，任务保持 `ready` 并标记“待启动” |
+| T07 | ready | dispatching | `task.dispatch_started` | O | G-LEASE、G-SLOT、G-CAP、G-RES、G-DEP；按 R-ATTEMPT 需要新建会话时还须满足 G-WINDOW（续用或投递给待命会话不需要） | 原子占用名额与资源；创建或复用执行目录，生成 `brief.md`（绑定 revision）；按 R-ATTEMPT 选择投递给待命会话、续用原会话或新建；G-WINDOW 不满足且无可用会话时不迁移，任务保持 `ready` 并标记“待启动” |
 | T08 | dispatching | in_progress | `attempt.bound` / `attempt.brief_delivered` / `attempt.continued` | O / P | 新建：会话已创建且任务书已送达；待命会话：任务书已送达；续用：消息已送达原会话；G-ONE-ATTEMPT | 写入绑定，开启新的提交周期 |
 | T09 | dispatching | ready | `attempt.dispatch_abandoned` | O | 有证据确认会话未创建（`attempt.not_created`）；`starting` 阶段结果未知时不能走 T09，须先对账；派给备用会话而认领在派发后失败时（还没有请求创建会话，attempt 仍为 `planned`，§5.9）同样经 T09 回到 `ready` | 当前创建代次标为失效；attempt 回到 `planned`（同一编号，未产生过会话）；释放名额与资源，保留执行目录 |
 | T10 | dispatching | paused | `task.paused` | O | 执行目录冲突（分支已存在且内容不明等）需要用户决定 | 类别 `workdir_conflict`；释放名额，保留现场 |
@@ -90,8 +90,8 @@
 | T17 | verifying | in_progress | `orchestrator.feedback` / `task.requirement_changed` | O / U / W | 主会话列出具体剩余工作（worker 已合并时，修复以新的 PR 进行）；或集成冲突需要 worker 解决；或用户实质修改需求（revision+1，撤回提交）：在主会话等渠道提出时由主会话登记，在 worker 会话中提出时由 worker 登记（G-CHANGE，§5.1a） | 经会话适配器给同一 worker 发消息（`send`）；开启新的提交周期；需求变更时旧评审失效 |
 | T18 | verifying | done | `task.accepted` | O | G-ACCEPT | 写入 `review.md` / `review.html`（worker 已合并时含“合并后核对”：worker 附的 CI 与 live 证据和主会话的核对结论）、登记 PR 与产出、记录集成提交；释放名额与资源；通知用户 |
 | T19 | verifying | paused | `task.paused` | O | 集成或组合验证受阻（CI 环境故障、外部审批未到等），G-PAUSE | 类别 `integration_blocked` 或 `failure`，`resume_target=verifying`；冻结的提交证据保留；释放名额，集成占用保留或撤回并记录 |
-| T20 | paused | in_progress | `task.resumed` | O | resume_condition 已满足；`resume_target` 不是 `verifying`，或其提交证据已失效；原子会话可用且可控；G-SLOT、G-RES、G-DEP（与名额占用在同一事件中原子完成） | 重新占用名额，经会话适配器发消息（`send`）继续；开启新的提交周期 |
-| T21 | paused | ready | `task.resumed` | O | resume_condition 已满足；`resume_target` 不是 `verifying`（或其提交证据已失效）；原会话不可用、导入交接已核实，或名额不足需要排队 | 下次派发按 R-ATTEMPT 处理 |
+| T20 | paused | in_progress | `task.resumed` | O | resume_condition 已满足；`resume_target` 不是 `verifying`，或其提交证据已失效；原子会话可用且可控；G-SLOT、G-CAP、G-RES、G-DEP（与名额占用在同一事件中原子完成） | 重新占用名额，经会话适配器发消息（`send`）继续；开启新的提交周期 |
+| T21 | paused | ready | `task.resumed` | O | resume_condition 已满足；`resume_target` 不是 `verifying`（或其提交证据已失效）；原会话不可用、导入交接已核实，或名额不足（G-SLOT、G-CAP）需要排队 | 下次派发按 R-ATTEMPT 处理 |
 | T27 | paused | verifying | `task.resumed` | O | `resume_target=verifying`；resume_condition 已满足；冻结的提交证据仍有效（revision 与依赖绑定未变）；G-SLOT、G-RES、G-DEP | 重新占用名额，主会话继续核验与集成；不重新提交、不重新评审 |
 | T22 | done | accepted | `task.user_accepted` | U | G-USER；revision 与当前一致；没有未解决的 `stale` 标记（已有来源记录 `dependency.stale_cleared`）；没有待答输入请求 | 记录 `accepted_at` 与用户原话 |
 | T23 | done | intake | `task.user_rejected` / `task.requirement_changed` | U / W | G-USER（退回、选择重新验证 stale 成果）或用户实质修改需求；worker 登记的变更（G-CHANGE）只在 T28 的 G-RES 或 G-DEP 不满足时经此迁移（§5.1a） | `revision+1`，旧主控验收失效；下游传播 `dependency.invalidated`；原 attempt 保留供 R-ATTEMPT 续用 |
@@ -170,6 +170,7 @@
 | G-DEP | 每个依赖都满足：(1) 状态为 `done`、`accepted`，或 `archived` 且退役前为 `done` / `accepted`（非取消归档）；(2) 被依赖的 revision 等于该任务的当前 revision，且其完成证据属于这个 revision（归档不会让旧 revision 重新有效）；(3) 没有未解决的 `stale` 标记。`cancelled` 与取消归档的任务永远不满足。在 T04、T05、T07、T20 和 G-ACCEPT 中复核 |
 | G-LEASE | 当前主会话持有调度租约（DN001 §6.4） |
 | G-SLOT | 占用名额的任务数（`dispatching` + `in_progress` + `waiting_user` + `verifying`）< `scheduling.max_workers`；检查与占用在同一事件中原子完成 |
+| G-CAP | 只对 code 任务检查（§5.11）：本任务登记的每个仓库（主仓库与附加仓库，§5.10）中，占用该仓库名额的**其他** code 任务数（`dispatching` + `in_progress` + `waiting_user`）< 该仓库的 `repositories.<id>.scheduling.max_code_tasks`（未配置时为 2）；检查与占用在同一事件中原子完成。research / design 任务不检查、不计数 |
 | G-RES | 任务声明的独占资源没有**其他任务**未释放的占用记录；本任务自己保留的占用可直接续用（幂等，不重复建立）。占用在首次 T07 建立，只在释放事件时解除（T18 完成、取消后核实停止、`resource.released`）；暂停、失败、停止事实未知、退役保留的占用都继续有效 |
 | G-WINDOW | 当前 turn 允许在任务目录创建会话：会话适配器声明的创建时机限制（DN001 §6.3；Claude Code 为用户本人消息所在的 turn，CC001 §4）。只在会话适配器声明 `dispatch_window=true` 时适用（DN006 §7.3），只约束“创建”，不约束“投递任务书”与续用 |
 | G-ONE-ATTEMPT | 该任务没有其他处于 `standby` / `starting` / `live` / `stopped` 阶段的 attempt |
@@ -227,7 +228,7 @@ T292 之前的账本里，主会话在 `waiting_user` 登记的变更把待答�
 | `accepted` / `cancelled` / `archived` | 拒绝，提示由用户经主会话新建关联任务（新 ID），引用原成果 |
 | 其他状态 | worker 没有绑定的 live 会话（暂停、待派发等），不能登记；由主会话按 §5.1 处理 |
 | 同一事件中的副作用 | `revision+1`；写入用户原话、新目标与验收；按 §5.1 重写任务卡片与本 attempt 的任务书（同一路径，revision 更新；worker 就在本会话中，不需要再通知它重读）；待答输入请求（`done` 时的 stale 请求）记为 `superseded`；清除 `stale` 标记 |
-| 名额 | T28 不检查 G-SLOT：worker 会话已经存在，用户正在其中工作；名额限制的是主会话的派发与恢复（T07、T20）。回到 `in_progress` 后照常计入占用，超过 `max_workers` 时主会话暂不派发新任务 |
+| 名额 | T28 不检查 G-SLOT 与 G-CAP：worker 会话已经存在，用户正在其中工作；名额限制的是主会话的派发与恢复（T07、T20）。回到 `in_progress` 后照常计入占用，超过 `max_workers` 或仓库的 code 任务上限时主会话暂不派发新任务（§5.11） |
 | 依赖传播 | 命令提交后立即以系统身份运行一次系统规则（`sync`）：下游按 §5.2 处理（`ready` 经 T06 回到等待依赖，占用名额的下游列入 `needs_stop` 由主会话停止，`done` 的下游标记 `stale` 并请用户决定） |
 | 评审周期与预算 | 每次变更开启新的提交周期：旧评审与 `finalize` 对新 revision 失效；本周期预算重新为 `max_rounds`，上一周期的追加不带入；轮次编号在 attempt 内继续递增。之后照常 `review_run`、`submit`（G-SUBMIT 针对新 revision 与新周期；已授权合并的仓库以新的 PR 合并） |
 | 通知主会话 | worker 登记的 `task.requirement_changed` 是 reportable 事件（默认在 `scheduling.wake.reportable_events` 中），进入主会话 inbox，worker 按工具结果的 `wake` 唤醒持租主会话；主会话自己用 `task_update` 记录的变更不进入自己的 inbox。主会话只需核对、确认，不退回任务、不重新派发；worker 之后的 `worker.submitted` 照常进入 inbox，主会话按新 revision 核验验收（G-ACCEPT） |
@@ -249,7 +250,7 @@ T292 之前的账本里，主会话在 `waiting_user` 登记的变更把待答�
 `resume` 命令只产生一条迁移，按以下顺序选择第一个满足的分支：
 
 1. `resume_target=verifying` 且冻结的提交证据仍有效 → T27（回到 `verifying`，不打扰 worker）；
-2. 原子会话可用且可控，且有名额 → T20（回到 `in_progress`）；
+2. 原子会话可用且可控，且有名额（G-SLOT、G-CAP） → T20（回到 `in_progress`）；
 3. 其他情况 → T21（回到 `ready`，按 R-ATTEMPT 重新派发）。
 
 因此 T20、T21、T27 的守卫互斥。
@@ -609,6 +610,34 @@ T363 第一版的 Dashboard「新建会话」（认领一个备用会话作为�
 
 考虑过的其他做法见附录 G。
 
+### 5.11 每个仓库同时执行的 code 任务上限（T392）
+
+用户 2026-12-02 看过 T389 的并发冲突分析后决定：“让orchestrator按repo定义并发code task的上限，比如2”；“这是一个真实规则，每个repo可以有自己的max coding tasks，默认是2，可以改”。T389 报告 R11：2026-11-30 task-steward 同时执行的 code 任务最多 5 个，窗口内 16 次同步主分支中 10 次发生在 3 个及以上并行时。全局的 `scheduling.max_workers` 不区分仓库，独占资源只能一个持有者，都表达不了“同一仓库最多 N 个”。本节的守卫 G-CAP 由 tsw 在派发与恢复时校验，主会话不再自己计数。
+
+**上限与配置**
+
+| 项目 | 规则 |
+| --- | --- |
+| 配置键 | `repositories.<id>.scheduling.max_code_tasks`：正整数；没有配置时为 2（DN003 §3.4）。可以改大或改小，主会话经 `config_change` 修改（不是权限类键，DN003 §7.2）；改动只影响之后的派发与恢复，已经在执行的任务不受影响 |
+| 计数的任务 | `kind` 为 `code`、状态为 `dispatching`、`in_progress` 或 `waiting_user`（已派发、尚未提交）的任务。一个任务计入它登记的每个仓库：主仓库与每个附加仓库（§5.10）各占一个名额 |
+| 不计数 | research 与 design 任务（不检查 G-CAP，也不占名额）；`verifying`（worker 已提交，授权合并的仓库中 PR 已合并）、`done`、`paused`、`ready`、`waiting_dependency` 的任务；预启动的待命会话与备用会话 |
+| 与其他名额 | G-SLOT（全局 `max_workers`）与 G-RES 照常检查，三者都满足才能派发 |
+
+**检查的入口**
+
+| 入口 | 规则 |
+| --- | --- |
+| T07（`task_dispatch`，含认领备用会话的派发） | code 任务的每个仓库都还有名额才派发；不满足时以 `code_cap` 拒绝（写明仓库、上限、已占的任务），不记录事件，任务保持 `ready` |
+| `attempt_start` | `purpose: dispatch` 跟在 T07 之后，任务已经在 `dispatching` 中占着名额，不再检查；`purpose: prestart` 不受上限限制：待命会话不工作、不占名额，预启动的额度仍由 `scheduling.prestart.max_standby` 限制（§5.6）。名额空出时，已有待命会话的任务可以在任何一轮投递，不必等用户的 turn |
+| T20（`task_resume` 回到 `in_progress`） | 与 G-SLOT 相同：不满足时按 §5.3 改经 T21 回到 `ready` 排队 |
+| T27（回到 `verifying`） | 不检查：`verifying` 不计数 |
+| T12、T17、T28 | 不检查：任务的 worker 会话已经存在（等用户答复、主会话的 `feedback`、用户在 worker 会话中改需求）。回到 `in_progress` 后照常计数，可能暂时超过上限；超过期间同一仓库不派发新的 code 任务，等数量降下来 |
+| 超过上限派发 | 没有单次越过上限的开关。用户要某个任务现在就开始而仓库已满时，主会话按用户的话用 `config_change` 调大该仓库的上限（理由写用户原话），需要时再调回 |
+
+**attention**：`attention` 的 `code_cap` 列出因上限不能派发的 `ready` code 任务（不论有没有待命会话），每项写出任务与已满的仓库：仓库、上限、已占名额的任务。名额空出后该任务不再列出；`to_start` 的含义不变（仍列出还没有会话的 `ready` 任务），主会话派发前先看 `code_cap`，列在其中的任务留在就绪，在回复中告诉用户它在等哪个仓库的名额。
+
+考虑过的其他做法见附录 H。
+
 ## 6. attempt 阶段（属性）
 
 attempt 是一次执行尝试 `Txxx-aN`，绑定一个子会话和一个执行目录。它的阶段是任务状态的属性，不另成状态机：
@@ -670,7 +699,8 @@ attempt 是一次执行尝试 `Txxx-aN`，绑定一个子会话和一个执行�
 | 主会话重启或更换 | 新会话启动 | 读取账本与 inbox 游标；原主会话能让出时由它让出（交接，DN001 §6.4），新会话直接领取，原主会话的 worker 照常运行、唤醒新主会话；租约过期后可领取；未过期且原主会话不能让出时须 `controller_takeover`，并逐项处理受影响的 attempt |
 | 需求变更 | `task.requirement_changed` | 按 §5.1 |
 | 上游退回或取消 | `dependency.invalidated` | 按 §5.2 |
-| 恢复时名额已满 | G-SLOT 不满足 | 保持 `paused` 并标记 `resume_ready`，或 T21 进入 `ready` 排队 |
+| 恢复时名额已满 | G-SLOT 或 G-CAP 不满足 | 保持 `paused` 并标记 `resume_ready`，或 T21 进入 `ready` 排队 |
+| 派发时仓库的 code 任务已达上限 | G-CAP 不满足 | 不执行 T07，任务保持 `ready`（待命会话照常保留）；`attention` 的 `code_cap` 列出它，名额空出后再派发（§5.11） |
 | 核验阶段只等外部条件（CI、审批） | `paused` 且 `resume_target=verifying` | 条件恢复后 T27 直接回到 `verifying`，不打扰 worker |
 | 依赖失效时下游持有独占资源 | T16 | worker 核实停止后释放资源，避免上游重做被 G-RES 阻塞；停止事实未知时请用户决定 |
 | 已核实失败 | 测试环境、凭据或外部服务故障，worker 已停 | T14 / T19 进入 `paused(failure)`；原因排除后 T20 / T21 |
@@ -747,3 +777,17 @@ Dashboard 的入口（T363 第一版）：页头「新建会话」按钮认领�
 | B | 需求变更涉及其他仓库时，改为登记一个关联任务 | 一件事拆成两个任务、两个 worker、两份报告，还要互相等；T368、T371 的改动本来就要一起设计与验证 |
 | C | 任务只有一个不分主次的“仓库列表” | 会话目录、自评审、提交 HEAD 与检索都需要一个确定的仓库；保留 `repo` 也让已有的事件、工具与 Dashboard 不变（只增不删） |
 | D | worker 的 `requirement_change` 直接带新仓库 | 增加仓库扩大了 worker 的远端动作范围，与配置授权一样由用户确认，经主会话登记 |
+
+## 附录 H：每个仓库 code 任务上限的备选方案（T392，存档）
+
+§5.11 采用“按仓库配置、默认 2，code 任务在主仓库与附加仓库各占一个名额，已提交不占，由 tsw 在 T07 与 T20 校验”。
+
+| 项目 | 考虑过的做法 | 未采用的原因 |
+| --- | --- | --- |
+| 由谁校验 | 只写进 orchestrate skill，由主会话计数（T391 的临时规则） | 确定的规则应由代码固化（用户偏好 P-6）；主会话每次派发前自己数，容易数错，也不能拒绝越限的派发 |
+| 附加仓库 | 只按主仓库计数（T391 的临时规则） | 有附加仓库的任务同样在那个仓库里开分支、推送、合并，同步主分支的冲突与主仓库一样会发生 |
+| `verifying` | 与 G-SLOT 相同，`verifying` 也占名额 | worker 授权合并时提交前 PR 已合并，核验只核对证据，不再改仓库；占着名额只会让下一个任务多等主会话的核验 |
+| 预启动 | 达到上限时也拒绝预启动 | 待命会话不工作；保留它，名额空出时可以在任何一轮直接投递，不必等用户的 turn |
+| 越过上限 | `task_dispatch` 加一个附用户原话的越限开关 | 多一种授权路径与事件字段；调大配置同样只需一步，且记在配置历史中、可以回退 |
+| 缺省值 | 没有配置时不限制（新字段保持旧行为，compatibility.md） | 用户明确要求默认 2；不限制正是 T389 观察到的问题 |
+| 全局缺省键 | 另加 `scheduling.max_code_tasks_per_repo` 作为各仓库的缺省 | 用户只要求每个仓库可改；需要时再加，不影响已有配置 |

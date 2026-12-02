@@ -39,13 +39,18 @@ def test_planning_decides_parallel_runs_by_what_the_tasks_change() -> None:
     )
     for kind in kinds:
         assert f"| {kind} |" in planning
-    # A per-repository cap on code tasks: a real rule, default 2, counted before dispatching.
+    # A per-repository cap on code tasks: a real rule, default 2, checked by tsw (T392).
     assert "### 每个仓库同时执行的 code 任务的上限" in planning
     assert "每个仓库可以有自己的上限，默认 2，可以改" in planning
+    assert "`repositories.<仓库>.scheduling.max_code_tasks`" in planning
+    assert "计数与校验由 tsw 做（DN002 §5.11、G-CAP），你不自己数" in planning
     assert "`dispatching`、`in_progress` 或 `waiting_user`" in planning
-    assert "附加仓库不计" in planning
+    assert "主仓库与每个附加仓库各占一个名额" in planning
+    assert "`attention` 的 `code_cap`" in planning and "以 `code_cap` 拒绝" in planning
+    assert "没有单次越限的开关" in planning and "`config_change`" in planning
+    assert "附加仓库不计" not in planning and "由你在每次派发前计数" not in planning
     dispatch = _section(skill, "## 预启动与派发")
-    assert "核对能否并行与仓库的 code 任务数" in dispatch
+    assert "看 `attention` 的 `code_cap` 中有没有这个任务" in dispatch
     assert "“决定编号的预留”" in dispatch
 
 

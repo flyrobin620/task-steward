@@ -343,6 +343,7 @@ SCHEMA: dict[str, Any] = _obj(
             validation={"type": "list", "item": {"type": "any"}},
             delivery=_obj(push=B, create_pr=B, merge=B),
             self_review=_choice(*SELF_REVIEW),
+            scheduling=_obj(max_code_tasks=_int(1)),
         ),
     },
     accounts={
@@ -860,6 +861,23 @@ def self_review_mode(config: EffectiveConfig, repo: str | None) -> tuple[str, st
             return str(mode), f"repositories.{name}.self_review"
     mode = config.get("review.self_review")
     return (str(mode) if mode in SELF_REVIEW else "required"), "review.self_review"
+
+
+# The cap on a repository's concurrently running code tasks when it sets none (DN002 §5.11,
+# T392): the user's "默认是2". A deliberate change from before, when nothing was capped.
+DEFAULT_MAX_CODE_TASKS = 2
+
+
+def max_code_tasks(config: EffectiveConfig, name: str) -> tuple[int, str]:
+    """The repository's cap on concurrently running code tasks (DN002 G-CAP) and where it came
+    from: ``repositories.<id>.scheduling.max_code_tasks``, or the default 2."""
+    # Indexed by the whole ID: a repository ID may contain dots (DN003 §7.2).
+    entry = (config.get("repositories", {}) or {}).get(name)
+    scheduling = entry.get("scheduling") if isinstance(entry, dict) else None
+    value = scheduling.get("max_code_tasks") if isinstance(scheduling, dict) else None
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 1:
+        return value, f"repositories.{name}.scheduling.max_code_tasks"
+    return DEFAULT_MAX_CODE_TASKS, "default"
 
 
 def resolve_repository(config: EffectiveConfig, name_or_alias: str) -> str | None:

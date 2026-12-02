@@ -331,7 +331,7 @@
       "id": "UC-PLAN-002",
       "title": "主会话的调度规则：按任务内容决定能否并行、每个仓库的 code 任务上限、派发时预留决定编号（T389、T391，orchestrate 与 task-intake skill）",
       "actor": "主会话 / worker",
-      "acceptance": "orchestrate skill 的“受理与规划”写明：规划与派发前按任务内容判断与执行中、待命或就绪任务会不会改同一处（护栏或契约、设计文档章节、宿主分支点、测试替身、Dashboard 文件、编号），会的用 task_plan 的 dependencies 排先后，或双方都在待受理时在 resources 中声明同一个 <仓库>:<热点> 独占资源（派发时被占用以 g_res 拒绝；task_plan 只在 intake 可用），派发前才发现已规划任务与执行中任务冲突时暂不派发、等对方提交，附热点参考表；每个仓库同时执行的 code 任务有上限（每个仓库可以有自己的上限，默认 2，可以改），tsw 的配置与校验（T392）之前由主会话在派发前按主仓库计数 dispatching、in_progress、waiting_user 的 code 任务（附加仓库与待命会话不计），达到上限时不派发；“预启动与派发”第 2 步先核对这两项与决定编号。task-intake skill 的“决定编号的预留”写明查号（origin/main 的 docs/decisions/、未合并 PR 新增的文件、逐个读未完成任务（不论主仓库）目标与判断记录中的“预留决定编号”，context_search 只作辅助）与在目标中写“预留决定编号：<仓库> <编号>”；worker 说明要求只用预留的编号，没有预留时用 question 请主会话预留。tsw host render 把这些来源原样生成到数据目录（UC-HOST-004）",
+      "acceptance": "orchestrate skill 的“受理与规划”写明：规划与派发前按任务内容判断与执行中、待命或就绪任务会不会改同一处（护栏或契约、设计文档章节、宿主分支点、测试替身、Dashboard 文件、编号），会的用 task_plan 的 dependencies 排先后，或双方都在待受理时在 resources 中声明同一个 <仓库>:<热点> 独占资源（派发时被占用以 g_res 拒绝；task_plan 只在 intake 可用），派发前才发现已规划任务与执行中任务冲突时暂不派发、等对方提交，附热点参考表；每个仓库同时执行的 code 任务有上限（每个仓库可以有自己的上限，默认 2，可以改），上限是 repositories.<仓库>.scheduling.max_code_tasks，计数与校验由 tsw 做（DN002 §5.11、G-CAP，UC-DISPATCH-003），主会话派发前看 attention 的 code_cap，列出的任务留在就绪，task_dispatch 以 code_cap 拒绝时不绕过，越限只能按用户的话以 config_change 调大上限；“预启动与派发”第 2 步先核对这两项与决定编号。task-intake skill 的“决定编号的预留”写明查号（origin/main 的 docs/decisions/、未合并 PR 新增的文件、逐个读未完成任务（不论主仓库）目标与判断记录中的“预留决定编号”，context_search 只作辅助）与在目标中写“预留决定编号：<仓库> <编号>”；worker 说明要求只用预留的编号，没有预留时用 question 请主会话预留。tsw host render 把这些来源原样生成到数据目录（UC-HOST-004）",
       "surfaces": [
         "cli"
       ],
@@ -395,6 +395,27 @@
       "omittedTiers": {
         "conformance": "不经过插件接口",
         "surface": "不新增对外表面；attempt_start 的 MCP 表面由 UC-DISPATCH-001 的 surface 测试覆盖，返回的 cwd 由 component 测试经 MCP server 断言"
+      }
+    },
+    {
+      "id": "UC-DISPATCH-003",
+      "title": "每个仓库同时执行的 code 任务上限（DN002 §5.11、G-CAP，T392）",
+      "actor": "主会话 / 用户",
+      "acceptance": "repositories.<id>.scheduling.max_code_tasks 为正整数（其他取值校验失败），没有配置时为 2；kind 为 code、状态为 dispatching / in_progress / waiting_user 的任务计入它的主仓库与每个附加仓库；某仓库已占名额达到上限时，该仓库的 code 任务 task_dispatch（含 spare 派发）以 code_cap 拒绝（写明仓库、上限与已占的任务），不记录事件，任务保持 ready；task_resume 不满足时改经 T21 回到 ready；research 与 design 任务不检查也不计数；verifying 与待命会话不计数；预启动（attempt_start purpose=prestart）不受限；名额空出（提交、暂停等）后可派发；配置的值更大或更小时按配置；attention 的 code_cap 列出因上限不能派发的 ready code 任务（任务、仓库、上限、已占的任务），名额空出后不再列出",
+      "surfaces": [
+        "mcp"
+      ],
+      "claims": [],
+      "component": "machine",
+      "status": "active",
+      "requiredTiers": [
+        "unit",
+        "component"
+      ],
+      "omittedTiers": {
+        "surface": "不新增对外表面；task_dispatch、task_resume 与 attention 的 MCP 表面由 UC-DISPATCH-001 等的 surface 测试覆盖，本条只增加守卫与 attention 的一个列表",
+        "conformance": "不经过插件接口",
+        "live": "守卫是 tsw 内部的计数，不依赖宿主行为；主会话依据它派发由 orchestrate skill 规定"
       }
     },
     {

@@ -11,6 +11,7 @@ from tsw.config import (
     DEFAULTS,
     LOCAL_FILE,
     load_config,
+    max_code_tasks,
     merge,
     normalize_model_id,
     resolve_repository,
@@ -82,6 +83,39 @@ def test_review_cannot_be_made_optional(home: Home) -> None:
     old = "不能配置；不做自评审用 review.self_review（DN004 §9）"
     assert f"review.required: {old}" in problems
     assert f"review.on_unavailable: {old}" in problems
+
+
+@pytest.mark.use_case("UC-DISPATCH-003")
+def test_each_repository_may_cap_its_code_tasks(home: Home) -> None:
+    # DN002 §5.11: a positive integer per repository; 2 where none is set.
+    _write(
+        home,
+        CONFIG_FILE,
+        {
+            "version": 1,
+            "repositories": {
+                "app": {"scheduling": {"max_code_tasks": 5}},
+                "my.lib": {"scheduling": {"max_code_tasks": 1}},
+                "plain": {},
+            },
+        },
+    )
+    config = load_config(home)
+    assert config.valid, config.problems
+    assert max_code_tasks(config, "app") == (5, "repositories.app.scheduling.max_code_tasks")
+    assert max_code_tasks(config, "my.lib") == (1, "repositories.my.lib.scheduling.max_code_tasks")
+    assert max_code_tasks(config, "plain") == (2, "default")
+    assert max_code_tasks(config, "unknown") == (2, "default")
+    for wrong in (0, -1, "2", True, 1.5):
+        problems = _problems(
+            home, {"repositories": {"app": {"scheduling": {"max_code_tasks": wrong}}}}
+        )
+        assert any(p.startswith("repositories.app.scheduling.max_code_tasks") for p in problems), (
+            wrong,
+            problems,
+        )
+    problems = _problems(home, {"repositories": {"app": {"scheduling": {"max_tasks": 2}}}})
+    assert any("max_tasks" in p for p in problems)
 
 
 @pytest.mark.use_case("UC-REVIEW-003")
