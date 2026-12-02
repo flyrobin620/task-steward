@@ -21,7 +21,7 @@ from tsw.storage.fs import atomic_write
 
 # Bump when tables or reduction rules change; older projections and checkpoints then need a
 # rebuild (DN007 §3.4).
-REDUCER_VERSION = 8
+REDUCER_VERSION = 9
 # Events that keep the task's business time: an import carries the source's own times, and a
 # renumbering only moves the task to a new id.
 IMPORTS = frozenset({"import.task_imported", "task.renumbered"})
@@ -149,6 +149,7 @@ CREATE TABLE IF NOT EXISTS review_rounds(
     verdict TEXT,
     reviewed_head TEXT,
     decision TEXT,
+    repos TEXT,
     PRIMARY KEY(task_id, attempt, round)
 );
 CREATE TABLE IF NOT EXISTS findings(

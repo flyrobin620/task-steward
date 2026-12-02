@@ -33,7 +33,8 @@ BEFORE = {
         "976025864c1ce108d980c5a9d0702e89873760e6009d843b7858f21fde3a1082"
     ),
 }
-WORKER_BEFORE = "66a5702cd67184dbbc5ca36e7974491bb1075e400fee90cb03b7801a0d6a65cd"
+# T387 (DN004 §3.6): the self-review and merge bullets now cover extra repositories.
+WORKER_BEFORE = "c576bc5b9b68d6a05178ec3d09c1590b41b1065413638c2b04333a968993ef60"
 CLAUDE_MD_BEFORE = "fa4478ceaf62f5a22ca915c74bcb7ec2373b3d01a41bfa791dfdbb86c90d1288"
 CLAUDE_ONLY = ("start_session", "send_message", "SendMessage", "wrap_up", "ccd_", "CronCreate")
 

@@ -241,7 +241,7 @@ def test_an_extra_repository_without_the_authorization_is_refused(home: Home) ->
 @pytest.mark.transition("G-SUBMIT")
 def test_the_submission_records_the_merges_in_extra_repositories(home: Home) -> None:
     h, w = worker_task(home, merge=True)
-    h.finalize(w, "T001", head="h1")
+    h.finalize(w, "T001", head="h1", repos={"deck": {"head": "d1", "base": "d0"}})
     attempt = h.task("T001")["current_attempt"]
     draft = home.root / "work" / "T001" / attempt
     draft.mkdir(parents=True, exist_ok=True)

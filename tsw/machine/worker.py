@@ -7,10 +7,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from pathlib import PurePosixPath
-from typing import Any
+from typing import Any, cast
 
 from tsw.commands import Command, CommitContext
-from tsw.config import SEVERITIES, self_review_mode
+from tsw.config import SEVERITIES, resolve_repository, self_review_mode
 from tsw.errors import TswError, rejected
 from tsw.events import EventDraft
 from tsw.machine import guards, orchestrator
@@ -121,11 +121,14 @@ def review_start(inp: Mapping[str, Any], env: ToolEnv) -> Command:
     head = text(inp, "head")
     reviewer = mapping(inp, "reviewer")
     assert reviewer is not None
+    given_repos = mapping(inp, "repos", required=False)
+    given_skipped = mapping(inp, "repos_skipped", required=False)
 
     def build(ctx: CommitContext) -> list[EventDraft]:
         row, current = task_and_attempt(ctx.conn, env, task_id)
         require_substate(row, "executing", "revising")
         require_self_review(env.config, row)
+        repos = _round_repos(env, row, given_repos, given_skipped)
         attempt_id, cycle_no = str(current["attempt"]), int(row["cycle"])
         cycle = review_cycle(ctx.conn, task_id, attempt_id, cycle_no)
         budget = guards.effective_budget(env.config, cycle)
@@ -163,11 +166,72 @@ def review_start(inp: Mapping[str, Any], env: ToolEnv) -> Command:
                         "session": reviewer.get("session"),
                         "model": reviewer.get("model"),
                     },
+                    **repos,
                 },
             )
         ]
 
     return _cmd(env, "review_start", inp, build)
+
+
+SKIP_REASONS = ("no_worktree", "no_changes")
+
+
+def _round_repos(
+    env: ToolEnv,
+    row: Mapping[str, Any],
+    given: Mapping[str, Any] | None,
+    skipped: Mapping[str, Any] | None,
+) -> dict[str, Any]:
+    """The extra repositories a new round reviews, each with its HEAD, and the ones it does
+    not (DN004 §3.6, T387). Recorded only for a task with extra repositories: a task without
+    them records nothing new, and a round without ``repos`` reviews none of them."""
+    extras = guards.extra_repo_ids(row)
+    if not extras:
+        if given or skipped:
+            raise rejected(
+                "本任务没有附加仓库，不能指定 repos", reason="invalid_input", field="repos"
+            )
+        return {}
+    repos: dict[str, dict[str, Any]] = {}
+    for key, value in (given or {}).items():
+        repo = _extra_repo(env, extras, str(key), "repos")
+        if not isinstance(value, Mapping):
+            raise rejected("repos 的每一项应为对象", reason="invalid_input", repo=key)
+        entry = cast("Mapping[str, Any]", value)
+        head, base = entry.get("head"), entry.get("base")
+        # A complete range: the reviewer is told base..head of every repository it reviews.
+        if not all(isinstance(v, str) and v.strip() for v in (head, base)):
+            raise rejected("repos 的每一项必须写明 head 与 base", reason="invalid_input", repo=key)
+        if repo in repos:
+            raise rejected("同一附加仓库只写一次", reason="invalid_input", repo=key)
+        repos[repo] = {"head": str(head).strip(), "base": str(base).strip()}
+    not_reviewed: dict[str, str] = {}
+    for key, why in (skipped or {}).items():
+        repo = _extra_repo(env, extras, str(key), "repos_skipped")
+        if why not in SKIP_REASONS:
+            raise rejected(
+                "repos_skipped 的原因只能是 no_worktree 或 no_changes",
+                reason="invalid_input",
+                repo=key,
+            )
+        if repo in repos or repo in not_reviewed:
+            raise rejected("同一附加仓库只写一次", reason="invalid_input", repo=key)
+        not_reviewed[repo] = str(why)
+    return {"repos": repos, "repos_skipped": not_reviewed}
+
+
+def _extra_repo(env: ToolEnv, extras: list[str], name: str, field: str) -> str:
+    repo = resolve_repository(env.config, name)
+    if repo is None or repo not in extras:
+        raise rejected(
+            "只能是本任务的附加仓库",
+            reason="invalid_input",
+            field=field,
+            repo=name,
+            extra_repos=extras,
+        )
+    return repo
 
 
 @tool(
@@ -299,6 +363,7 @@ def review_complete(inp: Mapping[str, Any], env: ToolEnv) -> Command:
         attempt_id = str(current["attempt"])
         _current_round(ctx, row, attempt_id, round_no)
         findings = validate_result(result)
+        reviewed_repos = _reviewed_repos(ctx, task_id, attempt_id, round_no, result)
         block_on = set(env.config.get("review.block_on") or [])
         return [
             EventDraft(
@@ -314,11 +379,43 @@ def review_complete(inp: Mapping[str, Any], env: ToolEnv) -> Command:
                     "reviewed_head": result["reviewed_head"],
                     "findings": [{**f, "blocking": f["severity"] in block_on} for f in findings],
                     "result_path": result_path,
+                    **({"reviewed_repos": reviewed_repos} if reviewed_repos else {}),
                 },
             )
         ]
 
     return _cmd(env, "review_complete", inp, build)
+
+
+def _reviewed_repos(
+    ctx: CommitContext, task_id: str, attempt_id: str, round_no: int, result: Mapping[str, Any]
+) -> dict[str, str]:
+    """The HEAD of every extra repository the round reviewed, as the reviewer echoed it: the same
+    as the round recorded (DN004 §3.6), like ``reviewed_head``; empty when it reviewed none."""
+    found = ctx.conn.execute(
+        "SELECT repos FROM review_rounds WHERE task_id = ? AND attempt = ? AND round = ?",
+        (task_id, attempt_id, round_no),
+    ).fetchone()
+    repos: dict[str, Any] = loads(found["repos"] if found else None, None) or {}
+    if not repos:
+        return {}
+    echoed = result.get("reviewed_repos")
+    given: Mapping[str, Any] = (
+        cast("Mapping[str, Any]", echoed) if isinstance(echoed, Mapping) else {}
+    )
+    wrong = {
+        repo: {"recorded": scope["head"], "reviewed": given.get(repo)}
+        for repo, scope in repos.items()
+        if given.get(repo) != scope["head"]
+    }
+    if wrong:
+        raise rejected(
+            "评审结果的 reviewed_repos 与本轮各附加仓库的 HEAD 不一致",
+            reason="review_schema",
+            field="reviewed_repos",
+            repos=wrong,
+        )
+    return {repo: str(scope["head"]) for repo, scope in repos.items()}
 
 
 @tool("review_triage", "worker", description="逐条处置评审意见")
@@ -545,7 +642,9 @@ def submit(inp: Mapping[str, Any], env: ToolEnv) -> Command:
             evidence = guards.g_submit(ctx.conn, env.config, row, attempt_id, head)
         merged = guards.g_merge(env.config, row, head, merge, merge_skipped)
         # Merges in the task's extra repositories (DN002 §5.10, T381), when there were any.
-        extra = guards.g_extra_merges(env.config, row, extra_merges)
+        extra = guards.g_extra_merges(
+            env.config, row, extra_merges, evidence.get("last_reviewed_repos")
+        )
         if extra:
             merged["extra_merges"] = extra
         copied: dict[str, str] = {}

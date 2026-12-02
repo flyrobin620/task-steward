@@ -123,13 +123,16 @@ class Harness:
         task_id: str,
         head: str,
         findings: list[dict[str, Any]] | None = None,
+        repos: dict[str, dict[str, Any]] | None = None,
     ) -> int:
+        """One completed round; ``repos`` are the extra repositories it reviews (DN004 §3.6)."""
         started = self.run(
             "review_start",
             worker,
             task_id=task_id,
             head=head,
             reviewer={"session": "codex-app-server", "model": "gpt-6-astra"},
+            **({"repos": repos} if repos else {}),
         )
         round_no = int(started["events"][0]["data"]["round"])
         self.run(
@@ -143,12 +146,19 @@ class Harness:
                 "summary": "评审",
                 "reviewed_head": head,
                 "findings": findings or [],
+                **({"reviewed_repos": {r: s["head"] for r, s in repos.items()}} if repos else {}),
             },
         )
         return round_no
 
-    def finalize(self, worker: Caller, task_id: str, head: str = "h1") -> None:
-        round_no = self.review_round(worker, task_id, head)
+    def finalize(
+        self,
+        worker: Caller,
+        task_id: str,
+        head: str = "h1",
+        repos: dict[str, dict[str, Any]] | None = None,
+    ) -> None:
+        round_no = self.review_round(worker, task_id, head, repos=repos)
         self.run("review_triage", worker, task_id=task_id, round=round_no, items=[])
         self.run(
             "review_decide", worker, task_id=task_id, round=round_no, decision="finalize", head=head
