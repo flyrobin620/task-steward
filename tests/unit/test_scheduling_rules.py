@@ -28,7 +28,14 @@ def test_planning_decides_parallel_runs_by_what_the_tasks_change() -> None:
     assert "`g_res`" in planning
     # The hotspot table is there as a reference.
     assert "| 热点类型 | 例子 | 撞过的情形 |" in planning
-    for kind in ("共享护栏与契约", "宿主分支点", "测试替身", "同一组 Dashboard 文件", "按顺序分配的编号"):
+    kinds = (
+        "共享护栏与契约",
+        "宿主分支点",
+        "测试替身",
+        "同一组 Dashboard 文件",
+        "按顺序分配的编号",
+    )
+    for kind in kinds:
         assert f"| {kind} |" in planning
     # A per-repository cap on code tasks: a real rule, default 2, counted before dispatching.
     assert "### 每个仓库同时执行的 code 任务的上限" in planning
@@ -66,5 +73,8 @@ def test_the_update_previews_before_moving_the_checkout_and_waits_for_a_quiet_ti
     preview = pulling.index("tsw host update-plan --to <目标提交>")
     merge = pulling.index("git -C <repo> merge --ff-only origin/main")
     assert preview < merge  # the plan for the target comes before the checkout moves
-    assert "`terminal.recommended` 为 true 时不快进" in pulling
+    no_fast_forward = (
+        "`terminal.recommended` 为 true，或 `actions` 中有 `ledger_rebuild` 时，都不快进"
+    )
+    assert no_fast_forward in pulling
     assert "中间不停下等用户" in pulling

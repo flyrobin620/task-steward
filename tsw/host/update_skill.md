@@ -28,7 +28,7 @@ description: "TaskSteward 自我更新：拉取产品仓库、按改动决定步
 1. `git -C <repo> status --porcelain` 与 `git -C <repo> branch --show-current`：有本地改动或不在 `main` 时停下，告诉用户。
 2. `git -C <repo> fetch origin`，目标为 `origin/main` 的提交（`git -C <repo> rev-parse origin/main`）。与 `HEAD` 相同时跳到第 3 步（仍可能有未生效的改动）。
 3. 确认目标提交在主分支上的 CI 结论为成功：`gh run list --commit <目标提交> -R <host>/<owner>/<name> --json name,status,conclusion,url`（仓库从 `git -C <repo> remote get-url origin` 得到；gh 当前账号不是仓库账号时按 `gh-account` skill 只对这一条命令选择账号）。没有运行、仍在运行或失败时停下，告诉用户（运行中的可以等它结束后再来）。
-4. **预览**（不动检出）：`whoami` 取 `runtime`，运行 `tsw host update-plan --to <目标提交> --running <runtime.commit> --running <runtime.plugin_version> --json`（参数同第 3 步）。`terminal.recommended` 为 true 时不快进，按下面“在哪里做”请用户在终端运行 `tsw host update`（它按同样的门槛自己拉取）；为 false 时接着做第 5 项。预览按提交差异判断；auto 模式规则仍按当前运行的代码比较，目标提交改了规则文本时要到快进后的第 3 步才看得出（见“在哪里做”）。
+4. **预览**（不动检出）：`whoami` 取 `runtime`，运行 `tsw host update-plan --to <目标提交> --running <runtime.commit> --running <runtime.plugin_version> --json`（参数同第 3 步）。`terminal.recommended` 为 true，或 `actions` 中有 `ledger_rebuild` 时，都不快进，按下面“在哪里做”请用户在终端运行 `tsw host update`（它按同样的门槛自己拉取）；两者都没有时接着做第 5 项。要看 `ledger_rebuild` 本身：快进之前旧代码还读得了旧投影，它在预览中不算 `pending`，`update.reload` 为 `new_session` 时 `terminal.recommended` 不会因它为 true，而快进之后新的命令行与 hooks 立即拒绝旧投影。预览按提交差异判断；auto 模式规则仍按当前运行的代码比较，目标提交改了规则文本时要到快进后的第 3 步才看得出（见“在哪里做”）。
 5. `git -C <repo> merge --ff-only origin/main`，然后在同一轮中接着做完第 2–4 步（读新流程、计算、render 等），中间不停下等用户：检出已前进而还没有 render 时，`attempt_start` 会以 worker 说明不一致拒绝。
 
 ## 2. 读新版本的流程
@@ -51,7 +51,7 @@ description: "TaskSteward 自我更新：拉取产品仓库、按改动决定步
 ## 在哪里做：会话中还是终端（DN006 §9.8.1）
 
 - `state.last_update` 的 `to` 已经等于 `to`（用户已在终端运行过 `tsw host update`）：拉取与终端能做的动作都已做完，不要再做；它的 `user_steps` 是还要用户做的事（重启 app 等）。确认用户已经做了（例如已重启 app，`whoami` 的 `runtime.commit` 是终点提交），然后直接到第 6 步验证。
-- `terminal.recommended` 为 true（要重建投影、按 `restart_host` 重启 Claude app，或用户设置中的 auto 模式规则要用户改）：不在会话中逐步做第 4、5 步。通常在第 1 步的预览中就看到，这时检出还没有动，`tsw host update` 自己拉取；快进后第 3 步才看到的（预览看不出的 auto 模式规则变化），拉取已做过，命令发现 `HEAD` 已是目标就不再拉取。先按第 5 步第 1 项报告执行中的会话会被打断哪些，再请用户在会话外的终端运行 `tsw host update`：它不会重复已做的拉取，按需要做 render、插件副本、Dashboard 重启、重跑安装与重建投影，改 auto 模式规则与需要重启时由它在终端里问用户；结束时列出剩下的步骤（通常是重启 Claude app），最后请用户回到主会话说一句。用 `wrap_up` 提问并设 `blocked: true`。用户回来后按上一条继续。用户不愿用终端时，照下面第 4、5 步在会话中做（检出还没有快进时先做第 1 步第 5 项；`ledger_rebuild` 与 auto 模式规则仍只能在终端）。
+- `terminal.recommended` 为 true（要重建投影、按 `restart_host` 重启 Claude app，或用户设置中的 auto 模式规则要用户改）：不在会话中逐步做第 4、5 步。通常在第 1 步的预览中就看到（预览中 `actions` 有 `ledger_rebuild` 时同样按这一条），这时检出还没有动，`tsw host update` 自己拉取；快进后第 3 步才看到的（预览看不出的 auto 模式规则变化），拉取已做过，命令发现 `HEAD` 已是目标就不再拉取。先按第 5 步第 1 项报告执行中的会话会被打断哪些，再请用户在会话外的终端运行 `tsw host update`：它不会重复已做的拉取，按需要做 render、插件副本、Dashboard 重启、重跑安装与重建投影，改 auto 模式规则与需要重启时由它在终端里问用户；结束时列出剩下的步骤（通常是重启 Claude app），最后请用户回到主会话说一句。用 `wrap_up` 提问并设 `blocked: true`。用户回来后按上一条继续。用户不愿用终端时，照下面第 4、5 步在会话中做（检出还没有快进时先做第 1 步第 5 项；`ledger_rebuild` 与 auto 模式规则仍只能在终端）。
 - 其他情况（不需要重启 Claude app）：在本会话中按第 4、5 步做完。
 
 ## 4. 先做无影响的动作
