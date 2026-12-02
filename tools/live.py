@@ -584,36 +584,38 @@ def review_with(
     if (run.home / "tsw-home.json").is_file():  # an earlier reviewer of this run: keep its files
         done = run.dir / f"done-{secrets.token_hex(3)}"
         done.mkdir()
-        for folder in (run.home, run.repo, run.origin):
+        for folder in (run.home, run.repo, run.origin, *deck_dirs(run)):
             if folder.exists():
                 folder.rename(done / folder.name)
     tsw(run, "init")
     base = init_repo(run, REPO_FILES)
+    deck_base = init_deck(run)
     write_config(
         run,
         {
-            "repositories": {"live-repo": {"path": str(run.repo)}},
+            "repositories": {
+                "live-repo": {"path": str(run.repo)},
+                # The task's extra repository (DN002 §5.10): reviewed in the same round (DN004
+                # §3.6, T387).
+                "live-deck": {"path": str(deck_dirs(run)[0])},
+            },
             "roles": {"reviewer": {"session": reviewer, **({"model": model} if model else {})}},
         },
     )
     listing = models_check(run, reviewer, prefix, model)
     tsw(run, "lease", "acquire", "--session", ORCH_SESSION)
-    tsw(
+    tool(
         run,
-        "task",
-        "register",
-        "--task-id",
-        "T001",
-        "--title",
-        "live reviewer sample",
-        "--repo",
-        "live-repo",
-        "--kind",
-        "code",
-        "--goal",
-        "在 calc.py 中新增求和与平均值函数并补单元测试。",
-        "--acceptance",
-        "函数正确并有测试",
+        "task_register",
+        "orchestrator",
+        ORCH_SESSION,
+        task_id="T001",
+        title="live reviewer sample",
+        repo="live-repo",
+        kind="code",
+        goal="在 calc.py 中新增求和与平均值函数并补单元测试；live-deck 的 README 记下这两个函数。",
+        acceptance=["函数正确并有测试", "live-deck 的 README 列出新函数"],
+        extra_repos=["live-deck"],
     )
     tool(
         run,
@@ -669,6 +671,14 @@ def review_with(
         newline="\n",
     )
     git_out(workdir, "commit", "-q", "-am", "add add() and mean()")
+    deck = Path(str(data["extra_worktrees"][0]["path"]))
+    (deck / "README.md").write_text(
+        DECK_README + "\n- calc.add(a, b)：两数之和\n- calc.mean(values)：平均值\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    git_out(deck, "commit", "-q", "-am", "list add() and mean()")
+    deck_head = git_out(deck, "rev-parse", "HEAD")
     env = clean_env(run, CLAUDE_CODE_HOST_SESSION_ID=WORKER_SESSION)
     results: list[dict[str, Any]] = [listing]
     calls = 0
@@ -725,6 +735,9 @@ def review_with(
     )
     results.append(round_check(prefix, 1, reviewer, rounds, base, incremental=False))
     results.append(round_check(prefix, 2, reviewer, rounds, base, incremental=True))
+    results.append(
+        repos_check(prefix, reviewer, rounds, deck, deck_base=deck_base, deck_head=deck_head)
+    )
     results.append(submit_check(run, prefix, reviewer, rounds, workdir))
     results.append(
         check(
@@ -736,6 +749,59 @@ def review_with(
     )
     notes.append(f"{reviewer}：模型调用 {calls} 次（上限 {budget}）")
     return results
+
+
+DECK_README = "# live-deck\n\n本仓库记录 live-repo 中 calc.py 的函数。\n"
+
+
+def deck_dirs(run: Run) -> tuple[Path, Path]:
+    """The extra repository's checkout and its bare origin, inside the run directory."""
+    return run.dir / "deck", run.dir / "deck-origin.git"
+
+
+def init_deck(run: Run) -> str:
+    """``deck/`` with one commit on ``main``, pushed to its own bare origin."""
+    deck, origin = deck_dirs(run)
+    for path in (deck, origin):
+        run.check_inside(path)
+    git_out(run.dir, "init", "-q", "--bare", "--initial-branch=main", str(origin))
+    git_out(run.dir, "init", "-q", "--initial-branch=main", str(deck))
+    (deck / "README.md").write_text(DECK_README, encoding="utf-8", newline="\n")
+    git_out(deck, "add", "-A")
+    git_out(deck, "commit", "-q", "-m", "initial")
+    git_out(deck, "remote", "add", "origin", str(origin))
+    git_out(deck, "push", "-q", "origin", "main")
+    return git_out(deck, "rev-parse", "HEAD")
+
+
+def repos_check(
+    prefix: str,
+    reviewer: str,
+    rounds: list[dict[str, Any]],
+    deck: Path,
+    *,
+    deck_base: str,
+    deck_head: str,
+) -> dict[str, Any]:
+    """R7: every round also reviews the extra repository over its own range, the reviewer
+    echoes its HEAD, and the round records it (DN004 §3.6, T387); the deck stays untouched."""
+    title = f"{reviewer} 每轮同时评审附加仓库 live-deck 并按仓库记录 HEAD（DN004 §3.6）"
+    if len(rounds) < 2:
+        return check(f"{prefix}7", title, False, "评审没有完成两轮")
+    problems: list[str] = []
+    for i, r in enumerate(rounds, 1):
+        scope = (r["meta"].get("repos") or {}).get("live-deck") or {}
+        if scope.get("head") != deck_head or scope.get("base") != deck_base:
+            problems.append(f"r{i} 记录的范围 {scope}")
+        echoed = (r["result"].get("reviewed_repos") or {}).get("live-deck")
+        if echoed != deck_head:
+            problems.append(f"r{i} reviewed_repos.live-deck={echoed}")
+        if r["out"].get("reviewed_repos") != {"live-deck": deck_head}:
+            problems.append(f"r{i} 返回的 reviewed_repos={r['out'].get('reviewed_repos')}")
+    if git_out(deck, "status", "--porcelain"):
+        problems.append("live-deck 的 worktree 在评审后有改动")
+    evidence = f"deck {deck_base[:8]}..{deck_head[:8]}"
+    return check(f"{prefix}7", title, not problems, "; ".join([evidence, *problems]))
 
 
 def submit_check(

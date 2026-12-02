@@ -570,7 +570,8 @@ def _delivery_line(config: EffectiveConfig, row: Mapping[str, Any]) -> str:
         # Each extra repository by its own authorization (DN002 §5.10, T381).
         own = guards.repo_delivery(config, extra)
         extra_merge = (
-            "worker 在该仓库的门禁、评审与意见都解决后自行合并（自评审只覆盖主仓库），"
+            "worker 在该仓库的门禁、评审与意见都解决后自行合并（自评审同时评审该仓库，"
+            "合并的 PR head 须是最后一轮评审记下的该仓库 HEAD），"
             "等该仓库主分支上合并提交的 CI 通过，提交时写进 `extra_merges`"
             if own.get("merge")
             else "worker 不合并，报告写明 PR 由谁合并"

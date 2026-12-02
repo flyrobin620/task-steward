@@ -248,3 +248,100 @@ def mcp_error(arguments: dict[str, Any], env: dict[str, str], cwd: Path) -> str:
     )
     assert proc.returncode == 0, proc.stderr
     return proc.stdout
+
+
+@pytest.mark.use_case("UC-MULTIREPO-002")
+def test_extra_repositories_are_reviewed_over_mcp_and_the_command_line(
+    home: Home, tmp_path: Path
+) -> None:
+    """DN004 §3.6: ``repos`` over MCP and ``--repo-head`` / ``--repo-base`` on the command line
+    name an extra repository's range; the round reviews it and records its HEAD."""
+    from tests.component.test_workspace import checkout, git  # noqa: PLC0415
+
+    other = tmp_path / "other"
+    other.mkdir()
+    demo, deck = checkout(tmp_path), checkout(other)
+    codex, fake_env = fake_codex(tmp_path, [])
+    merge = {"push": True, "create_pr": True, "merge": True}
+    h = Harness(
+        home,
+        {
+            "repositories": {
+                "demo": {"path": str(demo), "repository": "example/demo", "delivery": merge},
+                "deck": {"path": str(deck), "repository": "example/deck", "delivery": merge},
+            },
+            "roles": {"reviewer": {"executable": str(codex)}},
+        },
+    )
+    h.register("T001", extra_repos=["deck"])
+    h.plan("T001")
+    h.run("task_dispatch", task_id="T001", user_turn=True)
+    started = h.run("attempt_start", task_id="T001", purpose="dispatch", user_turn=True)
+    h.run(
+        "attempt_reconcile",
+        task_id="T001",
+        attempt="a1",
+        generation=started["events"][0]["data"]["generation"],
+        outcome="created",
+        session_ref="w-1",
+        brief_delivered=True,
+    )
+    h.ledger.commit(lease.release("orch-1", machine="m1", actor=ORCH.actor()))
+    root = home.root / "work" / "T001" / "a1"
+    heads: dict[str, str] = {}
+    for repo in ("demo", "deck"):
+        (root / repo / f"{repo}.txt").write_text(repo, encoding="utf-8")
+        git(root / repo, "add", f"{repo}.txt")
+        git(root / repo, "commit", "-q", "-m", repo)
+        heads[repo] = git(root / repo, "rev-parse", "HEAD")
+    deck_base = git(root / "deck", "rev-parse", "HEAD~1")
+    answer = {
+        "verdict": "pass",
+        "summary": "s",
+        "reviewed_head": heads["demo"],
+        "reviewed_repos": {"deck": heads["deck"]},
+        "findings": [],
+    }
+    (tmp_path / "answers.json").write_text(json.dumps([answer]), encoding="utf-8")
+    env = child_env(CLAUDE_CODE_HOST_SESSION_ID="w-1", **fake_env)
+    request = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": "review_run", "arguments": {"repos": {"deck": "HEAD"}}},
+    }
+    proc = subprocess.run(
+        [sys.executable, "-X", "utf8", str(REPO_ROOT / "plugin" / "bin" / "tsw_launch.py"), "mcp"],
+        input=json.dumps(request) + "\n",
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env,
+        cwd=root / "demo",
+        timeout=120,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "repos" in json.loads(proc.stdout)["result"]["content"][0]["text"]
+    bad = run_tsw("review", "run", "--repo-head", "deck", "--json", env=env, cwd=root / "demo")
+    assert bad.returncode != 0 and "invalid_input" in bad.stderr
+    out = run_tsw(
+        "review",
+        "run",
+        "--repo-base",
+        f"deck={deck_base}",
+        "--repo-head",
+        "deck=HEAD",
+        "--json",
+        env=env,
+        cwd=root / "demo",
+    )
+    assert out.returncode == 0, out.stderr
+    result = json.loads(out.stdout)
+    assert (result["verdict"], result["reviewed_repos"]) == ("pass", {"deck": heads["deck"]})
+    meta = json.loads((home.root / "runs/T001/a1/review/r1-run.json").read_text(encoding="utf-8"))
+    assert meta["repos"]["deck"] == {
+        "head": heads["deck"],
+        "base": deck_base,
+        "worktree": str(root / "deck"),
+    }

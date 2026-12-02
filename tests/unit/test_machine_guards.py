@@ -239,7 +239,8 @@ def test_g_submit(conn: sqlite3.Connection, home: Home, tmp_path: Path) -> None:
         "last_reviewed_head, last_decision) VALUES('T001', 'a1', 1, 1, 1, 'h1', 'finalize')"
     )
     conn.execute(
-        "INSERT INTO review_rounds VALUES('T001', 'a1', 1, 1, 'h1', ?, 'pass', 'h1', 'finalize')",
+        "INSERT INTO review_rounds VALUES('T001', 'a1', 1, 1, 'h1', ?, 'pass', 'h1', 'finalize', "
+        "NULL)",
         (json.dumps({"session": "codex-app-server"}),),
     )
     assert (
@@ -336,3 +337,36 @@ def test_g_change_rejects_what_the_user_did_not_type_in_this_session(
         )
     assert info.value.details["reason"] == "g_change"
     assert info.value.details.get("check") == check
+
+
+@pytest.mark.transition("G-SUBMIT")
+@pytest.mark.use_case("UC-MULTIREPO-002")
+def test_g_extra_merges_compares_the_merged_head_with_the_last_reviewed_one(home: Home) -> None:
+    """DN004 §3.6 (T387): an extra repository's merged head is the HEAD the last review round
+    recorded for it; nothing to compare when self-review is off or the round predates T387."""
+    config = _config(
+        home,
+        repositories={
+            "demo": {"aliases": ["d"]},
+            "deck": {
+                "repository": "example/deck",
+                "delivery": {"push": True, "create_pr": True, "merge": True},
+            },
+        },
+    )
+    row = {"repo": "demo", "extra_repos": '["deck"]'}
+    merge = {
+        "repo": "deck",
+        "pr": "https://github.com/example/deck/pull/4",
+        "merge_commit": "m2",
+        "merged_head": "d1",
+        "ci": {"commit": "m2", "conclusion": "success", "url": "https://example.com/runs/8"},
+        "live": "不需要",
+    }
+    assert guards.g_extra_merges(config, row, [merge], {"deck": "d1"})[0]["merged_head"] == "d1"
+    assert guards.g_extra_merges(config, row, [merge], None)[0]["merged_head"] == "d1"
+    for reviewed in ({"deck": "d0"}, {}):
+        with pytest.raises(TswError) as info:
+            guards.g_extra_merges(config, row, [merge], reviewed)
+        assert info.value.details["check"] == "extra_merged_head"
+        assert info.value.details["reviewed_head"] == reviewed.get("deck")

@@ -928,6 +928,22 @@ def _cmd_review_run(args: argparse.Namespace) -> dict[str, Any]:
         raise TswError(
             ErrorCode.REJECTED, "需要在绑定任务的 worker 会话中运行", reason="role_denied"
         )
+    repos: dict[str, dict[str, str]] = {}
+    named: tuple[tuple[str, list[str]], ...] = (
+        ("head", list(args.repo_head or [])),
+        ("base", list(args.repo_base or [])),
+    )
+    for field, given in named:
+        for item in given:
+            repo, sep, rev = str(item).partition("=")
+            if not sep or not repo.strip() or not rev.strip():
+                raise TswError(
+                    ErrorCode.REJECTED,
+                    f"--repo-{field} 的格式是 <仓库 id>=<提交>",
+                    reason="invalid_input",
+                    value=item,
+                )
+            repos.setdefault(repo.strip(), {})[field] = rev.strip()
     return run_round(
         _home(args),
         os.environ,
@@ -935,6 +951,7 @@ def _cmd_review_run(args: argparse.Namespace) -> dict[str, Any]:
         head=args.head,
         base=args.base,
         notes=notes,
+        repos=repos or None,
     )
 
 
@@ -1275,6 +1292,18 @@ def build_parser() -> argparse.ArgumentParser:
     review_run.add_argument("--base", help="评审范围的起点（base..HEAD）")
     review_run.add_argument("--notes", help="已执行的验证与结果摘要")
     review_run.add_argument("--notes-file", help="从文件读取说明")
+    review_run.add_argument(
+        "--repo-head",
+        action="append",
+        metavar="ID=REV",
+        help="附加仓库评审的 HEAD（可重复；缺省取它的 worktree 的 HEAD，DN004 §3.6）",
+    )
+    review_run.add_argument(
+        "--repo-base",
+        action="append",
+        metavar="ID=REV",
+        help="附加仓库评审范围的起点（可重复）",
+    )
     review_threads_cmd = add(
         review,
         "threads",
