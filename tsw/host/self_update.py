@@ -11,6 +11,11 @@ user: changing the auto mode rules, and a rebuild, which means restarting Claude
 It records ``maintenance.performed`` (``kind: host_update``, ``via: terminal``) and ``updated`` in
 ``tsw-home.json``, and lists what only the app or the main session can do.
 
+``--auto`` is the same update run by the Dashboard service after Claude app has closed (DN006
+§9.8.3, T398): nobody is asked (``update.auto_on_app_close`` is the user's consent to the rebuild
+and the rules), the Dashboard service is left to restart itself, and the records say ``via:
+auto``. ``--rollback-from`` marks the run that puts the old version back after a failed one.
+
 Git, ``gh`` and the host's files are the real ones; tests point ``gh`` at a stand-in on ``PATH``
 and the product checkout at a temporary repository (``repo``).
 """
@@ -295,6 +300,11 @@ def rerun(repo: Path, env: Mapping[str, str], command: Sequence[str]) -> int:
 class Options:
     yes: bool = False
     rules: bool = True
+    # Run by the Dashboard service on closing Claude app (DN006 §9.8.3): implies ``yes``, keeps
+    # the hosted service running (it restarts itself), records ``via: auto``.
+    auto: bool = False
+    # The target of a failed automatic update this run undoes (``--rollback-from``).
+    rollback_from: str | None = None
     running: Sequence[str] = ()
     restart_confirmed: bool = False
     # What the first process pulled: ``{"from", "to", "ci"}`` (``--pulled-from`` / ``--pulled-ci``).
@@ -433,6 +443,8 @@ def run(
     repo: Path = REPO_ROOT,
 ) -> dict[str, Any]:
     """Steps 3–6 of DN006 §9.8.1 on the checkout as it is (after the pull, or ``--no-pull``)."""
+    if options.auto:
+        options = replace(options, yes=True)
     options = replace(options, running=_running(home, options))
     plan = _plan(home, ledger, env, options, repo)
     target = str(plan["to"])
@@ -567,7 +579,13 @@ def run(
         and dashboard.get("pending")
         and attempt(
             "dashboard_restart",
-            lambda: workdeck_sync.restart_all(home, env, _port(home)),
+            # The automatic update leaves the hosted service alone: it ends itself afterwards
+            # and Task Scheduler starts it on the new code (CC006 §11.6).
+            lambda: (
+                workdeck_sync.restart_deck(home, env)
+                if options.auto
+                else workdeck_sync.restart_all(home, env, _port(home))
+            ),
             "在终端运行 tsw dashboard restart",
         )
     ):
@@ -686,7 +704,7 @@ def _finish(
     pulled = options.pulled or {}
     data: dict[str, Any] = {
         "kind": "host_update",
-        "via": "terminal",
+        "via": _via(options),
         # The earliest start not yet verified, which may be older than this pull's (review r4 F9;
         # the pull itself is under ``pulled``).
         "from": str(plan["from"]),
@@ -701,12 +719,15 @@ def _finish(
     }
     if pulled:
         data["pulled"] = {k: pulled.get(k) for k in ("from", "to", "ci") if pulled.get(k)}
+    if options.rollback_from:
+        data["rolled_back"] = {"from": options.rollback_from, "to": str(plan["to"])}
+        notes.insert(0, f"退回：{options.rollback_from[:12]} 上的自动更新失败，恢复原来的版本")
     if failed:
         data["failed"] = failed
     if notes:
         data["notes"] = "；".join(notes)
     try:
-        sequence = _record(ledger, data)
+        sequence = _record(ledger, data, channel="user-auto" if options.auto else "user-cli")
     except TswError as exc:
         # The projection cannot be read (a rebuild that failed): the terminal output is all.
         # Any other refusal (a quiesced data directory, say) stops here, unrecorded.
@@ -719,7 +740,7 @@ def _finish(
         {
             "sequence": sequence,
             "at": utc_now(),
-            "via": "terminal",
+            "via": _via(options),
             "from": data["from"],
             "to": data["to"],
             "actions": done,
@@ -737,12 +758,17 @@ def _finish(
     return out
 
 
-def _record(ledger: Ledger, data: Mapping[str, Any]) -> int | None:
-    """``maintenance.performed`` by the user in a terminal (no lease: the user's own record,
-    like ``tsw ledger rebuild`` run there)."""
+def _via(options: Options) -> str:
+    return "auto" if options.auto else "terminal"
+
+
+def _record(ledger: Ledger, data: Mapping[str, Any], *, channel: str = "user-cli") -> int | None:
+    """``maintenance.performed`` by the user in a terminal, or for the user by the Dashboard
+    service on closing Claude app (``user-auto``, under the user's ``update.auto_on_app_close``).
+    No lease: the user's own record, like ``tsw ledger rebuild`` run there."""
     from tsw.direct import principal  # noqa: PLC0415
 
-    actor = {"role": "user", "channel": "user-cli", "principal": principal()}
+    actor = {"role": "user", "channel": channel, "principal": principal()}
     result = ledger.commit(
         Command(
             actor=actor,

@@ -57,6 +57,8 @@ NOT_IN_MCP = frozenset(
         "tsw/host/dashboard_service.py",
         "tsw/host/self_update.py",
         "tsw/host/workdeck_sync.py",
+        "tsw/host/auto_update.py",
+        "tsw/host/processes.py",
     }
 )
 # Files whose output ``host render`` writes into the data directory or the plugin copy.
@@ -378,8 +380,10 @@ def actions(
         # a failed query is never filtered: the state cannot be checked (self-review r2 F5)
         if item["why"] != "unknown" or "dashboard" in categories
     ]
+    # A task registered before T398 is registered again by the restart (CC006 §11.6).
+    stale_task = dashboard.get("task_current") is False
     hosted = bool(dashboard.get("installed")) and (
-        "dashboard" in categories or dashboard.get("commit") != to
+        "dashboard" in categories or dashboard.get("commit") != to or stale_task
     )
     if hosted or late:
         step = workdeck_sync.user_step(deck, late)
@@ -394,7 +398,10 @@ def actions(
                     else "运行 tsw dashboard restart（不读取令牌；也让 workdeck 启动的 Dashboard "
                     "与插件条目跟上）"
                 ),
-                "pending": (bool(dashboard.get("installed")) and dashboard.get("commit") != to)
+                "pending": (
+                    bool(dashboard.get("installed"))
+                    and (dashboard.get("commit") != to or stale_task)
+                )
                 or bool(late),
                 **({"workdeck": late} if late else {}),
             }

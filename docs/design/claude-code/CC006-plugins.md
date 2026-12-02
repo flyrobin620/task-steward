@@ -449,10 +449,10 @@ DN006 §9.8.3 在 Claude Code（Windows 上的 Claude app）中的做法。只�
 
 **计划任务**：Dashboard 常驻服务的任务 XML（§12）在登录触发器上加 `<Repetition><Interval>PT1M</Interval></Repetition>`（之后每分钟重复、不限期）。多实例策略本来就是 `IgnoreNew`：服务在运行时这些重复触发被忽略；服务退出后至多 1 分钟由计划任务用产品检出的当前代码重新启动。这也让服务崩溃后自己恢复。服务需要重启自己时（自动更新的最后一步，等更新子进程结束之后）直接正常退出，不调用 `schtasks`：现有的重启是 `schtasks /End` 再 `/Run`，由谁运行都不行。服务自己运行时，`/End` 先结束了服务，没有机会再 `/Run`；放在更新子进程里运行（终端 `tsw host update` 的做法）时，子进程是服务启动的、在同一个任务中，`/End` 同样会结束它自己。所以重启交给计划任务的重复触发。
 
-- 旧版本登记的任务没有重复触发：守候查询任务 XML（`schtasks /Query /XML`），没有重复触发时不自动更新，`auto_update` 记跳过，原因“Dashboard 服务的计划任务需要重新登记：在终端运行 tsw dashboard install”。终端的 `tsw host update` 在 `dashboard_restart` 中发现任务 XML 与当前不同时直接重新登记（`tsw dashboard install` 的做法，令牌记录沿用）；`tsw dashboard status` 报告任务 XML 是否为当前版本。
+- 旧版本登记的任务没有重复触发：守候查询任务 XML（`schtasks /Query /XML`），没有重复触发时不自动更新，`auto_update` 记跳过，原因“Dashboard 服务的计划任务需要重新登记”，并提示在终端运行 `tsw dashboard install` 或 `tsw host update`。`tsw dashboard status` 报告 `task_current`（任务 XML 的登录触发器有每分钟重复为 true，没有为 false，未登记为 null）；`update-plan` 在它为 false 时列出 `dashboard_restart`，`tsw dashboard restart`（终端 `tsw host update` 的 `dashboard_restart` 也是它）先按当前定义重新登记（`schtasks /Create /XML … /F`，`tsw dashboard install` 的做法，令牌记录沿用），结果带 `reregistered: true`，再 `/End`、`/Run`。
 - `tsw host update --auto` 的 `dashboard_restart` 不 `schtasks /End` / `/Run` 常驻服务，只做 workdeck 部分（§13）；服务在子进程结束后自己退出。
 
-**更新子进程**：`<python.exe> -X utf8 -m tsw --home <数据目录> host update --auto --json`，工作目录为产品检出（`python.exe` 取服务解释器同目录的，与 §13 相同）；输出写服务日志，结果按 `--json` 读取。CI 用的 gh 账号按 §11.5 的规则选定（服务以用户身份运行，gh 的登录可用）。锁：`%LOCALAPPDATA%\TaskSteward\update-<键>.lock`，终端的 `tsw host update` 也取这把锁（拿不到时报告“另一个更新正在进行”）。中断标记：同目录 `auto-update-<键>.json`。
+**更新子进程**：`<python.exe> -X utf8 -m tsw --home <数据目录> host update --auto --json`，工作目录为产品检出（`python.exe` 取服务解释器同目录的，与 §13 相同）；结果读 stdout 的最后一个 JSON 对象（某一步失败时退出码为 3，结果仍在 stdout），错误读 stderr 的；守候的每一行同时追加到 `%LOCALAPPDATA%\TaskSteward\dashboard\<键>.auto-update.log`（带时间，不随服务重启覆盖：服务自己的日志每次启动覆盖，而自动更新的经过要在重启之后还能看到）。CI 用的 gh 账号按 §11.5 的规则选定（服务以用户身份运行，gh 的登录可用）。锁：`%LOCALAPPDATA%\TaskSteward\update-<键>.lock`，终端的 `tsw host update` 也取这把锁（拿不到时报告“另一个更新正在进行”）。中断标记：同目录 `auto-update-<键>.json`。
 
 **app 被重新打开**：更新开始前再看一次 app 主进程；更新结束后，若有 tsw MCP 进程的启动时间晚于更新开始（会话在更新完成前启动、载入了旧的或一半的插件副本），记录中写明“请再完全退出并重新打开一次 Claude app”。
 

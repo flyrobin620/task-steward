@@ -48,6 +48,8 @@ HEALTH_TIMEOUT_SECONDS = 2.0
 RESTART_WAIT_SECONDS = 30.0
 WAIT_ENV = "TSW_DASHBOARD_WAIT_SECONDS"  # tests wait less for a service that never answers
 SCHTASKS_TIMEOUT_SECONDS = 60
+# The logon trigger repeats this often: the service restarts itself by ending (T398).
+REPEAT_INTERVAL = "PT1M"
 
 
 def _field(value: Any, key: str) -> Any:
@@ -176,7 +178,10 @@ def pythonw(executable: str = sys.executable) -> str:
 
 def task_xml(*, user: str, command: str, arguments: str, workdir: str) -> str:
     """The Task Scheduler definition: start at this user's logon, unelevated, never time out,
-    one instance, keep running on battery, retry a failed start (CC006 §12)."""
+    one instance, keep running on battery, retry a failed start (CC006 §12). The logon trigger
+    repeats every minute: with one instance a running service ignores it, and a service that
+    ended (after an update on closing Claude app, or a crash) starts again on the product
+    checkout's code within a minute (CC006 §11.6, T398)."""
     return f"""<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
@@ -186,6 +191,9 @@ def task_xml(*, user: str, command: str, arguments: str, workdir: str) -> str:
     <LogonTrigger>
       <Enabled>true</Enabled>
       <UserId>{escape(user)}</UserId>
+      <Repetition>
+        <Interval>{REPEAT_INTERVAL}</Interval>
+      </Repetition>
     </LogonTrigger>
   </Triggers>
   <Principals>
@@ -261,6 +269,36 @@ def installed(env: Mapping[str, str], key: str) -> bool:
     return code == 0
 
 
+def task_current(env: Mapping[str, str], key: str) -> bool | None:
+    """Whether the registered task repeats its logon trigger (CC006 §11.6): a task registered
+    before T398 does not, so a service that ends is not started again. None: not registered."""
+    try:
+        code, output = schtasks(env, "/Query", "/TN", task_name(key), "/XML")
+    except TswError:
+        return None
+    if code != 0:
+        return None
+    return "<Repetition>" in output and f"<Interval>{REPEAT_INTERVAL}</Interval>" in output
+
+
+def _register(home: Home, env: Mapping[str, str], key: str) -> tuple[int, str]:
+    """``schtasks /Create /XML … /F`` with the current definition."""
+    user = f"{env.get('USERDOMAIN', '')}\\{env.get('USERNAME', '')}".lstrip("\\")
+    xml = task_xml(
+        user=user,
+        command=pythonw(),
+        arguments=service_arguments(home),
+        workdir=str(REPO_ROOT),
+    )
+    definition = state_dir(env) / "dashboard" / f"{key}.task.xml"
+    definition.parent.mkdir(parents=True, exist_ok=True)
+    definition.write_text(xml, encoding="utf-16")
+    try:
+        return schtasks(env, "/Create", "/TN", task_name(key), "/XML", str(definition), "/F")
+    finally:
+        definition.unlink(missing_ok=True)
+
+
 def health(port: int, timeout: float = HEALTH_TIMEOUT_SECONDS) -> dict[str, Any] | None:
     """The ``/healthz`` answer of a Dashboard service on ``port`` (any data directory's), or None
     when nothing answers."""
@@ -315,6 +353,8 @@ def status(home: Home, env: Mapping[str, str], port: int) -> dict[str, Any]:
     return {
         "installed": registered,
         "task": task_name(key),
+        # Whether the task repeats its logon trigger (T398); None when it is not registered.
+        "task_current": task_current(env, key) if registered else None,
         **service,
         "port": port,
         "url": f"http://127.0.0.1:{port}/",
@@ -329,22 +369,7 @@ def install(home: Home, env: Mapping[str, str], port: int) -> dict[str, Any]:
     key = home_key(home)
     scheduler(env)  # an unsupported platform is refused before anything is written
     created = ensure_store(env, key, home)
-    user = f"{env.get('USERDOMAIN', '')}\\{env.get('USERNAME', '')}".lstrip("\\")
-    xml = task_xml(
-        user=user,
-        command=pythonw(),
-        arguments=service_arguments(home),
-        workdir=str(REPO_ROOT),
-    )
-    definition = state_dir(env) / "dashboard" / f"{key}.task.xml"
-    definition.parent.mkdir(parents=True, exist_ok=True)
-    definition.write_text(xml, encoding="utf-16")
-    try:
-        code, output = schtasks(
-            env, "/Create", "/TN", task_name(key), "/XML", str(definition), "/F"
-        )
-    finally:
-        definition.unlink(missing_ok=True)
+    code, output = _register(home, env, key)
     if code != 0:
         raise rejected("登记计划任务失败", reason="schtasks_failed", output=output)
     schtasks(env, "/Run", "/TN", task_name(key))
@@ -373,6 +398,14 @@ def restart(home: Home, env: Mapping[str, str], port: int) -> dict[str, Any]:
     key = home_key(home)
     if not installed(env, key):
         return {"installed": False, "note": "Dashboard 常驻服务没有安装（tsw dashboard install）"}
+    # A task registered before T398 is registered again with the current definition: the
+    # repeating trigger the update on closing Claude app needs (CC006 §11.6).
+    reregistered = False
+    if task_current(env, key) is False:
+        code, output = _register(home, env, key)
+        if code != 0:
+            raise rejected("重新登记计划任务失败", reason="schtasks_failed", output=output)
+        reregistered = True
     schtasks(env, "/End", "/TN", task_name(key))
     code, output = schtasks(env, "/Run", "/TN", task_name(key))
     if code != 0:
@@ -385,6 +418,7 @@ def restart(home: Home, env: Mapping[str, str], port: int) -> dict[str, Any]:
     return {
         "installed": True,
         "restarted": True,
+        **({"reregistered": True} if reregistered else {}),
         **service,
         "commit": commit,
         "head": wanted,

@@ -485,6 +485,19 @@ def _wait(
         time.sleep(0.5)
 
 
+def restart_deck(home: Home, env: Mapping[str, str]) -> dict[str, Any]:
+    """``dashboard_restart`` of the update on closing Claude app (DN006 §9.8.3): only the
+    Dashboard workdeck starts and its entry; the hosted service that runs the update restarts
+    itself by ending afterwards (CC006 §11.6)."""
+    deck = restart(home, env)
+    failed = bool(deck.get("failed")) or (deck.get("done") is False and not deck.get("user_step"))
+    return {
+        "hosted": "由 Dashboard 服务在更新结束后自己重启",
+        "workdeck": deck,
+        **({"ok": False} if failed else {}),
+    }
+
+
 def restart_all(home: Home, env: Mapping[str, str], port: int) -> dict[str, Any]:
     """``tsw dashboard restart`` (DN006 §9.8.2 T4): the hosted service as before (its fields stay
     at the top), then the Dashboard workdeck starts and its entry under ``workdeck``."""

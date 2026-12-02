@@ -25,8 +25,8 @@ from tsw.commands import Command, CommitContext
 from tsw.config import EffectiveConfig, lease_minutes, load_config, resolve_repository
 from tsw.events import EventDraft, utc_now
 from tsw.home import Home, workdir_path
+from tsw.host import auto_update, shell
 from tsw.host import inbox as inbox_mod
-from tsw.host import shell
 from tsw.host.dashboard_service import SECRET_DIR
 from tsw.host.identity import (
     HOST_CLI_COMMANDS,
@@ -936,6 +936,7 @@ class Guard:
             if stale:
                 lines.append(stale)
             return context("SessionStart", "".join(lines))
+        held = False
         try:
             # Taken even with an invalid configuration: config_change needs the lease to repair
             # it (DN003 §7.1).
@@ -948,6 +949,7 @@ class Guard:
                 )
             )
             lines.append("已持有调度租约。")
+            held = True
         except Exception as exc:  # another orchestrator holds it: read-only
             lines.append(f"未取得调度租约，本会话只读运行（{exc}）。")
         if not self.config.valid:
@@ -964,6 +966,11 @@ class Guard:
                 f"{k} {len(v) if k != 'inbox' else v[0]['count']}" for k, v in items.items()
             )
             lines.append(f"attention：{summary}。按 orchestrate skill 处理。")
+        # The update on closing Claude app, told once to the session holding the lease (DN006
+        # §9.8.3, T398).
+        told = auto_update.notice(self.home) if held else None
+        if told:
+            lines.append(told)
         stale = session_hint(self.env)
         if stale:
             lines.append(stale)
