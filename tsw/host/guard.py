@@ -46,8 +46,10 @@ from tsw.machine import spares as spares_mod
 from tsw.machine.ask_user import (
     dashboard_accept,
     dashboard_task,
+    dashboard_task_words,
     handoff_due,
     is_automated,
+    quick_question,
     session_message,
     session_message_via,
     user_words,
@@ -88,6 +90,16 @@ WORKDECK_TURN = (
     "这一轮若由 workdeck 发来的消息开始（没有 <cross-session-message> 包装的会话间消息），"
     "宿主不允许创建会话：不要调用 start_session，说明原因后直接结束，"
     "等用户下一次在 app 中说话时再做。"
+)
+# The reminder for a quick question in the main session (DN006 §8.12, T397): only a reminder, no
+# tool is refused, since the user's consent to a task comes in a later message.
+QUICK_NOTE = (
+    "用户的话以 qq: 开头，是快速提问（orchestrate skill“以 qq: 开头的快速提问”，DN006 §8.12）："
+    "尽量在本会话内回答（可以读账本与任务、检索历史、读文件与代码、查外部资料）；不 "
+    "task_register、不 follow_up_convert、不为回答它而派发。确实需要任务时，先说明理由与打算"
+    "登记的任务，问用户，用户明确同意后才登记。消息中明确的决定（验收或退回、取消、暂停与恢复、"
+    "答复转交来的问题、授权、需求变更）照常处理，看不清时问用户；每轮结束前的义务（处理回传、"
+    "预启动、补备用会话池等）照常，先回答问题再做。"
 )
 TSW_OWNED = (
     "ledger",
@@ -1091,8 +1103,9 @@ class Guard:
             # (T334 probe C1) and must not change who began the turn (CC008 CC-S6, F-T338-1).
             automated = is_automated(prompt)
             self._note_prompt(who, prompt, None, user_turn=not automated)
-            command_id = None if automated else dashboard_task(user_words(prompt))
-            accepted = None if automated else dashboard_accept(user_words(prompt))
+            words = "" if automated else user_words(prompt)
+            command_id = None if automated else dashboard_task(words)
+            accepted = None if automated else dashboard_accept(words)
             if accepted is not None:
                 # The follow-up picks from the Dashboard's 验收对话框 (DN006 §8.10, T376).
                 task_id, command_id = accepted
@@ -1105,7 +1118,15 @@ class Guard:
                     "用户在 app 中输入的，不能新建会话，派发用待命会话或备用会话。",
                 )
             if command_id is None:
-                return None
+                return context("UserPromptSubmit", QUICK_NOTE) if quick_question(words) else None
+            if quick_question(dashboard_task_words(words) or ""):
+                # A quick question sent through 「新建任务」: answered, not taken in (DN006 §8.12).
+                return context(
+                    "UserPromptSubmit",
+                    f"这是用户在 Dashboard「新建任务」中写下的话（command_id {command_id}），"
+                    "标记之后的原话以 qq: 开头：不按“Dashboard 发来的新建任务”受理为任务（同一 "
+                    f"command_id 已回答过的不再回答）。{QUICK_NOTE}",
+                )
             # A task request from the Dashboard's 「新建任务」 (DN002 §5.9, T363).
             return context(
                 "UserPromptSubmit",
