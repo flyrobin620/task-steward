@@ -400,15 +400,17 @@ def restart(home: Home, env: Mapping[str, str]) -> dict[str, Any]:
         else:
             results.append({"id": plugin_id, "result": "current"})
     ids = {str(e.get("id")) for e in entries}
-    after = _wait(home, env, to, dashboard_service.wait_seconds(env), ids=ids, was_running=running)
+    # wait for the entries this run handled; one left to the user would only run out the clock
+    handled = {str(r["id"]) for r in results if r["result"] in ("replaced", "restarted", "current")}
+    after = _wait(
+        home, env, to, dashboard_service.wait_seconds(env), ids=handled, was_running=running
+    )
     late = behind(after, to)
     # an entry this run replaced or restarted that still does not follow the update failed, even
     # beside another entry's user step (PR #116 review); so did a daemon that stopped meanwhile
-    acted = {r["id"] for r in results if r["result"] in ("replaced", "restarted")}
-    unconfirmed = not _converged(after, to, acted, running)
     for r in results:
-        if r["id"] in acted and (
-            unconfirmed or any(x["id"] == r["id"] for x in late) or after.get("error")
+        if r["result"] in ("replaced", "restarted") and not _converged(
+            after, to, {r["id"]}, running
         ):
             r["result"] = "failed"
             r["why"] = "not_current_after_wait"
@@ -455,7 +457,8 @@ def _converged(found: Mapping[str, Any], to: str | None, ids: set[str], was_runn
         return False
     entries = cast("list[dict[str, Any]]", found.get("entries") or [])
     listed = {str(e.get("id")) for e in entries}
-    if not ids <= listed or behind(found, to):
+    # only the entries asked about (self-review r4 F8): another one may wait on the user
+    if not ids <= listed or any(str(x["id"]) in ids for x in behind(found, to)):
         return False
     if was_running:
         return bool(found.get("running")) and all(

@@ -406,3 +406,45 @@ def test_a_daemon_that_stops_during_the_restart_is_not_done(
     assert (tmp_path / "stopped").exists()
     assert result["done"] is False and result["failed"] is True
     assert result["entries"][0]["why"] == "not_current_after_wait"
+
+
+@mark.use_case(UC)
+def test_each_handled_entry_is_judged_on_its_own(
+    home: Home, tmp_path: Path, deck: tuple[dict[str, str], Path, Path]
+) -> None:
+    # self-review r4 F8: one entry left to the user, or one that stayed old, does not make the
+    # entry that reached HEAD a failure
+    env, config, health = deck
+    env["TSW_DASHBOARD_WAIT_SECONDS"] = "1"
+    stuck_file = tmp_path / "stuck-commit.txt"
+    stuck_file.write_text(OLD, encoding="utf-8")
+    stuck = Instance(home, stuck_file)  # its process never gets the new code
+    status = Path(env["FAKE_WORKDECK_STATUS"])
+    moving = json.loads(status.read_text(encoding="utf-8"))["tsw"]
+    try:
+        status.write_text(
+            json.dumps(
+                {
+                    "tsw-a": moving,
+                    "tsw-b": moving,
+                    "tsw-c": {"state": "ready", "upstream": stuck.upstream},
+                }
+            ),
+            encoding="utf-8",
+        )
+        # tsw-a waits on the user; tsw-b is restarted and reaches HEAD
+        _configure(config, _entry(home, "tsw-a", labels=True), _entry(home, "tsw-b"))
+        out = workdeck_sync.restart_all(home, env, 1)
+        results = {e["id"]: e["result"] for e in out["workdeck"]["entries"]}
+        assert results == {"tsw-a": "not_supported", "tsw-b": "restarted"}
+        assert "ok" not in out and out["workdeck"]["failed"] is False
+        assert out["workdeck"]["user_step"]
+        # tsw-b reaches HEAD, tsw-c stays old: only tsw-c failed
+        health.write_text(OLD, encoding="utf-8")
+        _configure(config, _entry(home, "tsw-b"), _entry(home, "tsw-c"))
+        out = workdeck_sync.restart_all(home, env, 1)
+        results = {e["id"]: e["result"] for e in out["workdeck"]["entries"]}
+        assert results == {"tsw-b": "restarted", "tsw-c": "failed"}
+        assert out["ok"] is False
+    finally:
+        stuck.close()
