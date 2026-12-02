@@ -34,5 +34,5 @@ T371 按 CX006 把 Codex 做成第二个宿主（PR #111、#114）：插件与 h
 ## 后果
 
 - Claude Code 宿主不受影响：撤回前后，`tsw host render` 为 Claude 生成的文件逐字节相同（T371 验证）。
-- 测试层级与 live 场景回到 PR #111 之前的状态（没有 `codex-worker`、`codex-dispatch`）。
+- 测试层级与 live 场景回到 PR #111 之前的状态：`codex-dispatch` 随撤回删除，T369 的原型场景 `codex-worker` 保留。
 - 按宿主拆分测试的 follow-up（F-T371-1）仍然适用于以后的第二个宿主；两个宿主分别用两个数据目录的 follow-up（F-T371-3）搁置。
