@@ -1,6 +1,6 @@
 # 0001 开发流程、测试层级与 CI
 
-- 状态：已接受（2026-11-05，以用户批准本 PR 为准）；第 7 条已被 [0002](0002-worker-merges.md) 取代，现行文本见 [0003](0003-worker-delivery-loop.md)
+- 状态：已接受（2026-11-05，以用户批准本 PR 为准）；第 7 条已被 [0002](0002-worker-merges.md) 取代，现行文本见 [0003](0003-worker-delivery-loop.md)；“后果”中保护规则的“分支须基于最新 `main`”已被 [0006](0006-merge-without-syncing-main.md) 取代
 - 适用：进入 v1 开发前制定的仓库开发规则
 
 ## 背景

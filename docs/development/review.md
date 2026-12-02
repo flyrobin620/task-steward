@@ -32,8 +32,11 @@
 
 ## 合并
 
-- `main` 受保护：禁止直接推送与强推，必需检查 `Gate`（来自 GitHub Actions），必须解决所有对话，合并前
-  分支必须基于最新 `main`。由仓库 ruleset `main protection` 实现，2026-11-20 起生效（T316）。
+- `main` 受保护：禁止直接推送与强推，必需检查 `Gate`（来自 GitHub Actions），必须解决所有对话。由仓库
+  ruleset `main protection` 实现，2026-11-20 起生效（T316）。必需检查不要求分支基于最新 `main`
+  （`strict_required_status_checks_policy` 为 false，2026-12-02 起，T390，
+  [0006](../decisions/0006-merge-without-syncing-main.md)）：没有冲突的 PR 直接合并，head 不变、不补审；
+  GitHub 报告冲突时才变基，变基后对增量补审、重跑门禁；合并后 `main` 上的 CI 失败即修复或 revert。
 - 合并方式为 squash；PR 标题用英文，格式 `<area>: <summary>`。
 - 完成改动的 agent 在以下条件全部满足时合并：`Gate` 在最终 head 上为绿；最终 head 的评审通过；所有
   意见已回复并解决。由编排器派发的任务由 worker 自己合并（不论任务类型），合并后等 `main` 上合并提交的
