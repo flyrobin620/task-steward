@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import json
 import os
-import shlex
 import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -1171,8 +1170,11 @@ def _diff_ref(start: str, head: str, written: str | None, worktree: Any = None) 
     if written:
         return f"`{start}..{head}` 的 diff（已写入 `{written}`，只读查阅，不运行命令）"
     if worktree is not None:
-        # Quoted as the worker's shell takes it: a data directory may contain spaces.
-        where = shlex.quote(str(worktree).replace("\\", "/"))
+        # Quoted as the reviewer's shell reads it back (a data directory may contain spaces or
+        # quotes): Codex runs its commands in PowerShell on Windows, a POSIX shell elsewhere.
+        from tsw.cli import terminal_quote  # noqa: PLC0415  (the command line imports this module)
+
+        where = terminal_quote(str(worktree).replace("\\", "/"), powershell=os.name == "nt")
         return f"`git -C {where} diff {start}..{head}`"
     return f"`git diff {start}..{head}`"
 

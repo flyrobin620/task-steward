@@ -5,7 +5,7 @@ record a HEAD per repository; submit checks an extra repository's merged head ag
 from __future__ import annotations
 
 import json
-import shlex
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -16,6 +16,7 @@ from tests.component.test_extra_repos import CI, DECK_MERGE
 from tests.component.test_review_run import HIGH, FakeReviewer
 from tests.component.test_workspace import checkout, git
 from tests.machine_harness import Harness
+from tsw.cli import terminal_quote
 from tsw.errors import TswError
 from tsw.home import Home
 from tsw.host.identity import SESSION_ENV
@@ -128,7 +129,8 @@ def test_a_round_reviews_every_repository_over_its_own_range(
     prompt = fake.calls[0]["prompt"]
     assert f"git diff {demo_base}..{demo_head}" in prompt
     deck_path = str(root / "deck").replace(chr(92), "/")
-    assert f"git -C {shlex.quote(deck_path)} diff {deck_base}..{deck_head}" in prompt
+    quoted = terminal_quote(deck_path, powershell=os.name == "nt")
+    assert f"git -C {quoted} diff {deck_base}..{deck_head}" in prompt
     assert "附加仓库 misc：本轮不评审（执行目录中没有它的 worktree）" in prompt
     assert f'"reviewed_repos":{{"deck":"{deck_head}"}}' in prompt
     assert fake.calls[0]["cwd"] == root / "demo"  # the reviewer still starts in the primary
@@ -416,6 +418,18 @@ def test_the_default_base_follows_the_repositorys_own_remote(
     assert data["repos_skipped"]["deck"] == "no_changes"
 
 
-def test_a_worktree_path_with_spaces_is_quoted_in_the_git_command() -> None:
-    ref = review_run._diff_ref("b0", "h1", None, Path("C:/data dir/work/T001/a1/deck"))  # pyright: ignore[reportPrivateUsage]
-    assert ref == "`git -C 'C:/data dir/work/T001/a1/deck' diff b0..h1`"
+@pytest.mark.parametrize(
+    ("nt", "expected"),
+    [
+        (True, "`git -C 'C:/data dir/O''Brien/deck' diff b0..h1`"),
+        (False, "`git -C 'C:/data dir/O'\"'\"'Brien/deck' diff b0..h1`"),
+    ],
+)
+def test_a_worktree_path_is_quoted_for_the_reviewers_shell(
+    monkeypatch: pytest.MonkeyPatch, nt: bool, expected: str
+) -> None:
+    """Spaces and quotes in the path survive the reviewer's shell: PowerShell on Windows, where
+    Codex runs its commands, a POSIX shell elsewhere (PR #115 review, round 4)."""
+    path = Path("C:/data dir/O'Brien/deck")  # made before os.name is changed
+    monkeypatch.setattr(review_run.os, "name", "nt" if nt else "posix")
+    assert review_run._diff_ref("b0", "h1", None, path) == expected  # pyright: ignore[reportPrivateUsage]

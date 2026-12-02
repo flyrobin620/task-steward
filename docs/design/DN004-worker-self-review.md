@@ -182,7 +182,7 @@ T381 让一个任务登记附加仓库（DN002 §5.10），当时的取舍是自
 
 **评审请求与评审器**
 
-- 请求的“评审范围”按仓库分节：主仓库在前（写法不变），每个附加仓库写仓库 ID、worktree 的绝对路径、范围（`git -C <worktree> diff <base>..<head>`，路径按 shell 引用）与变更统计，并列出本轮不评审的附加仓库与原因。
+- 请求的“评审范围”按仓库分节：主仓库在前（写法不变），每个附加仓库写仓库 ID、worktree 的绝对路径、范围（`git -C <worktree> diff <base>..<head>`，路径按评审器的 shell 引用：Windows 上 Codex 用 PowerShell，其他平台为 POSIX shell）与变更统计，并列出本轮不评审的附加仓库与原因。
 - 评审器仍在主仓库的 worktree 中启动，单仓库任务的评审环境不变。附加仓库的 worktree 在执行目录之下，本来就在评审器能读的范围中（`claude-headless`、`copilot-cli` 加入的目录包括执行目录）。不能运行命令的评审器：tsw 为每个附加仓库另写 `rK-repos/<仓库 id>/diff.patch`（续用线程的增量轮次只写增量；不续用时另有同目录的 `diff-since.patch`），每个仓库一个目录，仓库 ID 不会让文件名与其他范围的重名；主仓库的文件名不变。
 - 增量轮次（`iterate` 或 `self_check_failed` 之后）按仓库计算：上一轮评审过的仓库审“上一轮该仓库的 HEAD..现在的 HEAD”，HEAD 没变的写明上一轮以来没有改动；上一轮没有评审的仓库（当时没有改动或没有 worktree）审完整的 `base..head`。
 - 输出契约（§4）：本轮评审了附加仓库时，结果另须有 `reviewed_repos`（`{<仓库 id>: <HEAD>}`），原样填写请求给出的各仓库 HEAD。缺少或不一致时判本轮失败（Git 缩写在该仓库的 worktree 中解析为同一提交即可），与 `reviewed_head` 的规则相同。
