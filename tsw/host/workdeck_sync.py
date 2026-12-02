@@ -47,9 +47,28 @@ UPDATE_WORKDECK = (
 # whole daemon (workdeck DN005 §11.4): that is the user's to do (DN006 §9.8.2 T5).
 REWIRE = (
     "workdeck 中本数据目录的 Dashboard 条目的标签端点与当前 manifest 不同，替换它会重启 workdeck "
-    "daemon（断开门户中的所有会话）：请在终端运行 tsw dashboard workdeck-manifest --out <文件>，"
-    "再运行 workdeck plugin add <文件> --replace"
+    "daemon（断开门户中的所有会话）：运行 tsw dashboard restart，它为每个这样的条目写出 manifest "
+    "文件，并给出要在终端运行的 workdeck plugin add <文件> --replace"
 )
+
+
+def rewire_file(env: Mapping[str, str], home: Home, plugin_id: str) -> Path:
+    """Where ``dashboard restart`` writes the manifest of an entry the user replaces by hand: the
+    user's state folder (outside the data directory), per data directory and plugin id."""
+    key = dashboard_service.home_key(home)
+    return dashboard_service.state_dir(env) / "workdeck" / f"{plugin_id}-{key}.json"
+
+
+def _write_rewire(env: Mapping[str, str], home: Home, value: Mapping[str, Any]) -> str:
+    """Write the entry's manifest for the user and say what to run (self-review r2 F6): its own
+    id, interpreter and this data directory, so another data directory's plugin is not touched."""
+    path = rewire_file(env, home, str(value["id"]))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(workdeck.to_json(dict(value)), encoding="utf-8", newline="\n")
+    return (
+        f"插件 {value['id']} 的标签端点与当前 manifest 不同，替换它会重启 workdeck daemon"
+        f'（断开门户中的所有会话）：确认后在终端运行 workdeck plugin add "{path}" --replace'
+    )
 
 
 def command(env: Mapping[str, str]) -> str | None:
@@ -326,17 +345,21 @@ def restart(home: Home, env: Mapping[str, str]) -> dict[str, Any]:
     caps = set(cast("list[str]", found.get("capabilities") or []))
     running = bool(found.get("running"))
     results: list[dict[str, Any]] = []
-    step: str | None = None
+    steps: list[str] = []
     for entry in entries:
         plugin_id = str(entry.get("id"))
         if entry.get("current") is False:
             if running and entry.get("rewire"):
+                raw = _listed_entry(program, env, plugin_id)
+                if raw is None:
+                    results.append({"id": plugin_id, "result": "failed", "why": "entry"})
+                    continue
                 results.append({"id": plugin_id, "result": "not_supported", "why": "entry"})
-                step = REWIRE
+                steps.append(_write_rewire(env, home, wanted(raw, home.root)))
                 continue
             if running and RELOAD not in caps:
                 results.append({"id": plugin_id, "result": "not_supported", "why": "entry"})
-                step = UPDATE_WORKDECK
+                steps.append(UPDATE_WORKDECK)
                 continue
             raw = _listed_entry(program, env, plugin_id)
             if raw is None:
@@ -363,7 +386,7 @@ def restart(home: Home, env: Mapping[str, str]) -> dict[str, Any]:
         elif running and entry.get("commit") != to:
             if RESTART not in caps:
                 results.append({"id": plugin_id, "result": "not_supported", "why": "process"})
-                step = UPDATE_WORKDECK
+                steps.append(UPDATE_WORKDECK)
                 continue
             code, out, err = run(program, env, "plugin", "restart", plugin_id)
             results.append(
@@ -379,10 +402,11 @@ def restart(home: Home, env: Mapping[str, str]) -> dict[str, Any]:
     ids = {str(e.get("id")) for e in entries}
     after = _wait(home, env, to, dashboard_service.wait_seconds(env), ids)
     late = behind(after, to)
+    step = "；".join(dict.fromkeys(steps)) or None
+    failed = any(r["result"] == "failed" for r in results)
     return {
-        "done": _converged(after, to, ids)
-        and all(r["result"] != "failed" for r in results)
-        and step is None,
+        "done": _converged(after, to, ids) and not failed and step is None,
+        "failed": failed,
         "head": to,
         "entries": results,
         "after": after.get("entries"),
@@ -438,7 +462,8 @@ def restart_all(home: Home, env: Mapping[str, str], port: int) -> dict[str, Any]
     at the top), then the Dashboard workdeck starts and its entry under ``workdeck``."""
     hosted = dashboard_service.restart(home, env, port)
     deck = restart(home, env)
-    # a sync that failed (not one waiting on the user's step) fails the action: the terminal
-    # update records it as failed, not done (self-review r1 F4)
-    failed = deck.get("done") is False and not deck.get("user_step")
+    # a sync that failed fails the action, even beside another entry's user step: the terminal
+    # update records it as failed, not done (self-review r1 F4, r2 F7); only waiting on the
+    # user's step is not a failure
+    failed = bool(deck.get("failed")) or (deck.get("done") is False and not deck.get("user_step"))
     return {**hosted, "workdeck": deck, **({"ok": False} if failed else {})}

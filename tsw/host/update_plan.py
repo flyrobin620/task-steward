@@ -375,7 +375,8 @@ def actions(
     late = [
         item
         for item in workdeck_sync.behind(deck, to)
-        if item["why"] not in ("unknown", "error") or "dashboard" in categories
+        # a failed query is never filtered: the state cannot be checked (self-review r2 F5)
+        if item["why"] != "unknown" or "dashboard" in categories
     ]
     hosted = bool(dashboard.get("installed")) and (
         "dashboard" in categories or dashboard.get("commit") != to

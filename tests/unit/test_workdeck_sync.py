@@ -168,6 +168,8 @@ def test_a_changed_label_endpoint_or_a_failed_query_is_the_users_step() -> None:
     assert workdeck_sync.user_step(stopped, workdeck_sync.behind(stopped, "new")) is None
     failed = {"command": True, "supported": False, "error": "workdeck plugin list 失败（退出码 1）"}
     assert workdeck_sync.behind(failed, "new") == [{"id": None, "why": "error"}]
-    assert _restart({}, _state(workdeck=failed)) is None
-    action = _restart({"dashboard": ["tsw/host/status_app.py"]}, _state(workdeck=failed))
-    assert action is not None and action["who"] == "user" and "plugin list" in action["how"]
+    # never filtered by the commits: the state cannot be checked (self-review r2 F5)
+    for categories in ({}, {"dashboard": ["tsw/host/status_app.py"]}):
+        action = _restart(categories, _state(workdeck=failed))
+        assert action is not None and action["pending"] is True and action["who"] == "user"
+        assert "plugin list" in action["how"]

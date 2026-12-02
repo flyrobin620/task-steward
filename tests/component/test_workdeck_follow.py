@@ -275,9 +275,15 @@ def test_a_changed_label_endpoint_is_the_users_step_not_a_daemon_restart(
     found = workdeck_sync.state(home, env)
     assert found["entries"][0]["current"] is False and found["entries"][0]["rewire"] is True
     result = workdeck_sync.restart(home, env)
-    assert result["done"] is False and result["user_step"] == workdeck_sync.REWIRE
+    assert result["done"] is False and result["failed"] is False
     assert result["entries"] == [{"id": "tsw", "result": "not_supported", "why": "entry"}]
     assert not any(c.startswith("plugin add") for c in workdeck_calls(tmp_path))
+    # the step names a manifest written for this entry: its id, interpreter, this data directory
+    written = workdeck_sync.rewire_file(env, home, "tsw")
+    assert f'workdeck plugin add "{written}" --replace' in result["user_step"]
+    assert json.loads(written.read_text(encoding="utf-8")) == workdeck.manifest(
+        home.root, python=sys.executable, checkout=REPO_ROOT
+    )
     late = workdeck_sync.behind(found, _head())
     assert workdeck_sync.user_step(found, late) == workdeck_sync.REWIRE
     assert health.read_text(encoding="utf-8") == OLD
@@ -333,3 +339,32 @@ def test_a_failed_sync_fails_the_restart_action(
     del env["FAKE_WORKDECK_FAIL"]
     waiting = workdeck_sync.restart_all(home, env, 1)
     assert "ok" not in waiting and waiting["workdeck"]["user_step"]
+
+
+@mark.use_case(UC)
+def test_a_custom_id_gets_its_own_manifest_and_a_failure_beside_a_user_step_still_fails(
+    home: Home, tmp_path: Path, deck: tuple[dict[str, str], Path, Path]
+) -> None:
+    # self-review r2 F6: the manual step keeps the entry's id and this data directory (another
+    # data directory may hold the plugin "tsw"); F7: a real failure is not hidden by it
+    env, config, _ = deck
+    env["TSW_DASHBOARD_WAIT_SECONDS"] = "0.2"
+    other = workdeck.manifest(tmp_path / "other-home", python=sys.executable, checkout=REPO_ROOT)
+    other.pop("workdeckPlugin")
+    _configure(
+        config, other, _entry(home, "tsw-work", labels=True), _entry(home, "tsw-b", senders=True)
+    )
+    env["FAKE_WORKDECK_FAIL"] = "add"
+    out = workdeck_sync.restart_all(home, env, 1)
+    deck_out = out["workdeck"]
+    assert {e["id"]: e["result"] for e in deck_out["entries"]} == {
+        "tsw-work": "not_supported",
+        "tsw-b": "failed",
+    }
+    assert out["ok"] is False and deck_out["failed"] is True
+    written = workdeck_sync.rewire_file(env, home, "tsw-work")
+    assert str(written) in deck_out["user_step"]
+    value = json.loads(written.read_text(encoding="utf-8"))
+    assert value["id"] == "tsw-work" and workdeck_sync.ours(value, home.root)
+    # the other data directory's "tsw" is untouched
+    assert json.loads(config.read_text(encoding="utf-8"))["plugins"][0] == other
