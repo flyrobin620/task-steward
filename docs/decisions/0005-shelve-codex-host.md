@@ -25,8 +25,8 @@ T371 按 CX006 把 Codex 做成第二个宿主（PR #111、#114）：插件与 h
 
 | 项 | 内容 |
 | --- | --- |
-| 删除的契约 | MCP 工具 `session_launch`、`session_send`、`session_apply`；`tsw guard` 的 `--host` 选项；配置取值 `plugins.host_integration: "codex"` 与会话适配器 `codex-app-server`；`tsw setup` 中安装 Codex 的步骤与问题 |
-| 受影响的读取方 | 只有由 `tsw host render` 为 Codex 生成的插件（hooks 调用 `tsw guard … --host codex`，MCP 提供上述工具），以及 Codex 数据目录的配置。这些契约在 PR #111 合并后一天内撤回，只在用户本机装过一份 |
+| 删除的契约 | MCP 工具 `session_launch`、`session_send`、`session_apply`；`whoami` 输出的 `host` 与 `hooks` 字段；`tsw host render` 输出中按宿主给出的 `host` 与 `removed` 字段；`tsw guard` 的 `--host` 选项；配置取值 `plugins.host_integration: "codex"`；会话适配器 `codex-app-server` 承载主会话与 worker 的能力（`interactive`、`prestart`），它作为评审器（CX004）不受影响、照常保留；`tsw setup` 中安装 Codex 的步骤与问题 |
+| 受影响的读取方 | 为 Codex 生成的插件（hooks 调用 `tsw guard … --host codex`，MCP 提供上述工具）与 Codex 数据目录的配置；`whoami` 的 `hooks` 与 `host render` 的 `removed` 只由同一次撤回删去的 Codex 部分（数据目录说明与 skill 的 Codex 段落）读取，Claude Code 生成的文件不读它们（撤回前后逐字节相同）。这些契约在 PR #111 合并后一天内撤回，只在用户本机装过一份 |
 | 迁移 | 合并撤回之前，从 Codex 卸载 tsw 插件和本地 marketplace 登记，并删除 Codex 数据目录。否则 Codex 会以参数错误运行这些 hooks，而 Codex 遇到 hook 出错会放行（CX006 实测）。仍写着 `codex` 取值的配置在校验时失败 |
 | 账本 | PR #111 没有新增事件类型；`attempt.bound` 等已有事件的含义不变，撤回不需要迁移账本 |
 | 回退 | 从标签继续：revert 本次撤回，或在标签的基础上重新开发 |
