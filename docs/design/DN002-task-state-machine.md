@@ -1,6 +1,6 @@
 # DN002 任务状态机
 
-- 状态：设计草案（T233 r5，已按 PoC 结果修订；T251 §5.6 开始时为仓库任务创建 worktree；T262 §5.1a worker 登记会话中的需求变更；T270 §5.7 follow-up；T276 §5.7 follow-up 的定义与边界；T272 §5.8 worker 会话的标题与验收后归档；T292 §5.1 等待用户时的需求变更不作废待答问题；T302 §5.8 待命标题改为前缀、任务归档后归档会话；T332 G-USER、G-CHANGE 经 workdeck 发到会话的消息；T344 §5.5 新 attempt 接手原执行目录；T363 §5.9 备用会话池；T375 §5.9 Dashboard 新建任务的入口在页头；T380 §5.9 进程停了的备用会话保留、核对后仍可认领，只退役已归档或删除的；T376 §5.7 用户在 Dashboard 验收时对 follow-up 的选择发给主会话；T381 §5.10 一个任务的多个仓库）
+- 状态：设计草案（T233 r5，已按 PoC 结果修订；T251 §5.6 开始时为仓库任务创建 worktree；T262 §5.1a worker 登记会话中的需求变更；T270 §5.7 follow-up；T276 §5.7 follow-up 的定义与边界；T272 §5.8 worker 会话的标题与验收后归档；T292 §5.1 等待用户时的需求变更不作废待答问题；T302 §5.8 待命标题改为前缀、任务归档后归档会话；T332 G-USER、G-CHANGE 经 workdeck 发到会话的消息；T344 §5.5 新 attempt 接手原执行目录；T363 §5.9 备用会话池；T375 §5.9 Dashboard 新建任务的入口在页头；T380 §5.9 进程停了的备用会话保留、核对后仍可认领，只退役已归档或删除的；T376 §5.7 用户在 Dashboard 验收时对 follow-up 的选择发给主会话；T381 §5.10 一个任务的多个仓库；T387 §5.10 自评审覆盖附加仓库，G-SUBMIT 比较附加仓库的合并 head，待用户确认）
 - 日期：2026-11-05
 - 相关：[DN001 总体架构](DN001-architecture.md) · [DN003 统一配置](DN003-unified-config.md) · [DN004 worker 自评审](DN004-worker-self-review.md) · [DN005 历史导入与 resume](DN005-history-import-and-resume.md) · [DN006 插件层](DN006-plugin-layer.md)
 
@@ -156,7 +156,7 @@
 | 合并时机 | 在 `in_progress` 内：自评审定稿（`finalize`）→ 推送、开 PR → 仓库门禁与 CI 通过、仓库要求的评审完成且意见都已回复并解决、仓库规定须用户确认的改动已取得用户确认（worker 在自己的会话中问用户，DN006 §8.1a）→ 合并 → 主分支上合并提交的 CI 通过 →（需要时）合并后的 live → T13 提交。不新增状态 |
 | 合并后的 CI | worker 等主分支上合并提交的 CI 完成。失败时在同一任务内修复（新的 PR，同样经评审与门禁后合并）或 revert，再等新的合并提交的 CI；不能带着未完成或失败的 CI 提交。提交的合并记录写明运行的提交、结论与链接 |
 | live | 仓库规则要求的 live 场景在最终 head 上运行；只有在合并后的主分支上才能验证的（例如要更新插件或重新生成宿主文件才生效的改动）在合并后运行。worker 在合并记录中写明运行的场景与结果，或不需要、不能运行的原因 |
-| HEAD | 合并的 PR head 必须等于最后一轮自评审的 HEAD（即提交 HEAD）；为同步主分支而改变 HEAD 时，先经 E06 补审增量 |
+| HEAD | 合并的 PR head 必须等于最后一轮自评审的 HEAD（即提交 HEAD）；附加仓库的 PR head 等于最后一轮评审记录的该仓库 HEAD（§5.10）；为同步主分支而改变 HEAD 时，先经 E06 补审增量 |
 | 另有说明 | 任务书或仓库规则要求由他人合并时，worker 不合并，提交时用 `merge_skipped` 写明原因，由主会话按原流程合并（必要时 `integrate`） |
 | 未授权 | 仓库没有 `delivery.merge` 时，worker 不能合并（宿主护栏拦下合并命令），提交也不能带合并记录 |
 | 合并目标 | 授权的仓库必须写明 `repository`（`owner/name`）与 `host`（默认 `github.com`），二者是权限类键（DN003 §7.2）。合并必须连同 host 明确指向本任务登记的一个仓库（主仓库或附加仓库，§5.10），不能由当前目录或环境决定目标；宿主上的护栏拦下不符合的合并（Claude Code 见 [CC008](claude-code/CC008-guardrails.md) CC-B7） |
@@ -174,7 +174,7 @@
 | G-WINDOW | 当前 turn 允许在任务目录创建会话：会话适配器声明的创建时机限制（DN001 §6.3；Claude Code 为用户本人消息所在的 turn，CC001 §4）。只在会话适配器声明 `dispatch_window=true` 时适用（DN006 §7.3），只约束“创建”，不约束“投递任务书”与续用 |
 | G-ONE-ATTEMPT | 该任务没有其他处于 `standby` / `starting` / `live` / `stopped` 阶段的 attempt |
 | G-PAUSE | 记录了 owner、next_action、resume_condition 和类别 |
-| G-SUBMIT | 以下均针对当前 revision 与当前提交周期：报告的 md 与 html 都存在；本周期至少完成一轮由 `roles.reviewer.session` 指定的只读评审器（默认 Codex `gpt-6-astra` / `medium`）给出的评审；最后一轮评审的 HEAD 等于提交 HEAD；最后的评审决定为 `finalize`；仓库授权 worker 合并的任务（§3.5，不看任务类型）已合并 PR，合并的 head 等于提交 HEAD，合并记录附主分支上合并提交的 CI 结果（运行的提交等于合并提交，结论为 `success`，带运行链接；未完成或失败时拒绝，并写明“等它完成”或“在本任务内修复或 revert”）与 live 说明（结果，或不需要、不能运行的原因），或以 `merge_skipped` 写明由他人合并的原因；未授权时不能带合并记录；附加仓库的合并记录 `extra_merges` 可选，带了就按 §5.10 检查；每个阻断项都已处置：`fix`（已验证：worker 记录了验证说明，或本周期之后又完成了一轮增量评审）、有据 `reject`、主会话认定不成立（`review.finding_overruled`），或经主会话 / 用户批准延后（`review.defer_approved`，且列入报告“已知问题”）；工作树干净或差异已说明。评审默认为必经环节，主会话不能关闭；只有用户以配置关闭自评审（`review.self_review` 或该仓库的 `self_review` 为 `off`，DN004 §9）时，本条中关于评审的条件（评审轮次、最后评审 HEAD、`finalize`、阻断项处置）不检查，`worker.submitted` 记录评审模式与来源键 |
+| G-SUBMIT | 以下均针对当前 revision 与当前提交周期：报告的 md 与 html 都存在；本周期至少完成一轮由 `roles.reviewer.session` 指定的只读评审器（默认 Codex `gpt-6-astra` / `medium`）给出的评审；最后一轮评审的 HEAD 等于提交 HEAD；最后的评审决定为 `finalize`；仓库授权 worker 合并的任务（§3.5，不看任务类型）已合并 PR，合并的 head 等于提交 HEAD，合并记录附主分支上合并提交的 CI 结果（运行的提交等于合并提交，结论为 `success`，带运行链接；未完成或失败时拒绝，并写明“等它完成”或“在本任务内修复或 revert”）与 live 说明（结果，或不需要、不能运行的原因），或以 `merge_skipped` 写明由他人合并的原因；未授权时不能带合并记录；附加仓库的合并记录 `extra_merges` 可选，带了就按 §5.10 检查（含 `merged_head` 等于最后一轮评审记录的该仓库 HEAD）；每个阻断项都已处置：`fix`（已验证：worker 记录了验证说明，或本周期之后又完成了一轮增量评审）、有据 `reject`、主会话认定不成立（`review.finding_overruled`），或经主会话 / 用户批准延后（`review.defer_approved`，且列入报告“已知问题”）；工作树干净或差异已说明。评审默认为必经环节，主会话不能关闭；只有用户以配置关闭自评审（`review.self_review` 或该仓库的 `self_review` 为 `off`，DN004 §9）时，本条中关于评审的条件（评审轮次、最后评审 HEAD、`finalize`、阻断项处置）不检查，`worker.submitted` 记录评审模式与来源键 |
 | G-ACCEPT | 当前 revision；验收要求逐项为“已完成 / 用户明确替代”，并附证据；评审证据通过 G-SUBMIT 复核；G-DEP 复核通过；PR 与产出已登记；Git 状态与提交 SHA 已核对；需要集成的仓库已完成集成与组合验证；worker 已合并时，该 PR 已由主会话核验登记，并写明对 worker 所附证据（合并提交、CI 链接、live）的核对（§3.5）；无待答输入 |
 | G-CHANGE | worker 登记需求变更的来源（§5.1a）：调用者是任务当前 attempt 绑定的 live 会话；引用的每条消息都是宿主记录的 `input.session_message`，属于本任务、来自调用者自己的会话、记录于任务当前 revision；tsw 用记录的原文构造 `VerifiedSource`（渠道 `in-session`，决定对象 `[任务, revision, change]`）。用户经 workdeck 发到该会话的消息与在会话中输入的相同，同样被记录（DN006 §8.11）；宿主注入的其他消息不被记录，主会话的转述、worker 的推断都不满足 |
 | G-USER | 来源是统一的 `VerifiedSource`（DN006 §8.5）：渠道、已核实的用户身份、消息引用、用户原话、所答请求（可空）、决定对象（任务、revision、决定类别）。主会话消息、子会话消息、Teams 回复、Portal 提交都可以满足，只要身份核实为用户本人且决定对象与当前 revision 一致；用户在会话外的直接操作（终端的 `tsw task accept` / `reject` / `cancel` 与 Dashboard 应用的按钮，渠道 `user-cli` / `status-app`，DN006 §8.10）也满足，这两个渠道只能由会话外的 tsw 命令记录；用户经 workdeck 门户发到会话的消息与用户在该会话中输入的话相同（DN006 §8.11、DN008 §9 第 7 条）：主会话中记渠道 `main-session` 并注 `via: workdeck`，worker 会话中由宿主照常记录；用户经 Dashboard「新建任务」发到主会话的请求同样，注 `via: dashboard`（§5.9）；主会话代答、worker 回执、主控自评、超时，以及其他会话转述的“用户说”都不满足 |
@@ -576,7 +576,7 @@ T363 第一版的 Dashboard「新建会话」（认领一个备用会话作为�
 
 | 项目 | 规则 |
 | --- | --- |
-| 主仓库 | 任务的 `repo`，与此前相同：会话目录（它的 worktree）、自评审（`review_run` 在会话目录中评审，CC006 §8.3）、提交 HEAD 与 `submit` 的合并记录（G-SUBMIT、§3.5）、检索的缺省仓库（DN007）与 Dashboard 显示的仓库都按它 |
+| 主仓库 | 任务的 `repo`，与此前相同：会话目录（它的 worktree）、自评审的启动目录（`review_run` 在会话目录中启动评审器，CC006 §8.3；附加仓库同样评审，见下文“交付”）、提交 HEAD 与 `submit` 的合并记录（G-SUBMIT、§3.5）、检索的缺省仓库（DN007）与 Dashboard 显示的仓库都按它 |
 | 附加仓库 | 任务的 `extra_repos`：配置中登记的其他仓库的列表（别名按 DN003 §3.4 解析为 ID 后记录；不能含主仓库，不重复）。缺省为空，此时一切与此前相同 |
 | 授权 | 每个仓库按自己配置的 `repositories.<id>.delivery`（`push`、`create_pr`、`merge`）授权，不互相继承，也不看任务类型（0003）。登记附加仓库只是让 worker 在那个仓库中得到它本来配置的授权，不扩大授权。G-PLAN 检查每个附加仓库都在配置中登记 |
 
@@ -602,8 +602,8 @@ T363 第一版的 Dashboard「新建会话」（认领一个备用会话作为�
 **交付**
 
 - worker 在附加仓库中推送、开 PR、合并，各按该仓库的授权。合并的条件与主仓库相同（§3.5：仓库门禁与 CI 通过、仓库要求的评审完成且意见都已回复并解决、仓库规定须用户确认的改动已取得确认），合并后同样等该仓库主分支上合并提交的 CI 通过（失败时在本任务内修复或 revert）。仓库没有 `delivery.merge` 时 worker 不合并，在报告中写明 PR 由谁合并。
-- 自评审只覆盖主仓库（`review_run` 评审会话目录中的提交范围）；附加仓库的改动由该仓库自己的评审规则把关，worker 在报告中列出。多仓库的自评审另记 follow-up。
-- `submit` 可带 `extra_merges`：每个已合并的附加仓库一条，字段与 `merge` 相同（`pr`、`merge_commit`、`merged_head`、`ci`、`live`），另加 `repo`。tsw 检查 `repo` 是本任务的附加仓库且有 `delivery.merge`、不重复、字段完整，`ci` 与主仓库的规则相同（运行的提交等于合并提交、结论为 `success`、带链接）；`merged_head` 不与提交 HEAD 比较（它属于另一个仓库，自评审不覆盖）。附加仓库不要求都有合并记录：没有改动或没有授权的不写。主仓库没有改动、但授权 worker 合并时，照常用 `merge_skipped` 写明原因。主会话在 `verifying` 中按 §3.5 一并核对 `extra_merges` 的证据（G-ACCEPT）。
+- 自评审覆盖任务的全部仓库（T387，[DN004 §3.6](DN004-worker-self-review.md)）：一轮 `review_run` 评审主仓库与每个有 worktree 的附加仓库各自的 `base..head`，评审轮次按仓库记录 HEAD；没有 worktree 或没有本任务提交的附加仓库不评审，请求写明原因。附加仓库的 PR 同样在自评审定稿之后合并，合并的 PR head 等于最后一轮评审记录的该仓库 HEAD；仓库自己要求的评审照常执行。T381 时自评审只覆盖主仓库（F-T381-1）。
+- `submit` 可带 `extra_merges`：每个已合并的附加仓库一条，字段与 `merge` 相同（`pr`、`merge_commit`、`merged_head`、`ci`、`live`），另加 `repo`。tsw 检查 `repo` 是本任务的附加仓库且有 `delivery.merge`、不重复、字段完整，`ci` 与主仓库的规则相同（运行的提交等于合并提交、结论为 `success`、带链接）；`merged_head` 不与提交 HEAD 比较（它属于另一个仓库），而是必须等于本周期最后一轮评审记录的该仓库 HEAD，最后一轮没有评审这个仓库时拒绝（DN004 §3.6）；本版本之前开始的轮次没有按仓库的记录，自评审关闭时也没有评审，这两种情形不比较。附加仓库不要求都有合并记录：没有改动或没有授权的不写。主仓库没有改动、但授权 worker 合并时，照常用 `merge_skipped` 写明原因。主会话在 `verifying` 中按 §3.5 一并核对 `extra_merges` 的证据（G-ACCEPT）。
 
 **护栏**（Claude Code 见 [CC008](claude-code/CC008-guardrails.md) CC-B3–CC-B7）：按任务的全部仓库（主仓库与附加仓库）判断。合并必须连同 host 明确指向其中一个仓库，且该仓库有 `delivery.merge` 并写明 `repository`；指向未登记的仓库、没有合并授权的仓库，或一条命令指向不同的仓库（含多个 `--hostname`），都拒绝。推送与开 PR 按命令所在的仓库判断：在某个附加仓库的 worktree 中运行（含 `cd`、`git -C`）用该仓库的授权，`gh pr create -R` 指向某个登记的仓库时用该仓库的授权，多个 `-R` 中至少一个指向登记的仓库、且它们指向不同的目标（含登记与未登记的混用）时拒绝，其余按主仓库判断（与此前相同）。写进任何一个登记仓库的主检出都按 CC-B3 拦下。用户设置中的 auto 模式规则“TaskSteward Worker Merge”的说明随之写明覆盖附加仓库中的 PR（CC008 §6），用户按 `tsw host install-hint` 更新。
 
