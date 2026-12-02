@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from tests.support import child_env, run_json
+from tests.support import child_env, run_json, slack
 from tests.surface.test_follow_up_surface import mcp, result
 from tests.surface.test_requirement_change_surface import INIT, LIST, MACHINE, ORCH, PLUGIN, ok
 
@@ -37,7 +37,7 @@ def stop(home: Path) -> dict[str, Any] | None:
         text=True,
         encoding="utf-8",
         env=child_env(CLAUDE_CODE_HOST_SESSION_ID="orch-1"),
-        timeout=60,
+        timeout=slack(60),
         check=False,
     )
     assert proc.returncode == 0, proc.stderr

@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from tests.support import REPO_ROOT, child_env, run_json
+from tests.support import REPO_ROOT, child_env, run_json, slack
 
 MACHINE = socket.gethostname()  # the hook process records on this machine
 ORCH = ["--role", "orchestrator", "--session", "orch-1", "--machine", MACHINE]
@@ -43,7 +43,7 @@ def hook(event: str, session: str, payload: dict[str, Any]) -> str:
         text=True,
         encoding="utf-8",
         env=child_env(CLAUDE_CODE_HOST_SESSION_ID=session),
-        timeout=60,
+        timeout=slack(60),
         check=False,
     )
     assert proc.returncode == 0, proc.stderr

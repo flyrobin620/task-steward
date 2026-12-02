@@ -12,7 +12,7 @@ from typing import Any
 import pytest
 
 from tests.machine_harness import ORCH, Harness
-from tests.support import REPO_ROOT, child_env, run_tsw
+from tests.support import REPO_ROOT, child_env, run_tsw, slack
 from tsw import lease
 from tsw.errors import TswError
 from tsw.home import Home
@@ -76,7 +76,7 @@ def test_a_failed_round_over_mcp_is_retried_from_the_command_line(
         encoding="utf-8",
         env=env,
         cwd=workdir,
-        timeout=120,
+        timeout=slack(120),
         check=False,
     )
     assert proc.returncode == 0, proc.stderr
@@ -116,7 +116,7 @@ def test_closing_the_server_ends_the_wrapper_and_its_child(
     wrapper.write_text(f'@"{sys.executable}" "{stubborn}" "{pid_file}"\r\n', encoding="utf-8")
     monkeypatch.setattr(AppServer, "close_wait", 0.5)
     server = AppServer(str(wrapper))
-    deadline = time.monotonic() + 30
+    deadline = time.monotonic() + slack(30)
     while not pid_file.exists() and time.monotonic() < deadline:
         time.sleep(0.1)
     child = int(pid_file.read_text(encoding="utf-8"))
@@ -139,7 +139,7 @@ def test_a_child_left_holding_the_pipe_is_ended_without_waiting_for_it(
     )
     monkeypatch.setattr(AppServer, "close_wait", 5.0)
     server = AppServer(str(wrapper))
-    deadline = time.monotonic() + 30
+    deadline = time.monotonic() + slack(30)
     while not pid_file.exists() and time.monotonic() < deadline:
         time.sleep(0.1)
     child = int(pid_file.read_text(encoding="utf-8"))
@@ -178,7 +178,7 @@ def mcp_call(arguments: dict[str, Any], env: dict[str, str], cwd: Path) -> dict[
         encoding="utf-8",
         env=env,
         cwd=cwd,
-        timeout=120,
+        timeout=slack(120),
         check=False,
     )
     assert proc.returncode == 0, proc.stderr
@@ -243,7 +243,7 @@ def mcp_error(arguments: dict[str, Any], env: dict[str, str], cwd: Path) -> str:
         encoding="utf-8",
         env=env,
         cwd=cwd,
-        timeout=120,
+        timeout=slack(120),
         check=False,
     )
     assert proc.returncode == 0, proc.stderr
@@ -318,7 +318,7 @@ def test_extra_repositories_are_reviewed_over_mcp_and_the_command_line(
         encoding="utf-8",
         env=env,
         cwd=root / "demo",
-        timeout=120,
+        timeout=slack(120),
         check=False,
     )
     assert proc.returncode == 0, proc.stderr

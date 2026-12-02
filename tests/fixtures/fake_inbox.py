@@ -17,6 +17,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from tests.support import slack
 from tsw.host.session_inbox import key_file
 
 TOKEN = "test-peer-token-not-a-secret"
@@ -89,9 +90,14 @@ class FakeInbox:
                     out.append({**line, "token": auth.get("token")})
         return out
 
-    def wait(self, count: int, timeout: float = 5.0) -> list[dict[str, Any]]:
+    def wait(self, count: int, timeout: float | None = None) -> list[dict[str, Any]]:
+        """The messages once there are ``count`` of them, or when ``timeout`` runs out.
+
+        Without ``timeout`` it waits for the messages to arrive (``slack(5)``); a short
+        ``timeout`` checks that no more arrive and is not scaled.
+        """
         deadline = threading.Event()
-        for _ in range(int(timeout / 0.05)):
+        for _ in range(int((slack(5.0) if timeout is None else timeout) / 0.05)):
             if len(self.messages()) >= count:
                 break
             deadline.wait(0.05)

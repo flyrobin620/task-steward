@@ -24,6 +24,7 @@ from typing import Any
 import pytest
 
 from tests.machine_harness import Harness
+from tests.support import slack
 from tsw.home import Home
 
 mark = pytest.mark
@@ -136,7 +137,7 @@ def look(
         text=True,
         encoding="utf-8",
         errors="replace",
-        timeout=120,
+        timeout=slack(120),
         check=False,
     )
     found = re.search(r'<pre id="check-result">(.*?)</pre>', done.stdout, re.S)

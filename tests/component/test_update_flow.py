@@ -18,6 +18,7 @@ import pytest
 
 from tests.component.test_host import guard, worker_task
 from tests.machine_harness import MACHINE, Harness
+from tests.support import slack
 from tsw.cli import main as cli_main
 from tsw.config import DEFAULTS
 from tsw.errors import TswError
@@ -331,13 +332,13 @@ def test_the_hosted_service_answers_health_without_a_token_and_keeps_its_cookie(
     answer = ds.health(port)
     assert answer is not None and answer["home_key"] == app.health["home_key"]  # type: ignore[index]
     assert "token" not in json.dumps(answer)
-    conn = HTTPConnection("127.0.0.1", port, timeout=5)
+    conn = HTTPConnection("127.0.0.1", port, timeout=slack(5))
     conn.request("GET", "/?token=tok-h")
     response = conn.getresponse()
     assert response.status == 303
     assert f"Max-Age={ds.COOKIE_MAX_AGE}" in (response.getheader("Set-Cookie") or "")
     conn.close()
-    other = HTTPConnection("127.0.0.1", port, timeout=5)
+    other = HTTPConnection("127.0.0.1", port, timeout=slack(5))
     other.request("GET", "/healthz", headers={"Host": "evil.example"})
     assert other.getresponse().status == 403
     other.close()
@@ -412,22 +413,22 @@ def test_the_hosted_service_signs_in_each_browser_with_its_own_token(home: Home)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
-        conn = HTTPConnection("127.0.0.1", app.port, timeout=5)
+        conn = HTTPConnection("127.0.0.1", app.port, timeout=slack(5))
         conn.request("GET", "/?token=forged")
         assert conn.getresponse().status == 403
         conn.close()
-        conn = HTTPConnection("127.0.0.1", app.port, timeout=5)
+        conn = HTTPConnection("127.0.0.1", app.port, timeout=slack(5))
         conn.request("GET", f"/?token={token}")
         response = conn.getresponse()
         cookie = (response.getheader("Set-Cookie") or "").split(";")[0]
         assert response.status == 303 and cookie.endswith(f"={token}")
         conn.close()
-        conn = HTTPConnection("127.0.0.1", app.port, timeout=5)
+        conn = HTTPConnection("127.0.0.1", app.port, timeout=slack(5))
         conn.request("GET", "/", headers={"Cookie": cookie})
         page = conn.getresponse()
         assert page.status == 200 and token in page.read().decode("utf-8")  # the buttons' token
         conn.close()
-        conn = HTTPConnection("127.0.0.1", app.port, timeout=5)
+        conn = HTTPConnection("127.0.0.1", app.port, timeout=slack(5))
         origin = f"http://127.0.0.1:{app.port}"
         conn.request(
             "POST",

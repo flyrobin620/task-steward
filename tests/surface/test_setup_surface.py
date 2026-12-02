@@ -27,7 +27,7 @@ from tests.setup_harness import (
     setup_env,
     write_answers,
 )
-from tests.support import REPO_ROOT, child_env, run_tsw
+from tests.support import REPO_ROOT, child_env, run_tsw, slack
 from tests.surface.test_self_update_surface import bound_worker_home
 
 UC = "UC-SETUP-001"
@@ -199,7 +199,7 @@ def test_the_pre_tool_use_hook_refuses_a_worker_running_setup(tmp_path: Path) ->
         encoding="utf-8",
         env=child_env(CLAUDE_CODE_HOST_SESSION_ID="w-1"),
         cwd=workdir,
-        timeout=120,
+        timeout=slack(120),
         check=False,
     )
     decision = json.loads(proc.stdout)["hookSpecificOutput"]
@@ -219,7 +219,7 @@ def powershell(script: Path, *args: str, env: dict[str, str], stdin: str = "") -
         encoding="utf-8",
         errors="replace",
         env=env,
-        timeout=300,
+        timeout=slack(300),
         check=False,
     )
 
@@ -306,7 +306,7 @@ def fetch(*args: str, env: dict[str, str]) -> tuple[int, dict[str, Any]]:
         text=True,
         encoding="utf-8",
         env=env,
-        timeout=300,
+        timeout=slack(300),
         check=False,
     )
     return proc.returncode, json.loads(proc.stdout.strip().splitlines()[-1])
@@ -368,7 +368,7 @@ def test_a_rerun_uses_the_saved_answers_and_manual_settings_are_shown(tmp_path: 
         text=True,
         encoding="utf-8",
         env=env,
-        timeout=300,
+        timeout=slack(300),
         check=False,
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
@@ -428,7 +428,7 @@ def test_an_install_session_in_the_data_directory_stands_down_even_after_a_failu
         encoding="utf-8",
         env={**env, "TSW_HOME": str(home)},
         cwd=str(home),
-        timeout=120,
+        timeout=slack(120),
         check=False,
     )
     assert hook.returncode == 0, hook.stderr

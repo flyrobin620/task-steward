@@ -12,6 +12,7 @@ from urllib.parse import urljoin
 
 import pytest
 
+from tests.support import slack
 from tools.icons import png_size
 from tsw.home import Home
 from tsw.host import pwa
@@ -37,7 +38,7 @@ def served(home: Home) -> Iterator[StatusApp]:
 def get(
     app: StatusApp, path: str, *, host: str | None = None, cookie: bool = False
 ) -> tuple[int, dict[str, str], bytes]:
-    conn = http.client.HTTPConnection("127.0.0.1", app.port, timeout=30)
+    conn = http.client.HTTPConnection("127.0.0.1", app.port, timeout=slack(30))
     headers = {"Host": host or f"127.0.0.1:{app.port}"}
     if cookie:
         headers["Cookie"] = f"{COOKIE}_{app.port}={app.token}"

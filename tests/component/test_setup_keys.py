@@ -19,6 +19,7 @@ from typing import Any
 import pytest
 
 from tests.setup_harness import fake_claude, make_product, record, setup_env, write_answers
+from tests.support import slack
 
 UC = "UC-SETUP-005"
 DRIVER = Path(__file__).resolve().parents[1] / "fixtures" / "drive_setup_keys.py"
@@ -48,7 +49,7 @@ def drive(tmp_path: Path, script: list[Any] | dict[str, Any], *args: str) -> dic
         encoding="utf-8",
         env=env,
         cwd=str(tmp_path),
-        timeout=300,
+        timeout=slack(300),
         check=False,
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
