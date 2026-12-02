@@ -66,7 +66,7 @@ description: "TaskSteward 主会话的受理与写任务书：检索历史与查
 1. **查号**，三处取最大：
    - 仓库主分支上已有的：在仓库的检出（配置 `repositories.<仓库>.path`）中 `git -C <检出> fetch origin`，再 `git -C <检出> ls-tree --name-only origin/main docs/decisions/`；
    - 还没合并的 PR 新增的：`gh pr list -R <host>/<owner>/<name> --state open --json number,files`，看其中 `docs/decisions/` 下的新文件（gh 账号按 `gh-account` skill）；
-   - 其他任务已预留的：`context_search`（`repo` 为该仓库）查“预留决定编号”，看还没完成的任务（`task_list` 中不是 `done`、`accepted`、`cancelled`、`archived` 的）目标或判断记录中的这一行。
+   - 其他任务已预留的：逐个读还没完成的任务（`task_list` 中不是 `done`、`accepted`、`cancelled`、`archived` 的，不论主仓库是哪个：预留可能是给附加仓库的）的目标与判断记录（`task_read`；判断记录用 `context_read` 的 `decisions`），找“预留决定编号”一行，按行中写的仓库核对。`context_search` 查“预留决定编号”只作辅助：它默认只返回前 10 条、按主仓库过滤，会漏。
 2. **写进目标**：在“背景（主会话核实）”中写一行“预留决定编号：<仓库> <编号>（worker 只用这个编号；需要更多时用 `question` 问主会话）”，需要几个就预留几个。已派发的任务没有预留、却要新增决定时，worker 用 `question` 来问：你按同样方法查号，在 `judge` 的答复与理由中写同样的一行“预留决定编号：<仓库> <编号>”（判断记录也在检索范围内，之后查号时能查到）。
 3. 预留没用上会在编号中留下空号。任务完成而没有用上的编号，仓库中从未出现过，之后可以再预留给别的任务。
 

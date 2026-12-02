@@ -331,7 +331,7 @@
       "id": "UC-PLAN-002",
       "title": "主会话的调度规则：按任务内容决定能否并行、每个仓库的 code 任务上限、派发时预留决定编号（T389、T391，orchestrate 与 task-intake skill）",
       "actor": "主会话 / worker",
-      "acceptance": "orchestrate skill 的“受理与规划”写明：规划与派发前按任务内容判断与执行中、待命或就绪任务会不会改同一处（护栏或契约、设计文档章节、宿主分支点、测试替身、Dashboard 文件、编号），会的用 task_plan 的 dependencies 排先后，或双方都未派发时在 resources 中声明同一个 <仓库>:<热点> 独占资源（派发时被占用以 g_res 拒绝），附热点参考表；每个仓库同时执行的 code 任务有上限（每个仓库可以有自己的上限，默认 2，可以改），tsw 的配置与校验（T392）之前由主会话在派发前按主仓库计数 dispatching、in_progress、waiting_user 的 code 任务（附加仓库与待命会话不计），达到上限时不派发；“预启动与派发”第 2 步先核对这两项与决定编号。task-intake skill 的“决定编号的预留”写明查号（origin/main 的 docs/decisions/、未合并 PR 新增的文件、其他未完成任务目标或判断记录中的“预留决定编号”）与在目标中写“预留决定编号：<仓库> <编号>”；worker 说明要求只用预留的编号，没有预留时用 question 请主会话预留。tsw host render 把这些来源原样生成到数据目录（UC-HOST-004）",
+      "acceptance": "orchestrate skill 的“受理与规划”写明：规划与派发前按任务内容判断与执行中、待命或就绪任务会不会改同一处（护栏或契约、设计文档章节、宿主分支点、测试替身、Dashboard 文件、编号），会的用 task_plan 的 dependencies 排先后，或双方都在待受理时在 resources 中声明同一个 <仓库>:<热点> 独占资源（派发时被占用以 g_res 拒绝；task_plan 只在 intake 可用），派发前才发现已规划任务与执行中任务冲突时暂不派发、等对方提交，附热点参考表；每个仓库同时执行的 code 任务有上限（每个仓库可以有自己的上限，默认 2，可以改），tsw 的配置与校验（T392）之前由主会话在派发前按主仓库计数 dispatching、in_progress、waiting_user 的 code 任务（附加仓库与待命会话不计），达到上限时不派发；“预启动与派发”第 2 步先核对这两项与决定编号。task-intake skill 的“决定编号的预留”写明查号（origin/main 的 docs/decisions/、未合并 PR 新增的文件、逐个读未完成任务（不论主仓库）目标与判断记录中的“预留决定编号”，context_search 只作辅助）与在目标中写“预留决定编号：<仓库> <编号>”；worker 说明要求只用预留的编号，没有预留时用 question 请主会话预留。tsw host render 把这些来源原样生成到数据目录（UC-HOST-004）",
       "surfaces": [
         "cli"
       ],

@@ -26,6 +26,8 @@ def test_planning_decides_parallel_runs_by_what_the_tasks_change() -> None:
     assert "`task_plan` 的 `dependencies`" in planning
     assert "`task_plan` 的 `resources`" in planning and "`<仓库>:<热点>`" in planning
     assert "`g_res`" in planning
+    assert "只能在任务待受理（`intake`）时调用" in planning
+    assert "暂不派发这个任务" in planning
     # The hotspot table is there as a reference.
     assert "| 热点类型 | 例子 | 撞过的情形 |" in planning
     kinds = (
@@ -53,7 +55,7 @@ def test_dispatch_reserves_decision_numbers_and_the_worker_uses_them() -> None:
     reserve = _section(intake, "## 决定编号的预留")
     assert "ls-tree --name-only origin/main docs/decisions/" in reserve
     assert "gh pr list" in reserve and "--json number,files" in reserve
-    assert "`context_search`" in reserve and "预留决定编号" in reserve
+    assert "逐个读还没完成的任务" in reserve and "只作辅助" in reserve
     assert "预留决定编号：<仓库> <编号>" in reserve
     goal = _section(intake, "## 目标的写法")
     assert "“能否并行：按任务内容判断”" in goal
@@ -78,3 +80,6 @@ def test_the_update_previews_before_moving_the_checkout_and_waits_for_a_quiet_ti
     )
     assert no_fast_forward in pulling
     assert "中间不停下等用户" in pulling
+    assert "跳到第 2 节读检出中的流程" in pulling
+    where = _section(skill, "## 在哪里做")
+    assert "计划中有 `ledger_rebuild` 的，不快进检出，暂停这次更新" in where
