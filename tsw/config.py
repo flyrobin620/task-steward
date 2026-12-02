@@ -671,31 +671,6 @@ def _validate_plugins(values: dict[str, Any], problems: list[str], warnings: lis
 
     orchestrator = session("roles.orchestrator.session")
     worker = session("roles.worker.session")
-    # One main host per data directory (CX006 §2, §6): mixing a Claude main session with Codex
-    # workers, or the other way round, is not supported.
-    if host == "codex":
-        for role in ("orchestrator", "worker"):
-            if get(values, f"roles.{role}.session") != "codex-app-server":
-                problems.append(
-                    f"roles.{role}.session: plugins.host_integration 为 codex 时须为 "
-                    "codex-app-server（CX006 §2）"
-                )
-        if get(values, "routine.enabled") is True:
-            problems.append(
-                "routine.enabled: plugins.host_integration 为 codex 时须为 false"
-                "（Codex 上的例行会话尚未实现，CX006 §1）"
-            )
-        if "teams-chat" in (get(values, "plugins.human_channels", []) or []):
-            problems.append(
-                "plugins.human_channels: plugins.host_integration 为 codex 时不能用 teams-chat"
-                "（Teams 自聊经例行会话收回答复，Codex 上还没有例行会话，CX006 §1）；只用 "
-                "in-session"
-            )
-    elif host == "claude-code" and worker == "codex-app-server":
-        problems.append(
-            "roles.worker.session: plugins.host_integration 为 claude-code 时 worker 不能用 "
-            "codex-app-server（主宿主为 Claude 时不支持 Codex worker，CX006 §1）"
-        )
     if worker is not None:
         caps = SESSIONS[worker]
         if not caps.interactive:

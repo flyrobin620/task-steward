@@ -15,7 +15,7 @@ from tsw.host.guard import Guard
 from tsw.host.identity import SESSION_ENV
 from tsw.host.mcp import Server
 from tsw.ledger import Ledger
-from tsw.roles import rendered_worker, worker_copy
+from tsw.roles import worker_copy, worker_source
 
 pytestmark = pytest.mark.use_case("UC-HOST-007")
 
@@ -44,8 +44,7 @@ def h(home: Home) -> Harness:
 
 
 def source_text() -> str:
-    """The source as a Claude Code data directory gets it (its host blocks expanded)."""
-    return rendered_worker("claude-code").decode("utf-8")
+    return worker_source().read_text(encoding="utf-8").replace("\r\n", "\n")
 
 
 def brief(h: Harness, task_id: str, attempt: str = "a1") -> str:
@@ -87,18 +86,18 @@ def prestart(h: Harness, task_id: str, session: str) -> dict[str, Any]:
 def test_init_and_render_put_the_source_into_the_data_directory(home: Home, tmp_path: Path) -> None:
     copy = worker_copy(home.root)
     assert copy == home.root / "roles" / "worker.md"
-    assert copy.read_bytes() == rendered_worker("claude-code")
+    assert copy.read_bytes() == worker_source().read_bytes()
     # init only fills a data directory that has none; render brings it back to the source.
     copy.write_text("旧说明", encoding="utf-8")
     init_home(home.root)
     assert copy.read_text(encoding="utf-8") == "旧说明"
     assert copy in render_instructions(home)
-    assert copy.read_bytes() == rendered_worker("claude-code")
+    assert copy.read_bytes() == worker_source().read_bytes()
     copy.unlink()
     init_home(home.root)
-    assert copy.read_bytes() == rendered_worker("claude-code")
+    assert copy.read_bytes() == worker_source().read_bytes()
     fresh, created = init_home(tmp_path / "fresh")
-    assert created and worker_copy(fresh.root).read_bytes() == rendered_worker("claude-code")
+    assert created and worker_copy(fresh.root).read_bytes() == worker_source().read_bytes()
 
 
 def test_the_session_prompt_starts_with_the_worker_instructions(h: Harness, tmp_path: Path) -> None:

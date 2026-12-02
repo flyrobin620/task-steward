@@ -82,8 +82,6 @@ tsw 的工具服务在会话启动时载入（DN006 §9.8），用户级 PATH �
 7. **接入 workdeck**（本机有 `workdeck` 命令且用户同意时，T309）：按安装记录中的解释器、检出与数据目录生成 workdeck 插件 manifest（DN006 §8.10“workdeck 插件 manifest”），运行 `workdeck plugin add <manifest> --replace`。`install.json` 记下 manifest 的摘要与“由安装脚本加入”；摘要不变时跳过。`plan` 列出 workdeck 中是否已有同 `id` 的插件，有时写明将替换它（workdeck 先备份自己的配置）。workdeck 拒绝或失败时，这一步报告原因与可以手工运行的命令，不影响其他步骤；workdeck 先写配置、再重启它的 daemon，所以失败后 `workdeck plugin list` 中已是这份 manifest 时仍记为“由安装脚本加入”（卸载时要移除）；之后重跑时 workdeck 对未变的配置不重启 daemon，这一步要等 `workdeck plugin list` 显示 daemon 在运行这个插件才算完成。旧的答案文件（保存的或用 `--answers` 给出的）中没有这一项时按“否”处理，重跑不替用户接入。
 8. 记下安装完成，运行安装阶段的 `verify`（§9）。
 
-主宿主为 Codex（宿主问题选 `codex`）时没有第 2、4 步（Claude Code 的插件与用户设置），第 5 步之后另有一步把 tsw 插件装进 Codex 并替换 T369 POC 的用户配置条目，`verify` 与卸载相应改为核对与移除 Codex 中的插件：见 CX006 §8。
-
 ## 6. 要问用户的配置
 
 用户 2026-11-19 决定：数据目录必须由用户提供，setup 不给默认值；仓库不在 setup 中配置（§6.1）。

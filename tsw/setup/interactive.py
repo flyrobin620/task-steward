@@ -40,7 +40,6 @@ STEP_TITLES = {
     "home": "数据目录",
     "user_settings": "Claude Code 用户设置",
     "render": "生成宿主文件（host render）",
-    "codex": "Codex 插件与配置",
     "dashboard": "Dashboard 常驻服务",
     "workdeck": "接入 workdeck",
 }
@@ -57,11 +56,6 @@ CHECK_TITLES = {
     "workdeck": "workdeck 插件",
     "path_effective": "PATH 中的 tsw 是垫片",
     "update_plan": "没有待做的更新",
-    "codex_marketplace": "Codex 中登记了本数据目录的市场",
-    "codex_plugin": "Codex 插件已安装、启用且是最新",
-    "codex_user_entry": "Codex 配置中没有冲突的 mcp_servers.tsw",
-    "codex_mcp": "tsw 工具服务由插件提供",
-    "codex_hooks": "tsw 插件的 hooks 已被信任",
 }
 PLAN_STATES = {"ok": "已满足，跳过", "todo": "要做", "skipped": "不做", "manual": "手工"}
 _BACK = object()
@@ -114,10 +108,7 @@ def _machine(args: argparse.Namespace) -> tuple[dict[str, Any], list[str]]:
         os.environ, answers={}, python=args.python, claude=args.claude, require_answers=False
     )
     checked = setup_steps.check(bare)
-    # The data directory and the host's command line (claude or codex) are checked by the plan,
-    # once the questions are answered (T371 PR review thread 6).
-    later = ("home：", "claude：", "codex：")
-    return checked, [p for p in checked["problems"] if not p.startswith(later)]
+    return checked, [p for p in checked["problems"] if not p.startswith("home：")]
 
 
 def _preconditions(problems: list[str]) -> TswError:
@@ -135,7 +126,7 @@ def run_lines(args: argparse.Namespace, style: Style) -> dict[str, Any]:
     checked, blocking = _machine(args)
     print(f"产品检出：{checked['checkout']['path']}（{checked['checkout']['head']}）")
     print(f"Python：{checked['python']['path']}（{checked['python']['version']}）")
-    print(f"Claude Code 命令行：{checked['claude'] or '未找到（宿主选 Claude Code 时需要）'}")
+    print(f"Claude Code 命令行：{checked['claude']}")
     if blocking:
         raise _preconditions(blocking)
     print(style.bold("\n请回答下面的问题（直接回车采用默认值）："))
@@ -274,10 +265,7 @@ def _run_keys(args: argparse.Namespace, screen: _Screen) -> dict[str, Any]:
     python = checked["python"]
     screen.say(f" {style.mark('ok')} Python    {python['path']}  {style.dim(python['version'])}")
     claude = checked["claude"]
-    if claude:
-        screen.say(f" {style.mark('ok')} Claude Code 命令行  {claude}")
-    else:
-        screen.say(f" {style.mark('warn')} Claude Code 命令行  未找到（宿主选 Claude Code 时需要）")
+    screen.say(f" {style.mark('ok' if claude else 'bad')} Claude Code 命令行  {claude}")
     if blocking:
         for problem in blocking:
             screen.say(f" {style.mark('bad')} {style.bad(problem)}")
@@ -317,12 +305,6 @@ def _asked(q: Question, answers: dict[str, Any] | None = None) -> bool:
         q.id in setup_questions.MODEL_QUESTIONS
         and answers is not None
         and answers.get("reviewer") not in reviewer_models.BUILTIN
-    ):
-        return False
-    if (
-        q.id in setup_questions.CLAUDE_ONLY
-        and answers is not None
-        and answers.get("host") == "codex"
     ):
         return False
     return q.asked_by == "setup" and setup_questions.preset(q) is None

@@ -1,9 +1,9 @@
 # CX001 Codex 上的会话、角色与 worker 的聚合显示
 
-- 状态：用户已确认（2026-11-29，T369）；§4.2 与 §5 有原型实现，§7.1 有 POC（workdeck 一侧在 workdeck 仓库的本机分支，未合并），正式实现的设计见 [CX006](CX006-host-integration.md)（T371，已确认并实现 S2）
+- 状态：用户已确认（2026-11-29，T369）；§4.2 与 §5 有原型实现，§7.1 有 POC（workdeck 一侧在 workdeck 仓库的本机分支，未合并），正式实现见 §9 与 T369 的 follow-up
 - 日期：2026-11-29
 - 实现：[DN001 总体架构](../DN001-architecture.md) · [DN006 插件层](../DN006-plugin-layer.md)
-- 相关：[CX006 Codex 宿主集成](CX006-host-integration.md) · [CX004 Codex 评审器](CX004-reviewer.md) · [CP004 Copilot CLI 评审器](../copilot/CP004-reviewer.md) · Claude Code 的对应文档 [CC001](../claude-code/CC001-sessions-and-hooks.md)
+- 相关：[CX004 Codex 评审器](CX004-reviewer.md) · [CP004 Copilot CLI 评审器](../copilot/CP004-reviewer.md) · Claude Code 的对应文档 [CC001](../claude-code/CC001-sessions-and-hooks.md)
 
 ## 1. 范围
 
@@ -84,7 +84,7 @@ tsw 自己经 `codex app-server` 建线程（`tsw/host/codex_threads.py`）：
 
 原型的边界：线程在 tsw 启动的 app-server 进程中运行，进程结束会中断正在运行的一轮。正式实现需要一个常驻的承载进程：用 Codex 自己的共享守护进程（`codex app-server daemon`，`codex agents` / `codex queue` 使用的那一个），或由 tsw 的常驻服务（与 Dashboard 服务同类）持有 app-server。线程保存在用户的 Codex 目录中（与桌面 app 共用 `state_5.sqlite`），但**桌面 app 运行中不会发现其他进程新建的线程，重启 app 后才列出**（T369 POC，用户实测）。用户在桌面 app 中打开线程后，app 成为它唯一的写入者：其他进程 `thread/resume` 或 `codex exec resume` 被拒（“already has an active writer”，实测）；这时 `codex queue --thread <id>` 投递的消息由 app 作为下一轮运行（实测）。所以投递的规则是：先直接续用，遇到 active writer 改经 `codex queue`。按线程注册的 tsw MCP 在别的客户端续用时不带上（实测），线程要在桌面 app 中也有 tsw 工具，须在用户的 Codex 配置中注册 tsw（T369 POC：注册到 `~/.codex/config.toml` 并重启 app 后，用户在 app 中发的一轮与经 `codex exec resume` 的一轮都调用了 tsw 工具，实测）。用户级注册让用户的所有 Codex 线程都启动 tsw MCP；不被 tsw 认识的线程只开放 `whoami`。
 
-能力声明（原型）：`execution=direct`、`user_direct_chat=true`（桌面 app 或 `codex resume`）、`wake=push`（`turn/completed`）、`dispatch_window=false`、`open_existing_dir=true`、`timer`：见 §6。`interactive` 与 `prestart` **只部分满足**：DN006 §4.1 要求创建结果未知时能凭代次找回会话，而线程第一轮之前按名称与目录都列不出（G5）。原型在 `thread/start` 返回后立即记下线程 ID，命名失败时把 ID 随错误交回（`thread_unnamed`）；但取得 ID 之后、登记之前进程退出时，线程只能留作孤儿。正式实现前须补上可验证的恢复：CX006 §5.3 的做法是先把线程 ID 写进恢复文件、再让线程运行第一轮，未运行的线程不可见也不做任何事，结果未知时按恢复文件、目录与关联标记对账。
+能力声明（原型）：`execution=direct`、`user_direct_chat=true`（桌面 app 或 `codex resume`）、`wake=push`（`turn/completed`）、`dispatch_window=false`、`open_existing_dir=true`、`timer`：见 §6。`interactive` 与 `prestart` **只部分满足**：DN006 §4.1 要求创建结果未知时能凭代次找回会话，而线程第一轮之前按名称与目录都列不出（G5）。原型在 `thread/start` 返回后立即记下线程 ID，命名失败时把 ID 随错误交回（`thread_unnamed`）；但取得 ID 之后、登记之前进程退出时，线程只能留作孤儿。正式实现前须补上可验证的恢复：例如建线程后先跑一个不调用工具的空轮次再登记（之后即可按名称找回），或在建线程前把预分配的标识写进线程（Codex 目前没有这样的参数）。
 
 ## 5. 角色解析：按每次调用的 `_meta`
 
@@ -92,7 +92,7 @@ Codex 启动 MCP server 时不给线程 ID，但每次 `tools/call` 的 `_meta.t
 
 - MCP server 以 `TSW_HOST=codex` 注册，且环境中没有 `CLAUDE_CODE_HOST_SESSION_ID` 时，每次调用按 `_meta.threadId`（或 `x-codex-turn-metadata.thread_id`）解析身份，规则与 DN001 §7.1 相同：已绑定为 attempt 会话的线程是 worker，数据目录中的线程是主会话，绑定前在 attempt 目录中的线程以 `not_bound` 拒绝，`_meta` 中没有线程的调用视为未知会话。
 - `tools/list` 发生在任何调用之前，没有线程可用：按目录列出（数据目录列主会话工具，attempt 目录列 worker 工具，例行目录列例行会话工具），只影响列表，不授权。
-- 没有 `TSW_HOST` 时忽略 `_meta`，行为与此前相同：Claude Code 路径不受影响。有 `TSW_HOST=codex` 时调用的 `_meta` 优先于环境中的会话变量：从 Claude 会话中启动的 Codex 会把 Claude 会话的 ID 传给它启动的 tsw 进程，那个 ID 不是调用者（T371）。
+- 没有 `TSW_HOST`，或环境中已有会话变量时，忽略 `_meta`，行为与此前相同：Claude Code 路径不受影响。
 - hooks：Codex 的 hook payload 带 `session_id` 与 `cwd`（Claude 格式）[推断，未实测，hooks 未被信任]；`tsw guard` 按同一字段取会话。
 
 ## 6. hooks、插件与护栏
@@ -144,9 +144,9 @@ workdeck 现在有 Claude Code 与 Copilot 两个会话提供器（workdeck DN00
 | --- | --- | --- | --- |
 | G1 | 本机 Windows 上 Codex 的 `workspace-write` 沙箱初始化失败，shell 命令全部失败 | worker 不能运行 git、测试 | 修复沙箱环境（`codex sandbox` 诊断），或 worker 用 `danger-full-access` 并依赖 tsw hooks 的 block list（须用户决定） |
 | G2 | hooks 须用户信任才运行 | 未信任时护栏只是 advisory | 安装流程中提示信任；`whoami` 报告 hooks 是否生效 |
-| G3 | direct 线程由 tsw 的进程承载 | 进程结束会中断运行中的一轮 | 每一轮由分离启动的 `codex exec resume` 承载（CX006 §5.2） |
+| G3 | direct 线程由 tsw 的进程承载 | 进程结束会中断运行中的一轮 | 常驻承载进程（§4.2） |
 | G4 | delegated 方式没有任意 `cwd`，每次调用要批准 | 派发需要用户参与 | 作为备选；登记项目或 app worktree 接管（同 T277 B1） |
-| G5 | 线程在第一轮之前列不出 | 创建结果未知（取得 ID 后、登记前进程退出）时不能按代次找回，DN006 §4.1 的关联标记只部分满足 | 原型立即登记同步返回的 ID、命名失败时随错误交回；正式实现先写恢复文件再运行第一轮（CX006 §5.3） |
+| G5 | 线程在第一轮之前列不出 | 创建结果未知（取得 ID 后、登记前进程退出）时不能按代次找回，DN006 §4.1 的关联标记只部分满足 | 原型立即登记同步返回的 ID、命名失败时随错误交回；正式实现前补恢复手段（§4.2） |
 | G6 | 桌面 app 运行中看不到其他进程新建的线程，重启后才列出（T369 POC，用户实测）；app 持有线程时其他进程不能续用，但 app 会运行 `codex queue` 的消息（实测） | tsw 直接建的 worker 线程要等 app 重启才出现在 app 中 | 由桌面 app 自己建线程（`create_thread`，§4.1）可避免；或接受重启；投递按 §7.1 先续用、遇 active writer 改用队列 |
 
 ## 10. 原型（T369）

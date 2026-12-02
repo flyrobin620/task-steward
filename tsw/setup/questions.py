@@ -18,20 +18,10 @@ from pathlib import Path
 from typing import Any
 
 from tsw.config import DEFAULTS, EFFORTS, MODEL_ID, VERSION
-from tsw.plugins.catalog import CHANNELS
+from tsw.plugins.catalog import CHANNELS, HOST_INTEGRATIONS
 from tsw.review import models as reviewer_models
 from tsw.review.models import ModelList
 
-# The hosts ``tsw setup`` installs, the default first: Claude Code (CC009) and Codex (CX006 §8).
-SETUP_HOSTS = ("claude-code", "codex")
-# Teams self-chat needs the routine session, which Codex does not have yet (CX006 §1, §3.2;
-# T371 PR review thread 7).
-TEAMS_ON_CODEX = (
-    "human_channels：宿主为 codex 时不能用 teams-chat（Teams 自聊经例行会话收回答复，Codex 上还"
-    "没有例行会话，CX006 §1）；请选 in-session（只在会话中）"
-)
-# Questions about Claude Code only: not asked for a Codex data directory (CX006 §8).
-CLAUDE_ONLY = ("user_settings",)
 # Reviewers without a fallback (DN006 §10.2, §10.2a): ``claude -p`` and Copilot CLI started by
 # tsw. Codex keeps the configuration's default fallback.
 NO_FALLBACK = frozenset({"claude-headless", "copilot-cli"})
@@ -55,7 +45,6 @@ CHOICE_LABELS: dict[str, str] = {
     "in-session": "只在会话中",
     "teams-chat": "另加 Teams 自聊",
     "claude-code": "Claude Code",
-    "codex": "Codex（Codex app 中的主会话与 worker 线程）",
 }
 SHORT_NAMES: dict[str, str] = {
     "home": "数据目录",
@@ -181,8 +170,6 @@ def bind(q: Question, answers: Mapping[str, Any], find: Lister | None) -> Questi
     """The question as it is asked now (DN004 §3.4): the model questions become a choice among
     the chosen reviewer's models (or the efforts the chosen model supports), or a typed answer
     when the list cannot be had; None when they are not asked (no reviewer, or no lister)."""
-    if q.id in CLAUDE_ONLY and answers.get("host") == "codex":
-        return None
     if q.id not in MODEL_QUESTIONS:
         return q
     reviewer = answers.get("reviewer")
@@ -318,10 +305,9 @@ def questions(env: Mapping[str, str], checkout: Path) -> list[Question]:
             "宿主",
             "choice",
             "plugins.host_integration、plugins.sessions",
-            default=SETUP_HOSTS[0],
-            choices=SETUP_HOSTS,
-            note="主会话与 worker 在哪个宿主中运行；codex 时数据目录由 Codex 编排（CX006），"
-            "试用时用一个新的数据目录",
+            default=HOST_INTEGRATIONS[0],
+            choices=HOST_INTEGRATIONS,
+            note="只有一个已实现的宿主时直接选定，不必问",
         ),
         Question(
             "dashboard",
@@ -426,8 +412,6 @@ def normalize(answers: Mapping[str, Any], qs: list[Question]) -> tuple[dict[str,
             out[q.id] = text
         else:
             out[q.id] = str(value).strip()
-    if out.get("host") == "codex" and out.get("human_channels") == "teams-chat":
-        problems.append(TEAMS_ON_CODEX)
     return out, problems
 
 
@@ -447,15 +431,6 @@ def config_layer(answers: Mapping[str, Any]) -> dict[str, Any]:
         },
         "dashboard": {"port": answers["dashboard_port"]},
     }
-    if answers["host"] == "codex":
-        # One main host (CX006 §2, §6): the main session and the workers are Codex threads, on
-        # Codex's own model; no routine session on Codex yet (CX006 §1).
-        model, _ = reviewer_models.BUILTIN["codex-app-server"]
-        layer["roles"] = {
-            "orchestrator": {"session": "codex-app-server", "model": model},
-            "worker": {"session": "codex-app-server", "model": model},
-        }
-        layer["routine"] = {"enabled": False}
     reviewer = answers.get("reviewer")
     if reviewer in reviewer_models.BUILTIN:
         model, effort = reviewer_models.BUILTIN[str(reviewer)]
@@ -464,7 +439,7 @@ def config_layer(answers: Mapping[str, Any]) -> dict[str, Any]:
             chosen["fallback_session"] = None
         chosen["model"] = answers.get("reviewer_model") or model
         chosen["effort"] = answers.get("reviewer_effort") or effort
-        layer.setdefault("roles", {})["reviewer"] = chosen
+        layer["roles"] = {"reviewer": chosen}
     elif reviewer == NO_REVIEW:
         layer["review"] = {"self_review": "off"}
     return layer

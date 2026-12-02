@@ -51,7 +51,7 @@ from tsw.context.index import index_path, read_card
 from tsw.errors import TswError, rejected
 from tsw.events import Event, utc_now
 from tsw.home import Home
-from tsw.host import accept_dialog, main_delivery, new_task, pwa, session_inbox, workdeck
+from tsw.host import accept_dialog, new_task, pwa, session_inbox, workdeck
 from tsw.host import answer as answering
 from tsw.host.markdown import MAX_SOURCE_CHARS, render_markdown, render_page
 from tsw.host.preference_view import parse_filter, render_preferences
@@ -473,7 +473,7 @@ class StatusApp:
                     "code": "command_reused",
                     "message": "同一个 command_id 已用于另一次答复",
                 }
-            ledger, config = self.ledger()
+            ledger, _ = self.ledger()
             with ledger.view() as conn:
                 try:
                     # The question as it stands; whether the words may go out is asked last, so
@@ -519,14 +519,8 @@ class StatusApp:
                     }
             # The tag names the question, so the hook never ties the words to another one,
             # however the question moves on before the session reads them (review r2–r3 F1).
-            # By the data directory's host (T371 review r9): the inbox pipe on Claude Code, a
-            # turn of the worker's thread on Codex.
-            outcome = main_delivery.deliver_to_worker(
-                ledger,
-                config,
-                found.session_ref,
-                dashboard_tagged(request_id, text),
-                self.sessions_dir,
+            outcome = session_inbox.deliver(
+                found.session_ref, dashboard_tagged(request_id, text), self.sessions_dir
             )
             if outcome.state in ("written", "unknown"):
                 self._remember(command_id, task_id, request_id, text, outcome.state)
