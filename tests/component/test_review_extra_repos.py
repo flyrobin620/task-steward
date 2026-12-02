@@ -5,6 +5,7 @@ record a HEAD per repository; submit checks an extra repository's merged head ag
 from __future__ import annotations
 
 import json
+import shlex
 import sys
 from pathlib import Path
 from typing import Any
@@ -126,7 +127,8 @@ def test_a_round_reviews_every_repository_over_its_own_range(
     assert completed[0]["reviewed_repos"] == {"deck": deck_head}  # the abbreviation resolved
     prompt = fake.calls[0]["prompt"]
     assert f"git diff {demo_base}..{demo_head}" in prompt
-    assert f"git -C {root / 'deck'} diff {deck_base}..{deck_head}" in prompt
+    deck_path = str(root / "deck").replace(chr(92), "/")
+    assert f"git -C {shlex.quote(deck_path)} diff {deck_base}..{deck_head}" in prompt
     assert "附加仓库 misc：本轮不评审（执行目录中没有它的 worktree）" in prompt
     assert f'"reviewed_repos":{{"deck":"{deck_head}"}}' in prompt
     assert fake.calls[0]["cwd"] == root / "demo"  # the reviewer still starts in the primary
@@ -272,6 +274,17 @@ def test_submit_requires_each_merged_head_to_be_the_last_reviewed_one(home: Home
     h.register("T001", extra_repos=["deck"])
     h.plan("T001")
     w = h.dispatch("T001")
+    # A round records a complete range for every extra repository (PR #115 review).
+    with pytest.raises(TswError) as no_base:
+        h.run(
+            "review_start",
+            w,
+            task_id="T001",
+            head="h1",
+            reviewer={"session": "codex-app-server", "model": "gpt-6-astra"},
+            repos={"deck": {"head": "d1"}},
+        )
+    assert no_base.value.details["reason"] == "invalid_input"
     # review_complete holds the reviewer to the recorded HEAD of each repository.
     round_no = int(
         h.run(
@@ -378,3 +391,31 @@ def test_an_unknown_fork_point_is_not_taken_for_no_changes(
         "deck",
     )
     assert not started_events(h)
+
+
+def test_the_default_base_follows_the_repositorys_own_remote(
+    tmp_path: Path, home: Home, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An extra repository with ``remote: upstream`` is compared with ``upstream/*``, as its
+    worktree was made, not with ``origin/*`` (PR #115 review)."""
+    h, root = started(tmp_path, home)
+    deck = root / "deck"
+    git(deck, "remote", "rename", "origin", "upstream")
+    config = json.loads(home.path("config/task-steward.json").read_text(encoding="utf-8"))
+    config["repositories"]["deck"]["remote"] = "upstream"
+    home.path("config/task-steward.json").write_text(json.dumps(config), encoding="utf-8")
+    demo_head = commit(root / "demo", "a.txt")
+    commit(deck, "b.txt")
+    # Merged upstream: upstream/main is the task's HEAD, while the local main is still behind.
+    git(deck, "push", "-q", "upstream", "HEAD:main")
+    git(deck, "fetch", "-q", "upstream")
+    fake = FakeReviewer(answer(demo_head))
+    monkeypatch.setitem(review_run.REVIEWERS, "codex-app-server", fake)
+    review(h, root)
+    (data,) = started_events(h)
+    assert data["repos_skipped"]["deck"] == "no_changes"
+
+
+def test_a_worktree_path_with_spaces_is_quoted_in_the_git_command() -> None:
+    ref = review_run._diff_ref("b0", "h1", None, Path("C:/data dir/work/T001/a1/deck"))  # pyright: ignore[reportPrivateUsage]
+    assert ref == "`git -C 'C:/data dir/work/T001/a1/deck' diff b0..h1`"

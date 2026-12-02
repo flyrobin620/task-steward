@@ -300,7 +300,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
             "additionalProperties": {
                 "type": "object",
                 "properties": {"head": S, "base": S},
-                "required": ["head"],
+                "required": ["head", "base"],
             },
         },
         repos_skipped={

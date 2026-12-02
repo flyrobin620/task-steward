@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -327,7 +328,8 @@ def _run_locked(
             if (
                 wt is None
                 or commit_id(wt, r_head) != r_head
-                or (r_base and commit_id(wt, str(r_base)) != r_base)
+                or not r_base
+                or commit_id(wt, str(r_base)) != r_base
             ):
                 return _fail(
                     ctx,
@@ -558,17 +560,25 @@ def _extra_scopes(
 def _fork_point(ctx: Context, repo: str, wt: Path, head: str) -> tuple[str | None, bool]:
     """Where an extra repository's work starts, and whether the task has commits there."""
     repositories: dict[str, Any] = ctx.config.get("repositories", {}) or {}
-    configured = (repositories.get(repo) or {}).get("base_ref")
-    merged = False  # a fork point was found, and it is the HEAD itself
-    for candidate in (configured, *BASE_CANDIDATES):
+    entry: dict[str, Any] = repositories.get(repo) or {}
+    # The repository's own remote, as its worktree was made from (CC006 §8.3).
+    remote = str(entry.get("remote") or "origin")
+    candidates = (
+        entry.get("base_ref"),
+        f"{remote}/HEAD",
+        f"{remote}/main",
+        f"{remote}/master",
+        "main",
+        "master",
+    )
+    # The first candidate with a fork point decides, as the worktree took the first one that
+    # resolves: a fork point at the HEAD means the work is already in that branch.
+    for candidate in candidates:
         if not isinstance(candidate, str) or commit_id(wt, candidate) is None:
             continue
         fork = git(wt, "merge-base", candidate, head)
-        if fork and fork != head:
-            return fork, True
-        merged = merged or fork == head
-    if merged:
-        return None, False
+        if fork:
+            return (fork, True) if fork != head else (None, False)
     # No candidate gave a fork point (unrelated or shallow history, git failing): the range is
     # unknown, which is not the same as having no changes.
     raise rejected(
@@ -1143,7 +1153,7 @@ def _extra_scope_lines(
                     + (
                         f"，上一轮以来的改动见 `{written['increment']}`。"
                         if written.get("increment")
-                        else f"（`git -C {wt} diff {since}..{head}` 是上一轮以来的改动）。"
+                        else f"（{_diff_ref(str(since), head, None, wt)} 是上一轮以来的改动）。"
                     )
                 )
         lines.append("")
@@ -1161,7 +1171,9 @@ def _diff_ref(start: str, head: str, written: str | None, worktree: Any = None) 
     if written:
         return f"`{start}..{head}` 的 diff（已写入 `{written}`，只读查阅，不运行命令）"
     if worktree is not None:
-        return f"`git -C {worktree} diff {start}..{head}`"
+        # Quoted as the worker's shell takes it: a data directory may contain spaces.
+        where = shlex.quote(str(worktree).replace("\\", "/"))
+        return f"`git -C {where} diff {start}..{head}`"
     return f"`git diff {start}..{head}`"
 
 

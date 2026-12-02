@@ -175,21 +175,21 @@ T381 让一个任务登记附加仓库（DN002 §5.10），当时的取舍是自
 | 项目 | 规则 |
 | --- | --- |
 | 评审的仓库 | 主仓库（会话目录中的 worktree，与此前相同），以及任务当前 `extra_repos` 中每个在 `<执行目录>/<仓库 id>` 有 git worktree 的附加仓库（tsw 建的，或任务书写明没有 worktree 时 worker 自己在这个位置建的） |
-| 每个仓库的范围 | `head` 缺省取该 worktree 的 HEAD。`base` 缺省时：本周期较早的轮次评审过这个仓库的，沿用最近一轮落账的 `base`（已合并、同步过主分支之后分叉点会变成 HEAD，沿用才不会把它误判为没有改动）；否则与主仓库同样确定：该仓库的 `repositories.<id>.base_ref`、`origin/HEAD`、`main` 等与 HEAD 的分叉点。都必须是该 worktree 中的真实提交，选项形式的输入直接拒绝（§3.2） |
+| 每个仓库的范围 | `head` 缺省取该 worktree 的 HEAD。`base` 缺省时：本周期较早的轮次评审过这个仓库的，沿用最近一轮落账的 `base`（已合并、同步过主分支之后分叉点会变成 HEAD，沿用才不会把它误判为没有改动）；否则与建 worktree 时同样按该仓库的配置确定：`repositories.<id>.base_ref`，或该仓库的 `remote`（缺省 `origin`）的 `HEAD`、`main`、`master` 与本地的 `main`、`master`，与 HEAD 的分叉点（按此顺序，第一个求得分叉点的为准）。都必须是该 worktree 中的真实提交，选项形式的输入直接拒绝（§3.2） |
 | 不评审的附加仓库 | 没有 worktree（`no_worktree`），或没有本任务的提交（分叉点就是 HEAD，`no_changes`）：本轮不评审，请求与 `rK-run.json` 写明原因。求不出分叉点（没有共同祖先、浅历史、git 出错）不是没有改动，按下一行定不出起点处理 |
 | 指定范围 | `review_run` 增加可选的 `repos`：`{<仓库 id>: {"head": …, "base": …}}`，只能是本任务的附加仓库（别名按 DN003 §3.4 解析为 ID），给了就必须有 worktree；命令行为可重复的 `--repo-head <仓库 id>=<提交>`、`--repo-base <仓库 id>=<提交>`。主仓库仍用 `head`、`base`。附加仓库有改动而定不出起点时，与主仓库相同，开轮之前拒绝（`base_missing`，写明仓库） |
 | 重试（E02） | 按 `review.started` 落账的各仓库范围重试，与主仓库相同：给出的范围与落账的不一致时拒绝，落账的提交在 worktree 中已不存在时记录失败 |
 
 **评审请求与评审器**
 
-- 请求的“评审范围”按仓库分节：主仓库在前（写法不变），每个附加仓库写仓库 ID、worktree 的绝对路径、范围（`git -C <worktree> diff <base>..<head>`）与变更统计，并列出本轮不评审的附加仓库与原因。
+- 请求的“评审范围”按仓库分节：主仓库在前（写法不变），每个附加仓库写仓库 ID、worktree 的绝对路径、范围（`git -C <worktree> diff <base>..<head>`，路径按 shell 引用）与变更统计，并列出本轮不评审的附加仓库与原因。
 - 评审器仍在主仓库的 worktree 中启动，单仓库任务的评审环境不变。附加仓库的 worktree 在执行目录之下，本来就在评审器能读的范围中（`claude-headless`、`copilot-cli` 加入的目录包括执行目录）。不能运行命令的评审器：tsw 为每个附加仓库另写 `rK-repos/<仓库 id>/diff.patch`（续用线程的增量轮次只写增量；不续用时另有同目录的 `diff-since.patch`），每个仓库一个目录，仓库 ID 不会让文件名与其他范围的重名；主仓库的文件名不变。
 - 增量轮次（`iterate` 或 `self_check_failed` 之后）按仓库计算：上一轮评审过的仓库审“上一轮该仓库的 HEAD..现在的 HEAD”，HEAD 没变的写明上一轮以来没有改动；上一轮没有评审的仓库（当时没有改动或没有 worktree）审完整的 `base..head`。
 - 输出契约（§4）：本轮评审了附加仓库时，结果另须有 `reviewed_repos`（`{<仓库 id>: <HEAD>}`），原样填写请求给出的各仓库 HEAD。缺少或不一致时判本轮失败（Git 缩写在该仓库的 worktree 中解析为同一提交即可），与 `reviewed_head` 的规则相同。
 
 **账本与投影**
 
-- `review.started` 在任务有附加仓库时增加 `repos`（本轮评审的附加仓库：`{<仓库 id>: {"head": …, "base": …}}`，可以为空对象）与 `repos_skipped`（`{<仓库 id>: "no_worktree" | "no_changes"}`）；没有附加仓库的任务不写这两个字段。`review_start` 增加可选输入 `repos`（`review_run` 据此落账）：只接受本任务的附加仓库，每项的 `head` 必填。
+- `review.started` 在任务有附加仓库时增加 `repos`（本轮评审的附加仓库：`{<仓库 id>: {"head": …, "base": …}}`，可以为空对象）与 `repos_skipped`（`{<仓库 id>: "no_worktree" | "no_changes"}`）；没有附加仓库的任务不写这两个字段。`review_start` 增加可选输入 `repos`（`review_run` 据此落账）：只接受本任务的附加仓库，每项的 `head` 与 `base` 都必填（落账的是完整范围；重试时缺少或不是完整提交的范围记录失败）。
 - `review.completed` 在本轮有 `repos` 时增加 `reviewed_repos`；`review_complete` 检查它包含本轮的每个附加仓库，HEAD 与落账的一致。
 - 投影的评审轮次按仓库记录 HEAD（`review_rounds.repos`）。表结构变化，投影版本随之提升，升级后需要 `tsw ledger rebuild`（更新流程按版本变化安排，DN009）。
 

@@ -200,13 +200,12 @@ def _round_repos(
             raise rejected("repos 的每一项应为对象", reason="invalid_input", repo=key)
         entry = cast("Mapping[str, Any]", value)
         head, base = entry.get("head"), entry.get("base")
-        if not isinstance(head, str) or not head.strip():
-            raise rejected("repos 的每一项必须写明 head", reason="invalid_input", repo=key)
-        if base is not None and not isinstance(base, str):
-            raise rejected("repos 的 base 应为文本", reason="invalid_input", repo=key)
+        # A complete range: the reviewer is told base..head of every repository it reviews.
+        if not all(isinstance(v, str) and v.strip() for v in (head, base)):
+            raise rejected("repos 的每一项必须写明 head 与 base", reason="invalid_input", repo=key)
         if repo in repos:
             raise rejected("同一附加仓库只写一次", reason="invalid_input", repo=key)
-        repos[repo] = {"head": head.strip(), "base": base.strip() if base else None}
+        repos[repo] = {"head": str(head).strip(), "base": str(base).strip()}
     not_reviewed: dict[str, str] = {}
     for key, why in (skipped or {}).items():
         repo = _extra_repo(env, extras, str(key), "repos_skipped")
