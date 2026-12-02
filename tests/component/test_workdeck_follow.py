@@ -122,6 +122,7 @@ def test_an_old_entry_is_replaced_and_only_that_plugin_restarts(
         {
             "id": "tsw",
             "current": False,
+            "rewire": False,
             "state": "ready",
             "error": None,
             "started_at": None,
@@ -262,3 +263,73 @@ def test_a_projection_newer_than_the_code_is_seen_read_only(home: Home) -> None:
     assert status_app.outdated(home) == REDUCER_VERSION + 1
     assert path.stat().st_mtime_ns == before
     assert stored_version(home.cache_dir / "missing.sqlite") is None
+
+
+@mark.use_case(UC)
+def test_a_changed_label_endpoint_is_the_users_step_not_a_daemon_restart(
+    home: Home, tmp_path: Path, deck: tuple[dict[str, str], Path, Path]
+) -> None:
+    # workdeck restarts its whole daemon for a changed label endpoint (self-review r1 F1)
+    env, config, health = deck
+    _configure(config, _entry(home, labels=True))
+    found = workdeck_sync.state(home, env)
+    assert found["entries"][0]["current"] is False and found["entries"][0]["rewire"] is True
+    result = workdeck_sync.restart(home, env)
+    assert result["done"] is False and result["user_step"] == workdeck_sync.REWIRE
+    assert result["entries"] == [{"id": "tsw", "result": "not_supported", "why": "entry"}]
+    assert not any(c.startswith("plugin add") for c in workdeck_calls(tmp_path))
+    late = workdeck_sync.behind(found, _head())
+    assert workdeck_sync.user_step(found, late) == workdeck_sync.REWIRE
+    assert health.read_text(encoding="utf-8") == OLD
+
+
+@mark.use_case(UC)
+def test_an_older_workdecks_text_list_finds_a_data_directory_with_spaces(
+    tmp_path: Path, deck: tuple[dict[str, str], Path, Path]
+) -> None:
+    # the text joins the arguments with spaces and does not quote them (self-review r1 F2)
+    env, config, _ = deck
+    del env["FAKE_WORKDECK_JSON"]
+    spaced = tmp_path / "Jane Doe" / "tsw-home"
+    spaced.mkdir(parents=True)
+    value = workdeck.manifest(spaced, python=sys.executable, checkout=REPO_ROOT)
+    value.pop("workdeckPlugin")
+    _configure(config, value)
+    program = workdeck_sync.command(env)
+    assert program is not None
+    assert workdeck_sync._text_entries(program, env, spaced) == ["tsw"]  # pyright: ignore[reportPrivateUsage]
+    assert workdeck_sync._text_entries(program, env, tmp_path / "Jane") == []  # pyright: ignore[reportPrivateUsage]
+
+
+@mark.use_case(UC)
+def test_a_failed_workdeck_query_is_unknown_never_no_entry(
+    home: Home, tmp_path: Path, deck: tuple[dict[str, str], Path, Path]
+) -> None:
+    # self-review r1 F3: a failing `plugin list` is not "nothing to do"
+    env, config, _ = deck
+    _configure(config, _entry(home))
+    env["FAKE_WORKDECK_FAIL"] = "list"
+    found = workdeck_sync.state(home, env)
+    assert found["error"] and found["entries"] == []
+    assert workdeck_sync.behind(found, _head()) == [{"id": None, "why": "error"}]
+    result = workdeck_sync.restart(home, env)
+    assert result["done"] is False and "workdeck plugin list" in result["user_step"]
+
+
+@mark.use_case(UC)
+def test_a_failed_sync_fails_the_restart_action(
+    home: Home, tmp_path: Path, deck: tuple[dict[str, str], Path, Path]
+) -> None:
+    # self-review r1 F4: `tsw host update` records dashboard_restart as failed, not done
+    env, config, _ = deck
+    env["TSW_DASHBOARD_WAIT_SECONDS"] = "0.2"
+    _configure(config, _entry(home, senders=True))
+    env["FAKE_WORKDECK_FAIL"] = "add"
+    out = workdeck_sync.restart_all(home, env, 1)
+    assert out["ok"] is False and out["workdeck"]["done"] is False
+    assert [e["result"] for e in out["workdeck"]["entries"]] == ["failed"]
+    # waiting on the user's step is not a failure of the action
+    env["FAKE_WORKDECK_CAPS"] = "none"
+    del env["FAKE_WORKDECK_FAIL"]
+    waiting = workdeck_sync.restart_all(home, env, 1)
+    assert "ok" not in waiting and waiting["workdeck"]["user_step"]

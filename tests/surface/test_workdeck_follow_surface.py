@@ -139,6 +139,9 @@ def _deck(home: Home, tmp_path: Path, *, modern: bool) -> tuple[dict[str, str], 
 @mark.use_case(UC)
 def test_dashboard_restart_replaces_this_data_directorys_entry(home: Home, tmp_path: Path) -> None:
     env, config = _deck(home, tmp_path, modern=True)
+    # workdeck's daemon is not running: it starts the plugin on the new entry when it starts, so
+    # there is no process whose commit to wait for
+    del env["FAKE_WORKDECK_RUNNING"]
     proc = run_tsw("dashboard", "restart", "--json", env=env)
     out = _json(proc)
     assert proc.returncode == 0, proc.stderr

@@ -71,7 +71,9 @@ def _deck(**overrides: Any) -> dict[str, Any]:
 def test_behind_lists_an_old_entry_or_an_old_process() -> None:
     assert workdeck_sync.behind(_deck(), "new") == []
     old_entry = _deck(entries=[{"id": "tsw", "current": False, "commit": "new"}])
-    assert workdeck_sync.behind(old_entry, "new") == [{"id": "tsw", "why": "entry"}]
+    assert workdeck_sync.behind(old_entry, "new") == [
+        {"id": "tsw", "why": "entry", "rewire": False}
+    ]
     old_process = _deck(entries=[{"id": "tsw", "current": True, "commit": "old"}])
     assert workdeck_sync.behind(old_process, "new") == [{"id": "tsw", "why": "process"}]
     # Older than T1: no /healthz, so the commit is unknown and counts as old.
@@ -125,7 +127,9 @@ def test_update_plan_restarts_the_dashboard_workdeck_runs_without_a_hosted_servi
     stale = _restart(
         {}, _state(workdeck=_deck(entries=[{"id": "tsw", "current": False, "commit": "new"}]))
     )
-    assert stale is not None and stale["workdeck"] == [{"id": "tsw", "why": "entry"}]
+    assert stale is not None and stale["workdeck"] == [
+        {"id": "tsw", "why": "entry", "rewire": False}
+    ]
 
 
 def test_an_older_workdeck_counts_only_when_the_dashboard_changed_and_is_the_users() -> None:
@@ -152,3 +156,18 @@ def test_a_workdeck_that_reports_its_entries_needs_no_reinstall_for_them() -> No
     older = {"command": True, "supported": False, "entries": []}
     planned = up.actions({}, config=DEFAULTS, state=_state(setup=stale, workdeck=older), to="new")
     assert next(a for a in planned if a["action"] == "reinstall")["pending"] is True
+
+
+def test_a_changed_label_endpoint_or_a_failed_query_is_the_users_step() -> None:
+    rewire = _deck(entries=[{"id": "tsw", "current": False, "rewire": True, "commit": "new"}])
+    action = _restart({}, _state(workdeck=rewire))
+    assert action is not None and action["who"] == "user"
+    assert action["how"] == workdeck_sync.REWIRE
+    # the daemon does not run: replacing the entry restarts nothing
+    stopped = {**rewire, "running": False}
+    assert workdeck_sync.user_step(stopped, workdeck_sync.behind(stopped, "new")) is None
+    failed = {"command": True, "supported": False, "error": "workdeck plugin list 失败（退出码 1）"}
+    assert workdeck_sync.behind(failed, "new") == [{"id": None, "why": "error"}]
+    assert _restart({}, _state(workdeck=failed)) is None
+    action = _restart({"dashboard": ["tsw/host/status_app.py"]}, _state(workdeck=failed))
+    assert action is not None and action["who"] == "user" and "plugin list" in action["how"]

@@ -43,6 +43,13 @@ UPDATE_WORKDECK = (
     "本机的 workdeck 不支持只重启一个插件：请先在终端更新 workdeck（workdeck update），"
     "再运行 tsw dashboard restart（或在主会话中说一句，由主会话运行）"
 )
+# workdeck applies a changed entry in place unless its label endpoint changed, which restarts the
+# whole daemon (workdeck DN005 §11.4): that is the user's to do (DN006 §9.8.2 T5).
+REWIRE = (
+    "workdeck 中本数据目录的 Dashboard 条目的标签端点与当前 manifest 不同，替换它会重启 workdeck "
+    "daemon（断开门户中的所有会话）：请在终端运行 tsw dashboard workdeck-manifest --out <文件>，"
+    "再运行 workdeck plugin add <文件> --replace"
+)
 
 
 def command(env: Mapping[str, str]) -> str | None:
@@ -131,19 +138,24 @@ def instance_health(upstream: Any, key: str) -> dict[str, Any] | None:
     return answer if dashboard_service.ours(answer, key) else None
 
 
-def _text_entries(program: str, env: Mapping[str, str], home_root: Path) -> list[str]:
+def _text_entries(program: str, env: Mapping[str, str], home_root: Path) -> list[str] | None:
     """Ids of this data directory's entries in an older workdeck's ``plugin list`` text (no
-    ``--json``): ``<id>\\t<name>\\t<kind>\\tstarts: <command> <args…> (in <cwd>)``."""
+    ``--json``): ``<id>\\t<name>\\t<kind>\\tstarts: <command> <args…> (in <cwd>)``, the
+    arguments joined with spaces and not quoted. The manifest puts ``--home <data directory>``
+    last, so everything after the last ``--home`` is the folder, spaces included. None when the
+    command fails."""
     code, out, _ = run(program, env, "plugin", "list")
     if code != 0:
-        return []
+        return None
     found: list[str] = []
     for line in out.splitlines():
         parts = line.split("\t")
         if len(parts) < 4 or not parts[3].startswith("starts: "):
             continue
-        started = parts[3][len("starts: ") :].split(" (in ")[0].split(" ")
-        if ours({"spawn": {"args": started}}, home_root):
+        started = parts[3][len("starts: ") :].rsplit(" (in ", 1)[0]
+        at = started.rfind(" --home ")
+        serves = " -m tsw status serve " in f" {started} "
+        if serves and at >= 0 and same_path(started[at + len(" --home ") :], home_root):
             found.append(parts[0].strip())
     return found
 
@@ -170,12 +182,20 @@ def state(home: Home, env: Mapping[str, str]) -> dict[str, Any]:
     if not isinstance(data, dict) or not isinstance(
         cast("dict[str, Any]", data).get("plugins"), list
     ):
+        older = _text_entries(program, env, home.root)
+        if older is None:
+            # neither form answered: unknown, never "no entry" (self-review r1 F3)
+            return {
+                "command": True,
+                "supported": False,
+                "error": f"workdeck plugin list 失败（退出码 {code}）",
+                "entries": [],
+            }
         return {
             "command": True,
             "supported": False,
             "entries": [
-                {"id": found, "current": None, "state": None, "commit": None}
-                for found in _text_entries(program, env, home.root)
+                {"id": found, "current": None, "state": None, "commit": None} for found in older
             ],
         }
     listing = cast("dict[str, Any]", data)
@@ -196,10 +216,14 @@ def state(home: Home, env: Mapping[str, str]) -> dict[str, Any]:
         status = cast("dict[str, Any]", item).get("status")
         status = cast("dict[str, Any]", status) if isinstance(status, dict) else {}
         answer = instance_health(status.get("upstream"), key)
+        want = wanted(entry, home.root)
         entries.append(
             {
                 "id": entry.get("id"),
-                "current": current(entry, wanted(entry, home.root)),
+                "current": current(entry, want),
+                # a changed label endpoint makes workdeck restart its daemon (self-review r1 F1)
+                "rewire": _canonical({"l": entry.get("labels")})
+                != _canonical({"l": want.get("labels")}),
                 "state": status.get("state"),
                 "error": status.get("error"),
                 "started_at": status.get("startedAt"),
@@ -220,30 +244,43 @@ def behind(found: Mapping[str, Any], to: str | None) -> list[dict[str, Any]]:
     or the daemon runs the plugin on another commit. A daemon that does not run starts the
     plugin on the current code, so then only the entry counts. An older workdeck cannot say:
     its entries count only when the caller knows the Dashboard's code changed."""
+    if found.get("error"):
+        return [{"id": None, "why": "error"}]
     out: list[dict[str, Any]] = []
     for entry in cast("list[dict[str, Any]]", found.get("entries") or []):
         if not found.get("supported"):
             out.append({"id": entry.get("id"), "why": "unknown"})
         elif entry.get("current") is False:
-            out.append({"id": entry.get("id"), "why": "entry"})
+            out.append({"id": entry.get("id"), "why": "entry", "rewire": bool(entry.get("rewire"))})
         elif found.get("running") and entry.get("commit") != to:
             out.append({"id": entry.get("id"), "why": "process"})
     return out
 
 
-def needs_user(found: Mapping[str, Any], late: list[dict[str, Any]]) -> bool:
-    """Whether bringing ``late`` up to date needs a newer workdeck first (T5)."""
+def user_step(found: Mapping[str, Any], late: list[dict[str, Any]]) -> str | None:
+    """What the user does first when ``late`` cannot be brought up to date without restarting
+    workdeck's daemon or without a newer workdeck (T5); None when tsw can do it."""
     if not late:
-        return False
+        return None
+    if found.get("error"):
+        return f"{found['error']}：请在终端运行 workdeck plugin list 查看原因"
     if not found.get("supported"):
-        return True
+        return UPDATE_WORKDECK
     caps = set(cast("list[str]", found.get("capabilities") or []))
+    running = bool(found.get("running"))
     for item in late:
-        if item["why"] == "entry" and found.get("running") and RELOAD not in caps:
-            return True
+        if item["why"] == "entry" and running and item.get("rewire"):
+            return REWIRE
+        if item["why"] == "entry" and running and RELOAD not in caps:
+            return UPDATE_WORKDECK
         if item["why"] == "process" and RESTART not in caps:
-            return True
-    return False
+            return UPDATE_WORKDECK
+    return None
+
+
+def needs_user(found: Mapping[str, Any], late: list[dict[str, Any]]) -> bool:
+    """Whether bringing ``late`` up to date is the user's step first (T5)."""
+    return user_step(found, late) is not None
 
 
 def _sync_record(env: Mapping[str, str], plugin_id: str, value: Mapping[str, Any]) -> None:
@@ -268,6 +305,12 @@ def restart(home: Home, env: Mapping[str, str]) -> dict[str, Any]:
     found = state(home, env)
     if not found.get("command"):
         return {"done": True, "skipped": "本机没有 workdeck 命令"}
+    if found.get("error"):
+        return {
+            "done": False,
+            "error": found["error"],
+            "user_step": user_step(found, behind(found, None)),
+        }
     entries = cast("list[dict[str, Any]]", found.get("entries") or [])
     if not entries:
         return {"done": True, "skipped": "workdeck 中没有本数据目录的 Dashboard 插件"}
@@ -283,13 +326,17 @@ def restart(home: Home, env: Mapping[str, str]) -> dict[str, Any]:
     caps = set(cast("list[str]", found.get("capabilities") or []))
     running = bool(found.get("running"))
     results: list[dict[str, Any]] = []
-    user_step = None
+    step: str | None = None
     for entry in entries:
         plugin_id = str(entry.get("id"))
         if entry.get("current") is False:
+            if running and entry.get("rewire"):
+                results.append({"id": plugin_id, "result": "not_supported", "why": "entry"})
+                step = REWIRE
+                continue
             if running and RELOAD not in caps:
                 results.append({"id": plugin_id, "result": "not_supported", "why": "entry"})
-                user_step = UPDATE_WORKDECK
+                step = UPDATE_WORKDECK
                 continue
             raw = _listed_entry(program, env, plugin_id)
             if raw is None:
@@ -316,7 +363,7 @@ def restart(home: Home, env: Mapping[str, str]) -> dict[str, Any]:
         elif running and entry.get("commit") != to:
             if RESTART not in caps:
                 results.append({"id": plugin_id, "result": "not_supported", "why": "process"})
-                user_step = UPDATE_WORKDECK
+                step = UPDATE_WORKDECK
                 continue
             code, out, err = run(program, env, "plugin", "restart", plugin_id)
             results.append(
@@ -329,14 +376,19 @@ def restart(home: Home, env: Mapping[str, str]) -> dict[str, Any]:
             )
         else:
             results.append({"id": plugin_id, "result": "current"})
-    after = _wait(home, env, to, dashboard_service.wait_seconds(env))
+    ids = {str(e.get("id")) for e in entries}
+    after = _wait(home, env, to, dashboard_service.wait_seconds(env), ids)
     late = behind(after, to)
     return {
-        "done": not late and all(r["result"] != "failed" for r in results) and user_step is None,
+        "done": _converged(after, to, ids)
+        and all(r["result"] != "failed" for r in results)
+        and step is None,
         "head": to,
         "entries": results,
         "after": after.get("entries"),
-        **({"user_step": user_step} if user_step else {}),
+        **({"error": after["error"]} if after.get("error") else {}),
+        **({"late": late} if late else {}),
+        **({"user_step": step} if step else {}),
     }
 
 
@@ -360,12 +412,23 @@ def _listed_entry(program: str, env: Mapping[str, str], plugin_id: str) -> dict[
     return None
 
 
-def _wait(home: Home, env: Mapping[str, str], to: str | None, seconds: float) -> dict[str, Any]:
+def _converged(found: Mapping[str, Any], to: str | None, ids: set[str]) -> bool:
+    """workdeck answered, still lists every entry seen before, and none is behind ``to`` (a
+    failed or empty answer is not convergence, self-review r1 F3)."""
+    if found.get("error") or not found.get("supported"):
+        return False
+    listed = {str(e.get("id")) for e in cast("list[dict[str, Any]]", found.get("entries") or [])}
+    return ids <= listed and not behind(found, to)
+
+
+def _wait(
+    home: Home, env: Mapping[str, str], to: str | None, seconds: float, ids: set[str]
+) -> dict[str, Any]:
     """workdeck's report once every entry follows ``to``, or the last one at the deadline."""
     deadline = time.monotonic() + seconds
     while True:
         found = state(home, env)
-        if not behind(found, to) or time.monotonic() >= deadline:
+        if _converged(found, to, ids) or time.monotonic() >= deadline:
             return found
         time.sleep(0.5)
 
@@ -374,4 +437,8 @@ def restart_all(home: Home, env: Mapping[str, str], port: int) -> dict[str, Any]
     """``tsw dashboard restart`` (DN006 §9.8.2 T4): the hosted service as before (its fields stay
     at the top), then the Dashboard workdeck starts and its entry under ``workdeck``."""
     hosted = dashboard_service.restart(home, env, port)
-    return {**hosted, "workdeck": restart(home, env)}
+    deck = restart(home, env)
+    # a sync that failed (not one waiting on the user's step) fails the action: the terminal
+    # update records it as failed, not done (self-review r1 F4)
+    failed = deck.get("done") is False and not deck.get("user_step")
+    return {**hosted, "workdeck": deck, **({"ok": False} if failed else {})}

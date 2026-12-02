@@ -375,21 +375,21 @@ def actions(
     late = [
         item
         for item in workdeck_sync.behind(deck, to)
-        if item["why"] != "unknown" or "dashboard" in categories
+        if item["why"] not in ("unknown", "error") or "dashboard" in categories
     ]
     hosted = bool(dashboard.get("installed")) and (
         "dashboard" in categories or dashboard.get("commit") != to
     )
     if hosted or late:
-        user = workdeck_sync.needs_user(deck, late)
+        step = workdeck_sync.user_step(deck, late)
         out.append(
             {
                 "action": "dashboard_restart",
                 "impact": "none",
-                "who": "user" if user else "orchestrator",
+                "who": "user" if step else "orchestrator",
                 "how": (
-                    workdeck_sync.UPDATE_WORKDECK
-                    if user
+                    step
+                    if step
                     else "运行 tsw dashboard restart（不读取令牌；也让 workdeck 启动的 Dashboard "
                     "与插件条目跟上）"
                 ),
