@@ -160,6 +160,13 @@ def test_g_cap(conn: sqlite3.Connection, home: Home) -> None:
     _task(conn, "T023", "ready", repo="wide", extra_repos='["demo"]', registered_seq=12)
     problems = guards.code_cap_problems(conn, config, row("T023"))
     assert [p["repo"] for p in problems] == ["demo"]
+    # The places held, read once (as attention does), give the same answer for every task.
+    holders = guards.code_cap_holders(conn, config)
+    assert holders == {"demo": ["T001", "T002"], "wide": ["T020"], "lib": ["T020"]}
+    for task_id in ("T003", "T012", "T021", "T022", "T023"):
+        assert guards.code_cap_problems(conn, config, row(task_id), holders) == (
+            guards.code_cap_problems(conn, config, row(task_id))
+        )
 
 
 @pytest.mark.transition("G-RES")

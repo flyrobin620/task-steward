@@ -17,7 +17,13 @@ from tsw.machine import routine as routine_mod
 from tsw.machine import session_titles as session_titles_mod
 from tsw.machine import spares as spares_mod
 from tsw.machine.ask_user import handoff_due
-from tsw.machine.guards import code_cap_problems, dependency_problems, invalidated, topological
+from tsw.machine.guards import (
+    code_cap_holders,
+    code_cap_problems,
+    dependency_problems,
+    invalidated,
+    topological,
+)
 from tsw.machine.model import OCCUPYING, loads
 from tsw.storage.base import StorageBackend
 
@@ -195,12 +201,17 @@ def attention(
 
 def code_capped(conn: sqlite3.Connection, config: EffectiveConfig) -> list[dict[str, Any]]:
     """Ready code tasks that G-CAP refuses now, with or without a standby session: each with its
-    full repositories (cap, tasks holding it), in registration order."""
+    full repositories (cap, tasks holding it), in registration order. The places held are read
+    once for all of them."""
     found: list[dict[str, Any]] = []
-    for row in conn.execute(
+    rows = conn.execute(
         "SELECT * FROM tasks WHERE status = 'ready' AND kind = 'code' ORDER BY registered_seq"
-    ):
-        problems = code_cap_problems(conn, config, row)
+    ).fetchall()
+    if not rows:
+        return found
+    holders = code_cap_holders(conn, config)
+    for row in rows:
+        problems = code_cap_problems(conn, config, row, holders)
         if problems:
             found.append({"task_id": row["task_id"], "repositories": problems})
     return found

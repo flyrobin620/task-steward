@@ -220,36 +220,47 @@ def task_repos(config: EffectiveConfig, task_row: Mapping[str, Any]) -> list[str
     return repos
 
 
+def code_cap_holders(conn: sqlite3.Connection, config: EffectiveConfig) -> dict[str, list[str]]:
+    """The code tasks holding a place in each repository (DN002 §5.11), in registration order;
+    read once and shared by every task checked against it."""
+    placeholders = ", ".join("?" for _ in CODE_CAP_STATUSES)
+    holders: dict[str, list[str]] = {}
+    for row in conn.execute(
+        f"SELECT * FROM tasks WHERE kind = 'code' AND status IN ({placeholders}) "
+        "ORDER BY registered_seq",
+        CODE_CAP_STATUSES,
+    ):
+        for repo in task_repos(config, row):
+            holders.setdefault(repo, []).append(str(row["task_id"]))
+    return holders
+
+
 def code_cap_problems(
-    conn: sqlite3.Connection, config: EffectiveConfig, task_row: Mapping[str, Any]
+    conn: sqlite3.Connection,
+    config: EffectiveConfig,
+    task_row: Mapping[str, Any],
+    holders: Mapping[str, list[str]] | None = None,
 ) -> list[dict[str, Any]]:
     """The task's repositories whose cap on running code tasks the other tasks already fill
     (DN002 G-CAP): each with its cap, where the cap came from and the tasks holding it. Empty
-    for research and design tasks, which the cap does not concern."""
+    for research and design tasks, which the cap does not concern. ``holders`` is
+    :func:`code_cap_holders`, read here when not given."""
     if task_row["kind"] != "code":
         return []
-    repos = task_repos(config, task_row)
-    holders: dict[str, list[str]] = {repo: [] for repo in repos}
-    placeholders = ", ".join("?" for _ in CODE_CAP_STATUSES)
-    for other in conn.execute(
-        f"SELECT * FROM tasks WHERE kind = 'code' AND status IN ({placeholders}) "
-        "AND task_id != ? ORDER BY registered_seq",
-        (*CODE_CAP_STATUSES, task_row["task_id"]),
-    ):
-        for repo in task_repos(config, other):
-            if repo in holders:
-                holders[repo].append(str(other["task_id"]))
+    if holders is None:
+        holders = code_cap_holders(conn, config)
     problems: list[dict[str, Any]] = []
-    for repo in repos:
+    for repo in task_repos(config, task_row):
+        others = [t for t in holders.get(repo, []) if t != task_row["task_id"]]
         limit, source = max_code_tasks(config, repo)
-        if len(holders[repo]) >= limit:
+        if len(others) >= limit:
             problems.append(
                 {
                     "repo": repo,
                     "max_code_tasks": limit,
                     "source": source,
-                    "used": len(holders[repo]),
-                    "holders": holders[repo],
+                    "used": len(others),
+                    "holders": others,
                 }
             )
     return problems
