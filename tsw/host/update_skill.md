@@ -11,12 +11,25 @@ description: "TaskSteward 自我更新：拉取产品仓库、按改动决定步
 
 产品仓库路径见数据目录 `tsw-home.json` 的 `product_repo`（下文写作 `<repo>`）。命令都在本会话的 Bash 中运行，当前目录保持为数据目录（tsw 按会话 ID 与当前目录认出主会话），用 `git -C <repo>` 操作产品仓库。
 
-## 1. 拉取（CI 门槛）
+## 0. 时机：什么时候更新（DN006 §9.8 原则 7）
+
+更新会打断正在做的事（重启 app 结束所有会话正在进行的一轮；快进检出立即改变 hooks、命令行与 live 所用的 tsw），而产品仓库一天可能合并好几次（2026-11-30 主会话更新了 5 次）。所以：
+
+1. **有 worker 在跑门禁或 live 时推迟**。看命令行含 `tools/gate.py` 或 `tools/live.py` 的进程：PowerShell 中 `Get-CimInstance Win32_Process | Where-Object CommandLine -Match 'tools[\\/](gate|live)\.py' | Select-Object ProcessId, CommandLine`，命令行中的路径（`work/<任务>/<attempt>/…`）指出是哪个任务。有的话告诉用户哪些任务在跑什么，建议等它们结束再更新；用户说现在就更新时照做，先说明会打断哪些。
+2. **同一天多次合并攒到一次**。产品仓库还有将要合并的任务（`task_list` 中仓库为产品仓库、`kind` 为 `code`、状态为 `in_progress` 或 `waiting_user` 的：worker 合并后才提交）时，不为每个合并各更新一次：
+   - 由 SessionStart 的插件副本不一致提示触发时，不立刻提议，先记下，等到安静的时候（这些任务已合并或暂时不会合并，且没有第 1 条的情况）再向用户提一次；
+   - 用户要求更新时，告诉用户还有哪些任务将要合并，建议等它们合并后一起更新；用户坚持就照做。
+   - `attempt_start` 因 worker 说明缺失或不一致被拒绝时，不更新就不能派发：告诉用户这一点，由用户决定现在更新还是先等。
+
+## 1. 拉取：先预览，再快进（CI 门槛）
+
+动检出之前先按目标提交算出这次要做什么：需要重启 app、重建投影或改用户设置的更新，从拉取起就交给终端的 `tsw host update` 一步完成，主会话不先快进检出（2026-12-01 主会话先快进，之后才发现要重建投影，hooks 拒绝旧投影，只好退回）。
 
 1. `git -C <repo> status --porcelain` 与 `git -C <repo> branch --show-current`：有本地改动或不在 `main` 时停下，告诉用户。
-2. `git -C <repo> fetch origin`，目标为 `origin/main` 的提交（`git -C <repo> rev-parse origin/main`）。与 `HEAD` 相同时跳到第 2 步（仍可能有未生效的改动）。
+2. `git -C <repo> fetch origin`，目标为 `origin/main` 的提交（`git -C <repo> rev-parse origin/main`）。与 `HEAD` 相同时跳到第 3 步（仍可能有未生效的改动）。
 3. 确认目标提交在主分支上的 CI 结论为成功：`gh run list --commit <目标提交> -R <host>/<owner>/<name> --json name,status,conclusion,url`（仓库从 `git -C <repo> remote get-url origin` 得到；gh 当前账号不是仓库账号时按 `gh-account` skill 只对这一条命令选择账号）。没有运行、仍在运行或失败时停下，告诉用户（运行中的可以等它结束后再来）。
-4. `git -C <repo> merge --ff-only origin/main`。
+4. **预览**（不动检出）：`whoami` 取 `runtime`，运行 `tsw host update-plan --to <目标提交> --running <runtime.commit> --running <runtime.plugin_version> --json`（参数同第 3 步）。`terminal.recommended` 为 true 时不快进，按下面“在哪里做”请用户在终端运行 `tsw host update`（它按同样的门槛自己拉取）；为 false 时接着做第 5 项。预览按提交差异判断；auto 模式规则仍按当前运行的代码比较，目标提交改了规则文本时要到快进后的第 3 步才看得出（见“在哪里做”）。
+5. `git -C <repo> merge --ff-only origin/main`，然后在同一轮中接着做完第 2–4 步（读新流程、计算、render 等），中间不停下等用户：检出已前进而还没有 render 时，`attempt_start` 会以 worker 说明不一致拒绝。
 
 ## 2. 读新版本的流程
 
@@ -38,7 +51,7 @@ description: "TaskSteward 自我更新：拉取产品仓库、按改动决定步
 ## 在哪里做：会话中还是终端（DN006 §9.8.1）
 
 - `state.last_update` 的 `to` 已经等于 `to`（用户已在终端运行过 `tsw host update`）：拉取与终端能做的动作都已做完，不要再做；它的 `user_steps` 是还要用户做的事（重启 app 等）。确认用户已经做了（例如已重启 app，`whoami` 的 `runtime.commit` 是终点提交），然后直接到第 6 步验证。
-- `terminal.recommended` 为 true（要重建投影、按 `restart_host` 重启 Claude app，或用户设置中的 auto 模式规则要用户改）：不在会话中逐步做第 4、5 步。先按第 5 步第 1 项报告执行中的会话会被打断哪些，再请用户在会话外的终端运行 `tsw host update`：它不会重复已做的拉取，按需要做 render、插件副本、Dashboard 重启、重跑安装与重建投影，改 auto 模式规则与需要重启时由它在终端里问用户；结束时列出剩下的步骤（通常是重启 Claude app），最后请用户回到主会话说一句。用 `wrap_up` 提问并设 `blocked: true`。用户回来后按上一条继续。用户不愿用终端时，照下面第 4、5 步在会话中做（`ledger_rebuild` 与 auto 模式规则仍只能在终端）。
+- `terminal.recommended` 为 true（要重建投影、按 `restart_host` 重启 Claude app，或用户设置中的 auto 模式规则要用户改）：不在会话中逐步做第 4、5 步。通常在第 1 步的预览中就看到，这时检出还没有动，`tsw host update` 自己拉取；快进后第 3 步才看到的（预览看不出的 auto 模式规则变化），拉取已做过，命令发现 `HEAD` 已是目标就不再拉取。先按第 5 步第 1 项报告执行中的会话会被打断哪些，再请用户在会话外的终端运行 `tsw host update`：它不会重复已做的拉取，按需要做 render、插件副本、Dashboard 重启、重跑安装与重建投影，改 auto 模式规则与需要重启时由它在终端里问用户；结束时列出剩下的步骤（通常是重启 Claude app），最后请用户回到主会话说一句。用 `wrap_up` 提问并设 `blocked: true`。用户回来后按上一条继续。用户不愿用终端时，照下面第 4、5 步在会话中做（检出还没有快进时先做第 1 步第 5 项；`ledger_rebuild` 与 auto 模式规则仍只能在终端）。
 - 其他情况（不需要重启 Claude app）：在本会话中按第 4、5 步做完。
 
 ## 4. 先做无影响的动作

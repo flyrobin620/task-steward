@@ -59,12 +59,45 @@ description: "TaskSteward 主会话流程：受理（细则见 task-intake）、
 - 受理新任务、写或修改目标与验收、派发前选推荐读取集合、按层检索历史（DN007）：按 `task-intake` skill。
 - 规划：`task_plan`（依赖、独占资源、理由）。依赖未满足的任务进入等待依赖；上游完成后 `sync` 会让它就绪。
 
+### 能否并行：按任务内容判断
+
+规划时（`task_plan` 之前）与派发前（`task_dispatch`，包括投递给待命会话、认领备用会话），按任务内容判断它与执行中、待命或就绪待派发的任务会不会改同一处。只比文件名不够：改的文件不同，也可能在定义同一条护栏；同一设计文档章节、状态行或生成文件上的冲突，本身就说明两个任务天然冲突，要在一开始就不让它们一起跑，而不是事后在合并时处理（用户 2026-12-02，T389）。
+
+1. 读双方的目标与“要做的”（`task_read`；执行中的任务读它的任务书），列出各自要改的对象：护栏与契约（hook 规则、权限、MCP 工具、CLI 输出、账本事件）、设计文档的章节、宿主分支点、测试替身、Dashboard 文件、按顺序分配的编号。下面的热点表是实际撞过的例子，作参考，不是完整清单。
+2. 会改同一处的不并行：
+   - 一个要用另一个的结论或接口，或对方已在执行（它的规划不能再改，它没有声明的资源也挡不住新任务）时：用 `task_plan` 的 `dependencies` 让后做的依赖先做的，`reason` 写明撞在哪里。
+   - 只是不能同时改、谁先都行，且双方都还没派发时：两者在 `task_plan` 的 `resources` 中声明同一个独占资源，名字写成 `<仓库>:<热点>`（例如 `task-steward:guard-review-archive`、`task-steward:DN006-status`）。资源在派发时占用，任务完成或取消后释放；被占用时派发以 `g_res` 被拒，任务留在就绪，等它释放。
+3. 涉及宿主分支点的功能（只对某一宿主的投递、hooks、说明中的宿主块）：目标中写明适用哪些宿主；同时有任务在新增或撤回宿主时，两者按第 2 条串行。
+4. 判断结果与理由写进目标的“并行”一节（`task-intake` skill），`task_plan` 的 `reason` 也写一句。不冲突的照常并行，但仍受下一节的数量上限。
+
+热点参考（2026-11-30–12-02 的冲突与返工，T389 报告 §5、§7）：
+
+| 热点类型 | 例子 | 撞过的情形 |
+| --- | --- | --- |
+| 共享护栏与契约 | `tsw/host/guard.py` 的规则、权限、MCP 工具与 CLI 的契约 | `tsw review threads --archive` 的权限被 3 个任务先后改了 4 次；冲突是语义上的，文本合并发现不了 |
+| 同一设计文档章节、状态行 | DN006、CC008 的状态行与同一节 | 5 个任务在状态行上冲突 |
+| 生成文件 | `README.html`、`DN*.html`，workdeck 的 manifest 与生成的 HTML | 每次都要重新生成、重跑完整门禁 |
+| 宿主分支点 | `orchestrate_skill.md`、`plugin/roles/worker.md` 中的宿主块，Dashboard 投递路径 | 新宿主与新功能同时开发，彼此看不见对方，宿主撤回后下游任务跟着返工 |
+| 测试替身 | `tests/fixtures/fake_codex_app_server.py`、依赖时间的替身 | 两个任务同时扩展同一个替身 |
+| 同一组 Dashboard 文件 | `status_app.js`、`status.css`、`tests/surface/test_dashboard_browser.py`；workdeck 的 `portal/app.js`、`style.css` | 一个任务的 CSS 拖慢了其他任务的浏览器测试 |
+| 按顺序分配的编号 | 决定记录编号 | workdeck 两个任务都用了 0046：派发时预留编号，见 `task-intake` skill“决定编号的预留” |
+| 追加式目录 | `docs/use-cases/catalog.json`、workdeck 的 `catalog.yaml` | git 能自动合并，不必因此串行 |
+
+### 每个仓库同时执行的 code 任务的上限
+
+每个仓库同时执行的 code 任务有上限：每个仓库可以有自己的上限，默认 2，可以改（用户 2026-12-02：“这是一个真实规则，每个repo可以有自己的max coding tasks，默认是2，可以改”）。tsw 的配置键与派发校验实现之前（T392），上限没有地方配置：用户为某个仓库说过别的上限时按用户的话，否则为 2；由你在每次派发前计数：`task_list` 中 `repo` 与要派发的任务相同、`kind` 为 `code`、状态为 `dispatching`、`in_progress` 或 `waiting_user` 的任务（已派发、尚未提交）。只按任务的主仓库（`repo`）计，附加仓库不计；待命会话不计。
+
+- 达到上限时不派发：任务留在就绪，预启动的待命会话照常保留；在回复中告诉用户它在等哪个仓库的名额。
+- 有任务提交（`inbox` 中的 `worker.submitted`）、取消或暂停后，按就绪顺序派发下一个。核验后 `feedback` 让任务回到执行中时，它重新占一个名额：这时已经超过上限的，不再派发新的，等数量降下来。
+- 用户明确要求某个任务现在就派发时按用户的话做，派发前告诉用户这会超过上限。
+- tsw 的配置与校验上线后（T392），上限以配置为准，计数由 tsw 在派发时校验。
+
 ## 预启动与派发（Claude app）
 
 只有用户本人的 turn 能在任务目录创建会话；任何 turn 都能给已有会话发消息。
 
 1. 每个用户 turn 结束前，为还没有会话的就绪任务和等待依赖任务预启动：`attention` 的 `needs_prestart` 按就绪优先、上游在前列出它们，个数不超过还空着的待命名额（`scheduling.prestart.max_standby`）。用户明确要求先不开始的任务除外。这一步不限于用户要求执行任务的 turn：登记或规划之后的下一个用户 turn 同样要做。列表非空时 Stop hook 会在用户 turn 结束前提醒一次。做法：`attempt_start`（`purpose: prestart`，`user_turn: true`，`workdir` 为会话将要创建在的执行目录，通常不给：前一个 attempt 为 replaced / closed 时接手它的执行目录与 worktree（DN002 §5.5），其余为 `work/<任务>/<attempt>`；不接手原现场时给出新目录；含占位符的写法会被拒绝；目录不存在时 `attempt_start` 会创建；之后派发要沿用同一目录。预启动时按当前 revision 写出任务书 `runs/<任务>/<attempt>/brief.md`，派发时再按最新 revision 重新生成），再调用 `mcp__ccd_session__start_session`：`initiation: user_asked`、`context: fresh`、`cwd` 为 `attempt_start` 返回的 `cwd`（执行目录，或 tsw 在其中为仓库任务创建的 worktree `<执行目录>/<仓库名>`；磁盘上的实际写法，原样使用；`attempt_start` 因 `worktree_conflict` 或 `worktree_unavailable` 被拒绝时，把原因告诉用户）、`use_worktree: false`、`name` 为返回的 `session_name`，`model` / `effort` / `permission_mode` 取配置的 `roles.worker`，`prompt` 为 `attempt_start` 返回的 `prompt`（worker 说明加待命说明，原样传入，不自己拼接或改写），`title` 为 `attempt_start` 返回的 `session_title`（原样使用；想要更短的标题时，在 `attempt_start` 中给出 `session_title`，例如“T272 验收后会话加前缀”，tsw 在预启动时加上“（待命）”）。tsw 记下这个标题：之后只在会话还用着它时自动改名，用户改过的标题不动（DN002 §5.8）。万一用了别的标题，`attempt_reconcile` 带上实际的 `session_title`。`attempt_start` 因 `worker_instructions_missing` 或 `worker_instructions_stale` 被拒绝时（产品更新后没有重新生成），按下文“自我更新”（`tsw-update` skill）请用户确认后更新，之后再预启动或派发。随后 `attempt_reconcile`（`outcome: created`，`session_ref` 为返回的会话 ID），再用 `SendMessage` 告诉它“已绑定为待命会话：可以先阅读任务书 runs/<任务>/<attempt>/brief.md，但不要开始工作，等派发的消息”。不要对待命会话说“可以开始”。
-2. 任务可以派发时：先按 `task-intake` skill 的“长期偏好”第 4 步再列一次长期偏好，需要时把适用偏好的编号补进 `read_set`；再 `task_dispatch`（`read_set` 按 `task-intake` skill 的“推荐读取集合”；`workdir` 通常不给：同一 attempt 续用（待命、续用）时沿用它的目录；原 attempt 为 replaced / closed 时新 attempt 接手它的执行目录（DN002 §5.5），仓库任务沿用其中的 worktree 与当前分支，未提交的改动保留，任务书写明实际分支（CC006 §8.3）；其余为 `work/<任务>/<attempt>`。不想接手原现场时给出新的目录；要给时写实际路径，含 `{` `}` `<` `>` 的占位符写法会被拒绝）。有待命会话就 `attempt_deliver`，并用消息告诉它任务书路径（`runs/<任务>/<attempt>/brief.md`）；没有待命会话且是用户的 turn，就 `attempt_start`（`purpose: dispatch`）→ `start_session` → `attempt_reconcile`（`brief_delivered: true`）。
+2. 任务可以派发时：先按“受理与规划”核对能否并行与仓库的 code 任务数，任务可能新增决定记录时按 `task-intake` skill 的“决定编号的预留”确认目标中已预留编号；再按 `task-intake` skill 的“长期偏好”第 4 步再列一次长期偏好，需要时把适用偏好的编号补进 `read_set`；然后 `task_dispatch`（`read_set` 按 `task-intake` skill 的“推荐读取集合”；`workdir` 通常不给：同一 attempt 续用（待命、续用）时沿用它的目录；原 attempt 为 replaced / closed 时新 attempt 接手它的执行目录（DN002 §5.5），仓库任务沿用其中的 worktree 与当前分支，未提交的改动保留，任务书写明实际分支（CC006 §8.3）；其余为 `work/<任务>/<attempt>`。不想接手原现场时给出新的目录；要给时写实际路径，含 `{` `}` `<` `>` 的占位符写法会被拒绝）。有待命会话就 `attempt_deliver`，并用消息告诉它任务书路径（`runs/<任务>/<attempt>/brief.md`）；没有待命会话且是用户的 turn，就 `attempt_start`（`purpose: dispatch`）→ `start_session` → `attempt_reconcile`（`brief_delivered: true`）。
    - `start_session` 的 `prompt` 用 `attempt_start` 返回的 `prompt`，原样传入：开头是 worker 说明（数据目录 `roles/worker.md`，DN006 §6.2），末尾一句是“你是 TaskSteward 任务 <任务> 的 worker（attempt <attempt>）。先调用 whoami，再按任务书 runs/<任务>/<attempt>/brief.md 执行。”不自己拼接、删节或改写。`background` 只写任务标题、仓库与执行目录。不要把任务书正文、交付与合并方式复制进 prompt 或 background：worker 从任务书读取，交付授权由 tsw 的配置、hooks 与工具在执行时把关（DN006 §6.3）。续用已有会话（投递给待命会话、需求变更、反馈后继续）不重新创建会话，也不再发 worker 说明：它在会话的首个提示语里；说明更新后由 worker 的 hook 提示它重读。
    - 派发时新建的会话：`attempt_reconcile` 之后，用 `SendMessage` 告诉它“已完成绑定，可以开始”：会话可能在绑定之前就开始了第一轮，那时 `whoami` 还是 pending。投递给待命会话（`attempt_deliver`）时，消息写明“已派发，按任务书开始”，然后按“会话的标题与归档”去掉标题中的“（待命）”。
 3. 创建结果不明时，按会话名 `list_sessions {linked: true}` 对账，绝不再次创建；确认没有创建时 `attempt_reconcile`（`outcome: not_created`）。
