@@ -209,6 +209,22 @@ def dashboard_task(words: str) -> str | None:
     return found.group(1) if found else None
 
 
+def dashboard_task_words(words: str) -> str | None:
+    """The user's words after a Dashboard task request's tag, or None when there is no tag."""
+    found = _DASHBOARD_TASK_TAG.match(words)
+    return words[found.end() :] if found else None
+
+
+# A quick question to the orchestrator (DN006 §8.12, T397): ``qq`` in any case, then an ASCII or a
+# full-width colon, at the very start once leading whitespace (full-width spaces included) is gone.
+_QUICK_QUESTION = re.compile(r"\A[qQ]{2}[:：]")
+
+
+def quick_question(words: str) -> bool:
+    """Whether the user's words begin with ``qq:`` or ``qq：`` (DN006 §8.12)."""
+    return _QUICK_QUESTION.match(words.lstrip()) is not None
+
+
 def dashboard_tagged(request_id: str, words: str) -> str:
     """What the Dashboard writes into the session: the tag, then the user's words."""
     return DASHBOARD_TAG.format(request_id=request_id) + words

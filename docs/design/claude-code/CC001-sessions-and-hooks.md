@@ -1,6 +1,6 @@
 # CC001 Claude Code 上的会话与 hooks
 
-- 状态：设计草案（T242 r2 自 DN001 拆出；T243 增加例行会话；T251 仓库任务的会话目录为执行目录下的 worktree；T262 worker 会话中的用户消息都记录；T276 worker 会话的 prompt 以 worker 说明开头，SessionStart 只给会话特有信息；T272 主会话 Stop hook 提醒处置 worker 会话的标题与归档；T332 §6.1 注入消息的标记表与 workdeck 消息的识别；T334 §7.1 计划任务启动器的宿主探针，用户决定不采用；T338 §6.1 一轮结束时从 transcript 读出消息来源；T363 §3.1 备用会话，Dashboard 新建任务写进主会话的 inbox；T380 §3.1 进程停了的备用会话按 `get_session` 核对，不退役）
+- 状态：设计草案（T242 r2 自 DN001 拆出；T243 增加例行会话；T251 仓库任务的会话目录为执行目录下的 worktree；T262 worker 会话中的用户消息都记录；T276 worker 会话的 prompt 以 worker 说明开头，SessionStart 只给会话特有信息；T272 主会话 Stop hook 提醒处置 worker 会话的标题与归档；T332 §6.1 注入消息的标记表与 workdeck 消息的识别；T334 §7.1 计划任务启动器的宿主探针，用户决定不采用；T338 §6.1 一轮结束时从 transcript 读出消息来源；T363 §3.1 备用会话，Dashboard 新建任务写进主会话的 inbox；T380 §3.1 进程停了的备用会话按 `get_session` 核对，不退役；T397 §6 主会话的 UserPromptSubmit 对 `qq:` 快速提问注入提醒）
 - 日期：2026-11-08
 - 实现：[DN001 总体架构](../DN001-architecture.md)
 - 相关：[CC006 Claude Code 插件](CC006-plugins.md) · [CC008 Claude Code 上的护栏](CC008-guardrails.md)
@@ -90,7 +90,7 @@ tsw MCP server 由用户级插件安装，每个会话启动一个进程。PoC �
 | UserPromptSubmit | worker | 检测用户消息中的 `[report]`（注入消息中出现的不算，§6.1；T332），注入回传协议提示；live worker 的任务不是 `accepted` / `cancelled` / `archived` 时，把用户消息原文记为 `input.session_message`（带 payload 的 `prompt_id`）并告诉 worker 消息编号：回答了待答问题时用 `user_answer` 登记，修改了任务需求时用 `requirement_change` 登记（注入的其他会话消息不记，DN006 §8.1a、DN002 §5.1a；T262 前只在有未获用户答复的会话内问题时记录） |
 | SessionStart | routine | 注入例行会话的指令：调用 `routine_board`，逐行执行例行项并原样转发结果，不作判断，不做其他事（CC006 §6） |
 | PostToolUse | routine | `mcp__workiq__fetch` 之后把工具结果按取数参数记进 `cache/routine-fetch.json`，`routine_run` 从那里取，例行会话不转抄取到的内容（CC006 §6.2，T286）；其他角色不记 |
-| UserPromptSubmit | orchestrator | 记下 hook 看到的每条提示是不是用户的话与它的 `prompt_id`（[CC008](CC008-guardrails.md) CC-S6），供 Stop 读不到宿主记录时使用：去掉宿主前置的 `<system-reminder>` 后还有内容，且不以注入消息的标记（§6.1）开头时是用户的话；一轮中途注入的消息追加在后面，不覆盖开头那条 |
+| UserPromptSubmit | orchestrator | 记下 hook 看到的每条提示是不是用户的话与它的 `prompt_id`（[CC008](CC008-guardrails.md) CC-S6），供 Stop 读不到宿主记录时使用：去掉宿主前置的 `<system-reminder>` 后还有内容，且不以注入消息的标记（§6.1）开头时是用户的话；一轮中途注入的消息追加在后面，不覆盖开头那条。用户的话以 `qq:` / `qq：` 开头（Dashboard「新建任务」为标记之后的原话；识别规则见 DN006 §8.12，T397）时注入快速提问的提醒：在会话内回答，不登记任务、不转任务、不为它派发，需要任务时先说明理由并征得用户同意，明确的决定与每轮结束前的义务照常；不拦截工具调用 |
 | Stop | orchestrator | 按开始这一轮的条目的来源判断这一轮是不是用户的 turn（§6.1，T343）：来源为 `human` 时是，其他来源（workdeck、其他会话、app 唤醒、定时任务等）都不是；读不到时用 UserPromptSubmit 记下的这一轮开头那条提示。运行只读 `attention`；有未处理 reportable 事件，有已超时未转交的会话内问题（提示运行 `sync`），例行会话失效（提示给它发消息重新设定），有 worker 会话的标题或归档待处置（`attention` 的 `sessions`，DN002 §5.8，任何一轮），或这一轮是用户的 turn 且 `needs_prestart` 非空或例行会话需要启动（提示预启动、启动例行会话）时阻止一次结束（`stop_hook_active` 防循环），几条原因合在一条提示里 |
 | Stop | worker | 记录 `worker.turn_ended` 观察事件（不改状态）；这一轮记下的用户消息（包括运行中注入的）经由 workdeck 时追加 `input.session_message_via`（§6.1）；若处于 `reviewing`，提示完成这一轮再结束 |
 

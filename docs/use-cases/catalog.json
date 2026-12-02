@@ -1472,6 +1472,27 @@
       }
     },
     {
+      "id": "UC-HOST-012",
+      "title": "主会话中以 qq: / qq： 开头的快速提问只在会话内回答，需要任务时先征得用户同意（T397，DN006 §8.12）",
+      "actor": "用户 / 主会话",
+      "acceptance": "用户发到主会话的话（在 app 中输入、经 workdeck，或 Dashboard「新建任务」标记之后的原话）去掉宿主前置的 <system-reminder> 与前导空白（含换行、全角空格）后以 qq 加半角 : 或全角 ： 开头（qq 不分大小写，与冒号之间没有空格）时，UserPromptSubmit hook 给主会话注入快速提问的提醒（在会话内回答，不 task_register、不 follow_up_convert、不为它派发，需要任务时先说明理由并征得用户同意，明确的决定与每轮结束前的义务照常），不记账、不拦截工具调用；Dashboard「新建任务」带前缀时提醒不按新建任务受理；前缀不在开头、qqq: / qq : 、其他会话的消息不触发；这一轮由用户开始时 Stop 照常提醒预启动；worker 会话不识别前缀，消息照常记为 input.session_message；tsw host render 生成的数据目录 CLAUDE.md 与 orchestrate skill 写明这条约定",
+      "surfaces": [
+        "hook"
+      ],
+      "claims": [],
+      "component": "host",
+      "status": "active",
+      "requiredTiers": [
+        "unit",
+        "component",
+        "surface"
+      ],
+      "omittedTiers": {
+        "conformance": "不经过插件接口",
+        "live": "hook 的输出只是注入主会话的一句提醒，不改变宿主集成、会话适配器或评审协议；主会话按提醒回答依赖模型判断，由合并并更新 tsw 后在真实主会话中实测，作为任务证据"
+      }
+    },
+    {
       "id": "UC-DIRECT-006",
       "title": "Dashboard 常驻服务：登录时启动的计划任务、固定端口、持久令牌与会话读不到令牌（T283，DN006 §8.10，CC006 §12，CC-B12）",
       "actor": "用户 / 主会话",
