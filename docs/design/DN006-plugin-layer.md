@@ -1134,7 +1134,7 @@ class StorageBackend(Protocol):
 
 | 编号 | 改动 | 解决 |
 | --- | --- | --- |
-| W1 | `spawn` 的插件进程在 daemon 没有要停止它时退出，daemon 自动重新拉起：等待从 1 秒起每次加倍、至多 60 秒，进程连续运行 60 秒后清零；等待期间门户照常显示状态与最近一次退出码 | 问题 3（进程崩溃或被结束后自己恢复） |
+| W1 | `spawn` 的插件进程在 daemon 没有要停止它时退出，daemon 自动重新拉起：等待从 1 秒起每次加倍、至多 60 秒，进程连续运行 60 秒后清零；等待期间门户照常显示状态与最近一次退出码。拉起时在进程环境中声明这一点（变量名由 workdeck 定），让插件知道自己退出后会被重新拉起 | 问题 3（进程崩溃或被结束后自己恢复） |
 | W2 | 新命令 `workdeck plugin restart <id>`：请运行中的 daemon 只重启这一个插件（`spawn` 的结束进程再拉起，`url` 的重新登录），等它 `ready` 或报错（至多 30 秒），退出码反映结果；不改配置，不重启 daemon | 问题 2、4 |
 | W3 | 配置变化只重启变化的插件：`plugin add` / `remove` 写入配置后，运行中的 daemon 应用差异（新增的启动、删除的停止、内容变化的重启，其余不动），不再重启整个 daemon | 问题 4（改条目不再打断门户中的会话） |
 | W4 | `workdeck plugin list --json`：每个条目与 `workdeck.json` 中相同的字段，加上 daemon 报告的运行状态：`state`、`error`、`startedAt`，以及 `spawn` 实例的上游回环地址（只有协议、主机与端口，不含令牌） | 问题 5（tsw 不读 workdeck 的配置文件就能核对条目与实例） |
@@ -1151,6 +1151,7 @@ W2–W4 需要命令行与运行中的 daemon 通信；service 模式的 daemon 
 | T4 | `tsw dashboard restart` 扩为“让本数据目录的所有 Dashboard 用上当前的代码与条目”：① 已安装常驻服务时重启它（现有）；② workdeck 中有本数据目录的条目且与当前 manifest 不同时，把 manifest 写到临时文件后运行 `workdeck plugin add <文件> --replace`（W3：只重启这一个插件）；③ 条目一致而实例的提交不是 `HEAD` 时运行 `workdeck plugin restart <id>`（W2）；④ 等实例的 `/healthz`（地址来自 W4）报告的提交等于 `HEAD`，至多 30 秒。逐项输出结果；没有 workdeck 命令或没有本数据目录的条目时跳过 ②–④ 并说明 |
 | T5 | workdeck 不支持 W2–W4 时，`dashboard restart` 不结束进程、不重启 daemon，把 ②–④ 报告为未完成，给出用户步骤：先更新 workdeck（`workdeck update`），再运行一次 `tsw dashboard restart`（或在主会话中说一句由主会话运行）。`update-plan` 把这一项的 `who` 写为 `user` |
 | T6 | 已打开的 Dashboard 页面在实例重启后带着旧的页面令牌，按钮请求被拒绝：页面收到令牌失效的拒绝时，提示“Dashboard 已重启，请刷新页面”并给出刷新按钮，不显示成一般的失败 |
+| T7 | 兜底（2026-12-01 实测：终端更新重建投影后，workdeck 拉起的旧进程仍被当作 `ready`，每个请求都报“投影版本与当前 tsw 不一致”）：workdeck 拉起的实例遇到比自己代码新的投影（投影记录的归约版本大于自己的 `REDUCER_VERSION`，说明自己是旧代码、投影已由新运行时重建）时，若环境声明会被重新拉起（W1），就在回应这个请求后退出，由 workdeck 用当前代码重新拉起；没有这个声明时照旧报错。这一步不提前换代码：投影已经重建，旧进程什么也读不了 |
 
 **谁触发，哪些步骤要用户确认**：
 
