@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import subprocess
@@ -30,8 +31,8 @@ def time_scale() -> float:
     raw = os.environ.get(TIME_SCALE_ENV, "").strip()
     if raw:
         value = float(raw)
-        if not value >= 1:
-            raise ValueError(f"{TIME_SCALE_ENV} must be at least 1, not {raw!r}")
+        if not (math.isfinite(value) and value >= 1):
+            raise ValueError(f"{TIME_SCALE_ENV} must be a finite number of at least 1, not {raw!r}")
         return value
     return 1.0 if os.environ.get("GITHUB_ACTIONS") == "true" else LOCAL_TIME_SCALE
 

@@ -26,7 +26,7 @@ def test_the_variable_sets_the_scale_anywhere(monkeypatch: pytest.MonkeyPatch) -
     assert slack(10) == 10
 
 
-@pytest.mark.parametrize("raw", ["0.5", "0", "-2", "nan", "many"])
+@pytest.mark.parametrize("raw", ["0.5", "0", "-2", "nan", "inf", "many"])
 def test_a_scale_below_one_or_not_a_number_is_refused(
     monkeypatch: pytest.MonkeyPatch, raw: str
 ) -> None:

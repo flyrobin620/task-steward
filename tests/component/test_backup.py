@@ -58,8 +58,8 @@ def test_quiesce_waits_for_a_writer_that_was_already_admitted(home: Home) -> Non
     assert storage.is_quiesced()
     assert not quiesced  # still waiting for the admitted writer
     release.set()
-    thread.join(10)
-    quiescer.join(10)
+    thread.join(slack(10))
+    quiescer.join(slack(10))
     assert finished and quiesced and quiesced[0] >= finished[0]
     with pytest.raises(TswError) as info, storage.writer():
         pass

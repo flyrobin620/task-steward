@@ -94,8 +94,8 @@ def test_direct_appends_racing_on_one_expected_sequence_never_both_succeed(
     assert first_replacing.wait(slack(10))
     second = threading.Thread(target=append, args=("b",), name="second")
     second.start()
-    first.join(20)
-    second.join(20)
+    first.join(slack(20))
+    second.join(slack(20))
     assert outcomes["a"] == 1
     error = outcomes["b"]
     assert isinstance(error, TswError)
@@ -144,7 +144,7 @@ def test_sealing_waits_for_a_reader_holding_the_segment_open(
             assert writer.is_alive()
     finally:
         reader.close()
-        writer.join(20)
+        writer.join(slack(20))
     assert done == ["T002"]
     names = [seg.path.name for seg in FsStorage(home).segments()]
     assert names[0].endswith(".jsonl.gz")
