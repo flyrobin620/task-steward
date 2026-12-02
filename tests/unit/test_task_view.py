@@ -100,9 +100,6 @@ def test_a_claude_app_session_links_to_the_desktop_app_with_its_attributes() -> 
     other = session_link("T9", {**attempt, "adapter": "codex-app-server"})
     assert other.startswith('<span class="session" data-tsw-session="local_ab-1"')
     assert "href" not in other
-    # A Codex thread has no deep link: its id and the command that opens it (CX006 §6).
-    assert "<code>codex resume local_ab-1</code>" in other
-    assert 'title="线程 local_ab-1"' in other
     # No session, no link; a session without a name shows its reference.
     assert session_link("T9", {"attempt": "a1", "session_ref": None}) == ""
     assert session_link("T9", None) == ""

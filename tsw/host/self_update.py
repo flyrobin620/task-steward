@@ -33,8 +33,9 @@ from tsw.errors import TswError, rejected
 from tsw.events import EventDraft, utc_now
 from tsw.home import Home, read_marker, record_render, record_update
 from tsw.host import claude_install, dashboard_service, update_plan
-from tsw.host import render as host_render
-from tsw.host.claude_code import AUTO_MODE_RULES
+from tsw.host.claude_code import AUTO_MODE_RULES, render_instructions
+from tsw.host.plugin_copy import installed_copies
+from tsw.host.plugin_copy import update as update_plugin
 from tsw.host.version import REPO_ROOT, commit_of, git, render_record
 from tsw.ledger import Ledger
 from tsw.storage.fs import FsStorage
@@ -372,12 +373,9 @@ def _session_steps(actions: Mapping[str, Mapping[str, Any]], *, rebuilt: bool) -
 def _render(home: Home, env: Mapping[str, str], repo: Path) -> dict[str, Any]:
     """What ``tsw host render`` does (DN006 §6.2, §9.9)."""
     with FsStorage(home).writer():
-        rendered = host_render.render(home)
+        written = render_instructions(home)
         record_render(home, render_record(repo))
-    return {
-        "written": len(rendered["written"]),
-        "plugin": host_render.update_plugin(home, env, str(rendered["host"])),
-    }
+    return {"written": len(written), "plugin": update_plugin(env)}
 
 
 def _render_current(home: Home, env: Mapping[str, str], target: str, *, dirty: bool) -> bool:
@@ -388,16 +386,12 @@ def _render_current(home: Home, env: Mapping[str, str], target: str, *, dirty: b
         return False
     rendered: Any = read_marker(home.root).get("rendered")
     found = cast("dict[str, Any]", rendered) if isinstance(rendered, dict) else {}
-    codex = update_plan.is_codex(home)
-    plugin = update_plan.plugin_state(home, env, codex=codex)
-    # Codex: an installed plugin whose cached copy is not the rendered one (a refresh that
-    # failed) is rendered and refreshed again, even on the same commit (T371 PR review 5).
-    plugin_ok = (
-        (not plugin["installed"] or plugin["current"])
-        if codex
-        else all(c.get("current") for c in cast("list[dict[str, Any]]", plugin["copies"]))
+    copies = installed_copies(env)
+    return (
+        found.get("commit") == target
+        and not found.get("dirty")
+        and all(c.get("current") for c in copies)
     )
-    return found.get("commit") == target and not found.get("dirty") and plugin_ok
 
 
 def _setup_install(env: Mapping[str, str], *, rules: bool = True) -> dict[str, Any]:

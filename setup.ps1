@@ -112,8 +112,7 @@ foreach ($name in 'python', 'git') {
     }
 }
 foreach ($note in $found.notes) { Write-TswMark 'warn' $note }
-# Claude Code is needed only when it is the chosen host: tsw setup checks the chosen host's
-# command line after the host question (CX006 §8; T371 PR review thread 6).
+if (-not $found.claude) { exit 1 }
 
 # A newly installed git is not on this process's PATH yet; tsw runs git by name.
 $gitDir = Split-Path -Parent $found.git.path
@@ -121,8 +120,7 @@ if (($env:Path -split ';') -notcontains $gitDir) { $env:Path = "$env:Path;$gitDi
 
 $launcher = Join-Path $PSScriptRoot 'plugin\bin\tsw_launch.py'
 $arguments = @('-X', 'utf8', $launcher, 'setup', 'install', '--interactive',
-    '--python', $found.python.path)
-if ($found.claude) { $arguments += @('--claude', $found.claude.path) }
+    '--python', $found.python.path, '--claude', $found.claude.path)
 if ($NoBrowser) { $arguments += '--no-browser' }
 if ($Plain) { $arguments += '--plain' }
 & $found.python.path @arguments

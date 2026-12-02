@@ -171,9 +171,7 @@ def test_without_tsw_host_the_calls_meta_is_ignored(home: Home) -> None:
     assert (who["role"], who["session_id"]) == ("none", None)
 
 
-def test_the_calls_meta_wins_over_an_inherited_session_variable(home: Home) -> None:
-    # Codex started from inside a Claude session passes the Claude session's id on to the tsw
-    # server it starts: with TSW_HOST=codex the thread the call names is the caller (T371).
+def test_the_session_variable_wins_over_the_calls_meta(home: Home) -> None:
     workdir = attempt(home, bind=THREAD)
     replies = mcp(
         workdir,
@@ -181,15 +179,6 @@ def test_the_calls_meta_wins_over_an_inherited_session_variable(home: Home) -> N
         call(2, "whoami", THREAD),
         TSW_HOST="codex",
         CLAUDE_CODE_HOST_SESSION_ID="local_other",
-    )
-    who = payload(by_id(replies, 2))
-    assert (who["role"], who["session_id"]) == ("worker", THREAD)
-
-
-def test_without_tsw_host_the_session_variable_still_decides(home: Home) -> None:
-    workdir = attempt(home, bind=THREAD)
-    replies = mcp(
-        workdir, INIT, call(2, "whoami", THREAD), CLAUDE_CODE_HOST_SESSION_ID="local_other"
     )
     who = payload(by_id(replies, 2))
     assert (who["role"], who["session_id"]) == ("none", "local_other")
@@ -200,20 +189,3 @@ def test_the_ledger_is_untouched_by_listing(home: Home) -> None:
     before = len(list(FsStorage(home).read(since=0)))
     mcp(workdir, INIT, LIST, TSW_HOST="codex")
     assert len(list(FsStorage(home).read(since=0))) == before
-
-
-def test_an_inherited_session_variable_neither_lists_nor_calls(home: Home) -> None:
-    """T371 review r1 F5: with TSW_HOST=codex the list follows the place and a call without a
-    thread is nobody's, even when the server inherited a Claude session id."""
-    workdir = attempt(home, bind=THREAD)
-    replies = mcp(
-        workdir,
-        INIT,
-        LIST,
-        call(2, "whoami", None),
-        TSW_HOST="codex",
-        CLAUDE_CODE_HOST_SESSION_ID="local_other",
-    )
-    assert {"whoami", "progress_note", "submit"} <= listed(by_id(replies, 1))
-    who = payload(by_id(replies, 2))
-    assert (who["role"], who["session_id"]) == ("none", None)

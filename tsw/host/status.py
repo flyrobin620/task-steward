@@ -113,8 +113,6 @@ def link_for(ref: str, up: str = "../") -> str | None:
 # The address of a session in its host, by the attempt's session adapter (DN006 §8.10). An attempt
 # with no adapter recorded (imported, or recorded before adapters were) is a ``claude-app`` one.
 SESSION_URLS = {"claude-app": "claude://claude.ai/epitaxy/{ref}"}
-# Sessions with no address but a command that opens them (shown as text, CX006 §6).
-SESSION_COMMANDS = {"codex-app-server": "codex resume {ref}"}
 DEFAULT_ADAPTER = "claude-app"
 
 
@@ -144,14 +142,6 @@ def session_link(task_id: str, attempt: dict[str, Any] | None) -> str:
         f'data-workdeck-session="{_e(ref)}"'
     )
     href = session_href(adapter, str(ref))
-    command = SESSION_COMMANDS.get(adapter)
-    if href is None and command is not None:
-        # No deep link into the Codex app (CX001 §7): the thread id and the command that opens
-        # it in a terminal (CX006 §6).
-        shown = command.format(ref=ref)
-        return (
-            f'<span {attrs} title="线程 {_e(ref)}">{_e(label)}（<code>{_e(shown)}</code>）</span>'
-        )
     if href is None:
         return f"<span {attrs}>{_e(label)}</span>"
     return f'<a {attrs} href="{_e(href)}" title="在宿主中打开会话 {_e(ref)}">{_e(label)}</a>'

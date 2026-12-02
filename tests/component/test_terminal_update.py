@@ -15,13 +15,10 @@ from typing import Any
 
 import pytest
 
-from tests.codex_harness import FakeCodex, codex_harness
 from tests.machine_harness import Harness
 from tsw.errors import TswError
 from tsw.home import Home, read_marker, record_render
-from tsw.host import codex_host
 from tsw.host import dashboard_service as ds
-from tsw.host import render as host_render
 from tsw.host import self_update as su
 from tsw.host import update_plan as up
 from tsw.host.claude_code import AUTO_MODE_RULES
@@ -700,69 +697,3 @@ def test_unchecked_session_steps_and_the_earliest_start_survive_later_runs(
     assert any("orchestrate" in s for s in second["user_steps"])
     third = _run(h, repo, Answers())
     assert third["from"] == old and su.RESTART_STEP in third["user_steps"]
-
-
-@pytest.mark.use_case(UC)
-def test_a_codex_data_directory_plans_and_writes_no_claude_rules(
-    home: Home, product: tuple[Path, str, str]
-) -> None:
-    """PR review thread 2: Codex has no Claude Code auto-mode rules to keep."""
-    h = codex_harness(home)
-    repo, _, new = product
-    record_render(h.home, {"commit": new, "dirty": False, "at": "t"})
-    settings = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "settings.json"
-    assert not settings.exists()  # every Claude rule would be "missing"
-    ask = Answers()
-    out = _run(h, repo, ask, yes=True)
-    assert ask.prompts == [] and "host_rules" not in out["actions"]
-    assert "host_rules" not in out["pending"] and not settings.exists()
-    with h.ledger.view() as conn:
-        plan = up.build(
-            h.home, env=os.environ, config=h.config.values, conn=conn, repo=repo, running=[new]
-        )
-    assert not [a for a in plan["actions"] if a["action"] == "host_rules"]
-    assert plan["state"]["host_rules"] == [] and plan["state"]["plugin"]["host"] == "codex"
-
-
-@pytest.mark.use_case(UC)
-def test_a_failed_codex_plugin_refresh_stays_pending_until_it_succeeds(
-    home: Home,
-    product: tuple[Path, str, str],
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """PR review thread 5: the render record moved on, but the Codex plugin cache did not."""
-    h = codex_harness(home)
-    repo, _, new = product
-    fake = FakeCodex(tmp_path / "fake-codex")
-    for key, value in fake.env().items():
-        monkeypatch.setenv(key, value)
-    monkeypatch.setenv("PATH", fake.path(os.environ["PATH"]))
-    host_render.render(h.home)
-    codex = str(fake.bin / "codex.cmd")
-    market = str(h.home.root / codex_host.MARKETPLACE_DIR)
-    for args in (["marketplace", "add", market], ["add", codex_host.PLUGIN_ID]):
-        subprocess.run([codex, "plugin", *args], check=True, capture_output=True)
-    record_render(h.home, {"commit": new, "dirty": False, "at": "t"})
-    cached = next((Path(os.environ["CODEX_HOME"]) / "plugins" / "cache").rglob(".mcp.json"))
-    cached.write_text("{}", encoding="utf-8")  # an older copy
-
-    def plan() -> dict[str, Any]:
-        with h.ledger.view() as conn:
-            return up.build(
-                h.home, env=os.environ, config=h.config.values, conn=conn, repo=repo, running=[new]
-            )
-
-    assert "plugin_copy" in plan()["pending"]
-    monkeypatch.setenv("FAKE_CODEX_PLUGIN_FAIL", "plugin add")
-    failed = _run(h, repo, Answers(), yes=True)
-    assert failed["results"]["render"]["plugin"]["update"]["returncode"] != 0
-    assert "plugin_copy" in plan()["pending"]
-    # The next run on the same commit renders and refreshes again.
-    monkeypatch.delenv("FAKE_CODEX_PLUGIN_FAIL")
-    done = _run(h, repo, Answers(), yes=True)
-    assert done["results"]["render"]["plugin"]["update"]["returncode"] == 0
-    assert "plugin_copy" not in plan()["pending"]
-    calls = [json.loads(line)["argv"] for line in fake.log.read_text(encoding="utf-8").splitlines()]
-    adds = [argv for argv in calls if argv[:2] == ["plugin", "add"]]
-    assert len(adds) == 3  # the install, the failed refresh, the one that worked

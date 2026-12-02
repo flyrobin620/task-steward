@@ -12,7 +12,6 @@ from typing import Any
 import pytest
 
 from tests.support import REPO_ROOT, child_env, run_json, run_tsw
-from tsw.host.claude_code import skill_bytes
 from tsw.host.mcp import HOST_TOOLS
 from tsw.preferences import cited
 from tsw.review.models import COMMANDS as REVIEWER_COMMANDS
@@ -377,13 +376,12 @@ def test_plugin_package_and_generated_files(home: Path) -> None:
     assert '"contentType": "html"' in channel and "card_html" in channel
     assert "from.user.id" in channel and "mcp__teams__SendMessageToSelf" not in channel
     assert '"channel": "teams-chat"' in channel and "mcp__workiq__fetch" in channel
-    # The intake rules and the gh account skill are the product's sources, byte for byte (T279),
-    # with Claude Code's host blocks (CX006 §3.2).
+    # The intake rules and the gh account skill are the product's sources, byte for byte (T279).
     sources = REPO_ROOT / "tsw" / "host"
-    assert task_intake.read_bytes() == skill_bytes(sources / "task_intake_skill.md")
-    assert gh_account.read_bytes() == skill_bytes(sources / "gh_account_skill.md")
+    assert task_intake.read_bytes() == (sources / "task_intake_skill.md").read_bytes()
+    assert gh_account.read_bytes() == (sources / "gh_account_skill.md").read_bytes()
     # The example task the user starts after the install (DN009 §15.3, T308).
-    assert demo.read_bytes() == skill_bytes(sources / "demo_skill.md")
+    assert demo.read_bytes() == (sources / "demo_skill.md").read_bytes()
     example = demo.read_text(encoding="utf-8")
     assert example.startswith("---\nname: tsw-demo\ndescription: ")
     assert "开始示例任务" in example and "`repo`：`tsw-demo`" in example

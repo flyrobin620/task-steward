@@ -115,7 +115,7 @@ function Get-TswPrereqs {
         }
     }
     if (-not $found.claude) {
-        $notes.Add('找不到 Claude Code：主宿主选 Claude Code 时先安装 Claude 桌面 app（含 claude 命令行）或 Claude Code CLI，再重新运行安装；选 Codex 时不需要')
+        $notes.Add('找不到 Claude Code：先安装 Claude 桌面 app（含 claude 命令行）或 Claude Code CLI，再重新运行安装')
     }
     $found.notes = @($notes)
     return $found

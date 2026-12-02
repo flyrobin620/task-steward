@@ -845,7 +845,6 @@
     function link(result) {
       const a = el("a", "session", "打开主会话");
       if (result.href) a.href = result.href;
-      if (!result.href && result.open) a.textContent += `（${result.open}）`;
       a.dataset.workdeckSession = result.session_id;
       a.dataset.tswSession = result.session_id;
       return a;
@@ -1160,7 +1159,6 @@
     function link(message) {
       const a = el("a", "session", "主会话");
       if (message.href) a.href = message.href;
-      if (!message.href && message.open) a.textContent += `（${message.open}）`;
       if (message.session_id) {
         a.dataset.workdeckSession = message.session_id;
         a.dataset.tswSession = message.session_id;
