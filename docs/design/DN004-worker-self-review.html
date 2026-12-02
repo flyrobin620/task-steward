@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="tsw-source-sha256" content="7ffcdc55957b4716e4636037e77012457eb0b12fb7db417688ce58af678ddfb1">
+<meta name="tsw-source-sha256" content="2c2ee70122627226de1191c37c7ca14c463559e924b52808ce4e0f92eb36c336">
 <title>DN004 worker 自评审：评审与迭代决策</title>
 <style>
 :root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
@@ -45,7 +45,7 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 <nav class="toc"><h2>目录</h2><a class="l2" href="#1-目标与变化">1. 目标与变化</a><a class="l2" href="#2-流程">2. 流程</a><a class="l2" href="#3-评审器调用">3. 评审器调用</a><a class="l3" href="#31-评审器实现">3.1 评审器实现</a><a class="l3" href="#32-v1-实现范围">3.2 v1 实现范围</a><a class="l3" href="#33-只读与隔离">3.3 只读与隔离</a><a class="l3" href="#34-评审模型的选择t330">3.4 评审模型的选择（T330）</a><a class="l3" href="#35-评审线程的归档t372">3.5 评审线程的归档（T372）</a><a class="l3" href="#36-多仓库任务t387">3.6 多仓库任务（T387）</a><a class="l2" href="#4-输出契约">4. 输出契约</a><a class="l2" href="#5-worker-处置规范">5. worker 处置规范</a><a class="l3" href="#51-预算用完后由用户或转交后的主会话决定">5.1 预算用完后由用户（或转交后的主会话）决定</a><a class="l2" href="#6-主会话的复核">6. 主会话的复核</a><a class="l2" href="#7-报告中的呈现">7. 报告中的呈现</a><a class="l2" href="#8-成本与时间">8. 成本与时间</a><a class="l2" href="#9-关闭自评审">9. 关闭自评审</a><a class="l2" href="#附录-a备选方案存档">附录 A：备选方案存档</a></nav>
 <main>
 <h1>DN004 worker 自评审：评审与迭代决策</h1>
-<ul><li>状态：设计草案（T233 r5，已按 PoC 结果修订；T325 修订评审器实现与可关闭的自评审；T331 Claude 评审器改为由 tsw 启动的 <code>claude-headless</code>，删除子代理方式；T330 §3.4 评审模型的列表与选择；T372 §3.5 评审线程的归档，待用户确认；T379 §3.5 <code>--archive</code> 只由用户在终端运行；T387 §3.6 多仓库任务的评审覆盖附加仓库，待用户确认）</li><li>日期：2026-11-05</li><li>相关：<a href="DN002-task-state-machine.html">DN002 任务状态机 §3.3</a> · <a href="DN003-unified-config.html">DN003 统一配置</a> · 实现：<a href="codex/CX004-reviewer.html">CX004 Codex 评审器</a> · <a href="claude-code/CC004-reviewer.html">CC004 Claude Code 评审器</a> · <a href="copilot/CP004-reviewer.html">CP004 Copilot CLI 评审器</a></li></ul>
+<ul><li>状态：设计草案（T233 r5，已按 PoC 结果修订；T325 修订评审器实现与可关闭的自评审；T331 Claude 评审器改为由 tsw 启动的 <code>claude-headless</code>，删除子代理方式；T330 §3.4 评审模型的列表与选择；T372 §3.5 评审线程的归档，待用户确认；T379 §3.5 <code>--archive</code> 只由用户在终端运行；T387 §3.6 多仓库任务的评审覆盖附加仓库，用户 2026-12-02 确认）</li><li>日期：2026-11-05</li><li>相关：<a href="DN002-task-state-machine.html">DN002 任务状态机 §3.3</a> · <a href="DN003-unified-config.html">DN003 统一配置</a> · 实现：<a href="codex/CX004-reviewer.html">CX004 Codex 评审器</a> · <a href="claude-code/CC004-reviewer.html">CC004 Claude Code 评审器</a> · <a href="copilot/CP004-reviewer.html">CP004 Copilot CLI 评审器</a></li></ul>
 <h2 id="1-目标与变化">1. 目标与变化</h2>
 <p>worker 完成任务成果后，<strong>由 worker 自己</strong>启动配置的只读评审器（默认 Codex <code>gpt-6-astra</code>，推理强度 <code>medium</code>，只读沙箱）评审，逐条处置意见，并自行决定迭代还是定稿。定稿后提交给主会话验收，最后交用户人工验收。</p>
 <p>与 orchestrator-agent 相比：</p>

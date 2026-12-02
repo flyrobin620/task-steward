@@ -294,6 +294,20 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         head=S,
         base=S,
         reviewer={"type": "object", "properties": {"session": S, "model": S}},
+        repos={
+            "type": "object",
+            "description": "本轮评审的附加仓库（DN004 §3.6）：{仓库 id: {head, base}}",
+            "additionalProperties": {
+                "type": "object",
+                "properties": {"head": S, "base": S},
+                "required": ["head"],
+            },
+        },
+        repos_skipped={
+            "type": "object",
+            "description": "本轮不评审的附加仓库与原因：{仓库 id: no_worktree | no_changes}",
+            "additionalProperties": {"enum": ["no_worktree", "no_changes"]},
+        },
     ),
     "review_fail": schema(["task_id", "round", "error"], task_id=S, round=INT, error=S),
     "review_complete": schema(

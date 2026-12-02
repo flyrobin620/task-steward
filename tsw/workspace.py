@@ -484,8 +484,9 @@ def extra_brief_section(
         "- 交付：按这个仓库自己的规则开 PR、过门禁与评审，意见都回复并解决；仓库规定须用户确认的"
         "改动在本会话中问用户。授权合并时自己合并（命令明确指向这个仓库：`gh pr merge <编号> -R "
         "<host>/<owner>/<name>`），等该仓库主分支上合并提交的 CI 通过，`submit` 时写进 "
-        "`extra_merges`；没有合并授权时不合并，报告写明 PR 由谁合并。自评审（`review_run`）只评审"
-        "主仓库，这个仓库的改动在报告中单独列出。",
+        "`extra_merges`；没有合并授权时不合并，报告写明 PR 由谁合并。自评审（`review_run`）同时"
+        "评审这个仓库的 worktree（它自己的 base..HEAD，DN004 §3.6），合并的 PR head 必须是最后一轮"
+        "评审记下的这个仓库的 HEAD；报告中单独列出这个仓库的改动与最后评审的 HEAD。",
     ]
     account_line = _account_line(ws, gh_skill)
     if account_line:

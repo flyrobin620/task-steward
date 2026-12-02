@@ -654,9 +654,12 @@ def review_started(conn: sqlite3.Connection, event: Event) -> None:
         "WHERE task_id = ? AND attempt = ? AND cycle = ?",
         (data["round"], task_id, data["attempt"], data["cycle"]),
     )
+    # The extra repositories the round reviewed, each with its HEAD (DN004 §3.6, T387); NULL
+    # for a task without extra repositories and for rounds recorded before T387.
+    repos = data.get("repos")
     conn.execute(
-        "INSERT INTO review_rounds(task_id, attempt, round, cycle, head, reviewer) "
-        "VALUES(?, ?, ?, ?, ?, ?)",
+        "INSERT INTO review_rounds(task_id, attempt, round, cycle, head, reviewer, repos) "
+        "VALUES(?, ?, ?, ?, ?, ?, ?)",
         (
             task_id,
             data["attempt"],
@@ -664,6 +667,7 @@ def review_started(conn: sqlite3.Connection, event: Event) -> None:
             data["cycle"],
             data["head"],
             dumps(data["reviewer"]),
+            None if repos is None else dumps(repos),
         ),
     )
     _touch(conn, event)

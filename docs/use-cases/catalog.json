@@ -729,6 +729,28 @@
       }
     },
     {
+      "id": "UC-MULTIREPO-002",
+      "title": "多仓库任务的自评审覆盖附加仓库：review_run 评审每个仓库各自的范围并按仓库记 HEAD（DN004 §3.6，T387）",
+      "actor": "worker",
+      "acceptance": "任务登记了附加仓库时，一轮 review_run（MCP 的 repos、命令行的 --repo-head / --repo-base 可指定各附加仓库的 head 与 base，只能是本任务的附加仓库，别名解析为 ID）同时评审主仓库与每个在 <执行目录>/<仓库 id> 有 git worktree 的附加仓库各自的 base..head：head 缺省为该 worktree 的 HEAD，base 缺省沿用本周期较早轮次落账的该仓库 base，否则为分叉点；都必须是该 worktree 中的真实提交，开轮前校验，定不出起点时以 base_missing 拒绝；没有 worktree（no_worktree）或没有本任务提交（no_changes）的附加仓库不评审并写明原因；review.started 记录 repos 与 repos_skipped，rK-run.json 记录各仓库的范围与 worktree；请求按仓库分节，评审器仍在主仓库 worktree 中启动，不能运行命令的评审器另得 rK-diff-<仓库 id>.patch；增量轮次按仓库计算差异；评审器须回显 reviewed_repos（Git 缩写在该仓库解析为同一提交），缺少或不一致时记录 review_fail，review_complete 只接受与落账一致的 reviewed_repos；E02 重试按落账的各仓库范围；没有附加仓库的任务不写这些字段，请求与契约不变；G-SUBMIT 要求 extra_merges 的 merged_head 等于本周期最后一轮记录的该仓库 HEAD，最后一轮没有评审该仓库时拒绝（check extra_merged_head），自评审关闭或 T387 之前开始的轮次不比较",
+      "surfaces": [
+        "mcp",
+        "cli"
+      ],
+      "claims": [],
+      "component": "review",
+      "status": "active",
+      "requiredTiers": [
+        "unit",
+        "component",
+        "surface",
+        "live"
+      ],
+      "omittedTiers": {
+        "conformance": "不经过插件接口"
+      }
+    },
+    {
       "id": "UC-LIFE-001",
       "title": "暂停恢复、用户验收退回、取消归档与依赖传播（T14、T16、T19–T27、sync）",
       "actor": "主会话 / 用户 / 系统",

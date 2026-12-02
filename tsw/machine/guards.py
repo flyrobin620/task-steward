@@ -467,6 +467,14 @@ def g_submit(
         "cycle": cycle_no,
         "rounds": [int(r["round"]) for r in completed],
         "last_reviewed_head": last["reviewed_head"],
+        # The HEAD the last round recorded for each extra repository it reviewed (DN004 §3.6);
+        # None when the round recorded none: a task without extra repositories, or a round
+        # started before T387.
+        "last_reviewed_repos": (
+            None
+            if last["repos"] is None
+            else {repo: str(scope["head"]) for repo, scope in loads(last["repos"], {}).items()}
+        ),
     }
 
 
@@ -624,13 +632,19 @@ def g_merge(
 
 
 def g_extra_merges(
-    config: EffectiveConfig, task_row: Mapping[str, Any], merges: Iterable[Any]
+    config: EffectiveConfig,
+    task_row: Mapping[str, Any],
+    merges: Iterable[Any],
+    reviewed: Mapping[str, str] | None = None,
 ) -> list[dict[str, Any]]:
     """The merges in the task's extra repositories a submission reports (DN002 §5.10, T381):
     each in an extra repository of the task that lets the worker merge, at most one per
-    repository, complete, with the merge commit's passing CI. ``merged_head`` is not compared
-    with the submitted HEAD: it belongs to another repository, which self-review does not
-    cover."""
+    repository, complete, with the merge commit's passing CI.
+
+    ``merged_head`` belongs to another repository and is not compared with the submitted HEAD;
+    ``reviewed`` is the HEAD the last review round recorded for each extra repository it covered
+    (DN004 §3.6, T387), and the merged head must be that one. None compares nothing: self-review
+    is off, or the last round was started before T387 and recorded no repository."""
     extras = extra_repo_ids(task_row)
     found: list[dict[str, Any]] = []
     for item in merges:
@@ -672,6 +686,19 @@ def g_extra_merges(
                 missing=missing,
             )
         record = {k: str(merge[k]).strip() for k in MERGE_KEYS}
+        if reviewed is not None and reviewed.get(repo) != record["merged_head"]:
+            raise rejected(
+                f"附加仓库 {repo} 合并的 PR head 不是最后一轮评审记录的该仓库 HEAD："
+                "在该仓库提交后经 self_check_failed 再评审一轮，合并评审过的 HEAD"
+                if repo in reviewed
+                else f"最后一轮评审没有覆盖附加仓库 {repo}（当时没有 worktree 或没有改动）："
+                "经 self_check_failed 再评审一轮",
+                reason="g_submit",
+                check="extra_merged_head",
+                repo=repo,
+                merged_head=record["merged_head"],
+                reviewed_head=reviewed.get(repo),
+            )
         found.append({"repo": repo, **record, "ci": _merge_ci(merge)})
     return found
 

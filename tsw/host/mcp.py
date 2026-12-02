@@ -17,7 +17,7 @@ import sys
 import threading
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import IO, Any
+from typing import IO, Any, cast
 
 from tsw import __version__, confedit, lease
 from tsw.config import EffectiveConfig, lease_minutes, load_config
@@ -369,6 +369,15 @@ HOST_TOOLS: dict[str, tuple[tuple[str, ...], str, dict[str, Any]]] = {
                 "head": {"type": "string", "description": "评审的 HEAD；git 执行目录默认取 HEAD"},
                 "base": {"type": "string", "description": "评审范围的起点（base..HEAD）"},
                 "notes": {"type": "string", "description": "已执行的验证命令与结果摘要等说明"},
+                "repos": {
+                    "type": "object",
+                    "description": "附加仓库的评审范围（DN004 §3.6）：{仓库 id: {head, base}}；"
+                    "缺省时每个有 worktree 的附加仓库取它的 HEAD 与分叉点",
+                    "additionalProperties": {
+                        "type": "object",
+                        "properties": {"head": {"type": "string"}, "base": {"type": "string"}},
+                    },
+                },
             },
         },
     ),
@@ -583,6 +592,7 @@ class Server:
                 base=_opt_str(args, "base"),
                 notes=_opt_str(args, "notes"),
                 machine=self.machine,
+                repos=_repos_arg(args),
             )
         if name in CODEX_TOOLS:
             sessions = CodexSessions(
@@ -1379,6 +1389,20 @@ def _opt_str(args: Mapping[str, Any], key: str) -> str | None:
     if not isinstance(value, str):
         raise rejected(f"{key} 应为字符串", reason="invalid_input", field=key)
     return value or None
+
+
+def _repos_arg(args: Mapping[str, Any]) -> dict[str, Any] | None:
+    """``review_run``'s ranges of extra repositories (DN004 §3.6): an object of objects."""
+    value = args.get("repos")
+    if value is None:
+        return None
+    if not isinstance(value, dict) or not all(
+        isinstance(v, dict) for v in cast("dict[str, Any]", value).values()
+    ):
+        raise rejected(
+            "repos 应为 {仓库 id: {head, base}} 对象", reason="invalid_input", field="repos"
+        )
+    return dict(cast("dict[str, Any]", value))
 
 
 def _valid_id(value: Any) -> bool:

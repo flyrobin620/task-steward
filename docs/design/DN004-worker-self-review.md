@@ -1,6 +1,6 @@
 # DN004 worker 自评审：评审与迭代决策
 
-- 状态：设计草案（T233 r5，已按 PoC 结果修订；T325 修订评审器实现与可关闭的自评审；T331 Claude 评审器改为由 tsw 启动的 `claude-headless`，删除子代理方式；T330 §3.4 评审模型的列表与选择；T372 §3.5 评审线程的归档，待用户确认；T379 §3.5 `--archive` 只由用户在终端运行；T387 §3.6 多仓库任务的评审覆盖附加仓库，待用户确认）
+- 状态：设计草案（T233 r5，已按 PoC 结果修订；T325 修订评审器实现与可关闭的自评审；T331 Claude 评审器改为由 tsw 启动的 `claude-headless`，删除子代理方式；T330 §3.4 评审模型的列表与选择；T372 §3.5 评审线程的归档，待用户确认；T379 §3.5 `--archive` 只由用户在终端运行；T387 §3.6 多仓库任务的评审覆盖附加仓库，用户 2026-12-02 确认）
 - 日期：2026-11-05
 - 相关：[DN002 任务状态机 §3.3](DN002-task-state-machine.md) · [DN003 统一配置](DN003-unified-config.md) · 实现：[CX004 Codex 评审器](codex/CX004-reviewer.md) · [CC004 Claude Code 评审器](claude-code/CC004-reviewer.md) · [CP004 Copilot CLI 评审器](copilot/CP004-reviewer.md)
 

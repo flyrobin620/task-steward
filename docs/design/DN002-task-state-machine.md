@@ -1,6 +1,6 @@
 # DN002 任务状态机
 
-- 状态：设计草案（T233 r5，已按 PoC 结果修订；T251 §5.6 开始时为仓库任务创建 worktree；T262 §5.1a worker 登记会话中的需求变更；T270 §5.7 follow-up；T276 §5.7 follow-up 的定义与边界；T272 §5.8 worker 会话的标题与验收后归档；T292 §5.1 等待用户时的需求变更不作废待答问题；T302 §5.8 待命标题改为前缀、任务归档后归档会话；T332 G-USER、G-CHANGE 经 workdeck 发到会话的消息；T344 §5.5 新 attempt 接手原执行目录；T363 §5.9 备用会话池；T375 §5.9 Dashboard 新建任务的入口在页头；T380 §5.9 进程停了的备用会话保留、核对后仍可认领，只退役已归档或删除的；T376 §5.7 用户在 Dashboard 验收时对 follow-up 的选择发给主会话；T381 §5.10 一个任务的多个仓库；T387 §5.10 自评审覆盖附加仓库，G-SUBMIT 比较附加仓库的合并 head，待用户确认）
+- 状态：设计草案（T233 r5，已按 PoC 结果修订；T251 §5.6 开始时为仓库任务创建 worktree；T262 §5.1a worker 登记会话中的需求变更；T270 §5.7 follow-up；T276 §5.7 follow-up 的定义与边界；T272 §5.8 worker 会话的标题与验收后归档；T292 §5.1 等待用户时的需求变更不作废待答问题；T302 §5.8 待命标题改为前缀、任务归档后归档会话；T332 G-USER、G-CHANGE 经 workdeck 发到会话的消息；T344 §5.5 新 attempt 接手原执行目录；T363 §5.9 备用会话池；T375 §5.9 Dashboard 新建任务的入口在页头；T380 §5.9 进程停了的备用会话保留、核对后仍可认领，只退役已归档或删除的；T376 §5.7 用户在 Dashboard 验收时对 follow-up 的选择发给主会话；T381 §5.10 一个任务的多个仓库；T387 §5.10 自评审覆盖附加仓库，G-SUBMIT 比较附加仓库的合并 head，用户 2026-12-02 确认）
 - 日期：2026-11-05
 - 相关：[DN001 总体架构](DN001-architecture.md) · [DN003 统一配置](DN003-unified-config.md) · [DN004 worker 自评审](DN004-worker-self-review.md) · [DN005 历史导入与 resume](DN005-history-import-and-resume.md) · [DN006 插件层](DN006-plugin-layer.md)
 
