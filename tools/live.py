@@ -1256,12 +1256,9 @@ def codex_dispatch_scenario(args: argparse.Namespace) -> int:
     checks: list[dict[str, Any]] = []
     notes: list[str] = []
     tsw(run, "init", "--claim-sessions")
-    # A task names a repository that the configuration knows (task_plan's G-PLAN).
-    init_repo(run, REPO_FILES)
     write_config(
         run,
         {
-            "repositories": {"live-repo": {"path": str(run.repo)}},
             "plugins": {"host_integration": "codex"},
             "roles": {
                 "orchestrator": {"session": "codex-app-server", "model": model, "effort": effort},
@@ -1289,8 +1286,6 @@ def codex_dispatch_scenario(args: argparse.Namespace) -> int:
             "T001",
             "--title",
             "live codex dispatch",
-            "--repo",
-            "live-repo",
             "--kind",
             "research",
             "--goal",

@@ -207,15 +207,6 @@ def main(args: list[str]) -> int:
         prompt = data.decode("utf-8")
         digest = hashlib.sha256(data).hexdigest()
         log({"argv": args, "stdin": prompt, "stdin_sha256": digest, "cwd": str(Path.cwd())})
-        here = Path.cwd()
-        if "--skip-git-repo-check" not in args and not any(
-            (folder / ".git").exists() for folder in (here, *here.parents)
-        ):
-            # As codex-cli 0.163.0 does outside a git repository (live codex-dispatch, T371).
-            sys.stderr.write(
-                "Not inside a trusted directory and --skip-git-repo-check was not specified.\n"
-            )
-            return 1
         mode = os.environ.get("FAKE_CODEX_EXEC", "ok")
         if mode == "writer":
             sys.stderr.write(f"Error: thread {thread} already has an active writer\n")
