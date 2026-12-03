@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="tsw-source-sha256" content="b74438407ce7c885f7b960f637649530eac89d2a5eb8915743170340003a375a">
+<meta name="tsw-source-sha256" content="bccd624c278725cf1cec1cbd197fc822aa9f623d016246f861d56a144a1ee742">
 <title>DN005 历史导入与 resume</title>
 <style>
 :root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
@@ -45,7 +45,7 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 <nav class="toc"><h2>目录</h2><a class="l2" href="#1-目标">1. 目标</a><a class="l2" href="#2-来源与现状2026-11-05-快照">2. 来源与现状（2026-11-05 快照）</a><a class="l2" href="#3-分类规则">3. 分类规则</a><a class="l2" href="#4-导入过程">4. 导入过程</a><a class="l3" href="#41-前置条件">4.1 前置条件</a><a class="l3" href="#42-步骤">4.2 步骤</a><a class="l3" href="#43-时间与身份">4.3 时间与身份</a><a class="l3" href="#44-幂等与增量">4.4 幂等与增量</a><a class="l2" href="#5-验证清单">5. 验证清单</a><a class="l2" href="#6-回退">6. 回退</a></nav>
 <main>
 <h1>DN005 历史导入与 resume</h1>
-<ul><li>状态：设计草案（T233 r3）</li><li>日期：2026-11-05</li><li>相关：<a href="DN002-task-state-machine.html">DN002 任务状态机 DN002 §3.5</a> · <a href="DN003-unified-config.html">DN003 统一配置</a></li></ul>
+<ul><li>状态：设计草案（T233 r3）</li><li>日期：2026-11-05</li><li>相关：<a href="DN002-task-state-machine.html">DN002 任务状态机 §3.5</a> · <a href="DN003-unified-config.html">DN003 统一配置</a></li></ul>
 <h2 id="1-目标">1. 目标</h2>
 <ol><li>orchestrator-agent 的<strong>全部历史记录</strong>都能导入：任务书、完整事件账本、runs 成果、PR 与产出登记、用户验收与归档记录。</li><li><strong>pending</strong> 和<strong>待用户验收</strong>的任务（以及暂停、执行中的任务）导入后可以 resume：凭任务书和已有交付报告，由新的 worker 子会话在原执行目录继续。</li><li><strong>已归档</strong>和<strong>已验收</strong>的任务只读导入，不支持 resume；需要后续工作时新建关联任务，可引用其成果。</li><li>导入不改写原历史，可重复执行（幂等），可审计。</li></ol>
 <h2 id="2-来源与现状2026-11-05-快照">2. 来源与现状（2026-11-05 快照）</h2>

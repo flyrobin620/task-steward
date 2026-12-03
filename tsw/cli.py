@@ -396,7 +396,7 @@ def _cmd_dashboard_status(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def _cmd_dashboard_workdeck_manifest(args: argparse.Namespace) -> dict[str, Any]:
-    """The Dashboard's workdeck plugin manifest (DN018, CC018 §2; T309): printed, or with
+    """The Dashboard's workdeck plugin manifest (DN018 §3, CC018 §2; T309): printed, or with
     ``--out`` written as UTF-8 without a BOM for ``workdeck plugin add <file>``. A session may
     print it but not write it: ``--out`` is a write the host guard does not see."""
     if args.out:
@@ -953,7 +953,7 @@ def _picker() -> tuple[reviewer_change.Pick | None, Callable[[], None]]:
 
 def _cmd_reviewer_set(args: argparse.Namespace) -> dict[str, Any]:
     """The user changes the reviewer, its model and effort in a terminal outside any session
-    (DN041, DN022)."""
+    (DN041, DN021)."""
     direct.require_outside_session(os.environ, "tsw reviewer set ")
     home = _home(args)
     # The file the choice is made against, read first: a change made meanwhile is refused.
@@ -1436,7 +1436,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _add_dashboard_service(dashboard: argparse.ArgumentParser, add: Any) -> None:
-    """``tsw dashboard <command>``: the hosted service (DN022, CC022; T283). Plain
+    """``tsw dashboard <command>``: the hosted service (DN022 §1, CC022; T283). Plain
     ``tsw dashboard`` still runs the Dashboard in this terminal."""
     service = dashboard.add_subparsers(
         dest="dashboard_command", required=False, metavar="<dashboard command>"

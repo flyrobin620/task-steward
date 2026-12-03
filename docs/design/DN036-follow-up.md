@@ -72,7 +72,7 @@ worker 在任务被用户验收之后不能再记录：hook 在 `accepted` / `ca
 
 **验收时**：主会话核验提交时读取任务的 follow-up（`task_read`），技术验收（T18）后告诉用户任务完成，同时列出 `open` 的 follow-up，问用户哪些转成任务、哪些驳回、哪些先保留；用户的决定按上文登记。用户暂不决定的条目保持 `open`。用户也可以在 Dashboard 中验收：「验收」打开的对话框列出全部 `open` 的 follow-up，用户逐条选转任务、驳回或暂不处理（可以都不选），每条可附备注；验收由 Dashboard 直接记下，选择与备注随后作为用户的一句话发给主会话（`via: dashboard`），主会话照上文登记，转任务按用户的长期偏好直接派发（DN024）。Dashboard 自己不记录 follow-up 的处理。
 
-**展示**：`task_read` 返回任务的 `follow_ups`（全部条目）与 `follow_up_of`（本任务由哪些 follow-up 转来）；`attention` 的 `follow_ups` 列出 `open` 且没有复查日期或已到复查日期的条目（编号、任务、类别、严重度、标题）；Dashboard 页面的卡片显示 `open` 条目数，单任务视图列出全部条目、状态与转成的任务（DN022）。
+**展示**：`task_read` 返回任务的 `follow_ups`（全部条目）与 `follow_up_of`（本任务由哪些 follow-up 转来）；`attention` 的 `follow_ups` 列出 `open` 且没有复查日期或已到复查日期的条目（编号、任务、类别、严重度、标题）；Dashboard 页面的卡片显示 `open` 条目数，单任务视图列出全部条目、状态与转成的任务（§2）。
 
 ## 2. follow-up
 

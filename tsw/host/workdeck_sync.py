@@ -1,6 +1,6 @@
 """The Dashboard workdeck starts, and its plugin entry, follow a tsw update (DN032, T382).
 
-workdeck starts its own Dashboard from the manifest's ``spawn`` (DN022) and keeps a copy of
+workdeck starts its own Dashboard from the manifest's ``spawn`` (DN018 §3) and keeps a copy of
 the manifest it was given. After an update both can be old: the process runs the code it loaded,
 and the entry lacks what the manifest declares now. This module finds this data directory's entry
 from what workdeck reports (``workdeck plugin list --json``, workdeck DN005 §11.4, W4), not from

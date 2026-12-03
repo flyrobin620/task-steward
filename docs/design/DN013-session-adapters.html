@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="tsw-source-sha256" content="925ac105319610d7dd009eeb26ebfb7371809444640151638089581e44cdff92">
+<meta name="tsw-source-sha256" content="576a3db263529d31f78bd7541d2ec1cae953c8cf92584569ccf903b8baf398cd">
 <title>DN013 会话适配器（P2）</title>
 <style>
 :root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
@@ -94,7 +94,7 @@ class SessionCaps:
 <p>**为什么 Codex 原生子代理（<code>spawn_agent</code>）不作为默认实现**：它只受创建它的主会话控制，用户不能直接对话，也不能交接。只有在主会话就是 Codex 线程、并且用户接受这些限制时才启用 <code>codex-native</code>，能力声明中 <code>user_direct_chat=false</code>、<code>reuse_session</code> 仅限同一主会话。</p>
 <h2 id="5-宿主没有父子会话时的分组t369">5. 宿主没有父子会话时的分组（T369）</h2>
 <p>谁是哪个任务的 worker、谁是主会话，只由账本决定（<code>attempts.session_ref</code> 与调度租约的持有者），不依赖宿主的父子关系：宿主中的分组、Dashboard 与 workdeck 门户中的树都是账本的投影。主会话交接后 worker 仍挂在原主会话下（DN010 §4）已经说明宿主关系不可靠；Codex 的线程彼此平级，Copilot CLI 的会话也没有父会话。</p>
-<ul><li>宿主有可编程的分组时（Codex 的线程分组与置顶），宿主集成为每个数据目录建一个分组，把 worker 会话放进去，主会话置顶；标题按 DN037，基准中含任务 ID。</li><li>门户需要树时，向 tsw 的标签接口（DN022）取每个会话的逻辑父会话：worker 的父会话为当前持租主会话；没有持租者时为最近一次让出租约的主会话，从未有人持租时为启动它的主会话。tsw 登记过的会话以这个关系为准，宿主自己的父子关系只用于 tsw 没有登记的会话。</li><li>宿主各自的做法见实现文档（Codex：<a href="codex/CX018-workdeck-aggregation.html">CX018</a>）。</li></ul>
+<ul><li>宿主有可编程的分组时（Codex 的线程分组与置顶），宿主集成为每个数据目录建一个分组，把 worker 会话放进去，主会话置顶；标题按 DN037，基准中含任务 ID。</li><li>门户需要树时，向 tsw 的标签接口（DN018 §2）取每个会话的逻辑父会话：worker 的父会话为当前持租主会话；没有持租者时为最近一次让出租约的主会话，从未有人持租时为启动它的主会话。tsw 登记过的会话以这个关系为准，宿主自己的父子关系只用于 tsw 没有登记的会话。</li><li>宿主各自的做法见实现文档（Codex：<a href="codex/CX018-workdeck-aggregation.html">CX018</a>）。</li></ul>
 <footer>本页由同目录的 <a href="DN013-session-adapters.md">DN013-session-adapters.md</a> 生成，内容与 Markdown 版本一致。</footer>
 </main>
 </div>

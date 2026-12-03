@@ -9,7 +9,7 @@ a workdeck message, another session or the app) the orchestrator claims one for 
 session makes the task's worktree (or folder) itself and moves there with the host's
 ``change_directory``, which the host allows for a folder the session made (T363 probes), and then
 works like a worker created there; that includes a task taken in during such a turn, such as a
-request from the Dashboard's 「新建任务」 (DN022). A message the user sends straight to a
+request from the Dashboard's 「新建任务」 (DN026). A message the user sends straight to a
 spare session claims it as a conversation of the user's.
 
 The pool is not a task: its events belong to no task and change no task's state.

@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any, cast
 
 SENDER = "tsw-dashboard"
-MAX_CHARS = 4000  # what the Dashboard accepts as one answer (DN022 item 4)
+MAX_CHARS = 4000  # what the Dashboard accepts as one answer (DN025 item 4)
 # A Windows pipe whose instances are all taken answers ERROR_PIPE_BUSY; it frees up quickly.
 PIPE_BUSY = 231
 BUSY_WAIT = 2.0

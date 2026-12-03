@@ -23,7 +23,7 @@
 | DN004 worker 自评审 | [md](docs/design/DN004-worker-self-review.md) | [html](docs/design/DN004-worker-self-review.html) | 评审流程、评审器调用（实现见 CX004、CC004、CP004）、可关闭的自评审、输出契约、处置规范、迭代决策、主控复核 |
 | DN005 历史导入与 resume | [md](docs/design/DN005-history-import-and-resume.md) | [html](docs/design/DN005-history-import-and-resume.html) | 导入来源、分类规则、导入步骤、验证与回退 |
 | DN006 插件层 | [md](docs/design/DN006-plugin-layer.md) | [html](docs/design/DN006-plugin-layer.html) | 四类插件（宿主集成、会话适配器、人类渠道、存储后端）的分层、执行方式与公共约定；组合示例；能力缺失的影响 |
-| DN007 账本与上下文检索 | [md](docs/design/DN007-ledger-and-context.md) | [html](docs/design/DN007-ledger-and-context.html) | 三层存储、写读路径与重建；任务卡片与 L1 投影 |
+| DN007 账本与上下文检索 | [md](docs/design/DN007-ledger-and-context.md) | [html](docs/design/DN007-ledger-and-context.html) | 三层存储、写读路径与重建；L1 投影 |
 | DN008 校验原则 | [md](docs/design/DN008-guardrails.md) | [html](docs/design/DN008-guardrails.html) | 安全边界与信任假设；护栏只防诚实 agent 出错：确定性死规则、易用性优先、block list、escape |
 | DN009 分发与安装 | [md](docs/design/DN009-distribution-and-install.md) | [html](docs/design/DN009-distribution-and-install.html) | 两条各自在一处完成的安装路径（终端、宿主会话）、共用的安装脚本 `tsw setup`、安装后单一来源、用户设置与会话例外 |
 | DN010 会话模型与调度租约 | [md](docs/design/DN010-session-model.md) | [html](docs/design/DN010-session-model.html) | 主会话与 worker 子会话、平台约束与派发策略、调度租约、用户直接与 worker 对话、子代理的使用边界 |
@@ -161,7 +161,7 @@ claude plugin install task-steward@task-steward
 - **运行时**（tsw 的代码）在产品检出中：安装后 PATH 中的 `tsw` 垫片运行检出中的启动器，在任何目录都找得到它。Claude Code 的会话通过插件里的启动器运行 tsw。
 - **数据目录**（账本、任务书、报告）按顺序定位：当前目录所在的、声明了 `claim_sessions` 的数据目录（只用于 live 测试隔离）→ 环境变量 `TSW_HOME` → 本仓库的 `.local/tsw-home` → `~/.tsw`。`tsw home` 显示找到的目录和依据。
 - **当前目录**只影响两件事：上面的 `claim_sessions`，以及 `tsw review run`（在 worker 的 worktree 中评审当前 HEAD）。其他命令在哪个目录运行都一样；`backup`、`restore` 的相对路径按当前目录解析。
-- 这些命令由你在**会话外的终端**中运行。Claude 会话中只能运行只读命令，写操作经 tsw MCP 工具；验收、退回、取消和 Dashboard 应用在任何会话中都会被拒绝，以免会话替你做决定（[DN022](docs/design/DN022-dashboard.md)）。例外是自我更新：你在主会话中说“更新 tsw”，主会话按 `tsw-update` skill 拉取、运行 `tsw host update-plan` 与 `tsw host render`、重启 Dashboard 常驻服务（`tsw dashboard restart`），再按配置 `update` 请你重启 Claude app（或换到接班主会话、输入 `/compact`）；其他会话运行这些命令会被拒绝（[DN030 §1](docs/design/DN030-self-update.md)）。需要重启 Claude app 或要改用户设置中的 auto 模式规则时，主会话请你在终端运行 `tsw host update`：它一条命令做完终端能做的部分，只在改规则与需要重启时问你，结束后你重启 app、回主会话说一句即可（[DN031](docs/design/DN031-host-update-command.md)）。安装脚本 `tsw setup install` / `uninstall` 也可以在还没有绑定数据目录的会话（第一次安装）与主会话中运行，worker 与例行会话会被拒绝（[DN009 §8](docs/design/DN009-distribution-and-install.md)）。
+- 这些命令由你在**会话外的终端**中运行。Claude 会话中只能运行只读命令，写操作经 tsw MCP 工具；验收、退回、取消和 Dashboard 应用在任何会话中都会被拒绝，以免会话替你做决定（[DN021](docs/design/DN021-user-direct-operations.md)）。例外是自我更新：你在主会话中说“更新 tsw”，主会话按 `tsw-update` skill 拉取、运行 `tsw host update-plan` 与 `tsw host render`、重启 Dashboard 常驻服务（`tsw dashboard restart`），再按配置 `update` 请你重启 Claude app（或换到接班主会话、输入 `/compact`）；其他会话运行这些命令会被拒绝（[DN030 §1](docs/design/DN030-self-update.md)）。需要重启 Claude app 或要改用户设置中的 auto 模式规则时，主会话请你在终端运行 `tsw host update`：它一条命令做完终端能做的部分，只在改规则与需要重启时问你，结束后你重启 app、回主会话说一句即可（[DN031](docs/design/DN031-host-update-command.md)）。安装脚本 `tsw setup install` / `uninstall` 也可以在还没有绑定数据目录的会话（第一次安装）与主会话中运行，worker 与例行会话会被拒绝（[§8](docs/design/DN009-distribution-and-install.md)）。
 
 ### 需要你运行的命令
 
@@ -204,7 +204,7 @@ tsw config show  /  tsw config validate      查看 / 校验统一配置
 
 `tsw dashboard`（即 `tsw status serve`）打开 TaskSteward Dashboard。它只监听本机，每次启动输出一个带一次性令牌的地址并在浏览器中打开；页面与数据目录中的 `views/STATUS.html` 相同，另有按钮，报告与 PR 链接照常可点。页面有三种视图：按状态分组、按时间顺序，以及按依赖关系画出的任务流（依赖方在左、被依赖的任务在右，即从右向左完成；由 follow-up 转来的任务在来源左边；其余按最近一次业务变化越新越靠左，归档等收尾记账不改变位置；每个仓库一条泳道，每条线有自己的通道，可选折线或曲线，引用默认不显示、悬停卡片时显示）；顶部的计数卡只列出有任务的状态。筛选、视图与滚动位置在自动刷新后保留。每张卡片的「详情」打开该任务的单任务视图（`/tasks/<任务>`），列出需求与历史 revision、每个 attempt 与它的会话、提交与评审轮次、产出、依赖、问题和时间线；有会话的 attempt 带会话链接，点击在 Claude 桌面 app 中打开该会话。页首的「长期偏好」打开偏好页（`/preferences`）：按范围与主题列出你的长期偏好，带原文、来源、替代关系与撤销状态，也可以在页面上记录、替代、撤销（先确认，记为你本人的操作，与 `tsw preference` 命令相同）。页头标题旁的「＋ 新建任务」（小圆标为可用的备用会话数）打开「新建任务」：写下要做的事，确认后它作为你的话发给主会话，主会话照常登记、规划并派发（[DN038](docs/design/DN038-spare-session-pool.md)）。按 Ctrl+C 停止。`views/STATUS.html` 仍在每次提交后生成，可以离线打开，但没有按钮。
 
-不想每次在终端启动时，在 Windows 上运行一次 `tsw dashboard install`：它登记一个登录时启动的计划任务，服务固定监听 `http://127.0.0.1:47800/`（配置 `dashboard.port`），令牌保存在数据目录之外、会话读不到的位置。之后运行 `tsw dashboard open` 用浏览器打开，第一次访问后浏览器记住登录，可以把这个地址安装为 PWA（页面带 manifest 与 TaskSteward 图标，经 workdeck gateway 也可以在 iPhone Safari 上“添加到主屏幕”）；产品更新时主会话会重启它（[DN022](docs/design/DN022-dashboard.md)）。
+不想每次在终端启动时，在 Windows 上运行一次 `tsw dashboard install`：它登记一个登录时启动的计划任务，服务固定监听 `http://127.0.0.1:47800/`（配置 `dashboard.port`），令牌保存在数据目录之外、会话读不到的位置。之后运行 `tsw dashboard open` 用浏览器打开，第一次访问后浏览器记住登录，可以把这个地址安装为 PWA（页面带 manifest 与 TaskSteward 图标，经 workdeck gateway 也可以在 iPhone Safari 上“添加到主屏幕”）；产品更新时主会话会重启它（[DN022 §1](docs/design/DN022-dashboard.md)）。
 
 ### 从 workdeck 门户操作
 

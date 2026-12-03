@@ -57,7 +57,7 @@ HOST_CLI_COMMANDS = frozenset(
         "setup plan",
         "setup verify",
         # The model lists (DN041): read-only; the session entry asks the install's model
-        # questions with ``setup models``. ``reviewer set`` is the user's own (DN022).
+        # questions with ``setup models``. ``reviewer set`` is the user's own (DN021).
         "setup models",
         "reviewer models",
         # The reviewers' unarchived Codex threads (T372, DN042): listing only reads; its
@@ -70,7 +70,7 @@ HOST_CLI_COMMANDS = frozenset(
 # skill asks; tsw cannot tell a confirmation from other words). Every other session, including
 # one opened outside the data directory, is refused.
 # ``dashboard restart`` (T283): the OS restarts the user's installed service, which reads its own
-# token; the session never sees it (DN022).
+# token; the session never sees it (DN022 §1).
 MAIN_SESSION_CLI_COMMANDS = frozenset({"host render", "dashboard restart"})
 # The install script (DN009 §8, CC008 §5.7, T305): a terminal, a session bound to no data
 # directory (the first install has none: tsw resolves it as an unrelated session) and the main

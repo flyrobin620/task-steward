@@ -11,7 +11,7 @@ configuration key keep their ``status`` names. The Dashboard app (:mod:`tsw.host
 renders the same page with an
 :class:`AppView`: every card then offers the user's direct actions as buttons and links to the
 task's own view (:mod:`tsw.host.task_view`). A card with a session links to it in its host, with
-the ``data-tsw-*`` attributes pages that embed this one rely on (DN022).
+the ``data-tsw-*`` attributes pages that embed this one rely on (DN018 §1).
 """
 
 from __future__ import annotations
@@ -101,7 +101,7 @@ def link_for(ref: str, up: str = "../") -> str | None:
     """A link for an output reference; None when it is not a location. A file of the data
     directory is reached through ``up``: ``../`` from ``views/`` and from the app's task views,
     nothing from the app's board at its root, so the link stays under a proxy's path prefix even
-    when the proxy does not rewrite it (DN022)."""
+    when the proxy does not rewrite it (DN022 §5)."""
     if ref.startswith(("https://", "http://")):
         return ref
     if ref.startswith("legacy://"):
@@ -111,7 +111,7 @@ def link_for(ref: str, up: str = "../") -> str | None:
     return None
 
 
-# The address of a session in its host, by the attempt's session adapter (DN022). An attempt
+# The address of a session in its host, by the attempt's session adapter (DN018 §1). An attempt
 # with no adapter recorded (imported, or recorded before adapters were) is a ``claude-app`` one.
 SESSION_URLS = {"claude-app": "claude://claude.ai/epitaxy/{ref}"}
 DEFAULT_ADAPTER = "claude-app"
@@ -124,7 +124,7 @@ def session_href(adapter: str | None, session_ref: str) -> str | None:
 
 
 def session_link(task_id: str, attempt: dict[str, Any] | None) -> str:
-    """A link to the attempt's session with the attributes embedders rely on (DN022).
+    """A link to the attempt's session with the attributes embedders rely on (DN018 §1).
 
     ``data-tsw-session``, ``data-tsw-task``, ``data-tsw-attempt`` and ``data-tsw-adapter`` are a
     contract with pages that embed this one: they only grow, never change.
@@ -149,12 +149,12 @@ def session_link(task_id: str, attempt: dict[str, Any] | None) -> str:
 
 
 def task_href(task_id: str) -> str:
-    """The task view's address relative to the board (the STATUS app only, DN022)."""
+    """The task view's address relative to the board (the STATUS app only, DN022 §4)."""
     return "tasks/" + quote(task_id, safe="")
 
 
 def follow_up_anchor(follow_up_id: str) -> str:
-    """The anchor of a follow-up on its task's view (DN022)."""
+    """The anchor of a follow-up on its task's view (DN036 §2)."""
     return "follow-up-" + quote(follow_up_id, safe="")
 
 
@@ -377,13 +377,13 @@ def _ask_note(ask: dict[str, Any]) -> str:
     return "请在主会话中回答"
 
 
-# A question longer than this starts folded in the app (DN022 item 1: more than 5 lines).
+# A question longer than this starts folded in the app (DN025 item 1: more than 5 lines).
 LONG_LINES = 5
 LONG_CHARS = 320
 
 
 def _ask_state(ask: dict[str, Any]) -> tuple[str, str]:
-    """Where the question stands, for the panel's first line (DN022 item 1)."""
+    """Where the question stands, for the panel's first line (DN025 item 1)."""
     if ask["relayed_to"]:
         return "relay", f"已转交主会话 · 已转达到 {ask['relayed_to']}"
     if ask["handed_off_at"]:
@@ -420,7 +420,7 @@ def ask_panel(
     text = str(ask["question"])
     long = app is not None and (text.count("\n") >= LONG_LINES or len(text) > LONG_CHARS)
     if long:
-        # The app shows the first lines; 「展开全文」 shows the rest (DN022 item 1).
+        # The app shows the first lines; 「展开全文」 shows the rest (DN025 item 1).
         question += '<button type="button" class="qa-more">展开全文</button>'
     ctx = (
         '<div class="qa-ctx">'
@@ -951,7 +951,7 @@ def render(conn: sqlite3.Connection, app: AppView | None = None) -> str:
             "本页由 Dashboard 应用（tsw status serve）按账本实时生成；"
             "按钮直接写入账本，记为你本人的操作"
         )
-        # The standing preferences have their own page in the app (DN044, T290).
+        # The standing preferences have their own page in the app (DN044 §2, T290).
         in_force = sum(1 for p in preferences.load(conn, None) if preferences.in_force(p))
         prefs_link = (
             '<a class="ghost" id="prefs" href="preferences" title="查看与管理长期偏好">'

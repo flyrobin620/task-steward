@@ -850,7 +850,7 @@
     },
     {
       "id": "UC-DIRECT-001",
-      "title": "用户在终端直接验收、退回、取消任务（DN022）",
+      "title": "用户在终端直接验收、退回、取消任务（DN021）",
       "actor": "用户",
       "acceptance": "tsw task accept / reject / cancel 以 user 调用者运行 user_accept / user_reject / task_cancel（T22、T23、T25），来源由 tsw 记录为渠道 user-cli（本机用户与机器、cli 消息引用、原话或命令行、任务 revision 与决定类别）；交互时先确认，非交互须 --yes；退回须有理由；revision 不一致时 G-USER 拒绝；在任何宿主会话中（Claude Code 的会话环境变量）拒绝；主会话不能以 user-cli / status-app 记录来源，user 调用者也不能用其他渠道或其他工具；有活动 worker 的任务不提供取消",
       "surfaces": [
@@ -898,7 +898,7 @@
     },
     {
       "id": "UC-DIRECT-003",
-      "title": "Dashboard 应用的单任务视图与会话链接（DN022）",
+      "title": "Dashboard 应用的单任务视图与会话链接（DN022 §4）",
       "actor": "用户 / 嵌入 Dashboard 应用的页面",
       "acceptance": "GET /tasks/<任务> 与看板同一令牌 cookie 与 Host 核对，返回只读的单任务视图（已归档任务也可打开，不存在的任务 404 并给出返回看板的链接）；视图带与看板相同的 CSP、meta 令牌与脚本，按钮与卡片相同；依次列出概况、当前需求与 revision 历史、每个 attempt（阶段、会话链接、适配器、执行目录、分支、任务书）、当前提交与评审周期、轮次、产出、依赖与被依赖、资源与集成、全部提问与判断、决定、暂停、进展记录与本任务最近 200 条账本事件（改号后保留原号的事件），缺少的数据显示为空；应用内链接全为相对路径（看板 → tasks/<任务>，视图 → ../#task-<任务>、依赖 <任务>、报告 ../runs/...），不含主机与端口；看板卡片（当前 attempt，静态 STATUS.html 也有）与视图（每个 attempt）对有 session_ref 的 attempt 渲染会话链接 class=session，带 data-tsw-session、data-tsw-task、data-tsw-attempt、data-tsw-adapter 与 data-workdeck-session（T309，见 UC-DIRECT-009），claude-app（或没有适配器记录）的地址为 claude://claude.ai/epitaxy/<session_ref>，其他适配器无地址时渲染为不带 href 的 span；视图的 main 带 data-tsw-task；静态 STATUS.html 没有详情链接",
       "surfaces": [
@@ -919,7 +919,7 @@
     },
     {
       "id": "UC-DIRECT-004",
-      "title": "TaskSteward Dashboard：名称、计数卡、任务流（依赖优先的布局、独立通道与端口、关系与线形选择）与刷新保留选择（DN027，T273、T280、T304）",
+      "title": "TaskSteward Dashboard：名称、计数卡、任务流（依赖优先的布局、独立通道与端口、关系与线形选择）与刷新保留选择（DN022，T273、T280、T304）",
       "actor": "用户",
       "acceptance": "静态页、Dashboard 应用与单任务视图的标题为 TaskSteward Dashboard；tsw dashboard 与 tsw status serve 是同一命令（选项相同，宿主会话中同样拒绝），views/STATUS.html、control.status_page 与渠道 status-app 不变；顶部计数卡不显示计数为 0 的卡片，只有状态卡（T353 去掉关注卡）：看板上实际存在的每个状态一张，计数与分段条、状态筛选相同，最后为已归档（点击进入任务流并显示已归档）；「运行中」（占用名额的状态）与「follow-up」（有 open follow-up 的任务数）是筛选区类型之后的快捷项，计数为 0 时不显示；视图切换为按状态、按时间顺序、任务流；任务流每个任务一个卡片，显示编号、最近修改时间（任务最近一次业务变化的时间，投影的 last_record：导入、重编号、检索卡片、偏好搜集、会话改名与归档、任务归档、follow-up 的处置与通知等收尾记账不算，任务验收、取消或归档后只有离开该状态的记录才算，所以归档不让旧任务排到最新一列）、标题与状态；箭头按执行方向：依赖为从被依赖方指向依赖方的实线箭头，follow-up 为从来源指向转来任务的虚线箭头，引用为从被引用方指向引用方的点线箭头，跨仓库照画；横向依赖优先：依赖方总在被依赖方左边（含传递，也含经过不在布局中的任务的依赖），勾选 follow-up 时由 follow-up 转来的任务也在来源任务左边（与依赖冲突时依赖为准），不勾选时 follow-up 不影响左右，其余按最近修改时间越左越新（相邻两张卡片时间顺序反了时两者之间必有依赖或勾选的 follow-up 路径），序列切成连续的列：依赖与勾选的 follow-up 的两端不同列、同仓库每列最多 6 个，跨越列数之和最小；纵向按仓库泳道（按最近活动排序）；每条线独立端口与通道：同一卡片的端口互不相同，同一间隙中纵向区间重叠的线通道互不相同，线不穿过卡片，用户截图样例（9 个任务、9 条依赖）0 交叉；布局由 tsw 生成并写入页面中不执行的 JSON 数据块（卡片的列与纵坐标、泳道上下边界、各列横坐标与间隙、每条线的路点；每套带不含引用、悬停用的含引用（原间隙）、勾选用的含引用（间隙加宽）三组路线；相同的只写一次，文本不能结束数据块），组合为 follow-up 勾选与否 × 显示引用与否 × 含与不含已归档共 8 种，全部任务全部组合 1 秒内；结果确定（同输入同输出）；图例中依赖没有勾选框（总显示、总参与排布），follow-up 勾选框默认勾选（取消时不画线、不约束分列、不参与上下文），「显示引用」默认不勾选：引用不参与排布，勾选时卡片的列与纵坐标不变、列只向右移（间隙按需加宽），不勾选时悬停或聚焦卡片临时显示它的引用、卡片不动；「折线」「曲线」选项默认折线，两者用同一组路点；筛选作用于卡片，直接相连的不符合者淡色显示，已归档任务默认只作上下文（只按依赖与勾选的 follow-up；引用不带出上下文，勾选前后卡片不动），没有显示卡片的列与泳道收拢；卡片在应用中链接 tasks/<任务>，静态页链接看板卡片；自动刷新与重新载入保留筛选、搜索、视图、分组排序、缩放与滚动、follow-up 与引用的选择（地址片段 hide=fu、refs=1）与线形（line=curve），不再按地址中的任务锚点重新定位，暂时没有任务的已选筛选保留；清除筛选与计数卡不改变这些选择",
       "surfaces": [
@@ -942,7 +942,7 @@
     },
     {
       "id": "UC-DIRECT-005",
-      "title": "Dashboard：任务流的引用关系、单任务视图的检索卡片与 Markdown 弹框（DN022，T278）",
+      "title": "Dashboard：任务流的引用关系、单任务视图的检索卡片与 Markdown 弹框（DN028，T278）",
       "actor": "用户",
       "acceptance": "A 引用 B：B 在 A 任一 attempt 的推荐读取集合（read_set）中，或 A 当前的标题、目标、验收以任务编号（T 加 3–6 位数字，前后不接字母数字下划线，只认存在的任务）点名 B；A 自己、已有依赖或 follow-up 关系（任一方向）的一对不算；任务流节点带 data-refs，脚本画从被引用方指向引用方的点线箭头（与依赖、follow-up 不同的线型与颜色，图例「A 引用 B」）；引用不参与排布（T304，取代 T278 的引用决定左右、互相引用同列与错行干线）：有无引用卡片的列、顺序与纵坐标相同，引用线在卡片与其他线之间的空白中走（跨两列以上的在经过的各列中取没有卡片与其他线的高度，找不到时从泳道下方绕过），有自己的端口与通道，同列两端的在右侧间隙折返；引用不带出上下文（T304，用户选定）：只与看板任务有引用关系的已归档任务只在含已归档的布局中，勾选显示引用只画两端都已显示的引用线；单任务视图的「关系与资源」列出本任务引用的与引用本任务的任务（链接、标题、状态、来源）；单任务视图在概况之后显示检索卡片（关键词与来源、摘要与来源、标签、项目、stale 与原因、卡片绑定、依赖、产出），只读打开 cache/context.sqlite 不创建或更新索引，索引缺失、版本不同、无法读取或与账本历史不符时写明原因与 tsw context rebuild 并只显示投影的结构字段，本任务在索引之后有记录或没有卡片时标「索引落后」（索引序号与本任务最近记录序号）并取投影的结构字段、沿用索引的关键词与摘要；Dashboard 应用对 runs/、legacy/ 下的 .md 加 ?view=html 返回标准库渲染的 HTML 片段（标题、列表、任务列表、表格、代码块、引用、链接；原始 HTML 转义，只保留 http/https/mailto/相对链接，图片为链接；同样核对 cookie 与 Host，带 script-src 'none' 的 CSP），不加时仍为纯文本；应用页面的脚本把这些链接在原页面的对话框中打开（窄屏全屏、可滚动、Esc/关闭/点外部关闭，打开期间不自动刷新），页面 CSP 不变；静态 STATUS.html 不变",
       "surfaces": [
@@ -1208,7 +1208,7 @@
     },
     {
       "id": "UC-FOLLOWUP-004",
-      "title": "Dashboard 页面与单任务视图展示 follow-up（DN022）",
+      "title": "Dashboard 页面与单任务视图展示 follow-up（DN036 §2）",
       "actor": "用户",
       "acceptance": "卡片在有 open follow-up 时显示条数（Dashboard 应用中链接到详细页的 follow-up 一节），由 follow-up 转来的任务在卡片上列出来源；筛选区的「follow-up」快捷项（有 open follow-up 的任务数）按 followups 标记筛选；单任务视图列出全部条目（open 在前）：编号、类别与严重度、标题与说明（转义）、来源（revision、记录者、时间、用户原话）、状态与去向（转成的任务链接、驳回理由、复查日期），每条有 follow-up-<编号> 锚点，并列出本任务来自哪些 follow-up；投影从账本重建后条目不变",
       "surfaces": [
@@ -1541,7 +1541,7 @@
     },
     {
       "id": "UC-DIRECT-006",
-      "title": "Dashboard 常驻服务：登录时启动的计划任务、固定端口、持久令牌与会话读不到令牌（T283，DN022，CC022，CC-B12）",
+      "title": "Dashboard 常驻服务：登录时启动的计划任务、固定端口、持久令牌与会话读不到令牌（T283，DN022 §1，CC022，CC-B12）",
       "actor": "用户 / 主会话",
       "acceptance": "tsw dashboard install（终端，会话中以 host_session_cli 拒绝）在数据目录之外的 tsw-dashboard-secret 目录建立只存令牌摘要的登录记录（已有则沿用），用 schtasks /Create /XML 登记登录触发（每分钟重复，T398：服务退出后由它重新启动）、当前用户、InteractiveToken、LeastPrivilege、不限时、IgnoreNew 的任务，动作为 pythonw -m tsw dashboard service --home <数据目录>，再 /Run 并等 /healthz；输出不含令牌；非 Windows 且没有替身时以 unsupported_platform 拒绝且不写任何文件；tsw dashboard service 按记录中的摘要核对令牌（每个浏览器用自己的令牌，cookie 与按钮请求头都是它）、监听 dashboard.port，/healthz 不要令牌（照常核对 Host）只返回 service、commit、home_key、started_at，cookie 带 Max-Age；tsw dashboard open（终端）生成新令牌、只保存摘要（保留最近 8 个）并打开带令牌的地址，输出不含令牌，未安装时拒绝；tsw dashboard restart 由主会话或终端运行（worker 等以 host_session_cli 拒绝，PreToolUse 同样拦下 worker），/End 后 /Run 并等服务报告产品 HEAD，未安装时报告 installed false；install、status、restart 核对 /healthz 的 home_key，端口上是另一个数据目录的服务时报告 conflict 且不算在运行；已登记的任务没有重复触发时（status 的 task_current 为 false）restart 先重新登记；tsw dashboard status 只读、任何会话可运行；tsw dashboard uninstall 删除任务与令牌；CC-B12：所有已登记会话的 Read / Edit / Write / Grep / Glob 等的路径落在令牌目录中，或 Bash / PowerShell 中有指向令牌目录的路径词时拒绝；update.reload、update.instructions 与 dashboard.port 的取值与默认值经配置校验；登录记录的读取、追加与替换在跨进程锁内进行，每次写入用独立的临时文件，同时运行的 open 都保留；任务参数中的数据目录是安装时解析出的绝对路径；配置无效时 install、restart、service 拒绝，status 用默认端口并报告 config_problems",
       "surfaces": [
@@ -1570,7 +1570,7 @@
     },
     {
       "id": "UC-DIRECT-007",
-      "title": "Dashboard 的长期偏好页：按范围与主题列出，记录、替代、撤销记为用户本人的操作（T290，DN022，DN044 §1.2）",
+      "title": "Dashboard 的长期偏好页：按范围与主题列出，记录、替代、撤销记为用户本人的操作（T290，DN044 §2，§1.2）",
       "actor": "用户",
       "acceptance": "Dashboard 应用的 /preferences 与看板同样准入（令牌 cookie、本机 Host），使用相同的 CSP 与 meta 令牌，返回看板为 ./；看板页首（只在应用中）有「长期偏好 N」链接（N 为现行条数），静态 STATUS.html 没有该链接并提示 tsw preference list；页面从投影列出全部长期偏好，按范围分组（全局、仓库、项目），组内按主题再按编号，每条显示编号锚点、主题、照录并转义的原文、状态（现行、已被 P-n 替代、已撤销附时间与理由、在某范围被更窄范围的 P-n 覆盖）、替代关系（替代 / 在本范围内覆盖 / 被替代 / 被覆盖，页内链接）与来源（渠道、记录者、消息引用、时间、账本序号；原话与原文不同时可展开；已撤销的附撤销来源）；同范围同主题两条以上现行偏好时在该组标出；筛选为地址参数 scope 与 all=1，在服务端筛选，默认只列现行的；页首记录表单（范围下拉：全局、任务的各仓库、已有范围、其他手填）；现行条目（未被同范围替代、未撤销）有替代（预填范围、主题、原文；全局的可选更窄范围）与撤销（理由）表单，其他条目没有；POST /api/preferences/record（scope、topic、text、可选 supersedes）与 /api/preferences/<编号>/revoke（reason）须带请求头令牌与本页 Origin、JSON 请求体，以 user 调用者运行 preference_record / preference_revoke，来源渠道 status-app、message_ref 为 status-app:<实例>:<序号>、text 为页面上填写的原文或理由，target 为 [preference, <范围>, standing] 或 [preference, <编号>, revoke]；缺少字段、supersedes 不是编号数组、替代或撤销已被替代或已撤销的偏好、范围不合规时返回 409 与原因且不写账本；成功返回编号与账本序号，应用在终端输出一行；其他 /api/preferences 路径 404；请求可带 command_id（8–80 个字母、数字、-、_）：同一 command_id 的重试沿用同一 message_ref，返回第一次的结果且不重复记录，内容不同或应用重启后的重试以 command_conflict 拒绝",
       "surfaces": [
@@ -1591,7 +1591,7 @@
     },
     {
       "id": "UC-DIRECT-008",
-      "title": "Dashboard 的会话标签端点：嵌入方门户查询会话属于哪个任务、attempt 与角色（T297，DN022，workdeck DN005 §10）",
+      "title": "Dashboard 的会话标签端点：嵌入方门户查询会话属于哪个任务、attempt 与角色（T297，DN018 §2，workdeck DN005 §10）",
       "actor": "嵌入 Dashboard 应用的门户（workdeck daemon 经插件代理）",
       "acceptance": "Dashboard 应用（tsw status serve、tsw dashboard 与常驻服务）提供 POST /workdeck/labels：与页面同样核对令牌 cookie 与本机 Host，Origin 缺省或为本应用，不要求 X-TSW-Token；请求体须为 JSON（否则 415）、至多 1 MiB（否则 400）、为带 sessions 数组的对象（否则 400）；忽略不认识的字段，id 不是 1–512 个字符的字符串或含不成对代理字符的条目跳过，重复的只算一次；回答 {labels: {<会话 ID>: [...]}}，请求中的每个会话一项（按请求顺序，没有标签为空数组）：attempts.session_ref 为 <任务> · <attempt> · worker（title 为 task、attempt、phase、role 四行，link 为 /tasks/<任务>，任务 ID 按路径段编码），leases.holder_session 为 orchestrator（title 为 role、lease 两行，link 为 /），routine_sessions.session_ref 为 routine g<代>（title 为 role、generation、phase 三行，无 link）；一个会话的多个标签按 worker、orchestrator、routine 排列；text 与 title 至多 256 个字符，每个会话至多 64 个标签；每次请求从追上账本末尾的投影读取，账本变化后下一次查询即反映（例如让出租约后主会话不再有标签）；查询不写账本；投影无法读取（SQLite 或文件错误）时返回 503 JSON，不含本机路径；GET 该路径 404",
       "surfaces": [
@@ -1612,7 +1612,7 @@
     },
     {
       "id": "UC-DIRECT-009",
-      "title": "Dashboard 的 workdeck 插件 manifest 与会话链接的标准属性 data-workdeck-session（T309，DN022，CC018 §2，workdeck DN005 §11）",
+      "title": "Dashboard 的 workdeck 插件 manifest 与会话链接的标准属性 data-workdeck-session（T309，DN018 §3，CC018 §2，workdeck DN005 §11）",
       "actor": "用户 / workdeck plugin add / 嵌入 Dashboard 的 workdeck 门户",
       "acceptance": "tsw 按当前安装生成 workdeck 插件协议第 1 版的 manifest：workdeckPlugin 1、id（默认 tsw，须符合 [a-z0-9][a-z0-9-]{0,31}，否则以 invalid_plugin_id 拒绝）、name、description、spawn（command 为生成它的解释器，pythonw.exe 换成同目录的 python.exe；args 为 -X utf8 -m tsw status serve --no-open --home <数据目录>；cwd 为产品检出；不加 env）、auth query-token、labels /workdeck/labels 每 10 秒；senders 为一项：from 为 Dashboard 投递答复时的发送者名 tsw-dashboard，color 为 TaskSteward 主色（与设计文档 HTML 的 --accent 同一常量，T378）；不含 sessionLinks、url 与任何令牌。Dashboard（tsw status serve、tsw dashboard 与常驻服务）在 GET /.well-known/workdeck-plugin.json 不经令牌返回它（JSON，照常核对 Host，不设 cookie、不带 CORS 头），内容用该进程自己的解释器、检出与数据目录；tsw dashboard workdeck-manifest [--id] 把同一份 manifest 输出到 stdout（任何会话可运行），--out <文件> 写成不带 BOM、LF 换行的 UTF-8 文件，在宿主会话中拒绝 --out（不写文件）；宿主护栏放行会话中的 tsw dashboard workdeck-manifest。看板卡片、单任务视图与静态 STATUS.html 的会话链接（a 或没有地址时的 span）在 data-tsw-* 之外带 data-workdeck-session=<session_ref>（所有适配器，按 HTML 转义）",
       "surfaces": [
@@ -1636,7 +1636,7 @@
     },
     {
       "id": "UC-DIRECT-010",
-      "title": "Dashboard 只读提供执行目录 work/ 下已登记的产出（T341，DN022）",
+      "title": "Dashboard 只读提供执行目录 work/ 下已登记的产出（T341，DN029）",
       "actor": "用户 / 经 workdeck gateway 访问 Dashboard 的浏览器",
       "acceptance": "产出 ref 为 work/<任务>/... 且每段非空、不是 . 或 ..、不含反斜杠、冒号与控制字符时，看板卡片、单任务视图的产出与检索卡片链接到它（应用看板上为 work/...，单任务视图与静态 STATUS.html 上为 ../work/...；看板上的报告与任务书链接同样为 runs/...，经不改写链接的前缀代理也解析到前缀之下），其他写法为文字；Dashboard 应用对 /work/<路径> 只提供与某条产出 ref 逐字相同且在该产出所属任务 work/<任务>/ 之下的文件（任何类型，含 worker 登记的草稿），以及某条已登记产出所在目录或子目录中扩展名为 .css .png .jpg .jpeg .gif .webp .svg .ico .bmp .woff .woff2 .ttf .otf 的文件；解析符号链接与 junction 后须是普通文件且在 work/<任务>/（资源还须在产出目录，且真实文件的扩展名也是资源）的真实路径之下，响应类型按请求的文件名判断；其余（未登记的文件、同目录的其他页面与脚本、别的任务执行目录中的 ref、目录、不规范的路径、越界）404 且写明“不是已登记的产出”，已登记但文件不存在时 404“文件不存在（执行目录可能已清理）”；与 runs/ 相同核对令牌 cookie 与 Host，响应带 script-src 'none' 的 CSP、nosniff、no-store，.md 直接打开为渲染页面（UC-DIRECT-014）、加 ?view=raw 为纯文本、加 ?view=html 返回渲染的片段；worker 说明「问用户」要求提问依赖执行目录中的文件时先用 output_link 登记并在问题中写明产出编号",
       "surfaces": [
@@ -1657,7 +1657,7 @@
     },
     {
       "id": "UC-DIRECT-011",
-      "title": "Dashboard 页面布局：窄屏页头、计数卡一行、筛选面板、任务流工具栏一行、随页面展开的任务流区域与拖拽平移（DN022，T353）",
+      "title": "Dashboard 页面布局：窄屏页头、计数卡一行、筛选面板、任务流工具栏一行、随页面展开的任务流区域与拖拽平移（DN022 §9，T353）",
       "actor": "用户",
       "acceptance": "宽屏页头一行（标题、账本信息、小按钮）；窄屏（≤640px）只有标题一行与「⋯」，标题下直接是计数卡，「⋯」展开账本信息与按钮，点别处或 Esc 收起；计数卡只有状态卡，不分宽窄屏排成一行，放不下时横向滑动，鼠标可拖动；筛选区一行（搜索、「筛选」带已选个数、视图切换、宽屏计数），已选条件为带 × 的标签（两项以上有「清除全部」），其余条件与看板显示在「筛选」打开的面板中（宽屏在按钮下方、叠在看板与任务流之上，窄屏为窗口内的底部抽屉加遮罩），选择时面板不关，「完成」、点外部、遮罩或 Esc 关闭，打开期间不自动刷新；任务流工具栏一行（含已归档、折线/曲线、缩放、「图例与关系」），图例与关系勾选在弹出框中；任务流区域在一个窗口高、位于页面最后的槽中，开始时下沿与窗口下沿对齐（横向滚动条可见），页面向下滚动时变高直到占满窗口，页面不能滚过槽的上沿；区域上滚轮向下先滚页面再滚区域，向上先滚区域到顶再滚页面；鼠标拖动平移区域，拖动结束的点击不打开卡片；按状态与按时间顺序视图不受影响（页脚照常、滚轮归页面）；在真实浏览器（无界面 Edge 或 Chrome）中于宽屏与窄屏窗口核对",
       "surfaces": [
@@ -1678,7 +1678,7 @@
     },
     {
       "id": "UC-DIRECT-012",
-      "title": "Dashboard 可添加到主屏幕：Web App Manifest、apple-touch-icon 与 favicon（T355，DN022）",
+      "title": "Dashboard 可添加到主屏幕：Web App Manifest、apple-touch-icon 与 favicon（T355，DN023）",
       "actor": "用户 / 本机或经 workdeck gateway 把 Dashboard 添加到主屏幕的浏览器（iOS Safari 等）",
       "acceptance": "Dashboard 应用的看板、长期偏好页与单任务视图（含不存在的任务）在 <head> 中用相对应用根的地址（看板与偏好页 ./，单任务视图 ../）链接 manifest.webmanifest（crossorigin=\"use-credentials\"）、icon.svg 与 icon-192.png（rel=icon）、apple-touch-icon.png（180×180），并有 apple-mobile-web-app-title「TaskSteward」与两种配色方案的 theme-color；应用的 CSP 加 manifest-src 'self' 与 img-src 'self'；静态 views/STATUS.html 不带这些链接。应用在根下不要令牌也提供 manifest.webmanifest（application/manifest+json：name「TaskSteward Dashboard」、short_name「TaskSteward」、display standalone、start_url / scope 均为 ./ 且不写 id（缺省为各自解析后的 start_url，同一 gateway 下各设备不同），图标地址都相对，所以本机与经路径前缀 /d/<设备>/plugins/tsw/ 都解析到应用根之下）、icon.svg 与 tsw.host.pwa.ICONS 中的 PNG（any 192/512、maskable 192/512、apple-touch-icon 180），照常核对 Host，不发 cookie、不带 CORS 头；其他地址仍要令牌。PNG 由 tools/icons.py render 从 icon.svg 生成并记在 icons.json，tools/icons.py check（单元测试）在来源改过未重新生成、PNG 尺寸或内容与记录不符、缺文件时失败",
       "surfaces": [
@@ -1699,7 +1699,7 @@
     },
     {
       "id": "UC-DIRECT-013",
-      "title": "在 Dashboard 中回答 worker 的提问：答复作为用户的消息投递到 worker 会话（T357，DN022）",
+      "title": "在 Dashboard 中回答 worker 的提问：答复作为用户的消息投递到 worker 会话（T357，DN025）",
       "actor": "用户 / 本机或经 workdeck gateway 访问 Dashboard 的浏览器 / worker",
       "acceptance": "等待用户、有待答会话内问题的卡片（看板、任务流弹框、单任务视图）显示答复区：问题编号、提问时间、去向、reserved 时“只能由你回答”、问题全文（长问题可展开）、卡片上其他地方没有显示的已登记产出（不再列在「详情」），Dashboard 应用中另有 worker 给的选项按钮（ask_user 的 options：至多 6 项、每项 1–80 个字符、互不相同，记在 input.escalated 与投影 input_options）与输入框；静态 STATUS.html 没有答复控件。确认后 POST /api/tasks/<任务>/answer（与验收按钮相同的准入）把原话写进问题所在 worker 会话的收件箱（$CLAUDE_CONFIG_DIR/sessions 中按 hostSessionId 找到会话，auth 与 user 两行，from 为 tsw-dashboard，令牌不出现在响应中），应用不写账本；hook 照常记为 input.session_message，worker 用 user_answer 登记后 T12。GET 同一路径按账本给出进度 sent / received（M-…）/ registered；同一 command_id 或会话已收到同样原话时不再投递；问题已由别处答复时 409 answered 并给出生效的答复，late 为 true 时仍投递；问题不存在、已取消或过时、attempt 已变、任务不在等待时 409 changed；没有运行中的会话或缺 key 文件时 409 not_running / failed，写入中途出错时 502 unknown，重试先核对账本；Stop hook 把 origin.from 为 tsw-dashboard 的消息记为 input.session_message_via（via: dashboard），任务详情注明“经 Dashboard”",
       "surfaces": [
@@ -1722,7 +1722,7 @@
     },
     {
       "id": "UC-DIRECT-014",
-      "title": "会话消息中的文件链接经 workdeck 门户由 Dashboard 打开：manifest 声明 files、Markdown 页面与 worker 的链接规则（T368，DN022）",
+      "title": "会话消息中的文件链接经 workdeck 门户由 Dashboard 打开：manifest 声明 files、Markdown 页面与 worker 的链接规则（T368，DN022 §10）",
       "actor": "用户 / 经 workdeck 门户（本机与 gateway）打开 worker 会话的浏览器",
       "acceptance": "Dashboard 的 workdeck 插件 manifest（/.well-known/workdeck-plugin.json 与 tsw dashboard workdeck-manifest）带 files：数据目录下 work、runs、legacy 三个目录的绝对路径，挂载下的路径分别为 /work/、/runs/、/legacy/，workdeck 门户据此把会话消息中指向这些目录的本机路径链接改写到 Dashboard 的挂载下（workdeck DN005 §11.5）；直接请求应用只读提供的 .md（runs/、legacy/ 下的文件与 work/ 下已登记的产出）不带 view 时返回渲染后的完整 HTML 页面：标题为文件名，页首「原文」链接到同一文件加 ?view=raw（纯文本），相对地址（不带协议、不以 /、\\、# 开头）的图片以 img 显示、按 md 文件自己的地址解析，其他图片仍为链接，文本一律转义、不含脚本，响应带与 runs/ 相同的 CSP（script-src 'none'）；过大的文件只给原文链接；?view=html 的弹框片段不变（图片仍为链接），Dashboard 弹框的「打开原文」指向 ?view=raw；worker 说明「问用户」要求：要用户看执行目录中的文件时只给一个相对会话目录的链接、先 output_link 登记、仓库任务先 request_directory 加入执行目录、文档给 .md、提交后的报告链接指向执行目录中的草稿",
       "surfaces": [
@@ -1743,7 +1743,7 @@
     },
     {
       "id": "UC-DIRECT-015",
-      "title": "Dashboard 的验收对话框：列出 open 的 follow-up，逐条选择转任务、驳回、暂不处理并附备注，验收后作为用户的一句话发给主会话（T376，DN022）",
+      "title": "Dashboard 的验收对话框：列出 open 的 follow-up，逐条选择转任务、驳回、暂不处理并附备注，验收后作为用户的一句话发给主会话（T376，DN024）",
       "actor": "用户 / 本机或经 workdeck gateway 访问 Dashboard 的浏览器 / 主会话",
       "acceptance": "Dashboard 应用中「验收」（看板卡片与单任务视图）打开验收对话框（宽屏与窄屏都居中、高度随内容、不铺到底部，只有列表在框内滚动）：GET /api/tasks/<任务>/follow-ups（与页面相同的 cookie 与 Host 准入，只读；不存在的任务 404）按记录顺序、编号按数字列出全部 open 的 follow-up（编号、类别、严重度、标题、说明、复查日期、记录者与时间）；没有时只是一句确认。每条说明默认显示，超过 3 行折叠并有「展开」「收起」；三个选项「转任务」「驳回」「暂不处理」一行（窄屏也一行，至少 44px 高），默认都不选，再点一次取消；每条可写至多 300 个字符的备注。POST /api/tasks/<任务>/accept 带 command_id、revision、follow_ups_seen 与 follow_ups（与验收按钮相同的准入）：open 的 follow-up 与 follow_ups_seen 不同时 409 follow_ups_changed（附当前条目与已处理条目的去向），不验收、不发消息；否则以 user 调用者、渠道 status-app 记 task.user_accepted（T22，G-USER），再把选择与备注写成一句话（第一行 [TaskSteward Dashboard 验收 <任务> <command_id>]，每条“编号（标题）选择。备注：…”，最后“未选：…”）写进主会话的收件箱（from tsw-dashboard），应用不记录 follow-up 的处理；没有选择与备注时不发消息；话超过 4000 字符时 400 too_long。消息状态 sent / not_sent（no_orchestrator、not_running）/ unknown，没有发出时对话框显示原话与「重新发送」。同一 command_id 的重试不再记录验收（账本按 command_id 返回第一次的结果），已写入的消息不再写，未写入的再写，结果未知的只在 resend 时再写；同一 command_id 换了内容为 command_reused；应用重启后的重试以 409 拒绝并附原话，resend 时只发消息（accepted_before）。主会话的 UserPromptSubmit hook 识别标记（没有其他会话的包装时），提示按 orchestrate skill 处理（不再登记验收，同一 command_id 只处理一次）。不带 command_id 的验收请求照旧只验收",
       "surfaces": [

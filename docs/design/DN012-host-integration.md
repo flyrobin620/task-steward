@@ -45,7 +45,7 @@ class HostIntegration(Protocol):
 | 实现 | 流程说明与工具注册 | 规则执行 | 规则强度 |
 | --- | --- | --- | --- |
 | `claude-code` | 插件：`.claude-plugin/plugin.json`、`.mcp.json`；数据目录：`CLAUDE.md`、主会话入口 skill `.claude/skills/orchestrate/SKILL.md`、主会话的 `handle-input`、`task-intake`（受理与写任务书）与渠道 skill、主会话与 worker 共用的 `gh-account`（按仓库选 gh 账号，CC006 §4），以及 worker 说明 `roles/worker.md`（`tsw host render` 生成） | PreToolUse / Stop / SessionStart hooks 调用 `tsw guard` | enforced |
-| `codex` | `AGENTS.md`、`.agents/skills/orchestrate`、Codex 插件（`.codex-plugin/plugin.json`，MCP 条目带 `TSW_HOST=codex`）（[CX001 §4](codex/CX001-sessions-and-hosts.md)） | Codex hooks（接受 Claude 格式的 `hooks.json`，须用户信任后才运行）；`workspace-write` 沙箱的可写根 | 当前 advisory（T369）：hooks 未实际运行过，升级为 enforced 需按 CX001 §4 实测身份字段、工具拒绝与 Stop |
+| `codex` | `AGENTS.md`、`.agents/skills/orchestrate`、Codex 插件（`.codex-plugin/plugin.json`，MCP 条目带 `TSW_HOST=codex`）（[§4](codex/CX001-sessions-and-hosts.md)） | Codex hooks（接受 Claude 格式的 `hooks.json`，须用户信任后才运行）；`workspace-write` 沙箱的可写根 | 当前 advisory（T369）：hooks 未实际运行过，升级为 enforced 需按 CX001 §4 实测身份字段、工具拒绝与 Stop |
 | `copilot` | `.github/agents/task-worker.agent.md`、skill、Copilot MCP 配置 | 会话权限模式与允许的工具集 | advisory（待验证） |
 | `remote-hub` | 远程会话中枢的 controller 意图与 worker 指派模板 | 依所选会话宿主 | 依宿主 |
 

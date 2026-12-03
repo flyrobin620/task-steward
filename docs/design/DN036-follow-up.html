@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="tsw-source-sha256" content="66235bee6c62770d0fd45d0b19b07bf285fa44eccc93731f120ead357f0a25f9">
+<meta name="tsw-source-sha256" content="f68a22cf2cbe61a9a70c90ed791267eaca16e6c0c28e956bbfd68dc5e9970ef3">
 <title>DN036 follow-up</title>
 <style>
 :root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
@@ -66,7 +66,7 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 <p><strong>与其他记录的边界</strong></p>
 <table><thead><tr><th>记录</th><th>与 follow-up 的区别</th></tr></thead><tbody><tr><td>需求变更（DN034 §1、§2）</td><td>用户要求在<strong>本任务</strong>里做的事是需求变更（revision+1）；明确放到以后、或另起任务的才是 follow-up。之后若用户决定把某条 follow-up 并入本任务，登记需求变更并驳回该条（理由写明并入的 revision）</td></tr><tr><td>未决事项（输入请求、主会话判断）</td><td>阻断当前任务、需要现在回答的问题。follow-up 不阻断任务，也不需要现在回答；它不影响 G-SUBMIT、G-ACCEPT 与 G-USER</td></tr><tr><td>评审中批准延后的阻断项（<code>review.defer_approved</code>）</td><td>延后本身由主会话判断记录；被延后的修复工作由 worker 另记一条 <code>remaining</code> 的 follow-up，说明中引用评审轮次与意见</td></tr><tr><td>范围外发现</td><td>执行中发现的、不属于本任务范围的问题（例如别的模块的缺陷、文档错误），worker 不在本任务中修复，记为 <code>out_of_scope</code> 的 follow-up；需要主会话现在决定的跨任务事项（资源冲突、改动其他任务的范围）仍用 <code>question</code></td></tr><tr><td>产出（<code>output.registered</code>、<code>pr.registered</code>）</td><td>已交付的成果。follow-up 是还没做的事，不是产出</td></tr><tr><td><code>task.note</code> 与进展记录（<code>worker.progress</code>）</td><td>自由文本，没有编号与状态，不能转为任务；follow-up 是有编号、有状态、能转为任务的结构化记录</td></tr><tr><td>worker 报告中的后续事项</td><td>报告给人读，follow-up 是权威清单：报告中符合上面定义的后续事项都要记成 follow-up，报告引用其编号（<code>F-…</code>），不再另外维护一份清单文件。没有验证或不能运行的项目与已知限制写进报告的“验证与限制”，不是 follow-up</td></tr><tr><td>本任务自己的事</td><td>请用户验收或检查本任务、本任务自身的待办步骤（验收要求内的事、合并后等 CI 与 live 验证）、等待评审或反馈的状态，都在本任务内完成或等待，不记成 follow-up；没有发现具体问题的假设性想法也不记</td></tr></tbody></table>
 <p><strong>验收时</strong>：主会话核验提交时读取任务的 follow-up（<code>task_read</code>），技术验收（T18）后告诉用户任务完成，同时列出 <code>open</code> 的 follow-up，问用户哪些转成任务、哪些驳回、哪些先保留；用户的决定按上文登记。用户暂不决定的条目保持 <code>open</code>。用户也可以在 Dashboard 中验收：「验收」打开的对话框列出全部 <code>open</code> 的 follow-up，用户逐条选转任务、驳回或暂不处理（可以都不选），每条可附备注；验收由 Dashboard 直接记下，选择与备注随后作为用户的一句话发给主会话（<code>via: dashboard</code>），主会话照上文登记，转任务按用户的长期偏好直接派发（DN024）。Dashboard 自己不记录 follow-up 的处理。</p>
-<p><strong>展示</strong>：<code>task_read</code> 返回任务的 <code>follow_ups</code>（全部条目）与 <code>follow_up_of</code>（本任务由哪些 follow-up 转来）；<code>attention</code> 的 <code>follow_ups</code> 列出 <code>open</code> 且没有复查日期或已到复查日期的条目（编号、任务、类别、严重度、标题）；Dashboard 页面的卡片显示 <code>open</code> 条目数，单任务视图列出全部条目、状态与转成的任务（DN022）。</p>
+<p><strong>展示</strong>：<code>task_read</code> 返回任务的 <code>follow_ups</code>（全部条目）与 <code>follow_up_of</code>（本任务由哪些 follow-up 转来）；<code>attention</code> 的 <code>follow_ups</code> 列出 <code>open</code> 且没有复查日期或已到复查日期的条目（编号、任务、类别、严重度、标题）；Dashboard 页面的卡片显示 <code>open</code> 条目数，单任务视图列出全部条目、状态与转成的任务（§2）。</p>
 <h2 id="2-follow-up">2. follow-up</h2>
 <p>follow-up（T270）：卡片（STATUS.html 与 Dashboard 应用都是）在有 <code>open</code> 的 follow-up 时显示“follow-up N”，Dashboard 应用中它链接到详细页的 follow-up 一节；由 follow-up 转来的任务在卡片上列出来源任务。筛选区的「follow-up」快捷项（见下方“顶部计数卡”）点击后只看有 <code>open</code> 条目的任务（包括已验收、已取消的卡片）。</p>
 <footer>本页由同目录的 <a href="DN036-follow-up.md">DN036-follow-up.md</a> 生成，内容与 Markdown 版本一致。</footer>

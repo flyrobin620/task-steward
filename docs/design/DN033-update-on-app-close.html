@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="tsw-source-sha256" content="cf05c61a75243319f27c6da55861e85865b034c7ebb95a8bed3f3d51971fca14">
+<meta name="tsw-source-sha256" content="604337df18e537a88041f2326bb458f6587a1d4304c5569814766463cccda819">
 <title>DN033 关闭宿主应用时自动更新</title>
 <style>
 :root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
@@ -47,7 +47,7 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 <h1>DN033 关闭宿主应用时自动更新</h1>
 <p>用户 2026-12-02 要求：用户关闭宿主应用时自动执行 tsw 更新，重新打开后新版本即生效，不再要用户关 app、在终端运行命令、再打开。可行性研究（T398 报告）的结论是：宿主没有可挂接的应用级关闭或打开事件（Claude Code 的 hooks 是会话级的），所以由一个常驻进程等宿主应用退出后执行更新。用户选定方案 B，并要求把它放进 Dashboard 常驻服务，Dashboard 重启自己作为更新的最后一步（M-T398-1、M-T398-2）。</p>
 <p><strong>谁触发、什么算确认</strong>：配置 <code>update.auto_on_app_close</code>（DN003 §3.6）为 true 就是用户对“关闭宿主应用后执行 <code>tsw host update</code> 能做的全部步骤”的确认，包括重建投影与改用户设置中 TaskSteward 的 auto 模式规则（先备份，与 DN031 经确认后的做法相同）。DN030 §1“谁触发”中 worker、例行会话与定时提示不能触发更新的规则不变：触发的是用户关闭宿主应用这一动作，执行者是 Dashboard 常驻服务。</p>
-<p><strong>守候</strong>：Dashboard 常驻服务（DN022，计划任务启动的那个；终端前台运行的 <code>tsw dashboard</code> 与 workdeck 拉起的 <code>tsw status serve</code> 不守候）在配置开启时运行一个守候线程：</p>
+<p><strong>守候</strong>：Dashboard 常驻服务（DN022 §1，计划任务启动的那个；终端前台运行的 <code>tsw dashboard</code> 与 workdeck 拉起的 <code>tsw status serve</code> 不守候）在配置开启时运行一个守候线程：</p>
 <ol><li>找到宿主应用的主进程，等它退出（宿主的做法见实现文档）；应用没有运行时隔一段时间再找。只关窗口、应用仍在运行时不算关闭。</li><li>应用退出后，等本数据目录的会话进程结束（各会话的 tsw MCP server），至多 60 秒。</li><li>检查前提，任一项不满足就跳过并记下原因（见“记录与提示”）：<ul><li>宿主应用没有重新打开；</li><li>没有 worker 的进程还在运行（命令行或可执行文件在 <code>&lt;数据目录&gt;/work/</code> 下，或是本仓库的 <code>tools/gate.py</code> / <code>tools/live.py</code>）：会话被停止后，它们启动的进程可能留下（实现文档）；</li><li>没有别的更新正在进行（与终端的 <code>tsw host update</code> 用同一把锁）；</li><li>产品检出干净、在主分支，<code>origin/main</code> 比 <code>HEAD</code> 新（<code>git fetch</code> 后比较）。没有新提交时什么都不做，也不记录。</li></ul></li><li>在子进程中运行 <code>tsw host update --auto</code>（DN031 的全部步骤：CI 门槛、快进、用新版本继续、计划、动作、验证）。<code>--auto</code> 的含义：非交互，同意重建投影（宿主应用已关闭，不再询问重启）与改 auto 模式规则；<code>dashboard_restart</code> 只做 workdeck 实例与插件条目的那部分（DN032 T4 ②–④），不重启常驻服务本身；账本与 <code>updated</code> 记 <code>via: auto</code>。</li><li>更新期间，服务拒绝 Dashboard 中会写账本的操作（提示“tsw 正在自动更新，请稍候”），读照常。</li><li>子进程结束后（不论结果），<strong>服务退出，由计划任务用新代码重新启动它</strong>：这就是更新的最后一步“重启 Dashboard 服务”（用户 2026-12-02，M-T398-2）。新服务启动后照常守候。</li></ol>
 <p><strong>失败时保留旧版本</strong>：</p>
 <ul><li>快进之前的检查或门槛不满足（检出有本地改动、不在主分支、CI 没有通过、网络或 gh 不可用）：什么都不改，记下原因，下次关闭应用时再试。</li><li>快进之后 <code>ledger_rebuild</code>、<code>reinstall</code> 或 <code>render</code> 失败，或子进程异常退出而 <code>HEAD</code> 已改变：守候（仍是旧代码）用 <code>git reset --keep &lt;起点&gt;</code> 退回原来的提交，再用旧代码运行 <code>tsw host update --no-pull --auto --no-rules</code>，恢复 render 记录、插件副本与投影版本（投影由旧代码重建）。账本记下失败的动作与退回的结果（<code>rolled_back</code>）。退回也失败时不再自动尝试，提示用户在终端运行 <code>tsw host update</code>。</li><li><code>dashboard_restart</code>（workdeck 部分）或 <code>host_rules</code> 失败不退回：运行时已是新版本且可用，按 DN031 记为失败并列入剩余步骤。</li><li>更新被打断（关闭应用后马上关机）：开始前在用户级状态目录写下标记（起点、开始时间），结束后删除。服务下次启动时看到标记、且宿主应用没有运行，就按上面的规则补做或退回。</li></ul>

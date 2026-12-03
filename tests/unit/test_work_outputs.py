@@ -93,4 +93,4 @@ def test_the_worker_registers_the_files_a_question_needs_before_asking() -> None
     rules = (REPO_ROOT / "plugin" / "roles" / "worker.md").read_text(encoding="utf-8")
     ask = next(line for line in rules.splitlines() if line.startswith("- **问用户**"))
     assert "提问前先用 `output_link` 把这些文件登记为产出" in ask
-    assert "问题中写明产出编号" in ask and "DN022" in ask
+    assert "问题中写明产出编号" in ask and "DN029" in ask

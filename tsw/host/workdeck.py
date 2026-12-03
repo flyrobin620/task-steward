@@ -1,4 +1,4 @@
-"""The workdeck plugin manifest of the Dashboard (DN018, CC018 §2; T309).
+"""The workdeck plugin manifest of the Dashboard (DN018 §3, CC018 §2; T309).
 
 workdeck mounts any local web app that describes itself in a manifest (workdeck DN005 §11,
 decision 0030). The Dashboard's manifest depends on this installation (the interpreter, the
@@ -8,7 +8,7 @@ Dashboard serves it at :data:`WELL_KNOWN_PATH`, ``tsw dashboard workdeck-manifes
 
 The manifest makes workdeck start its own Dashboard (``spawn``) and sign in with the one-time token
 in the address it prints (``query-token``): a manifest never carries a credential, and the hosted
-service's tokens exist only as digests (DN022, "常驻服务"), so there is nothing to give it.
+service's tokens exist only as digests (DN022 §1, "常驻服务"), so there is nothing to give it.
 """
 
 from __future__ import annotations
@@ -97,7 +97,7 @@ def manifest(
         "auth": {"type": "query-token"},
         "labels": {"path": LABELS_PATH, "refreshSeconds": LABELS_REFRESH_SECONDS},
         # The folders the Dashboard serves files of (work/ only registered outputs), so the portal
-        # turns links to them in session messages into links here (DN022, workdeck DN005
+        # turns links to them in session messages into links here (DN029, workdeck DN005
         # §11.5, T368).
         "files": [
             {"root": str(home_root.resolve() / folder), "path": f"/{folder}/"}
@@ -105,7 +105,7 @@ def manifest(
         ],
         # The name the Dashboard gives its answers when it delivers them to a session as the user's
         # (session_inbox.SENDER), so the portal shows them as the Dashboard's bubbles in its colour
-        # (DN022, workdeck DN005 §11.2, T378).
+        # (DN018 §3, workdeck DN005 §11.2, T378).
         "senders": [{"from": SENDER, "color": ACCENT}],
     }
 

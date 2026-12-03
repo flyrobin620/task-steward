@@ -66,7 +66,33 @@ def test_a_missing_appendix_fails(tmp_path: Path) -> None:
 
 def test_a_missing_document_fails(tmp_path: Path) -> None:
     files = _repo(tmp_path, **{"README.md": "见 CX001 §1。\n"})
-    assert design_refs.check(files, tmp_path) == ["README.md:1: 引用的设计文档不存在：CX001 §1"]
+    assert design_refs.check(files, tmp_path) == ["README.md:1: 引用的设计文档不存在：CX001"]
+
+
+def test_every_section_of_a_chain_is_checked(tmp_path: Path) -> None:
+    files = _repo(
+        tmp_path, **{"README.md": "见 DN001 §1、§1.2a 与 §3，DN001 §1–§4；不带文档的 §5 不查。\n"}
+    )
+    assert design_refs.check(files, tmp_path) == [
+        "README.md:1: 引用的章节不存在：DN001 §3（见 docs/design/section-map.md）",
+        "README.md:1: 引用的章节不存在：DN001 §4（见 docs/design/section-map.md）",
+    ]
+
+
+def test_the_section_map_is_checked_only_in_its_new_locations(tmp_path: Path) -> None:
+    files = _repo(
+        tmp_path,
+        **{
+            "docs__design__section-map.md": (
+                "| 旧位置 | 旧标题 | 新位置 |\n| --- | --- | --- |\n"
+                "| DN001 §3 | 角色 | [DN001 §1](DN001-example.md) |\n"
+                "| DN001 §4 | 架构 | [DN001 §2](DN001-example.md) |\n"
+            ),
+        },
+    )
+    assert design_refs.check(files, tmp_path) == [
+        "docs/design/section-map.md:4: 引用的章节不存在：DN001 §2（见 docs/design/section-map.md）"
+    ]
 
 
 def test_an_old_number_names_its_new_location(tmp_path: Path) -> None:

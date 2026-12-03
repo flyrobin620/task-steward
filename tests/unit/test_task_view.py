@@ -1,4 +1,4 @@
-"""The STATUS app's task view and the session links (UC-DIRECT-003, DN022)."""
+"""The STATUS app's task view and the session links (UC-DIRECT-003, DN018 §1)."""
 
 from __future__ import annotations
 

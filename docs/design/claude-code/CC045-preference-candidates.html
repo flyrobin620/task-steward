@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="tsw-source-sha256" content="93cc82b092c80cefb21b8011e4c2e8bb71ebce45f5f7154ad84f19c72f417b13">
+<meta name="tsw-source-sha256" content="b0e1670ca4596137c1472b7c9aaa00f6f5576e6be23368492f2ecb3ec25740fb">
 <title>CC045 Claude Code 中搜集偏好候选</title>
 <style>
 :root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
@@ -60,7 +60,7 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 <ol><li>核验 worker 的提交时看 <code>task_read</code> 的 <code>preference_scan</code>：<code>missing</code> 或 <code>stale</code> 时，在 <code>task_accept</code> 之前自己按 §3 的 1–3 补做（<code>task_id</code> 为该任务；报告路径为提交中的报告）。</li><li><code>task_accept</code> 之后，与 follow-up 一起把本任务未决的候选交给用户：每条写编号、原话、来源编号、建议的范围与主题；有替代建议的写出被替代偏好的编号与原文。问用户每条是“记录”“改范围或说法后记录”还是“不记”。</li><li>用户答复后：<ul><li>记录：<code>preference_record</code>，<code>candidate</code> 为候选编号，<code>scope</code> / <code>topic</code> 按用户的意思（没说就用建议值；建议值默认 global），<code>supersedes</code> 只在用户同意替代时给出；<code>user_source</code> 是用户这次答复的原话，<code>target</code> 为 <code>[&quot;preference&quot;, &lt;scope&gt;, &quot;standing&quot;]</code>。用户改了说法时，<code>text</code> 写用户的新说法（必须原样出现在这次答复中）；否则不写 <code>text</code>，用候选原话。</li><li>不记：<code>preference_candidate_dismiss</code>，<code>user_source</code> 是用户的原话（<code>target</code> 为 <code>[&quot;preference&quot;, &lt;候选编号&gt;, &quot;dismiss&quot;]</code>），<code>reason</code> 写用户的理由或“用户不记”。</li><li>用户暂不答复：候选留在 <code>attention</code> 的 <code>preference_candidates</code> 中，下次用户在主会话时再问；不要代用户决定，也不要因为没有答复就拒绝。</li></ul></li><li>用户在一条答复中处理多条候选时，每条分别调用，引用同一段原话。</li></ol>
 <p>主会话中用户直接说出的长期偏好仍按“配置与维护”当场 <code>preference_record</code>，不经候选。<code>orchestrate</code> skill 的“配置与维护”同时写明偏好的定义（DN044 §1）：用户说的是项目决定、产品行为或任务要求时，不记为偏好，告诉用户它应记在仓库的决定记录、产品的 skill / 代码或任务目标中；范围默认 global。交给用户确认候选前，主会话也按这条标准再看一遍，不符合的候选向用户说明后建议不记。</p>
 <h2 id="5-用户在终端处理">5. 用户在终端处理</h2>
-<p>用户可以不经主会话，在 Claude 之外的终端运行（与 <code>tsw preference record / revoke</code> 一样，在宿主会话中运行会被拒绝，DN022）：</p>
+<p>用户可以不经主会话，在 Claude 之外的终端运行（与 <code>tsw preference record / revoke</code> 一样，在宿主会话中运行会被拒绝，DN021）：</p>
 <ul><li><code>tsw preference list --candidates [--all]</code>：列出未决的候选（<code>--all</code> 包括已记录与已拒绝的）；</li><li><code>tsw preference record --candidate &lt;PC-n&gt; [--scope …] [--topic …] [--text …] [--supersedes …]</code>：确认一条候选，缺省用候选的原话、建议的范围与主题；</li><li><code>tsw preference dismiss &lt;PC-n&gt; --reason &lt;理由&gt;</code>：拒绝一条候选。</li></ul>
 <h2 id="6-待验证">6. 待验证</h2>
 <ul><li>子代理在真实任务中提出的候选是否准确（不把本任务的决定当成偏好、不漏掉明确的长期意图）：本任务的单元、组件与 surface 测试只覆盖材料、记录、核对与确认的流程，不调用模型；子代理判断的质量要在之后的真实任务中观察，必要时调整 <code>preference_scan.md</code>。</li></ul>

@@ -15,7 +15,7 @@ which of its sessions are this data directory's workers, orchestrators and routi
 (:mod:`tsw.host.session_labels`, T297). The pages link a home-screen manifest and icons, served at
 the root (:mod:`tsw.host.pwa`, T355).
 
-Requests are admitted only with this run's token (DN022, DN008 §9; the hosted service
+Requests are admitted only with this run's token (DN022 §1, DN008 §9; the hosted service
 checks tokens against the hashes ``tsw dashboard open`` stored, T283): it is printed in the
 terminal and put in the address the browser is opened with; the first visit trades it for an
 HttpOnly, SameSite=Strict cookie and drops it from the address. A button request must also carry
@@ -110,7 +110,7 @@ def without_token(path: str, query: list[tuple[str, str]]) -> str:
     """Where a page opened with ``?token=`` goes once signed in: that page, minus the token.
 
     The root stays ``/`` as before; any other page is addressed relative to itself, so it resolves
-    under a proxy's path prefix even when the proxy does not rewrite ``Location`` (DN022).
+    under a proxy's path prefix even when the proxy does not rewrite ``Location`` (DN022 §5).
     """
     rest = urlencode([(key, value) for key, value in query if key != "token"])
     suffix = f"?{rest}" if rest else ""
@@ -257,7 +257,7 @@ class StatusApp:
             return render(conn, view)
 
     def task_page(self, task_id: str, token: str | None = None) -> tuple[bool, str]:
-        """The task's view (DN022); False with the not-found page when there is no task."""
+        """The task's view (DN022 §4); False with the not-found page when there is no task."""
         ledger, _ = self.ledger()
         with ledger.view() as conn:
             row = conn.execute("SELECT * FROM tasks WHERE task_id = ?", (task_id,)).fetchone()
@@ -268,7 +268,7 @@ class StatusApp:
             events = list(ledger.storage.read(since=0))
             view = AppView(token=token or self.token, actions=actions, history=history(events))
             steps = timeline(events).get(task_id, [])
-            # The index card is read without touching the index (DN022, T278).
+            # The index card is read without touching the index (DN028 §2, T278).
             card = card_state(
                 conn,
                 task_id,
@@ -325,14 +325,14 @@ class StatusApp:
         return None, NOT_REGISTERED
 
     def preferences_page(self, query: str = "", token: str | None = None) -> str:
-        """The standing-preferences page (DN044, T290) for the address's filter."""
+        """The standing-preferences page (DN044 §2, T290) for the address's filter."""
         ledger, _ = self.ledger()
         with ledger.view() as conn:
             view = AppView(token=token or self.token, actions={})
             return render_preferences(conn, view, parse_filter(query))
 
     def labels(self, body: Any) -> dict[str, Any]:
-        """The session labels an embedding portal asked for (DN018, T297); reads only."""
+        """The session labels an embedding portal asked for (DN018 §2, T297); reads only."""
         ids = requested_ids(body)
         ledger, _ = self.ledger()
         with ledger.view() as conn:
@@ -455,7 +455,7 @@ class StatusApp:
         return HTTPStatus(status), result
 
     def answer(self, task_id: str, body: Mapping[str, Any]) -> tuple[HTTPStatus, dict[str, Any]]:
-        """Deliver the user's answer to the worker's session (DN022 item 4): nothing is
+        """Deliver the user's answer to the worker's session (DN025 item 4): nothing is
         recorded here; the hook records the words in that session and the worker registers them."""
         request_id, text = body.get("request_id"), body.get("text")
         command_id, late = body.get("command_id"), body.get("late", False)
@@ -562,7 +562,7 @@ class StatusApp:
         return {"ok": True, **new_task.pool_status(ledger, config, self.sessions_dir)}
 
     def new_task(self, body: Mapping[str, Any]) -> tuple[HTTPStatus, dict[str, Any]]:
-        """``POST /api/tasks/new``: send the user's request to the orchestrator (DN022)."""
+        """``POST /api/tasks/new``: send the user's request to the orchestrator (DN026)."""
         ledger, config = self.ledger()
         status, result = self.requests.send(ledger, config, body, self.sessions_dir)
         return HTTPStatus(status), result
@@ -658,7 +658,7 @@ def _handler(app: StatusApp) -> type[BaseHTTPRequestHandler]:
                 return
             if url.path == workdeck.WELL_KNOWN_PATH:
                 # Token-free like /healthz: `workdeck plugin add` reads it before any sign-in. It
-                # holds local paths only, no token and no ledger data (DN018, T309).
+                # holds local paths only, no token and no ledger data (DN018 §3, T309).
                 self._json(HTTPStatus.OK, app.workdeck_manifest())
                 return
             found = pwa.asset(url.path)
@@ -705,7 +705,7 @@ def _handler(app: StatusApp) -> type[BaseHTTPRequestHandler]:
                 return
             parts = url.path.split("/")
             if url.path == "/api/spares":
-                # Read-only, like the page (DN022「新建任务」).
+                # Read-only, like the page (DN026「新建任务」).
                 try:
                     pool = app.spares()
                 except (TswError, sqlite3.Error, OSError) as exc:
@@ -795,7 +795,7 @@ def _handler(app: StatusApp) -> type[BaseHTTPRequestHandler]:
             suffix = PurePosixPath(name).suffix.lower()
             markdown = suffix == ".md"
             if markdown and view == "html":
-                # The page's document dialog (DN022, T278): the file rendered, escaped.
+                # The page's document dialog (DN022 §10, T278): the file rendered, escaped.
                 source = target.read_bytes().decode("utf-8", errors="replace")
                 body = (
                     render_markdown(source)
@@ -806,7 +806,7 @@ def _handler(app: StatusApp) -> type[BaseHTTPRequestHandler]:
                 return
             if markdown and view != "raw":
                 # Opened directly (a new tab, a link from workdeck): the rendered page, with its
-                # relative images (DN022 "Markdown 弹框" item 7, T368).
+                # relative images (DN022 §10 "Markdown 弹框" item 7, T368).
                 source = target.read_bytes().decode("utf-8", errors="replace")
                 page = render_page(source, PurePosixPath(name).name)
                 self._send(HTTPStatus.OK, page.encode("utf-8"), "text/html; charset=utf-8", extra)
@@ -851,7 +851,7 @@ def _handler(app: StatusApp) -> type[BaseHTTPRequestHandler]:
             parts = [p for p in urlsplit(self.path).path.split("/") if p]
             task = len(parts) == 4 and parts[:2] == ["api", "tasks"] and parts[3] in direct.ACTIONS
             reply = len(parts) == 4 and parts[:2] == ["api", "tasks"] and parts[3] == "answer"
-            # /api/preferences/record and /api/preferences/<ref>/revoke (DN044, T290)
+            # /api/preferences/record and /api/preferences/<ref>/revoke (DN044 §2, T290)
             record = parts == ["api", "preferences", "record"]
             revoke = (
                 len(parts) == 4 and parts[:2] == ["api", "preferences"] and parts[3] == "revoke"
@@ -940,7 +940,7 @@ def _handler(app: StatusApp) -> type[BaseHTTPRequestHandler]:
                 return None
 
         def _labels(self) -> None:
-            """``POST /workdeck/labels`` (DN018, T297): the page's cookie and ``Host``
+            """``POST /workdeck/labels`` (DN018 §2, T297): the page's cookie and ``Host``
             (checked by the caller with ``Origin``), no header token: it only reads."""
             if self._cookie_token() is None:
                 self._json(HTTPStatus.FORBIDDEN, {"ok": False, "message": "令牌无效"})

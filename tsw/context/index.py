@@ -304,7 +304,7 @@ def index_path(home: Home) -> Path:
 
 @dataclass(frozen=True)
 class IndexedCard:
-    """A task's card as the index holds it, read without changing the index (DN022).
+    """A task's card as the index holds it, read without changing the index (DN028 §2).
 
     ``problem`` says why there is no usable index: ``missing`` (no file, or nothing indexed yet),
     ``version`` (another schema version) or ``unreadable`` (damaged, or locked for too long).

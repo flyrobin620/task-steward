@@ -280,7 +280,7 @@
 
 `scheduling.max_code_tasks`（正整数，可选）是该仓库同时执行的 code 任务上限（DN040、G-CAP）：状态为 `dispatching`、`in_progress`、`waiting_user` 的 code 任务计入它登记的每个仓库（主仓库与附加仓库），达到上限时 tsw 拒绝派发（`code_cap`），任务留在就绪；research 与 design 任务、已提交的任务、待命会话不计。**没有配置时为 2**（用户 2026-12-02：“每个repo可以有自己的max coding tasks，默认是2，可以改”）：这是有意改变升级前的行为（此前不限制），不按“新增字段保持旧行为”处理；已经在执行的任务不受影响，只是同一仓库在数量降到上限以下之前不派发新的 code 任务。不是权限类键，主会话可以直接修改（§7.2）。
 
-`path`（本机 git 检出）、`remote`、`base_ref`、`instructions` 决定仓库任务的 worktree 与任务书中的仓库说明（[CC006 §3](claude-code/CC006-plugins.md)）：`attempt_start` 在执行目录下创建 `<执行目录>/<仓库 id>` 的 worktree（分支按 `worktrees.branch_pattern`，基线为 `base_ref`，未配置时取远端默认分支），worker 会话以它为会话目录；没有可用检出时不建 worktree。`instructions` 是相对仓库根的指令文件列表（如 `AGENTS.md`、`CLAUDE.md`、`.github/copilot-instructions.md`），该仓库的每份任务书都要求 worker 完整阅读并遵守；未配置时默认这三个文件，存在哪个读哪个。`worktrees.root` 在 `claude-code` 宿主中不使用（worktree 在执行目录下，字段保留）；`worktree_files` 尚未实现。
+`path`（本机 git 检出）、`remote`、`base_ref`、`instructions` 决定仓库任务的 worktree 与任务书中的仓库说明（[§3](claude-code/CC006-plugins.md)）：`attempt_start` 在执行目录下创建 `<执行目录>/<仓库 id>` 的 worktree（分支按 `worktrees.branch_pattern`，基线为 `base_ref`，未配置时取远端默认分支），worker 会话以它为会话目录；没有可用检出时不建 worktree。`instructions` 是相对仓库根的指令文件列表（如 `AGENTS.md`、`CLAUDE.md`、`.github/copilot-instructions.md`），该仓库的每份任务书都要求 worker 完整阅读并遵守；未配置时默认这三个文件，存在哪个读哪个。`worktrees.root` 在 `claude-code` 宿主中不使用（worktree 在执行目录下，字段保留）；`worktree_files` 尚未实现。
 
 ### 3.5 `policies`
 
@@ -312,7 +312,7 @@
 | `update.reload` | `restart_host` | 运行时、插件等需要重新加载会话的改动怎样生效：`restart_host` 请用户重启宿主应用（所有会话重新加载，会打断各会话正在进行的一轮）；`new_session` 主会话创建接班主会话并让出调度租约，用户在新会话中继续（已有 worker 保持旧运行时直到结束）。用户要求默认重启宿主 |
 | `update.instructions` | `compact` | 只有主会话说明文件（Claude Code 为 `CLAUDE.md`）改变、不需要重新加载会话时，主会话怎样重新载入它：`compact` 请用户压缩主会话上下文（用户要求“主动 /compact”：主会话不能自己输入宿主的命令，在更新结束时请用户输入）；`clear` 主会话记账后清空自己的上下文；`reload` 按 `update.reload` 处理 |
 | `update.auto_on_app_close` | `true` | 用户关闭宿主应用时，由 Dashboard 常驻服务自动执行 tsw 更新（DN033，T398）：开启即同意这次更新中终端能做的全部步骤，包括重建投影与改用户设置中 TaskSteward 的 auto 模式规则（先备份）。只在 Dashboard 常驻服务已安装、宿主有实现时起作用；`false` 时不自动更新 |
-| `dashboard.port` | `47800` | Dashboard 常驻服务监听的本机回环端口（DN022），1024–65535；改端口后重启服务生效，已安装的 PWA 要按新地址重新安装。终端中临时运行的 `tsw dashboard` 不用它（仍由 `--port` 指定，默认任选） |
+| `dashboard.port` | `47800` | Dashboard 常驻服务监听的本机回环端口（DN022 §1），1024–65535；改端口后重启服务生效，已安装的 PWA 要按新地址重新安装。终端中临时运行的 `tsw dashboard` 不用它（仍由 `--port` 指定，默认任选） |
 
 各宿主中这些方式的具体做法见实现文档（Claude Code：CC030 §1）。`update.reload`、`update.instructions` 与 `dashboard.port` 不是权限类键（§7.2）：它们只决定更新与服务怎样执行，不扩大任何授权；主会话按用户的话用 `config_change` 修改。`update.auto_on_app_close` 是权限类键：开启时更新会在没有人确认的情况下改用户设置中的规则。
 
@@ -404,7 +404,7 @@ tsw 在加载时完整校验，任何错误都拒绝所有写命令（只读命�
 
 权限判定按键的路径段进行，不按拼接后的文本：仓库 ID 含点号（如 `repositories["my.repo"]`）时，同样能识别其下的 `delivery` 等键。
 
-`roles.reviewer` 的 `session`、`model`、`effort` 也可以由用户本人在会话外的终端用 `tsw reviewer set` 修改（DN041）：同一实现、同样的校验与 `config.changed` 事件，来源由 tsw 记为渠道 `user-cli`（DN022），不需要调度租约；在任何宿主会话中运行都拒绝。
+`roles.reviewer` 的 `session`、`model`、`effort` 也可以由用户本人在会话外的终端用 `tsw reviewer set` 修改（DN041）：同一实现、同样的校验与 `config.changed` 事件，来源由 tsw 记为渠道 `user-cli`（DN021），不需要调度租约；在任何宿主会话中运行都拒绝。
 
 其余键主会话可以直接修改，事件中记录理由。
 

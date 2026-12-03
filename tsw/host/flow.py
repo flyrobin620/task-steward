@@ -361,7 +361,7 @@ def lay_out(
     references: Mapping[str, Iterable[str]] | None = None,
     capacity: int = LANE_CAPACITY,
 ) -> Layout:
-    """The layout of ``tasks`` (DN022 task flow, items 2 and 3).
+    """The layout of ``tasks`` (DN027 task flow, items 2 and 3).
 
     ``depends_on`` maps a task to the tasks it depends on, ``follow_ups`` a task to the tasks
     it was made from (only when the follow-ups are shown) and ``references`` a task to the tasks

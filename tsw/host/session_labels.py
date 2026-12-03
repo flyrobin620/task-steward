@@ -1,4 +1,4 @@
-"""Session labels for an embedding portal: ``POST /workdeck/labels`` (DN018, T297).
+"""Session labels for an embedding portal: ``POST /workdeck/labels`` (DN018 §2, T297).
 
 The contract is the embedding portal's (workdeck DN005 §10, decision 0023): the portal asks for
 the sessions it lists, ``{"sessions": [{"id": "<session id>"}, ...]}``, and shows the plain-text

@@ -19,7 +19,7 @@ from tsw.errors import rejected
 from tsw.lease import require_lease
 from tsw.machine.model import current_attempt, task
 
-# ``user`` is the user acting outside any session (DN022); no session resolves to it.
+# ``user`` is the user acting outside any session (DN021); no session resolves to it.
 ROLES = ("orchestrator", "worker", "routine", "system", "user")
 
 

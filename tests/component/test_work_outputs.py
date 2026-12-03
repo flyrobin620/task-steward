@@ -183,7 +183,7 @@ def test_a_resource_link_must_lead_to_a_resource(h: Harness) -> None:
 
 @mark.use_case("UC-DIRECT-014")
 def test_the_images_a_markdown_page_shows_are_served_beside_it(h: Harness) -> None:
-    """The Markdown page (DN022, T368) shows a relative image at the address the browser
+    """The Markdown page (DN022 §10, T368) shows a relative image at the address the browser
     resolves against the .md file: an image beside a registered output is one of its resources."""
     notes = write(h.home, "work/T001/a1/drafts/notes.md", "# 笔记\n\n![图](img/pic.png)\n")
     write(h.home, "work/T001/a1/drafts/img/pic.png")

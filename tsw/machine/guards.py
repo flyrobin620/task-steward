@@ -22,7 +22,7 @@ from tsw.machine.model import (
 from tsw.plugins.catalog import SESSIONS
 
 USER_CHANNELS = ("main-session", "in-session", "teams-chat", "hub-portal")
-# The user's own operations outside any session (DN022): only the ``user`` caller, which
+# The user's own operations outside any session (DN021): only the ``user`` caller, which
 # only the terminal commands and the STATUS app take, records them; sessions cannot use them.
 DIRECT_CHANNELS = ("user-cli", "status-app")
 SOURCE_FIELDS = ("channel", "principal", "message_ref", "text")
@@ -341,7 +341,7 @@ def g_user(
 ) -> dict[str, Any]:
     """G-USER: a verified source naming the user, the message, the words and the target.
 
-    The ``user`` caller (the user's own terminal command or STATUS app, DN022) records the
+    The ``user`` caller (the user's own terminal command or STATUS app, DN021) records the
     direct channels and only those; every other caller records a session or channel source.
     """
     return verified_source(

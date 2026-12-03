@@ -1,4 +1,4 @@
-"""The user's own operations outside any session (DN022).
+"""The user's own operations outside any session (DN021).
 
 The terminal commands ``tsw task accept`` / ``reject`` / ``cancel`` (and ``tsw preference
 record`` / ``revoke``, DN044 §1.2) and the buttons of the STATUS app (:mod:`tsw.host.status_app`)
@@ -52,7 +52,7 @@ def in_host_session(env: Mapping[str, str]) -> bool:
 
 
 def require_outside_session(env: Mapping[str, str], what: str) -> None:
-    """Refuse inside any host session, whatever its role (DN022)."""
+    """Refuse inside any host session, whatever its role (DN021)."""
     if in_host_session(env):
         raise TswError(
             ErrorCode.REJECTED,

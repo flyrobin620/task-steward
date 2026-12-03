@@ -1,4 +1,4 @@
-"""The Dashboard app's standing-preferences page: ``/preferences`` (DN022, DN044 §1.2).
+"""The Dashboard app's standing-preferences page: ``/preferences`` (DN044 §2, §1.2).
 
 Every standing preference, read from the projection on each request (the same reading as
 ``tsw preference list --all``), grouped by scope and listed by topic within a scope: the words as

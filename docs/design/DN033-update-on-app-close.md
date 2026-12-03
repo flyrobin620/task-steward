@@ -4,7 +4,7 @@
 
 **谁触发、什么算确认**：配置 `update.auto_on_app_close`（DN003 §3.6）为 true 就是用户对“关闭宿主应用后执行 `tsw host update` 能做的全部步骤”的确认，包括重建投影与改用户设置中 TaskSteward 的 auto 模式规则（先备份，与 DN031 经确认后的做法相同）。DN030 §1“谁触发”中 worker、例行会话与定时提示不能触发更新的规则不变：触发的是用户关闭宿主应用这一动作，执行者是 Dashboard 常驻服务。
 
-**守候**：Dashboard 常驻服务（DN022，计划任务启动的那个；终端前台运行的 `tsw dashboard` 与 workdeck 拉起的 `tsw status serve` 不守候）在配置开启时运行一个守候线程：
+**守候**：Dashboard 常驻服务（DN022 §1，计划任务启动的那个；终端前台运行的 `tsw dashboard` 与 workdeck 拉起的 `tsw status serve` 不守候）在配置开启时运行一个守候线程：
 
 1. 找到宿主应用的主进程，等它退出（宿主的做法见实现文档）；应用没有运行时隔一段时间再找。只关窗口、应用仍在运行时不算关闭。
 2. 应用退出后，等本数据目录的会话进程结束（各会话的 tsw MCP server），至多 60 秒。

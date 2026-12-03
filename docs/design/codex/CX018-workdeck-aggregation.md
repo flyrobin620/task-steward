@@ -10,7 +10,7 @@ Codex 没有父子会话，tsw 也不依赖它：**谁是哪个任务的 worker�
 
 ## 1. workdeck 需要做什么
 
-workdeck 现在有 Claude Code 与 Copilot 两个会话提供器（workdeck DN003、DN015），tsw 通过 `POST /workdeck/labels` 给会话加标签（DN018，T297）。与 Claude Code 保持一致需要：
+workdeck 现在有 Claude Code 与 Copilot 两个会话提供器（workdeck DN003、DN015），tsw 通过 `POST /workdeck/labels` 给会话加标签（DN018 §2，T297）。与 Claude Code 保持一致需要：
 
 1. **Codex 会话提供器**（workdeck 的新模块 `src/providers/codex/`，按 DN015 的结构）：
    - 列表：只读复制 `~/.codex/state_5.sqlite`（`threads`：`id`、`name`/`title`、`cwd`、`archived`、`source`、`thread_section_id`、`updated_at`；`thread_spawn_edges` 给原生子代理），项目按 `cwd` 的 git 根归并，与 Claude Code、Copilot 的同一目录合为同一项目；

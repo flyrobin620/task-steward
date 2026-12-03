@@ -2,7 +2,7 @@
 
 - 状态：设计草案（T233 r3）
 - 日期：2026-11-05
-- 相关：[DN002 任务状态机 DN002 §3.5](DN002-task-state-machine.md) · [DN003 统一配置](DN003-unified-config.md)
+- 相关：[DN002 任务状态机 §3.5](DN002-task-state-machine.md) · [DN003 统一配置](DN003-unified-config.md)
 
 ## 1. 目标
 

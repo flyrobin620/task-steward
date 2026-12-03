@@ -271,7 +271,7 @@ def test_differences_name_the_model_and_effort() -> None:
 def test_sessions_may_list_but_not_change_the_reviewer(
     home: Home, command: str, worker: bool, orchestrator: bool, refused: bool
 ) -> None:
-    """Listing only reads; changing is the user's own command in a terminal (DN022)."""
+    """Listing only reads; changing is the user's own command in a terminal (DN021)."""
     problem = guard.bash_problem(
         command,
         home=home,

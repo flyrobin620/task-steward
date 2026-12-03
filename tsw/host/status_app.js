@@ -1,4 +1,4 @@
-/* TaskSteward Dashboard app: the user's direct actions (DN022). Talks only to its own server. */
+/* TaskSteward Dashboard app: the user's direct actions (DN021). Talks only to its own server. */
 (() => {
   "use strict";
   const LABELS = {accept: "验收", reject: "退回", cancel: "取消"};
@@ -471,7 +471,7 @@
     node.dataset.ok = ok === null ? "" : String(ok);
   }
 
-  /* The standing-preferences page (DN044, T290): the forms are in the page, hidden until
+  /* The standing-preferences page (DN044 §2, T290): the forms are in the page, hidden until
      opened; each one is confirmed and posted to /api/preferences/..., where the app runs the same
      tools as tsw preference record / revoke as the user. Every rule is checked there. */
   function preferenceForms(token) {
@@ -588,7 +588,7 @@
   }
 
   /* Markdown files the app serves (briefs, reports) open in a dialog on the page, rendered by the
-     app (?view=html, tsw.host.markdown), instead of as plain text (DN022, T278). */
+     app (?view=html, tsw.host.markdown), instead of as plain text (DN022 §10, T278). */
   function documents() {
     let dialog = null, title = null, raw = null, body = null;
     // The latest request: a response to an older one (closed, or replaced by another document)
@@ -701,7 +701,7 @@
       const path = decodeURIComponent(url.pathname).split("/").slice(-4).join("/");
       title.textContent = path;
       title.title = decodeURIComponent(url.pathname);
-      // the plain text: the address alone is the rendered page (DN022 "Markdown 弹框" item 7)
+      // the plain text: the address alone is the rendered page (DN022 §10 "Markdown 弹框" item 7)
       const original = new URL(address.href);
       original.searchParams.set("view", "raw");
       raw.href = original.href;

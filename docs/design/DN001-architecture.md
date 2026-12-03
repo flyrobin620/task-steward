@@ -188,7 +188,7 @@ runs/Txxx/aN/
 
 ## 10. 平台假设的 PoC 结果
 
-默认宿主 Claude Code app 的平台假设与 2026-11-05 的 PoC 结果见 [CC001 §2](claude-code/CC001-sessions-and-hooks.md)。
+默认宿主 Claude Code app 的平台假设与 2026-11-05 的 PoC 结果见 [§2](claude-code/CC001-sessions-and-hooks.md)。
 
 ## 11. 文档索引
 
@@ -200,7 +200,7 @@ runs/Txxx/aN/
 | [DN004 worker 自评审](DN004-worker-self-review.md) | 评审流程、评审器调用（实现见 CX004、CC004、CP004）、可关闭的自评审、输出契约、处置规范、迭代决策、主控复核 |
 | [DN005 历史导入与 resume](DN005-history-import-and-resume.md) | 导入来源、分类规则、导入步骤、验证与回退 |
 | [DN006 插件层](DN006-plugin-layer.md) | 四类插件（宿主集成、会话适配器、人类渠道、存储后端）的分层、执行方式与公共约定；组合示例；能力缺失的影响 |
-| [DN007 账本与上下文检索](DN007-ledger-and-context.md) | 三层存储、写读路径与重建；任务卡片与 L1 投影 |
+| [DN007 账本与上下文检索](DN007-ledger-and-context.md) | 三层存储、写读路径与重建；L1 投影 |
 | [DN008 校验原则](DN008-guardrails.md) | 安全边界与信任假设；护栏只防诚实 agent 出错：确定性死规则、易用性优先、block list、escape；保留 / 简化 / 删除标准 |
 | [DN009 分发与安装](DN009-distribution-and-install.md) | 两条各自在一处完成的安装路径（终端、宿主会话）、共用的安装脚本 `tsw setup`、安装后单一来源、用户设置与会话例外 |
 | [DN010 会话模型与调度租约](DN010-session-model.md) | 主会话与 worker 子会话、平台约束与派发策略、调度租约、用户直接与 worker 对话、子代理的使用边界 |

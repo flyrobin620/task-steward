@@ -1,5 +1,5 @@
-"""Session labels for an embedding portal from an in-memory projection (UC-DIRECT-008, DN018, T297).
-The expected labels are the ones workdeck's tsw annotator made from the same rows
+"""Session labels for an embedding portal from an in-memory projection (UC-DIRECT-008, DN018
+§2, T297). The expected labels are the ones workdeck's tsw annotator made from the same rows
 (``readAnnotations`` in its ``src/annotators/tsw.ts``; the title is its ``detail`` as the portal
 showed it, one ``key: value`` per line)."""
 

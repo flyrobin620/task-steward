@@ -1,4 +1,4 @@
-"""References between tasks, for the Dashboard (DN022, T278).
+"""References between tasks, for the Dashboard (DN028 §1, T278).
 
 Task A references task B when A's work takes B as background or a model without waiting for it
 (waiting is a dependency). It is worked out from the projection when a page is generated; no

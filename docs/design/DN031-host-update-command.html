@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="tsw-source-sha256" content="538ca80df4eb5ae125b132695de5ccec11144894bdfeef084fa0eb4c24e466ca">
+<meta name="tsw-source-sha256" content="ea768430f25378dd232373dd832ef9331661aa8c0b12b7267a75f33b6feac067">
 <title>DN031 终端一条命令更新：tsw host update</title>
 <style>
 :root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
@@ -48,7 +48,7 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 <p>用户 2026-11-28 要求：更新要用户自己做的步骤（例如用户设置中的 auto 模式规则过期）不再让用户手工把一段命令输出抄进设置文件，而是由用户在会话外的终端运行一条命令；这条命令也直接做完更新中终端能做的全部内容（拉取、render 等）。主会话中说“更新 tsw”的流程保留，两条路径做同样的检查、写同一种账本记录；用户 2026-11-29 补充了两者的分工、可选的门槛与确认（M-T367-1，下文）。</p>
 <p><strong>两条路径的分工</strong>（M-T367-1）：</p>
 <ul><li>本次更新<strong>不需要重启宿主应用</strong>时，主会话中说“更新 tsw”，主会话尽量在会话中做完（更新 skill，原则同上）。</li><li><strong>需要重启宿主应用</strong>时（<code>reload</code> 的方式为 <code>restart_host</code>，或要重建投影，见下），主会话优先引导用户到终端运行 <code>tsw host update</code>：它做完终端能做的一切，最后请用户重启宿主应用，重启后在主会话中说一句，由主会话验证。宿主用户设置中的 auto 模式规则要改、而这台机器没有让安装脚本维护用户设置时，主会话同样引导用户到终端（它不能替用户改用户设置）。</li><li>属于哪一种，主会话在快进之前用目标提交的预览判断（原则 2）：需要终端时检出不动，拉取也由 <code>tsw host update</code> 做，这次更新只经它一步完成；快进后才发现需要终端的（预览看不出的用户设置规则变化），命令发现检出已是目标就不再拉取（T391，用户 2026-12-02 选定：保留本节的分工，先预览再快进）。</li><li>主会话在由 workdeck 消息开始、宿主不允许 render 的一轮中，也提示用户可以在终端运行它（DN015 §7）。</li></ul>
-<p><strong>谁运行、什么算确认</strong>：<code>tsw host update</code> 只在会话外的终端运行，任何宿主会话中都拒绝（包括主会话：它会改用户设置、可能重建投影，是用户本人的操作，与 DN022 的 <code>task accept</code> 等同类）。用户在终端运行它，就是对本次更新中按需要执行的全部步骤的确认（拉取、重跑安装、render、插件副本、Dashboard 重启），不再逐步确认。只有两类会影响用户的事要提示用户（M-T367-1）：</p>
+<p><strong>谁运行、什么算确认</strong>：<code>tsw host update</code> 只在会话外的终端运行，任何宿主会话中都拒绝（包括主会话：它会改用户设置、可能重建投影，是用户本人的操作，与 DN021 的 <code>task accept</code> 等同类）。用户在终端运行它，就是对本次更新中按需要执行的全部步骤的确认（拉取、重跑安装、render、插件副本、Dashboard 重启），不再逐步确认。只有两类会影响用户的事要提示用户（M-T367-1）：</p>
 <ul><li><strong>改用户设置中的 auto 模式规则</strong>：执行前列出规则名与文件，请用户确认（默认是）。</li><li><strong>重启宿主应用</strong>：只需要提示时（运行时或插件改了），在结束时告诉用户重启。要重建投影时，重建之后到重启之前各会话都写不了账本，所以在做任何改动之前先请用户确认“这次更新需要重启 Claude app”（默认是；不同意则什么都不改）；确认之后重建投影不再另外确认。</li></ul>
 <p>非交互运行（输入被重定向）时没有人能确认：<code>--yes</code> 表示同意以上两项；没有 <code>--yes</code> 时，要重建投影的更新在改动之前停下，auto 模式规则不改、列为剩余步骤。</p>
 <p><strong>步骤</strong>（都是按需要才做：已满足的跳过）：</p>

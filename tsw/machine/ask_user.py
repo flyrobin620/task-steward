@@ -90,7 +90,7 @@ def _cmd(env: ToolEnv, op: str, inp: Mapping[str, Any], build: Any) -> Command:
     )
 
 
-# The options a question may offer (DN022 item 8): the same as the buttons of the app's
+# The options a question may offer (DN025 item 8): the same as the buttons of the app's
 # question box, shown as buttons on the Dashboard.
 MAX_OPTIONS = 6
 MAX_OPTION_CHARS = 80

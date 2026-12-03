@@ -13,7 +13,7 @@ class HumanChannel(Protocol):
 
 @dataclass(frozen=True)
 class VerifiedSource:              # DN002 G-USER 的统一证据
-    channel: str                   # in-session / main-session / teams-chat / hub-portal / user-cli / status-app（后两者见 DN022）
+    channel: str                   # in-session / main-session / teams-chat / hub-portal / user-cli / status-app（后两者见 DN021）
     principal: str | None          # 可选；不再核实发送者身份（DN008 §9）
     message_ref: str               # 会话消息引用 / Teams 消息 ID / Portal 提交 ID
     text: str                      # 用户原话
@@ -51,7 +51,7 @@ T12 在同一事件中原子检查：请求为 `pending`，且上下文绑定与
 | `hub-portal` | request_response，notify（Portal 通知卡片），push，direct | tsw 把请求发布到 Hub 门户（问题卡片） | Portal 用户提交答复，经认证回调写回 tsw | Portal 的 owner 认证 + 请求 ID |
 | `email-draft` | notify_only | 在邮箱生成草稿（默认不发送，沿用邮件约定） | — | — |
 
-`user-cli` 与 `status-app` 不是请求与答复的渠道：它们记录用户在会话外主动做出的验收、退回与取消，以及长期偏好的记录与撤销（DN022、DN044 §1.2）。用户在 Dashboard 应用中回答问题时，应用不记账，而是把用户的话投递到 worker 会话，由那里的 hook 记录（渠道 `in-session`，DN025）。
+`user-cli` 与 `status-app` 不是请求与答复的渠道：它们记录用户在会话外主动做出的验收、退回与取消，以及长期偏好的记录与撤销（DN021、DN044 §1.2）。用户在 Dashboard 应用中回答问题时，应用不记账，而是把用户的话投递到 worker 会话，由那里的 hook 记录（渠道 `in-session`，DN025）。
 
 多渠道规则：
 

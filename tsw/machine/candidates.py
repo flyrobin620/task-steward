@@ -106,7 +106,7 @@ def narrower_or_same(new: str, old: str) -> bool:
 
 def user_channels(env: ToolEnv) -> tuple[str, ...]:
     """The user's own terminal commands record their source on the direct channels; a session
-    quotes the user from a conversation (DN022)."""
+    quotes the user from a conversation (DN021)."""
     return guards.DIRECT_CHANNELS if env.caller.role == "user" else guards.USER_CHANNELS
 
 

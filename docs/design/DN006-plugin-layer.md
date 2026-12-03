@@ -1,6 +1,6 @@
 # DN006 插件层：宿主集成、会话、人类渠道与数据存储
 
-- 状态：设计草案（T233 r5，已按 PoC 结果修订；T243 增加 DN019 例行会话，重写 DN014 §3；T250 例行会话启动后从主会话名下分离；T251 DN015 §1 仓库任务的 worktree 在执行目录下；T256 DN016 §3 问题流程三步，DN014 §2 worker 提问不受 human_channels 控制、human_channels 决定主会话交给用户的方式与渠道命名，DN014 §3 Teams 卡片用富文本；T276 DN012 §2 worker 说明的单一来源与数据目录 roles/；T272 DN019 §5 默认例行项 session-scan；T279 DN012 §3 claude-code 生成的 skill 清单，DN016 §2 每一轮结束都 `wrap_up`；T282 DN015 §7 主会话自我更新：主会话可以运行 `host render`；T283 DN030 §1 按改动决定步骤的自我更新、DN030 §2 运行版本的记录、DN022 Dashboard 常驻服务；T293 DN019 §6 读过正文、判定不转出的消息记在缓存中，之后不再读正文；T305 分发与安装移到 DN009：DN012 §2 宿主集成增加安装操作、DN018 与 DN015 §7 安装脚本的会话例外、DN015 §1 安装脚本管理的检出、DN030 §1 `install` 与 `host_rules` 改为重跑安装；T309 DN018 §3 与会话链接的 `data-workdeck-session`；T332 DN018 §4 经 workdeck 发到会话的消息按用户本人的话处理，DN014 §1 `VerifiedSource.via`，DN015 §7 自我更新的确认；T334 DN018 §4 第 7 条运行中注入已在 Claude Code 上实测；T338 DN018 §4 一轮结束时从宿主记录读出 workdeck 来源：worker 会话的消息注明经由，workdeck 开始的一轮不提醒预启动；T343 DN018 §4 第 2 条以 hook 记录为准、宿主误拦按规则放行，第 4 条按开始这一轮的消息来源判断用户的 turn；T353 DN023 看板的页面布局：窄屏页头、计数卡一行且只留状态、筛选面板、任务流工具栏一行、随页面展开的任务流区域与拖拽平移；T355 DN025 添加到主屏幕：manifest、图标与访问权限；T357 DN026 在 Dashboard 中回答问题：答复作为用户的消息投递到 worker 会话，`ask_user` 的选项；T363 DN026 Dashboard 新建会话与备用会话的标签，修订为「备用 N」卡片与新建任务：请求交给主会话，DN014 §1 `via` 增加 dashboard；T375 DN022 新建任务的入口改为页头标题旁的「＋ 新建任务」（T370 方案 A，用户 2026-11-30 选定）；T367 DN031 终端一条命令的自我更新 `tsw host update`；T369 §4.1、DN013 §3 Codex 线程第一轮后可按名称找回，`codex-app-server` 承载 worker 的原型与 `codex-app`，DN012 §3 Codex 的 hooks，DN013 §5 宿主没有父子会话时的分组，§6.4、§9 B5 / B7 按实测修订，见 [CX001](codex/CX001-sessions-and-hosts.md)，用户 2026-11-29 确认；T372 DN013 §1、§2 一次性线程的归档 `oneshot_archive`，待用户确认；T378 DN018 §3 声明 `senders`；T376 DN022 Dashboard 的验收对话框：列出 open 的 follow-up，逐条选择转任务、驳回、暂不处理并附备注，验收后作为用户的一句话发给主会话；T380 DN022「＋ 新建任务」的小圆标包括进程停了而会话仍在的备用会话；T382 DN032 workdeck 拉起的 Dashboard 与插件条目随更新跟上，提议；T391 DN030 §1 原则 2 先预览再快进、原则 7 更新的时机，DN031 需要终端时主会话不先快进，用户 2026-12-02 选定方案 B；T397 DN017 主会话中以 `qq:` / `qq：` 开头的快速提问只在会话内回答，需要任务时先征得用户同意；T398 DN033 关闭宿主应用时由 Dashboard 常驻服务自动更新，提议；T395 DN020 worker 的 chat 监视项 `chat-watch`，DN019 §1–§3 转发可发给 worker 与 `fallback`）
+- 状态：设计草案（T233 r5，已按 PoC 结果修订；T243 增加 DN019 例行会话，重写 DN014 §3；T250 例行会话启动后从主会话名下分离；T251 DN015 §1 仓库任务的 worktree 在执行目录下；T256 DN016 §3 问题流程三步，DN014 §2 worker 提问不受 human_channels 控制、human_channels 决定主会话交给用户的方式与渠道命名，DN014 §3 Teams 卡片用富文本；T276 DN012 §2 worker 说明的单一来源与数据目录 roles/；T272 DN019 §5 默认例行项 session-scan；T279 DN012 §3 claude-code 生成的 skill 清单，DN016 §2 每一轮结束都 `wrap_up`；T282 DN015 §7 主会话自我更新：主会话可以运行 `host render`；T283 DN030 §1 按改动决定步骤的自我更新、DN030 §2 运行版本的记录、DN022 §1 Dashboard 常驻服务；T293 DN019 §6 读过正文、判定不转出的消息记在缓存中，之后不再读正文；T305 分发与安装移到 DN009：DN012 §2 宿主集成增加安装操作、DN018 §3 与 DN015 §7 安装脚本的会话例外、DN015 §1 安装脚本管理的检出、DN030 §1 `install` 与 `host_rules` 改为重跑安装；T309 DN018 §3 与会话链接的 `data-workdeck-session`；T332 DN018 §4 经 workdeck 发到会话的消息按用户本人的话处理，DN014 §1 `VerifiedSource.via`，DN015 §7 自我更新的确认；T334 DN018 §4 第 7 条运行中注入已在 Claude Code 上实测；T338 DN018 §4 一轮结束时从宿主记录读出 workdeck 来源：worker 会话的消息注明经由，workdeck 开始的一轮不提醒预启动；T343 DN018 §4 第 2 条以 hook 记录为准、宿主误拦按规则放行，第 4 条按开始这一轮的消息来源判断用户的 turn；T353 DN022 看板的页面布局：窄屏页头、计数卡一行且只留状态、筛选面板、任务流工具栏一行、随页面展开的任务流区域与拖拽平移；T355 DN023 添加到主屏幕：manifest、图标与访问权限；T357 DN025 在 Dashboard 中回答问题：答复作为用户的消息投递到 worker 会话，`ask_user` 的选项；T363 DN026 Dashboard 新建会话与备用会话的标签，修订为「备用 N」卡片与新建任务：请求交给主会话，DN014 §1 `via` 增加 dashboard；T375 DN026 新建任务的入口改为页头标题旁的「＋ 新建任务」（T370 方案 A，用户 2026-11-30 选定）；T367 DN031 终端一条命令的自我更新 `tsw host update`；T369 §4.1、DN013 §3 Codex 线程第一轮后可按名称找回，`codex-app-server` 承载 worker 的原型与 `codex-app`，DN012 §3 Codex 的 hooks，DN013 §5 宿主没有父子会话时的分组，§6.4、§9 B5 / B7 按实测修订，见 [CX001](codex/CX001-sessions-and-hosts.md)，用户 2026-11-29 确认；T372 DN013 §1、§2 一次性线程的归档 `oneshot_archive`，待用户确认；T378 DN018 §3 声明 `senders`；T376 DN024 Dashboard 的验收对话框：列出 open 的 follow-up，逐条选择转任务、驳回、暂不处理并附备注，验收后作为用户的一句话发给主会话；T380 DN026「＋ 新建任务」的小圆标包括进程停了而会话仍在的备用会话；T382 DN032 workdeck 拉起的 Dashboard 与插件条目随更新跟上，提议；T391 DN030 §1 原则 2 先预览再快进、原则 7 更新的时机，DN031 需要终端时主会话不先快进，用户 2026-12-02 选定方案 B；T397 DN017 主会话中以 `qq:` / `qq：` 开头的快速提问只在会话内回答，需要任务时先征得用户同意；T398 DN033 关闭宿主应用时由 Dashboard 常驻服务自动更新，提议；T395 DN020 worker 的 chat 监视项 `chat-watch`，DN019 §1–§3 转发可发给 worker 与 `fallback`）
 - 日期：2026-11-05
 - 相关：[DN001 总体架构](DN001-architecture.md) · [DN002 任务状态机](DN002-task-state-machine.md) · [DN003 统一配置](DN003-unified-config.md) · [DN004 worker 自评审](DN004-worker-self-review.md) · [DN005 历史导入与 resume](DN005-history-import-and-resume.md) · [DN008 校验原则](DN008-guardrails.md) · [DN009 分发与安装](DN009-distribution-and-install.md) · 实现：[CC006 Claude Code 插件](claude-code/CC006-plugins.md)
 
@@ -25,7 +25,7 @@
 | P3 | 人类渠道（human channel） | 把需要人类的请求送到人面前，并把核实过的答复取回 | 主会话决定交给人类时 |
 | P4 | 存储后端（storage） | 数据目录的读写、加锁、备份 | 每次写账本或产物时 |
 
-宿主相关的设计元素按上面四类插件归属；默认宿主 Claude Code 的对应关系见 [CC006 §1](claude-code/CC006-plugins.md)。
+宿主相关的设计元素按上面四类插件归属；默认宿主 Claude Code 的对应关系见 [§1](claude-code/CC006-plugins.md)。
 
 不变的部分：状态集合与迁移（DN002）、守卫语义、评审必经与提交周期（DN004）、导入规则（DN005）、事件格式。DN002 中只有 G-WINDOW 与预启动（attempt `standby`）依赖宿主能力：会话适配器声明 `dispatch_window=false` 时 G-WINDOW 永远满足，声明 `prestart=false` 时不做预启动。
 
@@ -53,7 +53,7 @@
 
 这一模式沿用 orchestrator-agent 通知队列已验证的“claim → 主会话执行工具 → receipt”做法：产品只生成中性操作，主会话按当前宿主调用对应工具。
 
-委托操作的示例（Claude app 宿主派发 worker）见 [CC006 §2](claude-code/CC006-plugins.md)。
+委托操作的示例（Claude app 宿主派发 worker）见 [§2](claude-code/CC006-plugins.md)。
 
 约定：
 
@@ -76,7 +76,7 @@ T08（`attempt.bound`）要求两个阶段都有完成证据：**会话存在不
 
 预启动（DN035）是同一个两阶段流程的提前执行：在用户 turn 中只完成“创建”（以待命说明启动会话），“投递 brief”推迟到派发时，可以在任何 turn 中进行。brief 在预启动时就按当前 revision 写出，需求变更时随之重写，派发时再按最新 revision 生成后投递（DN034 §1、DN035）：任务的决定落在任务书里，不依赖主会话的上下文。
 
-会话适配器声明 `dispatch_window`（只有用户本人的 turn 能创建会话）时，宿主集成为预启动提供三项防错护栏（DN008），各宿主的做法见实现文档（Claude Code：[CC012 §2](claude-code/CC012-host-integration-and-hooks.md)、[CC008 §4](claude-code/CC008-guardrails.md)）：
+会话适配器声明 `dispatch_window`（只有用户本人的 turn 能创建会话）时，宿主集成为预启动提供三项防错护栏（DN008），各宿主的做法见实现文档（Claude Code：[CC012 §2](claude-code/CC012-host-integration-and-hooks.md)、[§4](claude-code/CC008-guardrails.md)）：
 
 1. **列出**：`attention` 的 `needs_prestart` 列出还没有会话的 `ready` 与等待依赖任务，不超过剩余的待命名额（DN035）；
 2. **提醒**：宿主集成在一轮开始时记下这一轮是不是用户本人的 turn（注入的其他会话消息、app 事件、定时提示都不是），用户 turn 结束时 `needs_prestart` 非空就提醒一次；其他 turn 不提醒，因为那时不能创建会话；
@@ -228,13 +228,13 @@ worker 用 direct 的 remote-hub 会话，主会话可以在任何宿主：
 | 编号 | 假设 | 不成立时 |
 | --- | --- | --- |
 | B1 | Copilot app 的 `create_session` 能在已有目录启动，并支持 interactive 模式与跨会话消息唤醒 | 由 app 创建 worktree，再由 tsw 接管登记 |
-| B2 | Copilot CLI 可以只读、非交互地运行并返回最终消息 | **T325 实测成立**：`copilot -p --output-format json`，`--available-tools` 加 `--deny-tool` 只读，`--session-id` / `--resume` 续用（[CP004 §2](copilot/CP004-reviewer.md)） |
+| B2 | Copilot CLI 可以只读、非交互地运行并返回最终消息 | **T325 实测成立**：`copilot -p --output-format json`，`--available-tools` 加 `--deny-tool` 只读，`--session-id` / `--resume` 续用（[§2](copilot/CP004-reviewer.md)） |
 | B3 | Teams 工具能读取自聊中卡片之后的新消息，并给出回复所引用的消息 ID | 只按正文中的请求 ID 对应（DN014 §3 第 3 步的另一条件照常生效）；T243 live 验证 |
 | B4 | Hub 门户能调用 tsw 的本机端点，或由 tsw 主动拉取答复 | tsw 定时拉取 Portal 答复（poll） |
 | B5 | Codex App Server 的 `workspace-write` 可写根足以作为 worker 写入边界 | 降级为 advisory，并在 G-ACCEPT 核对。**T369 实测**：本机 Windows 上 `workspace-write` 线程的 shell 命令全部因沙箱初始化失败而失败（CX001 §6 G1），尚不能承载要运行命令的 worker |
 | B6 | 宿主会话内的定时唤醒可以承载例行会话（Claude Code 的验证项见 CC019 §4） | 例行会话的规则只在主会话运行 `sync` 或给例行会话发消息时执行 |
 | B7 | Codex App Server 创建线程时可写入可检索的标题或元数据 | **T369 实测成立（第一轮之后）**：codex-cli 0.163.0 中，线程跑完第一轮后 `thread/list` 按 `searchTerm`（名称）与 `cwd` 都能立即找到；第一轮之前列不出（PoC 时的现象）。tsw 以 `thread/start` 的同步返回值登记线程 ID（[CX013 §1.2](codex/CX013-session-adapters.md)） |
-| B8 | `claude -p` 能只读、非交互地运行，并可用 `--resume` 续用 | **T331 实测成立**：清除继承的宿主环境变量、`--tools` 只读工具、`dontAsk`、`--safe-mode` 不加载插件与 hooks、显式模型，`--session-id` / `--resume` 续用（[CC004 §2](claude-code/CC004-reviewer.md)）。T325 曾改用子代理（`claude-subagent`），T331 删除 |
+| B8 | `claude -p` 能只读、非交互地运行，并可用 `--resume` 续用 | **T331 实测成立**：清除继承的宿主环境变量、`--tools` 只读工具、`dontAsk`、`--safe-mode` 不加载插件与 hooks、显式模型，`--session-id` / `--resume` 续用（[§2](claude-code/CC004-reviewer.md)）。T325 曾改用子代理（`claude-subagent`），T331 删除 |
 
 ## 附录 A：备选方案存档
 

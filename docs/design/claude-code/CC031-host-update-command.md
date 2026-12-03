@@ -2,7 +2,7 @@
 
 DN031 在 Claude Code（Windows 上的 Claude app）中的做法。
 
-- **只在会话外的终端**：命令先检查 `CLAUDE_CODE_HOST_SESSION_ID` / `CLAUDECODE`（与 `tsw dashboard open` 相同，DN022），在任何会话中拒绝（`host_session_cli`）；会话的 Bash 中运行时 PreToolUse hook 也按“宿主会话中不能运行 tsw host …”拒绝（CC008 已有规则，不新增）。
+- **只在会话外的终端**：命令先检查 `CLAUDE_CODE_HOST_SESSION_ID` / `CLAUDECODE`（与 `tsw dashboard open` 相同，DN021），在任何会话中拒绝（`host_session_cli`）；会话的 Bash 中运行时 PreToolUse hook 也按“宿主会话中不能运行 tsw host …”拒绝（CC008 已有规则，不新增）。
 - **拉取与 CI**：产品检出是运行时所在的检出（DN015 §1）。仓库从 `git remote get-url origin` 得到 `<host>/<owner>/<name>`；CI 用 `gh run list --commit <目标提交> -R <host>/<owner>/<name> --json name,status,conclusion,url`。账号：`--gh-user`，否则 `gh auth status --hostname <host> --json hosts` 中与 owner 同名的已登录账号，否则活动账号；选定的不是活动账号时，令牌由 `gh auth token --hostname <host> --user <账号>` 取得，只放进 `gh run list` 子进程的 `GH_TOKEN`（GitHub Enterprise Server 为 `GH_ENTERPRISE_TOKEN`），不进入参数、输出与日志（`gh-account` skill 的做法 A）。gh 不存在、未登录或读不到时停下，提示 `--gh-user`、`--allow-ci-failure`，或自己拉取（切到任意提交、本地构建）后用 `--no-pull`。
 - **新版本继续**：拉取后用当前解释器在检出中运行 `python -m tsw --home <数据目录> host update --no-pull --pulled-from <旧 HEAD> …`（工作目录为检出，`-m` 使检出中的 `tsw` 优先），把子进程的输出与退出码原样交给用户。
 - **用户设置**：文件为 `CLAUDE_CONFIG_DIR` 下（默认 `~/.claude`）的 `settings.json`，与 `update-plan` 核对的是同一个；不是合法 JSON 时不改、列为剩余步骤。只写 `autoMode.allow` 中 install hint 的规则（按规则名，`env` 不动）；备份在 `%LOCALAPPDATA%\TaskSteward\backups\claude-settings.<时间>.json`（与 `tsw setup` 相同的目录）。不是由 `tsw setup` 安装的机器不写 `install.json`（它只记安装脚本的归属；卸载照旧只移除安装脚本加入的规则）。

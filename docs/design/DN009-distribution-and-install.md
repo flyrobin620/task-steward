@@ -78,7 +78,7 @@ tsw 的工具服务在会话启动时载入（DN030 §1），用户级 PATH 的�
 3. **数据目录**：`tsw init --home <数据目录> --remember`（数据目录是用户给出的必填项，§6）；新数据目录写初始配置（语言、评审器、人类渠道、Dashboard 端口；不含仓库与账号，§6.1）并 `tsw config validate`；已有数据目录不改配置，只报告与答案的差异。
 4. **用户设置**（D2，用户同意时）：`apply_user_settings`；不同意时输出要手工加入的文本。
 5. **`tsw host render`**：生成数据目录中的主会话说明、skill、设置与 worker 说明，并更新插件副本（DN012 §2）。
-6. **Dashboard**（用户选择且操作系统已支持时）：`tsw dashboard install`，然后 `tsw dashboard open`（DN022；令牌不出现在任何输出中）。
+6. **Dashboard**（用户选择且操作系统已支持时）：`tsw dashboard install`，然后 `tsw dashboard open`（DN022 §1；令牌不出现在任何输出中）。
 7. **接入 workdeck**（本机有 `workdeck` 命令且用户同意时，T309）：按安装记录中的解释器、检出与数据目录生成 workdeck 插件 manifest（DN018 §3），运行 `workdeck plugin add <manifest> --replace`。`install.json` 记下 manifest 的摘要与“由安装脚本加入”；摘要不变时跳过。`plan` 列出 workdeck 中是否已有同 `id` 的插件，有时写明将替换它（workdeck 先备份自己的配置）。workdeck 拒绝或失败时，这一步报告原因与可以手工运行的命令，不影响其他步骤；workdeck 先写配置、再重启它的 daemon，所以失败后 `workdeck plugin list` 中已是这份 manifest 时仍记为“由安装脚本加入”（卸载时要移除）；之后重跑时 workdeck 对未变的配置不重启 daemon，这一步要等 `workdeck plugin list` 显示 daemon 在运行这个插件才算完成。旧的答案文件（保存的或用 `--answers` 给出的）中没有这一项时按“否”处理，重跑不替用户接入。
 8. 记下安装完成，运行安装阶段的 `verify`（§9）。
 
@@ -117,7 +117,7 @@ tsw 的工具服务在会话启动时载入（DN030 §1），用户级 PATH 的�
 
 ## 8. 会话中的例外（D3）
 
-会话路径要在宿主会话中完成全部步骤，而现有规则在会话中拒绝两类命令：`tsw dashboard install` / `open` / `uninstall` 是用户本人的操作，在任何会话中拒绝（DN022）；`tsw host render` 只有主会话可以运行（DN015 §7）。用户 2026-11-19 决定为安装脚本开例外：
+会话路径要在宿主会话中完成全部步骤，而现有规则在会话中拒绝两类命令：`tsw dashboard install` / `open` / `uninstall` 是用户本人的操作，在任何会话中拒绝（DN022 §1）；`tsw host render` 只有主会话可以运行（DN015 §7）。用户 2026-11-19 决定为安装脚本开例外：
 
 | 调用者 | `tsw setup install` / `uninstall`（含其中的 `dashboard install` / `open` / `uninstall` 与 `host render`） |
 | --- | --- |
@@ -127,7 +127,7 @@ tsw 的工具服务在会话启动时载入（DN030 §1），用户级 PATH 的�
 | worker、例行会话、已撤销、待绑定的会话 | 拒绝 |
 
 - 直接运行的 `tsw dashboard install` / `open` / `uninstall` 与 `tsw host render` 的规则不变。
-- 理由：原来防的是会话替用户做“用户本人的决定”，并拿到能登录 Dashboard 的令牌。安装是用户在自己的那一轮中运行 setup 入口发起的；`open` 不输出令牌，只保存摘要（DN022），会话仍拿不到能登录的东西；Dashboard 上的验收、退回、取消仍要用户在浏览器中操作。
+- 理由：原来防的是会话替用户做“用户本人的决定”，并拿到能登录 Dashboard 的令牌。安装是用户在自己的那一轮中运行 setup 入口发起的；`open` 不输出令牌，只保存摘要（DN022 §1），会话仍拿不到能登录的东西；Dashboard 上的验收、退回、取消仍要用户在浏览器中操作。
 - worker 与例行会话仍拒绝：它们不应安装或更新宿主（防误认，DN008）。
 - 宿主可能为写用户设置、登记计划任务等命令请用户批准，这正是用户本人的授权，安装脚本不绕过。
 
@@ -169,7 +169,7 @@ tsw 的工具服务在会话启动时载入（DN030 §1），用户级 PATH 的�
 | 终端入口与探测 | `setup.ps1`（Windows PowerShell 5.1 自带）；winget | `setup.sh`（POSIX sh）；Homebrew / 发行版包管理器 |
 | 解释器命令名 | `python` | 常见只有 `python3`：插件中写死的解释器命令要改为可配置 |
 | 垫片与 PATH | `tsw.cmd` 与无扩展名的 sh 脚本（Git Bash 用）；用户级 `Path` | `~/.local/bin/tsw` 一个 sh 脚本；不在 PATH 时提示用户改 shell 配置，不自动改 |
-| Dashboard 常驻 | 已实现（DN022） | 未实现 |
+| Dashboard 常驻 | 已实现（DN022 §1） | 未实现 |
 | 安装记录与令牌目录 | `%LOCALAPPDATA%\TaskSteward\` | 待定（如 `~/Library/Application Support/TaskSteward`、`$XDG_STATE_HOME/TaskSteward`） |
 
 先实现 Windows。
@@ -177,7 +177,7 @@ tsw 的工具服务在会话启动时载入（DN030 §1），用户级 PATH 的�
 ## 13. 对其他文档的影响
 
 - DN012 §2：宿主集成增加 §3 的三个操作；install hint 与 `tsw setup plan` 同源，不再写“不修改全局设置”。
-- DN022、DN015 §7：会话中的例外见 §8。
+- DN022 §1、DN015 §7：会话中的例外见 §8。
 - DN015 §1：运行时的定位写明安装脚本管理的检出与垫片，可编辑安装只对开发者保留。
 - DN030 §1：`install` 与 `host_rules` 动作改为重跑 `tsw setup install`。
 - release.md：分发方式的 `TODO(decision)` 由本文决定。

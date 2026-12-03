@@ -29,7 +29,7 @@
 | `install` | 包元数据（命令入口、依赖）、垫片模板与安装步骤；以及按状态判断的一项：安装脚本加入 workdeck 的 Dashboard 插件是旧的 manifest（安装记录中的摘要与按记录的解释器、检出与数据目录现在生成的 manifest 不同，例如 T368 新增 `files`），这时同样要重跑安装，由它重新 `workdeck plugin add --replace`。只在安装现在仍会接入 workdeck 时这样判断（保存的答案 `workdeck` 为 true，且本机有 `workdeck` 命令，与安装步骤的条件相同）：用户后来选择不接入时，不要求重装、也不重新启用插件。这一项不看提交差异，所以在这次检查出现之前已经更新过的安装也会被发现，重跑安装前一直 pending。T382 提议把这一项并入 `dashboard_restart`，按 workdeck 报告的条目判断、不看安装记录（DN032） | 重新运行 `tsw setup install`（DN009 §10；仍用可编辑安装的开发者重新运行它） | 用户动作或主会话重跑安装 |
 | `projection` | 投影归约版本（DN007） | 用新运行时执行 `ledger rebuild`：拉取后旧投影即被新的命令行与 hooks 拒绝，要先于其他动作 | 有（重建前写入被拒绝） |
 | `index` | 检索索引版本 | 无：下次检索时自动重建（DN043 §2.4） | 无 |
-| `dashboard` | Dashboard 页面与服务 | 重启 Dashboard 服务（已托管时，DN022）；workdeck 拉起的实例与插件条目一并跟上（DN032，T382 提议） | 无 |
+| `dashboard` | Dashboard 页面与服务 | 重启 Dashboard 服务（已托管时，DN022 §1）；workdeck 拉起的实例与插件条目一并跟上（DN032，T382 提议） | 无 |
 
 一个文件可以属于多个类别（例如运行时代码中生成说明的部分同属 `runtime` 与 `rendered`）。`update-plan` 还列出本次包含的提交中提到的任务（提交标题中的任务编号）及其报告，主会话从中读取“合并后用户需要做的操作”。
 

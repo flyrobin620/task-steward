@@ -186,7 +186,7 @@ DEFAULTS: dict[str, Any] = {
     },
     "reports": {"formats": ["md", "html"], "html_from_md": True, "print_styles": True},
     # How a self-update's impactful steps are applied, and the hosted Dashboard's port
-    # (DN003 §3.6, DN030 §1 and DN022; T283).
+    # (DN003 §3.6, DN030 §1 and DN022 §1; T283).
     # ``auto_on_app_close``: the hosted Dashboard updates tsw when the host app closes (DN033,
     # T398).
     "update": {"reload": "restart_host", "instructions": "compact", "auto_on_app_close": True},

@@ -1,4 +1,4 @@
-"""Markdown to safe HTML for the Dashboard app's document dialog (DN022, T278).
+"""Markdown to safe HTML for the Dashboard app's document dialog (DN022 §10, T278).
 
 Briefs and reports are Markdown files under ``runs/`` and ``legacy/``. The app shows them in a
 dialog on the page instead of as plain text: the page's script asks for the file with
@@ -27,7 +27,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from urllib.parse import quote, unquote
 
-# Above this size the dialog offers the original file instead (DN022).
+# Above this size the dialog offers the original file instead (DN022 §10).
 MAX_SOURCE_CHARS = 1_000_000
 # Nested parentheses a link target may hold, as in CommonMark.
 MAX_PAREN_DEPTH = 32
@@ -749,7 +749,7 @@ _PAGE_STYLE = (
 
 
 def render_page(source: str, name: str) -> str:
-    """A Markdown file as a whole page (DN022 "Markdown 弹框" item 7, T368): what a direct
+    """A Markdown file as a whole page (DN022 §10 "Markdown 弹框" item 7, T368): what a direct
     request for a served ``.md`` gets. ``name`` is the file's name, for the title and the link to
     the original (``?view=raw``); relative images are shown inline. The page has no script."""
     raw = f"{quote(name)}?view=raw"

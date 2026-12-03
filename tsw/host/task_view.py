@@ -1,4 +1,4 @@
-"""The Dashboard app's view of one task: ``/tasks/<task>`` (DN022).
+"""The Dashboard app's view of one task: ``/tasks/<task>`` (DN022 §4).
 
 A read-only page with more than a card holds: the task's card in the retrieval index (DN043
 §2.1, read without touching the index), the requirement and its revisions, every attempt with its
@@ -6,7 +6,7 @@ session, the submission and the review rounds, the outputs, dependencies, refere
 (:mod:`tsw.host.relations`) and resources, the questions and judgments, the follow-ups (DN036
 §1), the progress notes and the task's ledger events. Its links are
 relative (``../`` back to the board, ``<task>`` to a dependency, ``../runs/...`` to a report), so
-the page keeps working under a path prefix (DN022). It shares the board's head: the same
+the page keeps working under a path prefix (DN022 §5). It shares the board's head: the same
 Content-Security-Policy, token and scripts, so the accept, reject and cancel buttons behave as on
 the card.
 """
@@ -429,7 +429,7 @@ def _relations(conn: sqlite3.Connection, row: Mapping[str, Any]) -> str:
 
 @dataclass(frozen=True)
 class CardState:
-    """The task's index card as the view shows it, and how current it is (DN022, T278)."""
+    """The task's index card as the view shows it, and how current it is (DN028 §2, T278)."""
 
     card: dict[str, Any]
     problem: str | None  # why the index cannot be used (INDEX_PROBLEMS); None when it can
@@ -632,7 +632,7 @@ def _follow_ups(conn: sqlite3.Connection, task_id: str) -> tuple[str, int, int]:
     return origin + table, len(found), pending
 
 
-# How the source of a message is named on the page (DN022, DN018 §4).
+# How the source of a message is named on the page (DN025, DN018 §4).
 VIA_LABELS = {"workdeck": "workdeck", "dashboard": "Dashboard"}
 
 

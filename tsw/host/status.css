@@ -165,7 +165,7 @@ border-color:var(--line)}
 .reason textarea{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 8px;resize:vertical}
 .reason .act{justify-self:start}
 .act-reject-send{background:#ea580c;border-color:#ea580c;color:#fff}
-/* Session links (DN022) and the way from a card to its task view. */
+/* Session links (DN018 §1) and the way from a card to its task view. */
 a.session,span.session{font-family:ui-monospace,Consolas,monospace;font-size:12px}
 a.session::before{content:"\2197 ";color:var(--muted)}
 .detail{font-size:12px;border:1px solid var(--line);border-radius:7px;padding:0 7px;text-decoration:none;
@@ -211,7 +211,7 @@ scrollbar-width:thin;padding:2px 2px 6px;margin:4px 0 8px}
 .views .ghost:last-child{border-radius:0 8px 8px 0}
 .tools[data-view=flow] .board-only{display:none}
 .views .short{display:none}
-/* The task flow (DN022): lanes by repository, dependencies first and the newest further
+/* The task flow (DN027): lanes by repository, dependencies first and the newest further
    left; tsw places every card and routes every line for the choices made (T304), the script
    sets their positions; .out leaves a card out of the layout of the current choice. */
 .flow{display:grid;gap:8px}
@@ -416,7 +416,7 @@ border:1px solid var(--line);border-radius:12px}
 .acc-sum{flex-basis:100%}
 .acc-btns{width:100%}
 .acc-btns .act{flex:1;min-height:44px}}
-/* Standing preferences (DN044, T290) */
+/* Standing preferences (DN044 §2, T290) */
 .pref-filter{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 12px}
 .pref-filter a{text-decoration:none;color:var(--ink);font-size:13px}
 .pref-filter a[aria-current=true],.pref-filter a[aria-pressed=true]{background:color-mix(in srgb,var(--link) 14%,var(--panel));border-color:var(--link)}

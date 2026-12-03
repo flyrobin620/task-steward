@@ -1,4 +1,4 @@
-"""Markdown in the Dashboard app's document dialog (UC-DIRECT-005, DN022, T278)."""
+"""Markdown in the Dashboard app's document dialog (UC-DIRECT-005, DN022 §10, T278)."""
 
 from __future__ import annotations
 

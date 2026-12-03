@@ -1,4 +1,4 @@
-"""The self-update and the hosted Dashboard as separate processes (T283, DN022, DN030 §1)."""
+"""The self-update and the hosted Dashboard as separate processes (T283, DN022 §1, DN030 §1)."""
 
 from __future__ import annotations
 

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="tsw-source-sha256" content="b7678415d4291b32396c070960c236181fd80b268b20aa4ec2fc4472160eb9b8">
+<meta name="tsw-source-sha256" content="8f90705f6896411e6d940a640a45507736f46d6797e15d259097e1ce5f803a8d">
 <title>DN014 人类渠道（P3）</title>
 <style>
 :root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
@@ -56,7 +56,7 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 
 @dataclass(frozen=True)
 class VerifiedSource:              # DN002 G-USER 的统一证据
-    channel: str                   # in-session / main-session / teams-chat / hub-portal / user-cli / status-app（后两者见 DN022）
+    channel: str                   # in-session / main-session / teams-chat / hub-portal / user-cli / status-app（后两者见 DN021）
     principal: str | None          # 可选；不再核实发送者身份（DN008 §9）
     message_ref: str               # 会话消息引用 / Teams 消息 ID / Portal 提交 ID
     text: str                      # 用户原话
@@ -71,7 +71,7 @@ class VerifiedSource:              # DN002 G-USER 的统一证据
 <p>层次与命名（T256，用户 2026-11-10）：</p>
 <ul><li>worker 在自己的会话中提问与用户在那里的回复（DN016 §2）是 worker 层的能力，不是 P3 渠道，不受 <code>plugins.human_channels</code> 控制；它只取决于会话适配器能否让用户直接对话（<code>user_direct_chat</code>）。</li><li>P3 人类渠道（<code>plugins.human_channels</code>）只决定主会话把转交来、应由用户决定的问题交给用户的方式：<code>in-session</code> 是主会话在自己的会话中直接问，<code>teams-chat</code> 是调用 Teams 渠道插件。</li><li>账本中的渠道值记录答复来自哪个会话，沿用已有记录，不改名：<code>in-session</code> 指 worker 会话（<code>input.escalated</code>、<code>input.session_message</code>、<code>user_answer</code> 的 <code>VerifiedSource</code>），<code>main-session</code> 指主会话（<code>input.relayed</code> 的 <code>channel</code>、主会话登记的 <code>VerifiedSource</code>）。所以经 <code>in-session</code> 渠道的转达记为 <code>channel: main-session</code>，另记 <code>plugin: in-session</code>；<code>input_relay</code> 仍接受旧名 <code>main-session</code>，与 <code>in-session</code> 相同，同样只在 <code>in-session</code> 已加载时可用。</li></ul>
 <table><thead><tr><th>实现</th><th>能力</th><th>发送</th><th>回收</th><th>核实</th></tr></thead><tbody><tr><td>（worker 层，不是 P3 渠道）</td><td>—</td><td>无需发送：worker 用 <code>ask_user</code> 记录后在自己的会话里提问（DN016 §2）</td><td>宿主集成记录用户消息原文（<code>input.session_message</code>，Claude Code 见 CC014 §1），worker 用 <code>user_answer</code> 引用消息编号登记答复，或用 <code>requirement_change</code> 引用消息编号登记需求变更（DN034 §2）</td><td>答复只核对问题仍待答、消息属于该 worker 会话的这个问题；需求变更只核对消息属于该 worker 会话、本任务与当前 revision（G-CHANGE）；注入的其他会话消息不记录（DN008 §9）</td></tr><tr><td><code>in-session</code></td><td>request_response，push（不支持 notify）</td><td>主会话 <code>input_relay</code>（<code>channel: in-session</code>）后在自己的会话中直接问用户</td><td>用户在主会话中答复，主会话用 <code>input_resolve</code> 记录（来源渠道 <code>main-session</code>）</td><td>只核对问题仍待答、答复对应到问题编号；worker 会话中的原话不能由主会话记录</td></tr><tr><td><code>teams-chat</code></td><td>request_response，poll，delegated（本版本不提供 notify）</td><td>主会话 <code>input_relay</code> 后，按渠道的 skill 把返回的富文本卡片用宿主的 Teams 工具发到配置的 chat（默认用户本人的自聊），再用 <code>channel_sent</code> 登记，例行表随之加入或更新 Teams 例行项</td><td>例行项的脚本取出 chat 中最近的、用户发送的、以等待中任务 ID 开头的消息，转给主会话（§3）</td><td>只核对问题仍待答、消息能对应到任务 ID 与问题；卡片以 <code>[TaskSteward]</code> 开头，不会被当作答复（DN008 §9）</td></tr><tr><td><code>hub-portal</code></td><td>request_response，notify（Portal 通知卡片），push，direct</td><td>tsw 把请求发布到 Hub 门户（问题卡片）</td><td>Portal 用户提交答复，经认证回调写回 tsw</td><td>Portal 的 owner 认证 + 请求 ID</td></tr><tr><td><code>email-draft</code></td><td>notify_only</td><td>在邮箱生成草稿（默认不发送，沿用邮件约定）</td><td>—</td><td>—</td></tr></tbody></table>
-<p><code>user-cli</code> 与 <code>status-app</code> 不是请求与答复的渠道：它们记录用户在会话外主动做出的验收、退回与取消，以及长期偏好的记录与撤销（DN022、DN044 §1.2）。用户在 Dashboard 应用中回答问题时，应用不记账，而是把用户的话投递到 worker 会话，由那里的 hook 记录（渠道 <code>in-session</code>，DN025）。</p>
+<p><code>user-cli</code> 与 <code>status-app</code> 不是请求与答复的渠道：它们记录用户在会话外主动做出的验收、退回与取消，以及长期偏好的记录与撤销（DN021、DN044 §1.2）。用户在 Dashboard 应用中回答问题时，应用不记账，而是把用户的话投递到 worker 会话，由那里的 hook 记录（渠道 <code>in-session</code>，DN025）。</p>
 <p>多渠道规则：</p>
 <ul><li>交给人类时按配置 <code>input.channels</code> 同时投递到多个渠道；<strong>第一个通过核实的答复生效</strong>，记录后对其他渠道发 <code>cancel</code>（Teams 中补发“已在其他渠道答复”）。</li><li>迟到的第二份答复只记录为 <code>input.late_response</code>，不覆盖已生效的答复；内容冲突时由主会话判断是否需要再次确认。</li><li>超时不是答复；请求过期后只能再次提醒或保持等待。</li></ul>
 <h2 id="3-teams-答复的回收与登记">3. Teams 答复的回收与登记</h2>

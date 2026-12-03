@@ -51,7 +51,7 @@ DN001 §6 只定义了事件格式和“JSONL 账本为唯一事实、SQLite 投
 | `input_requests` | request_id | task_id、status、context_binding、channels、resolved_by | T11 / T12 |
 | `user_decisions` | ref | task_id（可空）、kind、text、scope、verified_source | G-USER、偏好检索（DN044 §1）；第一阶段只由 `user.preference_recorded` 写入，其他用户决定由 L2 从事件中抽取（§7.2） |
 | `preference_revocations` | ref | reason、verified_source、revoked_at | 偏好的撤销（DN044 §1.2），只由 `user.preference_revoked` 写入 |
-| `task_summaries` | task_id | keywords、summary、stage、bound_revision、bound_outputs | 卡片的关键词与摘要（DN043 §2.1、§7.2） |
+| `task_summaries` | task_id | keywords、summary、stage、bound_revision、bound_outputs | 卡片的关键词与摘要（DN043 §2.1、DN007 §7.2） |
 | `outputs` / `pull_requests` | (task_id, output_id) | type、form、delivery、ref、verified_at、evidence | G-ACCEPT、目录 |
 | `resource_claims` | (resource, owner_task) | status、released_by | G-RES |
 | `slots` / `leases` | — | 占用名额的任务、调度租约持有者与机器 | G-SLOT、G-LEASE |

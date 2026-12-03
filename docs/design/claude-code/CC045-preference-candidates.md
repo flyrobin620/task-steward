@@ -49,7 +49,7 @@ worker 不问用户是否记为偏好：确认在主会话中进行（DN045）�
 
 ## 5. 用户在终端处理
 
-用户可以不经主会话，在 Claude 之外的终端运行（与 `tsw preference record / revoke` 一样，在宿主会话中运行会被拒绝，DN022）：
+用户可以不经主会话，在 Claude 之外的终端运行（与 `tsw preference record / revoke` 一样，在宿主会话中运行会被拒绝，DN021）：
 
 - `tsw preference list --candidates [--all]`：列出未决的候选（`--all` 包括已记录与已拒绝的）；
 - `tsw preference record --candidate <PC-n> [--scope …] [--topic …] [--text …] [--supersedes …]`：确认一条候选，缺省用候选的原话、建议的范围与主题；

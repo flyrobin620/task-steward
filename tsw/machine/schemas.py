@@ -405,7 +405,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
             **STRS,
             "description": "可选：问题的选项（至多 6 项，每项 1–80 个字符、互不相同），"
             "与 app 提问框（wrap_up 的 actions）中的按钮相同；Dashboard 据此显示选项按钮"
-            "（DN022）",
+            "（DN025）",
         },
     ),
     "user_answer": schema(

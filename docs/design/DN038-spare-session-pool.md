@@ -63,7 +63,7 @@
 6. 失败：第 ①、② 步失败或会话已不在（发送失败）时，主会话按 DN002 §9“worker 子会话被归档或删除”处理（`attempt_update` 记 `lost`，T15）；已建出的 worktree 留在执行目录中，之后的 attempt 按 DN002 §5.4 接手（由用户的 turn 新建会话）。绑定之前发现会话已不在时，`attempt_reconcile`（`not_created`）同时记 `spare.lost`。
 7. 标题：`attempt.start_requested` 记下的创建时标题是备用会话的标题 `[备用] S<n>`，应有的标题是基准标题，DN037 的 `attention.sessions` 随即列出改名，主会话同一轮执行（用户改过备用会话标题的照旧不动）。
 
-Dashboard「新建任务」（界面见 DN022）：用户在 Dashboard 中写下一个任务请求，它交给主会话，按正常的 tsw 流程成为任务。Dashboard 不认领备用会话，也不记账。
+Dashboard「新建任务」（界面见 DN026）：用户在 Dashboard 中写下一个任务请求，它交给主会话，按正常的 tsw 流程成为任务。Dashboard 不认领备用会话，也不记账。
 
 1. Dashboard 把用户在页面上确认的话投递到主会话（持有或最后持有调度租约的会话）的 inbox：第一行是标记 `[TaskSteward Dashboard 新建任务 <command_id>]`，第二行起是原话，发送者 `tsw-dashboard`（与答复问题相同的写法，CC018 §1）。没有主会话或它不在运行时不投递，页面写明原因。
 2. 主会话把它当作用户在主会话中说的话（DN018 §4 第 3 条）：是不是用户的话按宿主写下的来源判断（不带其他会话的包装，与 workdeck 相同），标记只说明这是 Dashboard 的新建任务请求；其他会话发来的带同样标记的消息不是用户的话。主会话按 `orchestrate` 受理：目标的“用户原话”注明经 Dashboard「新建任务」与请求编号 `dashboard:<command_id>`，引用标记之后的原话；以这句话为依据的用户决定（`VerifiedSource`，例如答复、需求修改）记渠道 `main-session`、`via: "dashboard"`、`message_ref` 为 `dashboard:<command_id>`；有疑问时在主会话中问用户（用户在 workdeck 中打开主会话回答）；然后规划与派发。同一 `command_id` 再次到达（Dashboard 重启后的重试）不再受理：请求编号在任务目标中，接手的主会话也能查到。
@@ -101,7 +101,7 @@ tsw 只读得到会话登记（进程），读不到会话是否已归档或删�
 **显示**
 
 - `attention.spares`：见上文；Stop hook 的提醒见上文“补充”（补充）、“进程停了、已归档或已删除”（核对）与“过期、回收与归档”（退役）。
-- Dashboard：页头标题旁的「＋ 新建任务」按钮，小圆标为可用的备用会话数（为 0 时琥珀色，仍可点），点开是「新建任务」对话框，对话框列出池的状态（DN022）。静态 `views/STATUS.html` 没有这个按钮。
+- Dashboard：页头标题旁的「＋ 新建任务」按钮，小圆标为可用的备用会话数（为 0 时琥珀色，仍可点），点开是「新建任务」对话框，对话框列出池的状态（DN026）。静态 `views/STATUS.html` 没有这个按钮。
 - workdeck 的会话标签（DN018 §2）：未认领的备用会话为 `spare S<n>`，作为对话的为 `chat S<n>`；派给任务的按 worker 标注。
 
 **事件**（不属于任何任务，不改变任务状态，与例行会话的事件一样记在账本中）：`spare.start_requested`、`spare.created`、`spare.not_created`、`spare.claimed`（`as: task | chat`，任务与 attempt，或来源）、`spare.moved`（派给任务的会话已移到任务目录，或移动失败）、`spare.lost`、`spare.closed`。派给任务时任务一侧照常是 `attempt.start_requested`（带 `spare`）与 `attempt.bound`。

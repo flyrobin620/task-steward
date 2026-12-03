@@ -1,6 +1,6 @@
 """The Dashboard as a resident service: a logon task, a fixed port, lasting sign-ins (T283).
 
-DN022 ("常驻服务") sets the principles, CC022 the Windows specifics. The user installs
+DN022 §1 ("常驻服务") sets the principles, CC022 the Windows specifics. The user installs
 the service in a terminal (``tsw dashboard install``): a Task Scheduler task that starts at the
 user's logon and runs ``tsw dashboard service`` without a window. Each ``tsw dashboard open``
 (terminal only) makes a new token, opens the browser with it and keeps only its SHA-256, outside

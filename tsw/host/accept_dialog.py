@@ -202,7 +202,7 @@ Accept = Callable[[], dict[str, Any]]
 
 
 class Accepts:
-    """The dialog's submissions in one Dashboard run, by command_id (DN022 item 7)."""
+    """The dialog's submissions in one Dashboard run, by command_id (DN024 item 7)."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()

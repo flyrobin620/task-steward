@@ -10,10 +10,10 @@
 | 动作 | `claude-app` |
 | --- | --- |
 | create | `start_session`（fresh、cwd 为 `attempt_start` 返回的执行目录或其中的仓库 worktree（CC006 §3）、use_worktree=false；prompt 为 `attempt_start` 返回的 `prompt`：worker 说明加待命说明（预启动）或启动指令（派发）） |
-| deliver_brief | `SendMessage`（任何 turn 都可以；直接启动时由 `start_session` 的短指令 prompt 指向任务书路径，两阶段合一；正文不放进 prompt，见 [CC008 §6](CC008-guardrails.md)） |
+| deliver_brief | `SendMessage`（任何 turn 都可以；直接启动时由 `start_session` 的短指令 prompt 指向任务书路径，两阶段合一；正文不放进 prompt，见 [§6](CC008-guardrails.md)） |
 | send | `SendMessage` |
 | stop | `stop_session` |
 | observe | `get_session` |
 | find | `list_sessions {linked:true}` 按名称 |
-| 会话地址（Dashboard 页面的会话链接，DN022） | `claude://claude.ai/epitaxy/<session_ref>`：`session_ref` 是 app 的会话 ID（`local_…`），按 URL 路径段编码；点击由桌面 app 打开该会话 |
+| 会话地址（Dashboard 页面的会话链接，DN018 §1） | `claude://claude.ai/epitaxy/<session_ref>`：`session_ref` 是 app 的会话 ID（`local_…`），按 URL 路径段编码；点击由桌面 app 打开该会话 |
 | 唤醒主会话 | push：worker `mcp__ccd_session_mgmt__send_message`，`session_id` 为 tsw 给出的当前持租主会话（DN010 §3）；兜底 side-sessions-event（只到原主会话） |
