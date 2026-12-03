@@ -187,7 +187,9 @@ DEFAULTS: dict[str, Any] = {
     "reports": {"formats": ["md", "html"], "html_from_md": True, "print_styles": True},
     # How a self-update's impactful steps are applied, and the hosted Dashboard's port
     # (DN003 §3.6, DN006 §9.8 and §8.10; T283).
-    "update": {"reload": "restart_host", "instructions": "compact"},
+    # ``auto_on_app_close``: the hosted Dashboard updates tsw when the host app closes (DN006
+    # §9.8.3, T398).
+    "update": {"reload": "restart_host", "instructions": "compact", "auto_on_app_close": True},
     "dashboard": {"port": 47800},
     "repositories": {},
     "accounts": {},
@@ -323,6 +325,7 @@ SCHEMA: dict[str, Any] = _obj(
     update=_obj(
         reload=_choice("restart_host", "new_session"),
         instructions=_choice("compact", "clear", "reload"),
+        auto_on_app_close=B,
     ),
     dashboard=_obj(port=_int(1024, 65535)),
     repositories={

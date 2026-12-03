@@ -423,7 +423,11 @@ def test_routine_settings(home: Home) -> None:
 
 def test_update_and_dashboard_settings(home: Home) -> None:
     """How a self-update applies and the hosted Dashboard's port (DN003 §3.6, T283)."""
-    assert DEFAULTS["update"] == {"reload": "restart_host", "instructions": "compact"}
+    assert DEFAULTS["update"] == {
+        "reload": "restart_host",
+        "instructions": "compact",
+        "auto_on_app_close": True,
+    }
     assert DEFAULTS["dashboard"] == {"port": 47800}
     ok = {"update": {"reload": "new_session", "instructions": "clear"}, "dashboard": {"port": 1024}}
     assert _problems(home, ok) == []

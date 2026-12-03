@@ -193,6 +193,9 @@ class StatusApp:
         self.requests = new_task.Requests()
         # The 验收对话框's submissions (DN006 §8.10, T376).
         self.accepts = accept_dialog.Accepts()
+        # Why writes are refused right now: the hosted service is updating tsw after Claude app
+        # closed (DN006 §9.8.3, T398); None otherwise.
+        self.updating: str | None = None
 
     def workdeck_manifest(self) -> dict[str, Any]:
         """This Dashboard's workdeck plugin manifest: its own interpreter, product checkout and
@@ -825,6 +828,12 @@ def _handler(app: StatusApp) -> type[BaseHTTPRequestHandler]:
             if urlsplit(self.path).path == LABELS_PATH:
                 self._labels()
                 return
+            if app.updating:
+                self._json(
+                    HTTPStatus.SERVICE_UNAVAILABLE,
+                    {"ok": False, "message": app.updating, "reason": "updating"},
+                )
+                return
             given = self.headers.get(TOKEN_HEADER) or ""
             token = self._cookie_token()
             if token is None or not hmac.compare_digest(given, token):
@@ -1085,8 +1094,11 @@ def serve_hosted(
     commit: str | None,
     key: str,
     cookie_max_age: int,
+    watch: Callable[[StatusApp, ThreadingHTTPServer], object] | None = None,
 ) -> None:
-    """Run the hosted Dashboard service (``tsw dashboard service``) until it is ended."""
+    """Run the hosted Dashboard service (``tsw dashboard service``) until it is ended. ``watch``
+    starts the update on closing Claude app (DN006 §9.8.3): it may end the server, and the
+    service then exits for Task Scheduler to start it on the new code."""
     health = {
         "service": "tsw-dashboard",
         "commit": commit,
@@ -1096,6 +1108,8 @@ def serve_hosted(
     app = StatusApp(home, cookie_max_age=cookie_max_age, health=health, verify=verify)
     server = make_server(app, port)
     print(f"TaskSteward Dashboard 服务：http://127.0.0.1:{app.port}/（{utc_now()}）", flush=True)
+    if watch is not None:
+        watch(app, server)
     try:
         server.serve_forever()
     finally:

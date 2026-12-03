@@ -80,6 +80,9 @@ def isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reviewer_bin: 
     monkeypatch.setenv("TSW_STATE_DIR", str(tmp_path / "state"))
     monkeypatch.setenv("TSW_SCHTASKS", str(FAKE_SCHTASKS))
     monkeypatch.setenv("TSW_DASHBOARD_WAIT_SECONDS", "0.5")
+    # The process table is a stand-in with no processes (T398): a Dashboard service a test starts
+    # never watches the real Claude app, whose closing would update the test's checkout.
+    monkeypatch.setenv("TSW_PROCESSES", str(tmp_path / "state" / "processes.json"))
     # The install script's user Path is a JSON file standing in for HKCU\Environment, and the
     # per-user program folders are the test's (T308): no test reads or writes the real ones.
     monkeypatch.setenv("TSW_REG", str(tmp_path / "state" / "fake-reg.json"))

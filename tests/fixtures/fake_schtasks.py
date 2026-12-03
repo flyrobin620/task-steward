@@ -3,7 +3,8 @@
 It keeps the registered task names in ``fake-schtasks.json`` under ``TSW_STATE_DIR`` and appends
 every call's arguments to ``calls``, so tests can assert what tsw asked for. ``/Create`` records
 the task (and copies the XML it was given), ``/Delete`` removes it, ``/Query`` succeeds only for a
-registered task; ``/Run`` and ``/End`` succeed for a registered task. Nothing is started.
+registered task (with ``/XML`` it prints the definition); ``/Run`` and ``/End`` succeed for a
+registered task. Nothing is started.
 """
 
 import json
@@ -29,5 +30,8 @@ elif verb in ("/Query", "/Run", "/End"):
     code = 0 if name in tasks else 1
 state.parent.mkdir(parents=True, exist_ok=True)
 state.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-print("SUCCESS" if code == 0 else "ERROR: The system cannot find the file specified.")
+if verb == "/Query" and "/XML" in args and code == 0:
+    print(tasks[name]["xml"])  # the registered definition, as ``schtasks /Query /XML`` prints it
+else:
+    print("SUCCESS" if code == 0 else "ERROR: The system cannot find the file specified.")
 sys.exit(code)

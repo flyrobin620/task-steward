@@ -1,6 +1,6 @@
 # CC006 Claude Code 插件
 
-- 状态：设计草案（T242 r2 自 DN006 拆出；T243 增加 §6 例行会话与 §7 `teams-chat` 渠道；T250 例行会话启动后分离，R1 结论更正；T251 增加 §8 会话能用到的 skill、MCP 与插件、仓库任务的 worktree；T256 §4 与 human_channels 的关系，§6.4 问题流程 skill，§7 渠道 skill、富文本卡片；T276 §2 worker 说明由 render 放入数据目录、放在 worker 会话 prompt 开头；T272 §9 worker 会话的标题与归档；T302 §9.2 待命前缀、任务归档后归档会话；T279 §10 gh 账号 skill 与受理与写任务书 skill；T282 §2 插件不一致时由主会话经用户确认运行 `host render`；T283 §11 自我更新的载入时机与生效方式，§12 Dashboard 常驻服务；T287 §10.2 受理与派发时检查长期偏好；T293 §6.2 teams-replies 列出最后修改时间、已判定消息记在 `teams_checked`；T305 §2 安装与改指插件来源见 CC009；T309 §13 workdeck 插件 manifest；T344 §8.3 新 attempt 接手原 worktree；T367 §11.5 终端一条命令的自我更新 `tsw host update`；T381 §8.3 附加仓库的 worktree 与任务书；T387 §8.3 自评审同时评审附加仓库的 worktree；T391 §11.3、§11.5 更新 skill 先预览再快进、更新的时机）
+- 状态：设计草案（T242 r2 自 DN006 拆出；T243 增加 §6 例行会话与 §7 `teams-chat` 渠道；T250 例行会话启动后分离，R1 结论更正；T251 增加 §8 会话能用到的 skill、MCP 与插件、仓库任务的 worktree；T256 §4 与 human_channels 的关系，§6.4 问题流程 skill，§7 渠道 skill、富文本卡片；T276 §2 worker 说明由 render 放入数据目录、放在 worker 会话 prompt 开头；T272 §9 worker 会话的标题与归档；T302 §9.2 待命前缀、任务归档后归档会话；T279 §10 gh 账号 skill 与受理与写任务书 skill；T282 §2 插件不一致时由主会话经用户确认运行 `host render`；T283 §11 自我更新的载入时机与生效方式，§12 Dashboard 常驻服务；T287 §10.2 受理与派发时检查长期偏好；T293 §6.2 teams-replies 列出最后修改时间、已判定消息记在 `teams_checked`；T305 §2 安装与改指插件来源见 CC009；T309 §13 workdeck 插件 manifest；T344 §8.3 新 attempt 接手原 worktree；T367 §11.5 终端一条命令的自我更新 `tsw host update`；T381 §8.3 附加仓库的 worktree 与任务书；T387 §8.3 自评审同时评审附加仓库的 worktree；T391 §11.3、§11.5 更新 skill 先预览再快进、更新的时机；T398 §11.6 关闭 Claude app 时自动更新，§12 任务 XML 加每分钟的重复触发，提议）
 - 日期：2026-11-08
 - 实现：[DN006 插件层](../DN006-plugin-layer.md)
 - 相关：[CC001 Claude Code 上的会话与 hooks](CC001-sessions-and-hooks.md) · [CC004 Claude Code 评审器](CC004-reviewer.md) · [CC008 Claude Code 上的护栏](CC008-guardrails.md) · [CC009 Claude Code 上的安装](CC009-install.md)
@@ -428,11 +428,43 @@ DN006 §9.8.1 在 Claude Code（Windows 上的 Claude app）中的做法。
 - **确认**：交互运行时在执行任何动作之前一次问完：要重建投影时问“这次更新需要重启 Claude app，继续吗”（默认是），要改 auto 模式规则时列出规则名与 `settings.json` 后问是否更新（默认是）；其余步骤不问。只需要重启 app、不重建投影时不问，结束时提示重启。
 - **更新 skill**：预览（快进之前以目标提交运行 `update-plan`，§11.3）或拉取后运行 `update-plan`，计划需要重启 Claude app（`reload` 为 `restart_host`、`instructions` 为 `restart_host`，或有 `ledger_rebuild`），或 `host_rules` 的 `who` 为 `user` 时，主会话不在会话中逐步执行，而是请用户在终端运行 `tsw host update`（已在会话中拉取过时，命令发现 `HEAD` 已是目标就不再拉取），再重启 app、回到主会话说一句；其他情况主会话照旧在会话中做完。预览中就需要终端（包括 `actions` 中有 `ledger_rebuild`）时主会话不快进检出，拉取也由命令做（DN006 §9.8 原则 2，T391）。主会话从 `update-plan` 的 `state.last_update`（`via: terminal`，`to` 等于目标）知道终端已做完拉取与终端能做的动作，从生效步骤继续（§11.3）；`host_rules` 的 `who` 为 `user` 时 `how` 写“请用户在会话外的终端运行 tsw host update”，不再要求用户抄 `install-hint` 的输出（`install-hint` 仍保留给手工安装的人，DN009 §7）。
 
+### 11.6 关闭 Claude app 时自动更新（T398，提议）
+
+DN006 §9.8.3 在 Claude Code（Windows 上的 Claude app）中的做法。只在 Windows 上实现：其他系统上 Dashboard 常驻服务本来就不能安装（§12），配置不起作用。
+
+**实测**（T398，2026-12-02，本机）：
+
+- app 是一个 Electron 主进程（`claude.exe`，命令行没有 `--type=`），下面是带 `--type=` 的辅助进程，以及每个已打开的会话一个 Claude Code CLI 子进程（另一份 `claude.exe`，带 `--output-format stream-json`）；tsw MCP server 是 CLI 的子进程。
+- 关闭约 9 秒：日志 `main.log` 中 `beforeQuit` → 58 个清理步骤，其中停止各会话（“Stopping N active session(s) on quit”）与结束终端进程树 → `willQuit`。关闭后各会话的 tsw MCP 都已结束。
+- 会话的子进程不在 Windows Job 对象中，app 退出时系统不会连带结束它们，只靠 app 自己停止：会话中 Bash 启动的进程（例如门禁）可能留下。
+- 重新打开后各会话不自动恢复（日志“Relaunch auto-resume: switched_off … the rest resume when opened”），会话的 CLI 进程要到用户打开会话或它收到消息时才启动（这次 22 分钟后）。最近 4 次关闭到重新打开分别隔 42 秒、73 秒、6 分 17 秒、1 秒。
+- 启动第二个 app 实例时，它拿不到单实例锁就立即退出；所以要盯住已经在运行的主进程，不能把任意 `claude.exe` 的退出当作关闭。
+- 普通用户可以以 `SYNCHRONIZE` 权限打开 app 主进程并等待它退出（`WaitForSingleObject`），不需要管理员，不用轮询。
+- 计划任务启动的进程（Dashboard 常驻服务、workdeck daemon 及其拉起的进程）在计划任务的 Job 对象中，不受 app 关闭影响。
+- 没有实测：SessionEnd hook 在 app 关闭时是否触发（不用它：它是会话级的，平时 `/clear`、停止会话也触发，hook 进程又是正被停止的 CLI 的子进程）。
+
+**找 app 主进程**：用 Windows API（ctypes，标准库）列出进程，读每个进程的映像路径与命令行（`NtQueryInformationProcess` 的 `ProcessCommandLineInformation`，同一用户的进程不需要管理员）。主进程是映像名为 `claude.exe`、命令行没有 `--type=` 也没有 `--output-format` 的进程；可能有多个安装，全部等它们退出。找不到时每 15 秒再找一次。判断规则是纯函数，有单元测试。
+
+**会话进程与 worker 进程**：app 退出后，等命令行含 `tsw_launch.py` 与 ` mcp`、且插件副本属于本机 Claude Code 的进程全部退出（至多 60 秒，超过时跳过，原因“会话进程没有结束”）。worker 进程：可执行文件或命令行在 `<数据目录>\work\` 下（不区分大小写，统一分隔符），或命令行含 `tools/gate.py`、`tools\gate.py`、`tools/live.py`、`tools\live.py`；有这样的进程时跳过，原因中列出进程编号与命令行开头。
+
+**计划任务**：Dashboard 常驻服务的任务 XML（§12）在登录触发器上加 `<Repetition><Interval>PT1M</Interval></Repetition>`（之后每分钟重复、不限期）。多实例策略本来就是 `IgnoreNew`：服务在运行时这些重复触发被忽略；服务退出后至多 1 分钟由计划任务用产品检出的当前代码重新启动。这也让服务崩溃后自己恢复。服务需要重启自己时（自动更新的最后一步，等更新子进程结束之后）直接正常退出，不调用 `schtasks`：现有的重启是 `schtasks /End` 再 `/Run`，由谁运行都不行。服务自己运行时，`/End` 先结束了服务，没有机会再 `/Run`；放在更新子进程里运行（终端 `tsw host update` 的做法）时，子进程是服务启动的、在同一个任务中，`/End` 同样会结束它自己。所以重启交给计划任务的重复触发。
+
+- 旧版本登记的任务没有重复触发：守候查询任务 XML（`schtasks /Query /XML`），没有重复触发时不自动更新，`auto_update` 记跳过，原因“Dashboard 服务的计划任务需要重新登记”，并提示在终端运行 `tsw dashboard install` 或 `tsw host update`。`tsw dashboard status` 报告 `task_current`（任务 XML 的登录触发器有每分钟重复为 true，没有为 false，未登记为 null）；`update-plan` 在它为 false 时列出 `dashboard_restart`，`tsw dashboard restart`（终端 `tsw host update` 的 `dashboard_restart` 也是它）先按当前定义重新登记（`schtasks /Create /XML … /F`，`tsw dashboard install` 的做法，令牌记录沿用），结果带 `reregistered: true`，再 `/End`、`/Run`。
+- `tsw host update --auto` 的 `dashboard_restart` 不 `schtasks /End` / `/Run` 常驻服务，只做 workdeck 部分（§13）；服务在子进程结束后自己退出。
+
+**更新子进程**：`<python.exe> -X utf8 -m tsw --home <数据目录> host update --auto --json`，工作目录为产品检出（`python.exe` 取服务解释器同目录的，与 §13 相同）；子进程的 stdout 与 stderr 写到同目录的 `<键>.auto-update.out` / `.err` 文件而不是管道（快进后由它再启动的新版本进程也继承输出，管道会让超时之后仍等它们结束），结果读 stdout 的最后一个 JSON 对象（某一步失败时退出码为 3，结果仍在 stdout），错误读 stderr 的；子进程 30 分钟没有结束时以 `taskkill /T /F` 结束它和它启动的进程，按失败处理；守候的每一行同时追加到 `%LOCALAPPDATA%\TaskSteward\dashboard\<键>.auto-update.log`（带时间，不随服务重启覆盖：服务自己的日志每次启动覆盖，而自动更新的经过要在重启之后还能看到）。CI 用的 gh 账号按 §11.5 的规则选定（服务以用户身份运行，gh 的登录可用）。锁：`%LOCALAPPDATA%\TaskSteward\update-<键>.lock`，终端的 `tsw host update` 也取这把锁（拿不到时报告“另一个更新正在进行”）。中断标记：同目录 `auto-update-<键>.json`，记起止提交与阶段：更新开始时为 `update`，退回在 `git reset --keep` 之前改为 `rollback`。服务启动时 app 没有运行而标记在：阶段为 `rollback` 时不论 HEAD 在哪都再做一次退回（HEAD 已回到起点也可能还没恢复 render 与插件副本）；阶段为 `update` 时 HEAD 未变就删除标记，变了就以 `--no-pull` 补做。退回在 `git reset --keep` 之前取一下更新锁（不等待）：拿不到时（终端的更新正在进行）不动检出，记 `rollback_failed` 并删除标记（与 DN006 §9.8.3 一致，退回失败后不再自动尝试，提示用户在终端运行 `tsw host update`）。退回运行的 `--rollback-from` 总是重新 render（新版本的 render 可能写到一半、还没移动 render 记录）。
+
+**app 被重新打开**：更新开始前再看一次 app 主进程；更新结束后，若有 tsw MCP 进程的启动时间晚于更新开始（会话在更新完成前启动、载入了旧的或一半的插件副本），记录中写明“请再完全退出并重新打开一次 Claude app”。
+
+**提示**：主会话的 SessionStart hook（`tsw guard SessionStart`，角色为主会话时）读 `tsw-home.json` 的 `updated`（`via: auto`）与 `auto_update`，在 `additionalContext` 中附一段：自动更新的起点与终点、结果、失败或跳过的原因、下一步（验证并 `update_record`，或请用户在终端运行 `tsw host update`）。提示过的结果记下 `announced_at`，不再重复。
+
+**live 验证**：本任务合并、本机先按现有方式更新到包含本功能的版本并重新登记 Dashboard 任务后，主分支再有一个新提交时：用户完全退出 Claude app → 看服务日志与账本中 `via: auto` 的记录 → 重新打开 app → 主会话的 SessionStart 提示、`whoami` 的 `runtime.commit` 为新提交、`update-plan` 的 `pending` 为空。
+
 ## 12. Dashboard 常驻服务（Windows，T283）
 
 DN006 §8.10“常驻服务”在 Windows 上的做法。其他操作系统暂不支持安装（`install` 报告不支持，用户照旧在终端运行 `tsw dashboard`）。
 
-- **登记**：`tsw dashboard install`（终端；会话中拒绝）用 `schtasks /Create /XML` 登记任务 `TaskSteward Dashboard (<键>)`，键为数据目录规范路径的 SHA-256 前 8 位（一台机器多个数据目录互不冲突）。任务 XML：登录触发器限当前用户（`<USERDOMAIN>\<USERNAME>`），主体 `InteractiveToken`、`LeastPrivilege`；不限运行时长（`PT0S`）、`IgnoreNew`（不重复启动）、使用电池时也运行、失败后每分钟重试最多 3 次；动作为 `pythonw.exe -m tsw --home <数据目录> dashboard service`，工作目录为产品仓库（`pythonw.exe` 取当前 Python 同目录的，没有窗口）。实测（T283，2026-11-15）：非提升权限的用户可以用这样的 XML 登记本人的登录触发任务（登记后立即删除）。登记后立即 `schtasks /Run`，等 `/healthz` 应答后输出地址，并提示运行 `tsw dashboard open`。
+- **登记**：`tsw dashboard install`（终端；会话中拒绝）用 `schtasks /Create /XML` 登记任务 `TaskSteward Dashboard (<键>)`，键为数据目录规范路径的 SHA-256 前 8 位（一台机器多个数据目录互不冲突）。任务 XML：登录触发器限当前用户（`<USERDOMAIN>\<USERNAME>`），主体 `InteractiveToken`、`LeastPrivilege`；不限运行时长（`PT0S`）、`IgnoreNew`（不重复启动）、使用电池时也运行、失败后每分钟重试最多 3 次，登录触发器之后每分钟重复（服务退出后由它重新启动，T398，§11.6）；动作为 `pythonw.exe -m tsw --home <数据目录> dashboard service`，工作目录为产品仓库（`pythonw.exe` 取当前 Python 同目录的，没有窗口）。实测（T283，2026-11-15）：非提升权限的用户可以用这样的 XML 登记本人的登录触发任务（登记后立即删除）。登记后立即 `schtasks /Run`，等 `/healthz` 应答后输出地址，并提示运行 `tsw dashboard open`。
 - **服务**：`tsw dashboard service` 只供计划任务调用（会话中拒绝）：读令牌文件（不存在时退出并写日志），监听 `127.0.0.1:<dashboard.port>`，cookie 加 `Max-Age`（400 天），其余与终端运行的 Dashboard 相同；输出写日志 `%LOCALAPPDATA%\TaskSteward\dashboard\<键>.log`（每次启动覆盖，只记启动、端口与错误）。
 - **令牌**：只存摘要。`install` 在 `%LOCALAPPDATA%\TaskSteward\tsw-dashboard-secret\<键>.json`（数据目录之外；用户配置目录的默认权限只允许用户本人与系统）建立登录记录（重装时沿用，已登录的浏览器不失效）；每次 `tsw dashboard open`（终端；会话中拒绝）生成一个新令牌，只把它的 SHA-256 加进记录（保留最近 8 个），用浏览器打开 `http://127.0.0.1:<端口>/?token=…`，令牌不写进任何文件或输出。服务每次核对时读记录，摘要在其中即可登录；cookie 保存的就是这个浏览器自己的令牌，页面按钮用它。之后地址去掉令牌，PWA 从 `http://127.0.0.1:<端口>/` 安装。会话读不到能登录的东西：命令行在会话中拒绝 `install` / `open` / `uninstall` / `service`；记录中只有摘要（Claude Code 的 PreToolUse hook 只挂在编辑类工具与 Bash 等上，Read、Grep、Glob 不经过 hook，所以不能只靠 hook 挡住读取，评审 T283 r1 F1）；CC008 CC-B12 另外拒绝会话的编辑类工具与命令触及这个目录，防止会话改写记录。
 - **重启**：`tsw dashboard restart`：`schtasks /End` 后 `/Run`，等 `/healthz` 报告的提交等于产品仓库 `HEAD`（最多 30 秒）。主会话与终端可以运行（与 `host render` 相同的判断，CC008 §5.7），其他会话拒绝。没有安装时报告“未安装”，不报错。
