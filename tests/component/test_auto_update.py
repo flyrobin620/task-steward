@@ -424,4 +424,6 @@ def test_a_rollback_does_not_move_the_checkout_under_another_update(
     assert "另一个 tsw 更新正在进行" in found["reason"]
     assert remote.head() == target
     marker = json.loads(au.marker_path(env, ds.home_key(home)).read_text(encoding="utf-8"))
-    assert marker["phase"] == "rollback"  # the next start of the service restores again
+    # The phase is written before the reset is tried; update() and resume(), which call this,
+    # drop the marker afterwards: a failed rollback is not tried again (DN006 §9.8.3).
+    assert marker["phase"] == "rollback"
