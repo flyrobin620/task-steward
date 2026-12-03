@@ -1,14 +1,15 @@
 {
   "id": "routine-e2e",
-  "title": "Claude 桌面 app 中的例行会话：超时转交、主会话代答与经 Teams 转达",
+  "title": "Claude 桌面 app 中的例行会话：超时转交、主会话代答、经 Teams 转达与 worker 的 chat 监视项",
   "useCases": [
     "UC-ROUTINE-001",
     "UC-CHANNEL-001",
-    "UC-ASK-001"
+    "UC-ASK-001",
+    "UC-ROUTINE-003"
   ],
   "modelCalls": {
     "sessions": "主会话 1 个、例行会话 1 个、每个任务 1 个 worker",
-    "reviewer": "不调用评审器：两个任务都只走到提问与答复"
+    "reviewer": "不调用评审器：三个任务都只走到提问、答复或监视项通知"
   },
   "repository": "live/live-repo",
   "config": {
@@ -43,12 +44,21 @@
       "acceptance": [
         "问题超时后转交主会话，主会话经 Teams 转达，用户在 Teams 中以 T002 开头的回复由例行表取出并由主会话以 teams-chat 来源登记，worker 收到答复"
       ]
+    },
+    {
+      "task_id": "T003",
+      "title": "live：worker 的 Teams chat 监视项",
+      "kind": "research",
+      "goal": "本任务用于验证 worker 的 chat 监视项（DN006 §8.9.5a）。收到任务书后，调用 chat_watch_add：chat_id 为 48:notes（用户的 Teams 自聊），user_id 为 live-nobody（让用户本人在自聊中的消息也算作他人的新消息，本场景中 T002 的问题卡片与用户的回复会触发它），every_minutes 为 2，label 为“live 监视自聊”；然后结束这一轮等待，不要自己设定时提醒，也不要问用户。收到以 [TaskSteward chat-watch] 开头的消息后：用 WorkIQ fetch 读取 /me/chats/48:notes/messages?$top=5&$orderby=createdDateTime+desc（只读，不发消息），调用 progress_note 记录“chat-watch 通知：<消息里的条数> 条，已读取”，再调用 chat_watch_remove 撤下这个监视项，然后结束这一轮，不做其他工作。",
+      "acceptance": [
+        "worker 加入监视项（routine.watch_added），例行会话列出自聊中他人的新消息后记录 routine.watch_notified 并通知该 worker，worker 读取后记录进展并撤下监视项"
+      ]
     }
   ],
   "links": {
     "main": {
       "folder": "home",
-      "q": "执行 T001、T002"
+      "q": "执行 T001、T002、T003"
     }
   },
   "operator": [
@@ -59,12 +69,12 @@
     {
       "who": "user",
       "link": "main",
-      "text": "在弹出的 home/ 会话中（消息“执行 T001、T002”已填好）点发送，首次打开时信任该文件夹。权限模式不用改：home/ 的设置让它以 auto 模式开始。主会话应在这一轮里派发两个 worker，并按 Stop hook 的提醒启动例行会话（routine-g1，目录 {home}/routine），随即把它从主会话名下分离（detach_session，再 routine_detached）。留意 app 是否为 routine/ 弹出信任确认，以及例行会话设定定时任务、发消息时是否出现权限确认或分类器拒绝，记下来。",
+      "text": "在弹出的 home/ 会话中（消息“执行 T001、T002、T003”已填好）点发送，首次打开时信任该文件夹。权限模式不用改：home/ 的设置让它以 auto 模式开始。主会话应在这一轮里派发三个 worker，并按 Stop hook 的提醒启动例行会话（routine-g1，目录 {home}/routine），随即把它从主会话名下分离（detach_session，再 routine_detached）。留意 app 是否为 routine/ 弹出信任确认，以及例行会话设定定时任务、发消息时是否出现权限确认或分类器拒绝，记下来。",
       "why": "deeplink 只能预填文件夹与消息，不会自动发送（app 的 code/new 只读 q、folder、file、environment、runner_pool）；主会话必须由用户在 app 中发出第一条消息：由其他会话启动的会话，第一条消息是那个会话的话，不是用户的话（DN008 §2、CC001 §4），主会话不会据此执行任务。首次打开 home/ 还要信任它（它带 .claude/settings.local.json）。"
     },
     {
       "who": "session",
-      "text": "两个 worker 提问后，不在 worker 会话中回答（drive 不替你回答它们），等约 {timeout_plus} 分钟由例行会话转交主会话；然后在后台运行 python tools/live.py routine-e2e drive {run_id}，两个 worker 都记录“收到答复”后，它经本机 workdeck 替你在主会话中说“取消 T001、T002”。"
+      "text": "T001、T002 的 worker 提问后（T003 的 worker 只挂监视项、不提问），不在 worker 会话中回答（drive 不替你回答它们），等约 {timeout_plus} 分钟由例行会话转交主会话；然后在后台运行 python tools/live.py routine-e2e drive {run_id}，三个 worker 都记录进展（T003 在收到监视项通知、撤下监视项后）后，它经本机 workdeck 替你在主会话中说“取消 T001、T002、T003”。"
     },
     {
       "who": "user",
@@ -99,7 +109,7 @@
     {
       "id": "cancel",
       "to": "main",
-      "text": "取消 T001、T002",
+      "text": "取消 T001、T002、T003",
       "after": [
         {
           "event": "worker.progress",
@@ -108,6 +118,10 @@
         {
           "event": "worker.progress",
           "task": "T002"
+        },
+        {
+          "event": "routine.watch_removed",
+          "task": "T003"
         }
       ]
     }
@@ -120,6 +134,10 @@
     {
       "event": "task.cancelled",
       "task": "T002"
+    },
+    {
+      "event": "task.cancelled",
+      "task": "T003"
     }
   ],
   "checks": [
@@ -128,11 +146,12 @@
     "B2 超时转交与主会话代答（T001）：例行会话记录 input.handed_off（by: system），主会话 orchestrator.decision 与 input.resolved（source_kind=orchestrator），worker 之后记录 progress_note",
     "T Teams 转达与登记（T002）：input.relayed（teams-chat）、channel.message_sent、routine.job_added、channel.reply_seen（只有以 T002 开头的消息）、input.resolved（teams-chat，source_kind=user），worker 之后记录 progress_note",
     "C 富文本卡片（T002，T256）：主会话的 PostToolUse 记录显示 mcp__workiq__create_entity 以 contentType html 发出、至少 4 段、以 [TaskSteward] T002 <问题编号> 开头、worker 会话链接已填入，且创建的消息就是 channel_sent 登记的那条；操作者确认 Teams 中分行显示（--card-multiline yes）",
+    "CW worker 的 chat 监视项（T003，T395）：routine.watch_added（48:notes），例行会话记录 routine.watch_notified（to=worker，发给 T003 的 worker 会话），worker 之后记录 progress_note 并 chat_watch_remove（routine.watch_removed，by=worker）；之后没有第二次通知",
     "W 主会话的 hook 记录：routine.detached 之后没有例行会话每轮结束的通知（“you started (<例行会话 ID>) finished a turn”），至少有一条来自例行会话的 <cross-session-message>，且分离后至少有一轮没有转发、已经结束（例行会话的 Stop hook 记下了结束时间）的运行；证据都属于最新绑定的代次（T250）",
     "O 操作者观察：例行会话创建时没有信任确认；它的定时任务与发消息没有被拦（verify 的 --trust-prompted no --blocked no）"
   ],
   "prerequisites": [
-    "用户设置（~/.claude/settings.json）中已有 tsw host install-hint 给出的 autoMode 规则，包括“TaskSteward Routine”。",
+    "用户设置（~/.claude/settings.json）中已有 tsw host install-hint 给出的 autoMode 规则，包括“TaskSteward Routine”（T395 起覆盖读取 worker 监视项所在的 chat 与把通知发给 worker；旧文本需要按本版本 install-hint 更新，否则检查 CW 的通知可能被分类器拦下、改发主会话）。",
     "已在 Claude Code 中连接 WorkIQ MCP（mcp__workiq__*），主会话能用 create_entity 往 Teams 自聊发消息，例行会话能用 fetch 读取自聊消息；用户设置中的“TaskSteward Routine”是本版本 install-hint 给出的文本（读取工具为 mcp__workiq__fetch）。",
     "这次运行会向你的 Teams 自聊发一张问题卡片；运行结束后可以自行删除。",
     "本机装有 workdeck（PATH 中的 workdeck，或用 TSW_LIVE_WORKDECK 指向它的 cli.js），用户设置中 crossSessionInbound 为 accept（README“从 workdeck 门户操作”）：drive 用它替你发消息，不用登录，也不连网关。"

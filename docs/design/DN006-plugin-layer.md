@@ -1,6 +1,6 @@
 # DN006 插件层：宿主集成、会话、人类渠道与数据存储
 
-- 状态：设计草案（T233 r5，已按 PoC 结果修订；T243 增加 §8.9 例行会话，重写 §8.7；T250 例行会话启动后从主会话名下分离；T251 §9.1 仓库任务的 worktree 在执行目录下；T256 §8.1b 问题流程三步，§8.6 worker 提问不受 human_channels 控制、human_channels 决定主会话交给用户的方式与渠道命名，§8.7 Teams 卡片用富文本；T276 §6.2 worker 说明的单一来源与数据目录 roles/；T272 §8.9.4a 默认例行项 session-scan；T279 §6.3 claude-code 生成的 skill 清单，§8.1a 每一轮结束都 `wrap_up`；T282 §9.7 主会话自我更新：主会话可以运行 `host render`；T283 §9.8 按改动决定步骤的自我更新、§9.9 运行版本的记录、§8.10 Dashboard 常驻服务；T293 §8.9.5 读过正文、判定不转出的消息记在缓存中，之后不再读正文；T305 分发与安装移到 DN009：§6.2 宿主集成增加安装操作、§8.10 与 §9.7 安装脚本的会话例外、§9.1 安装脚本管理的检出、§9.8 `install` 与 `host_rules` 改为重跑安装；T309 §8.10 workdeck 插件 manifest 与会话链接的 `data-workdeck-session`；T332 §8.11 经 workdeck 发到会话的消息按用户本人的话处理，§8.5 `VerifiedSource.via`，§9.7 自我更新的确认；T334 §8.11 第 7 条运行中注入已在 Claude Code 上实测；T338 §8.11 一轮结束时从宿主记录读出 workdeck 来源：worker 会话的消息注明经由，workdeck 开始的一轮不提醒预启动；T343 §8.11 第 2 条以 hook 记录为准、宿主误拦按规则放行，第 4 条按开始这一轮的消息来源判断用户的 turn；T353 §8.10 看板的页面布局：窄屏页头、计数卡一行且只留状态、筛选面板、任务流工具栏一行、随页面展开的任务流区域与拖拽平移；T355 §8.10 添加到主屏幕：manifest、图标与访问权限；T357 §8.10 在 Dashboard 中回答问题：答复作为用户的消息投递到 worker 会话，`ask_user` 的选项；T363 §8.10 Dashboard 新建会话与备用会话的标签，修订为「备用 N」卡片与新建任务：请求交给主会话，§8.5 `via` 增加 dashboard；T375 §8.10 新建任务的入口改为页头标题旁的「＋ 新建任务」（T370 方案 A，用户 2026-11-30 选定）；T367 §9.8.1 终端一条命令的自我更新 `tsw host update`；T369 §4.1、§7.3 Codex 线程第一轮后可按名称找回，`codex-app-server` 承载 worker 的原型与 `codex-app`，§6.3 Codex 的 hooks，§7.5 宿主没有父子会话时的分组，§10.3、§13 B5 / B7 按实测修订，见 [CX001](codex/CX001-sessions-and-hosts.md)，用户 2026-11-29 确认；T372 §7.1、§7.2 一次性线程的归档 `oneshot_archive`，待用户确认；T378 §8.10 workdeck 插件 manifest 声明 `senders`；T376 §8.10 Dashboard 的验收对话框：列出 open 的 follow-up，逐条选择转任务、驳回、暂不处理并附备注，验收后作为用户的一句话发给主会话；T380 §8.10「＋ 新建任务」的小圆标包括进程停了而会话仍在的备用会话；T382 §9.8.2 workdeck 拉起的 Dashboard 与插件条目随更新跟上，提议；T391 §9.8 原则 2 先预览再快进、原则 7 更新的时机，§9.8.1 需要终端时主会话不先快进，用户 2026-12-02 选定方案 B；T397 §8.12 主会话中以 `qq:` / `qq：` 开头的快速提问只在会话内回答，需要任务时先征得用户同意；T398 §9.8.3 关闭宿主应用时由 Dashboard 常驻服务自动更新，提议）
+- 状态：设计草案（T233 r5，已按 PoC 结果修订；T243 增加 §8.9 例行会话，重写 §8.7；T250 例行会话启动后从主会话名下分离；T251 §9.1 仓库任务的 worktree 在执行目录下；T256 §8.1b 问题流程三步，§8.6 worker 提问不受 human_channels 控制、human_channels 决定主会话交给用户的方式与渠道命名，§8.7 Teams 卡片用富文本；T276 §6.2 worker 说明的单一来源与数据目录 roles/；T272 §8.9.4a 默认例行项 session-scan；T279 §6.3 claude-code 生成的 skill 清单，§8.1a 每一轮结束都 `wrap_up`；T282 §9.7 主会话自我更新：主会话可以运行 `host render`；T283 §9.8 按改动决定步骤的自我更新、§9.9 运行版本的记录、§8.10 Dashboard 常驻服务；T293 §8.9.5 读过正文、判定不转出的消息记在缓存中，之后不再读正文；T305 分发与安装移到 DN009：§6.2 宿主集成增加安装操作、§8.10 与 §9.7 安装脚本的会话例外、§9.1 安装脚本管理的检出、§9.8 `install` 与 `host_rules` 改为重跑安装；T309 §8.10 workdeck 插件 manifest 与会话链接的 `data-workdeck-session`；T332 §8.11 经 workdeck 发到会话的消息按用户本人的话处理，§8.5 `VerifiedSource.via`，§9.7 自我更新的确认；T334 §8.11 第 7 条运行中注入已在 Claude Code 上实测；T338 §8.11 一轮结束时从宿主记录读出 workdeck 来源：worker 会话的消息注明经由，workdeck 开始的一轮不提醒预启动；T343 §8.11 第 2 条以 hook 记录为准、宿主误拦按规则放行，第 4 条按开始这一轮的消息来源判断用户的 turn；T353 §8.10 看板的页面布局：窄屏页头、计数卡一行且只留状态、筛选面板、任务流工具栏一行、随页面展开的任务流区域与拖拽平移；T355 §8.10 添加到主屏幕：manifest、图标与访问权限；T357 §8.10 在 Dashboard 中回答问题：答复作为用户的消息投递到 worker 会话，`ask_user` 的选项；T363 §8.10 Dashboard 新建会话与备用会话的标签，修订为「备用 N」卡片与新建任务：请求交给主会话，§8.5 `via` 增加 dashboard；T375 §8.10 新建任务的入口改为页头标题旁的「＋ 新建任务」（T370 方案 A，用户 2026-11-30 选定）；T367 §9.8.1 终端一条命令的自我更新 `tsw host update`；T369 §4.1、§7.3 Codex 线程第一轮后可按名称找回，`codex-app-server` 承载 worker 的原型与 `codex-app`，§6.3 Codex 的 hooks，§7.5 宿主没有父子会话时的分组，§10.3、§13 B5 / B7 按实测修订，见 [CX001](codex/CX001-sessions-and-hosts.md)，用户 2026-11-29 确认；T372 §7.1、§7.2 一次性线程的归档 `oneshot_archive`，待用户确认；T378 §8.10 workdeck 插件 manifest 声明 `senders`；T376 §8.10 Dashboard 的验收对话框：列出 open 的 follow-up，逐条选择转任务、驳回、暂不处理并附备注，验收后作为用户的一句话发给主会话；T380 §8.10「＋ 新建任务」的小圆标包括进程停了而会话仍在的备用会话；T382 §9.8.2 workdeck 拉起的 Dashboard 与插件条目随更新跟上，提议；T391 §9.8 原则 2 先预览再快进、原则 7 更新的时机，§9.8.1 需要终端时主会话不先快进，用户 2026-12-02 选定方案 B；T397 §8.12 主会话中以 `qq:` / `qq：` 开头的快速提问只在会话内回答，需要任务时先征得用户同意；T398 §9.8.3 关闭宿主应用时由 Dashboard 常驻服务自动更新，提议；T395 §8.9.5a worker 的 chat 监视项 `chat-watch`，§8.9.1–§8.9.3 转发可发给 worker 与 `fallback`）
 - 日期：2026-11-05
 - 相关：[DN001 总体架构](DN001-architecture.md) · [DN002 任务状态机](DN002-task-state-machine.md) · [DN003 统一配置](DN003-unified-config.md) · [DN004 worker 自评审](DN004-worker-self-review.md) · [DN005 历史导入与 resume](DN005-history-import-and-resume.md) · [DN008 校验原则](DN008-guardrails.md) · [DN009 分发与安装](DN009-distribution-and-install.md) · 实现：[CC006 Claude Code 插件](claude-code/CC006-plugins.md)
 
@@ -476,7 +476,7 @@ Teams 工具只有宿主中的模型能调用（delegated），回收因此是 p
 
 | 项目 | 规则 |
 | --- | --- |
-| 做什么 | 每次运行：读取到期的例行项（`routine_board`），逐行执行——需要宿主工具取数据的，先按这一行写明的调用取数（§8.9.3），再调用 `routine_run` 运行这一行的脚本；脚本结果需要转发时，把 tsw 给出的消息原样发给主会话 |
+| 做什么 | 每次运行：读取到期的例行项（`routine_board`），逐行执行——需要宿主工具取数据的，先按这一行写明的调用取数（§8.9.3），再调用 `routine_run` 运行这一行的脚本；脚本结果需要转发时，把 tsw 给出的消息原样发给 tsw 指定的会话（主会话；worker 挂的 chat 监视项发给该 worker，§8.9.5a） |
 | 不做什么 | 不作任何判断：做哪一行、取什么数据、结果是否转发、发给谁、发什么，都由例行项与脚本决定；内容上的判断一律由主会话按 skill 完成。不改代码、不建会话、不运行命令 |
 | 工具 | 只有例行工具：`whoami`、`routine_board`、`routine_run`、`routine_armed`（按角色列出，DN008 §6）。宿主侧另有 block list 拦下编辑、命令行与建会话（Claude Code 见 CC008 的 CC-B11） |
 | 执行者 | 由宿主实现提供：主会话所在宿主是 delegated、tsw 不能唤醒它的会话时（Claude app），执行者是一个由主会话启动、由宿主定时唤醒的会话（[CC006 §6](claude-code/CC006-plugins.md)）。宿主为 direct（tsw 能自己创建、唤醒会话）时，例行表可以由 tsw 进程执行，本版本不实现 |
@@ -493,18 +493,18 @@ Teams 工具只有宿主中的模型能调用（delegated），回收因此是 p
 | `input` | 脚本的输入。固定部分（例如 Teams 例行项的 chat ID 与用户的 Teams ID）由添加它的工具写入，随事件更新；随账本变化的部分（例如等待中的任务 ID 列表）每次由 tsw 从账本算出，不另记事件 |
 | `fetch` | 可选：运行脚本前要用宿主工具取的数据（工具的中性名称与参数）。只有 tsw 进程拿不到的数据才这样取，例如 Teams 消息 |
 | `every` | 每隔几次运行执行一次（默认 1，即每次） |
-| `forward` | 结果怎样转给主会话：`if_any`（结果非空时转发）或 `never`；转发的消息由 tsw 按结果生成 |
+| `forward` | 结果怎样转发：`if_any`（结果非空时转发）或 `never`；转发的消息与接收的会话由 tsw 按结果生成（通常是主会话；`chat-watch` 发给挂它的 worker，§8.9.5a） |
 | `state` | 脚本自己的进度（例如已转发过的消息 ID），由脚本的结果事件记录（`channel.reply_seen`），下次运行时从账本读出 |
 | `enabled` | 停用的行不列出、不执行（例如 Teams 例行项的任务列表为空时） |
 
-默认例行项 `handoff-scan` 与 `session-scan`（§8.9.4a）内置在 tsw 中，始终在例行表里，不能删除，只能随 `routine.enabled` 一起停用。其他例行项由 tsw 的工具在需要时添加，例如主会话 `channel_sent` 登记第一张 Teams 卡片时加入 `teams-replies`。将来需要例行执行的事，也是新增一个内置脚本与添加它的规则。
+默认例行项 `handoff-scan` 与 `session-scan`（§8.9.4a）内置在 tsw 中，始终在例行表里，不能删除，只能随 `routine.enabled` 一起停用。其他例行项由 tsw 的工具在需要时添加，例如主会话 `channel_sent` 登记第一张 Teams 卡片时加入 `teams-replies`，worker `chat_watch_add` 为自己的任务加入 `chat-watch` 监视项（§8.9.5a，每个监视项一行，有自己的间隔）。将来需要例行执行的事，也是新增一个内置脚本与添加它的规则。
 
 #### 8.9.3 每次运行
 
 1. `routine_board` 返回到期的例行项（按 `job_id` 排序）与执行者自身的维护动作（定时任务的设定与续期、清空上下文，§8.9.6）。
 2. 对每一行：有 `fetch` 时，执行者用宿主工具按写明的参数取数，再调用 `routine_run`；没有时直接调用 `routine_run`。取到的内容由宿主集成直接交给 tsw（Claude Code 是工具调用后的 hook，CC006 §6.2），执行者不转抄；宿主集成做不到时，执行者把原始结果作为 `fetched` 交给 `routine_run`。
 3. `routine_run` 在一次写入中运行脚本，必要时记录脚本的结果事件，并返回 `forward`：要发给主会话的消息全文，或空。按页读取的例行项（`teams-replies`）还可能返回 `next`：下一页的取数工具与参数，以及再次运行要用的 `run`。是否还要下一页由脚本判断，执行者不判断。
-4. 执行者把非空的 `forward` 原样发给主会话（会话 ID 取自调度租约的持有者），不改写、不补充。主会话不在线（没有租约持有者）时不发送，结果仍在账本中，主会话下次运行 `attention` 时看到。
+4. 执行者把非空的 `forward` 原样发给其中的会话（主会话的 ID 取自调度租约的持有者；`chat-watch` 为挂它的 worker 会话，§8.9.5a），不改写、不补充；`forward` 带 `fallback` 时，发送失败就把 `fallback` 的消息原样发给其中的会话（主会话）。主会话不在线（没有租约持有者）时不发送，结果仍在账本中，主会话下次运行 `attention` 时看到。
 5. 返回 `next` 时，执行者按它取数（下一页，或这一页中候选消息的正文，§8.9.5），再用 `next.run` 调用 `routine_run`，回到第 3 步，直到不再返回 `next`。每次只取一步：单次工具结果有长度上限，页数没有上限。
 
 确定的执行序列由脚本固化，不交给模型（用户 2026-11-15，T286）：取哪一页、读哪些消息的正文、下一步做什么都由脚本决定，进度记在例行会话的缓存中（`next.run` 只有 `job_id` 与 `chat_id`）；每次运行从头开始，上一次运行记下而没有用掉的取数结果作废；执行者只照 `next` 调用工具，不转抄、不截取、不判断。T286 之前执行者把整页结果转抄进 `routine_run`，页中有长卡片时被截断、改动，那几轮的结果不可靠。
@@ -555,6 +555,41 @@ Teams 工具只有宿主中的模型能调用（delegated），回收因此是 p
 
 兼容：取数参数每次由 `routine_board` 与 `next` 给出，已在运行的例行会话随 tsw 更新改用两步读取。宿主集成已记下结果时，执行者另给的 `fetched` 不再使用；没有记下时（会话开始时的说明仍是“原样交回”的例行会话，或宿主集成做不到）照样接受执行者给的 `fetched`。带正文的整页（旧的取数参数）也照样处理，不再读正文一步。
 
+#### 8.9.5a worker 的 chat 监视项：`chat-watch`（T395）
+
+用户 2026-12-02 决定（T395）：worker 在等 Teams chat 中的回复时（例如在群里问了外部同事，等回复后再定方案），可以在例行表中挂一个监视项：例行会话按间隔看这个 chat 有没有别人发的新消息，有就给这个 worker 会话发一条消息，让它自己去读；worker 读后决定撤下监视项还是保留。与 `teams-replies`（§8.9.5）不同：消息不经主会话，例行会话也不读正文，只报告“有新消息”；判断全由 worker 做。worker 说明（§6.2）写明：在 Teams chat 中等别人回复、回复到了才能继续时挂监视项（挂上后可以结束这一轮等待，任务保持原状态；不要再自己设定时提醒）；收到通知后自己读这个 chat，回复满足了就撤下并继续，还要等后续回复就保留；不再需要时撤下。
+
+**加入与撤下**（worker 工具，只对本任务）：
+
+| 工具 | 输入 | 规则 |
+| --- | --- | --- |
+| `chat_watch_add` | `chat_id`（Teams chat ID）；`since`（可选，只看此后创建的消息，缺省为加入的时间）；`user_id`（可选，用户本人在 Teams 中的 ID）；`ignore_senders`（可选，另外要忽略的发送者 ID 列表）；`every_minutes`（可选，检查间隔，缺省 60）；`label`（可选，一行说明，如“等 InfinityDB setup 群的回复”） | 记录 `routine.watch_added`（监视项编号 `W-<任务>-<n>`、任务、attempt、上面各项、起始水位）。调用者必须是任务当前 attempt 绑定的 worker 会话（与其他 worker 工具相同）。拒绝：任务已验收、取消或归档（`task_closed`）；例行会话被配置关闭（`routine_disabled`：没有执行者，监视项不会运行）；本任务有效的监视项已达上限（`watch_limit`，每任务 3 个）；同一 chat 已有本任务有效的监视项（`watch_exists`，返回它的编号，需要改参数时先撤下再加）；间隔小于 `routine.interval_minutes` 或大于 1440（`invalid_interval`）；不知道用户本人的 Teams ID（`user_id_required`：没有给 `user_id`，账本中也没有登记过 Teams 卡片的发送者，§8.7） |
+| `chat_watch_remove` | `watch_id`；`reason`（可选） | 记录 `routine.watch_removed`（`by: worker`）。只能撤下本任务的监视项；已失效或已撤下的拒绝（`watch_inactive`） |
+
+忽略的发送者是用户本人（`user_id`，缺省取账本中最近一张 Teams 卡片登记的发送者）加上 `ignore_senders`：用户自己在 chat 里发的消息不算新消息。tsw 不在 chat 中发消息，所以没有 tsw 的出站消息要排除。
+
+**有效与失效**：监视项在以下任一情况下失效，不再列入例行表，不另记事件（与 `teams-replies` 的任务移出相同，从账本算出）：任务进入 `accepted`、`cancelled` 或 `archived`；加入它的 attempt 不再是任务的当前 attempt，或阶段为 `replaced` / `closed`（attempt 结束）；worker 撤下。任务回到执行（退回、需求变更）而 attempt 不变时，没有撤下的监视项继续有效。`attention` 不为监视项报告事项；STATUS 页的任务卡片列出有效的监视项（编号、说明、chat、间隔、最近一次通知的时间）。
+
+**例行表中的行**：每个有效、到期的监视项一行，`job_id` 为 `chat-watch`，`run` 为 `{job_id, watch_id}`。到期：例行会话缓存中这个监视项上次列出的时间（`cache/routine.json` 的 `watch_checked`）距现在不少于 `every_minutes` 减半个例行间隔（定时触发有先后，按整点间隔挂的项不会因差几秒推迟一个间隔）；没有记录时（新加入，或缓存丢失）立即到期。列出即记下时间，读取失败也等下一个间隔再读。缓存丢失只会多读一次。
+
+**读取**（只列 ID、时间与发送者，不读正文）：
+
+| 项目 | 内容 |
+| --- | --- |
+| 取数 | 与 `teams-replies` 相同的分页方式（§8.9.5“取数”）：从最新一页起，每页 20 条，按创建时间从新到旧，只取消息 ID、创建时间、发送者与消息类型；下一页以这一页最早消息的创建时间为界，由 tsw 写出参数，由 `routine_run` 的 `next` 串起来，读到哪一页记在缓存中（`watch_steps`）。没有正文一步。这一页是满页且最早的消息仍晚于水位时读下一页，最多 5 页；还没读到水位就停的，条数写“至少 N 条” |
+| 新消息 | 创建时间晚于水位、消息类型为普通消息（系统事件如成员加入不算）、发送者不在忽略列表中的消息。只看创建时间：旧消息后来被编辑或加了表情回应不算新消息 |
+| 核对 | 同 `teams-replies` 的列出核对：每条消息有 ID 与可读的创建时间且两者一致、条数与 `@odata.count` 一致；不一致按读取失败处理 |
+| 结果与水位 | 读完（不再有 `next`）且有新消息时，`routine_run` 记录 `routine.watch_notified`：监视项编号、条数（读到上限时带 `at_least`）、最新一条的消息 ID 与创建时间（新的水位）、发送者 ID 列表、通知对象。水位只在这条事件中前进：同一批消息不重复通知；读取中断或失败时不记，下次从原水位重读。没有新消息时不记事件，`forward` 为空，不唤醒任何会话 |
+| 通知 | `forward` 发给加入它的 worker 会话（attempt 绑定的会话，阶段为 `live` 或 `standby`）：“[TaskSteward chat-watch] <任务> 的监视项 <编号>（<说明>）：Teams chat <chat ID> 有 <N> 条他人的新消息（最新 <时间>，<发送者数> 位发送者），链接 <最新一条消息的 Teams 链接>。自己读取这个 chat（例如 WorkIQ fetch <路径>），决定撤下（`chat_watch_remove`）还是保留等后续回复。”这条消息以其他会话的消息到达 worker，不是用户的话，hook 不记成用户消息（CC-S2）。attempt 阶段为 `stopped`（任务暂停）时 worker 会话不能接收，改发给主会话（同一内容加“worker 会话已停止”），由主会话按 orchestrate skill 判断是否恢复任务；主会话也不在线（没有租约持有者）时不记录通知、水位不动，下次到期时重新读取，有人可通知时再通知 |
+| 发送失败 | `forward` 同时给出 `fallback`：主会话（调度租约的持有者）与转达用的消息全文。执行者发给 worker 失败（会话不存在、宿主拒绝）时把 `fallback.message` 原样发给 `fallback.session_id`，不作判断；水位已前进，主会话收到后自己决定是否告诉 worker 或用户。没有主会话可发时 `fallback` 为空，结果仍在账本中 |
+| 取数失败 | 按监视项计连续失败（缓存的 `watch_failures`，键为监视项编号），与 `teams-replies` 相同：连续 3 次时这次的 `forward` 告诉 worker 一次（同样带 `fallback`），恢复之前不再重复；`attention` 的 `routine` 列出 `fetch_failing`（带 `watch_id`） |
+
+**上限与间隔**：每任务最多 3 个有效的监视项，间隔不小于例行会话的运行间隔（`routine.interval_minutes`，默认 10）、不大于 1440 分钟。这两个数是常量，不进配置；需要调整时改设计。
+
+**执行者**：例行会话照旧不作判断：列出、取数、`routine_run`、按 `forward` 发送、失败时按 `fallback` 发送，都由 tsw 给出。Claude Code 的工具、路径与 auto 模式规则见 CC006 §6.2–§6.3。
+
+兼容：新的事件类型只由新工具写入，旧账本不受影响；投影新增一张表，只由这些事件写入，旧投影仍然有效。`fallback` 自带做法（`do`，与 `disarm` 相同，§8.9.6）：本版本之前启动、会话开始时的说明里没有 `fallback` 的例行会话照着做；会话开始时的说明在下一次清空上下文后重新注入新版本。
+
 #### 8.9.6 执行者的维护
 
 例行会话作为执行者时，`routine_board` 同时返回它自身的维护动作；各宿主的具体做法见实现文档（Claude Code 见 CC006 §6）。
@@ -572,7 +607,7 @@ Teams 工具只有宿主中的模型能调用（delegated），回收因此是 p
 
 #### 8.9.7 启动与参数
 
-例行会话在用户第一次要求执行待办的那一轮由主会话启动：`routine_start` 记录 `routine.start_requested`（代次、会话名 `routine-g<K>`、执行目录 `routine/`）并返回创建会话的参数，主会话用会话适配器创建会话后用 `routine_bind` 记录 `routine.bound`；结果未知时按会话名对账（§4.1）。适配器声明 `detach` 时（`routine_start` 返回 `detach: true`），主会话随即把会话从自己名下分离，再用 `routine_detached` 记录 `routine.detached`；分离之后例行会话不再随主会话归档，转发仍按会话 ID 发给调度租约的持有者，主会话也仍按会话 ID 给它发消息，按会话名对账只在分离之前进行。会话 ID 等于当前代次的例行会话时角色为例行会话，旧代次的为已撤销（DN001 §7.1）。`attention` 的 `routine` 给出状态：`missing`、`starting`、`attached`、`unarmed`、`ok`、`stale`（`attached` 先于后两者报告；`ok` 不列出），关闭后还有没归档的例行会话时为 `retiring`（`step`：`disarm` 或 `archive`，§8.9.6），其后是每个连续读取失败的 Teams chat 一项 `fetch_failing`（§8.9.5）。
+例行会话在用户第一次要求执行待办的那一轮由主会话启动：`routine_start` 记录 `routine.start_requested`（代次、会话名 `routine-g<K>`、执行目录 `routine/`）并返回创建会话的参数，主会话用会话适配器创建会话后用 `routine_bind` 记录 `routine.bound`；结果未知时按会话名对账（§4.1）。适配器声明 `detach` 时（`routine_start` 返回 `detach: true`），主会话随即把会话从自己名下分离，再用 `routine_detached` 记录 `routine.detached`；分离之后例行会话不再随主会话归档，转发仍按会话 ID 发给调度租约的持有者，主会话也仍按会话 ID 给它发消息，按会话名对账只在分离之前进行。会话 ID 等于当前代次的例行会话时角色为例行会话，旧代次的为已撤销（DN001 §7.1）。`attention` 的 `routine` 给出状态：`missing`、`starting`、`attached`、`unarmed`、`ok`、`stale`（`attached` 先于后两者报告；`ok` 不列出），关闭后还有没归档的例行会话时为 `retiring`（`step`：`disarm` 或 `archive`，§8.9.6），其后是每个连续读取失败的 Teams chat 一项 `fetch_failing`（§8.9.5），以及每个连续读取失败的 chat 监视项一项（带 `watch_id`，§8.9.5a）。
 
 参数见 DN003 §3.1b：`roles.routine`（会话适配器、模型，默认 `claude-sonnet-5-5`、effort `low`、权限模式）与 `routine`（`enabled`、`interval_minutes` 默认 10、`renew_after_days`、`context_reset_hours`、`stale_after_intervals`；`teams_lookback_hours` 已弃用）。承载例行会话的会话适配器须为 `interactive`，并声明 `timer`（会话内的定时唤醒）。
 

@@ -38,6 +38,7 @@ from tsw.host.status_assets import (
     SCRIPT,
     STATUS_COLORS,
 )
+from tsw.machine.chat_watch import status_lines as watch_lines
 from tsw.machine.follow_up import open_count
 from tsw.machine.guards import invalidated
 from tsw.machine.model import OCCUPYING, loads
@@ -190,6 +191,24 @@ def follow_up_facts(
     return facts
 
 
+def watch_facts(watches: list[dict[str, Any]]) -> str:
+    """The card's chat watches (DN006 §8.9.5a): ID, what it waits for, the chat, how often, and
+    when it last told the worker."""
+    parts: list[str] = []
+    for w in watches:
+        label = f" {_e(w['label'])}" if w.get("label") else ""
+        last = (
+            f'，最近通知 <time datetime="{_e(w["notified_at"])}">{_e(w["notified_at"])}</time>'
+            if w.get("notified_at")
+            else "，还没有通知"
+        )
+        parts.append(
+            f'<span class="watch" title="{_e(w["chat_id"])}">{_e(w["watch_id"])}{label}'
+            f"（每 {_e(w['every_minutes'])} 分钟{last}）</span>"
+        )
+    return "；".join(parts)
+
+
 def repo_hue(repo: str) -> int:
     digest = hashlib.sha256(repo.encode("utf-8")).digest()
     return REPO_HUES[digest[0] % len(REPO_HUES)]
@@ -232,6 +251,8 @@ class Card:
     follow_up_of: list[tuple[str, str]] = field(default_factory=_no_sources)
     # The pending question asked in the worker's session, shown as the answer panel (T357).
     ask: dict[str, Any] | None = None
+    # The worker's Teams chat watches that still run (DN006 §8.9.5a, T395).
+    watches: list[dict[str, Any]] = field(default_factory=lambda: [])
 
 
 ACTION_LABELS = {"accept": "验收", "reject": "退回", "cancel": "取消"}
@@ -495,6 +516,8 @@ def _card(
     if deps:
         facts.append(("依赖", " ".join(f'<a href="#task-{_e(d)}">{_e(d)}</a>' for d in deps)))
     facts += follow_up_facts(card, app, on_board)
+    if card.watches:
+        facts.append(("chat 监视", watch_facts(card.watches)))
     # A long text (a question, a pause) scrolls inside its note, so the card keeps its height.
     notes = "".join(
         f'<div class="note {cls}"><b>{_e(head)}</b>'
@@ -813,7 +836,9 @@ def render(conn: sqlite3.Connection, app: AppView | None = None) -> str:
         sources.setdefault(str(r["converted_to"]), []).append(
             (str(r["task_id"]), str(r["follow_up_id"]))
         )
+    watching = watch_lines(conn)
     for c in cards:
+        c.watches = watching.get(str(c.row["task_id"]), [])
         c.follow_ups = open_follow_ups.get(str(c.row["task_id"]), 0)
         c.follow_up_of = sources.get(str(c.row["task_id"]), [])
         if c.follow_ups:

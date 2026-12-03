@@ -677,6 +677,31 @@
       }
     },
     {
+      "id": "UC-ROUTINE-003",
+      "title": "worker 在例行表挂 Teams chat 监视项，有他人的新消息时例行会话通知该 worker 自己去读（DN006 §8.9.5a，T395）",
+      "actor": "worker / 例行会话 / tsw",
+      "acceptance": "worker chat_watch_add 为本任务记录 routine.watch_added（W-<任务>-<n>、chat、起始水位、用户本人与其他忽略的发送者、间隔），chat_watch_remove 记录 routine.watch_removed；非本任务当前 attempt 的 worker 与例行会话不能加入或撤下；任务已结束、例行会话关闭、间隔超出范围、同一 chat 已有监视项、超过每任务 3 个、不知道用户的 Teams ID 时拒绝并给出 reason；routine_board 只列出有效且到期的监视项（每个一行 chat-watch，fetch 只取消息 ID、时间、发送者与类型），任务验收、取消、归档或 attempt 结束后不再列出；routine_run 按 hook 记下的页核对、分页（next），读完且有晚于水位的他人普通消息时记录 routine.watch_notified 推进水位，forward 发给该 worker 会话（chat、条数、最新时间、链接），带转给主会话的 fallback；worker 会话停止时直接发主会话；同一批消息不重复通知，用户自己的消息与系统消息不触发，没有新消息时不记事件、forward 为空；连续 3 次读取失败时通知一次，attention 的 routine 列出 fetch_failing；STATUS 卡片列出有效的监视项；worker 说明写明何时挂与收到通知后怎么做",
+      "surfaces": [
+        "mcp",
+        "hook"
+      ],
+      "claims": [
+        "tool:chat_watch_add",
+        "tool:chat_watch_remove"
+      ],
+      "component": "machine",
+      "status": "active",
+      "requiredTiers": [
+        "unit",
+        "component",
+        "surface",
+        "live"
+      ],
+      "omittedTiers": {
+        "conformance": "不经过插件接口"
+      }
+    },
+    {
       "id": "UC-CHANNEL-001",
       "title": "经 Teams 转达问题，例行表取出以任务 ID 开头的回复交主会话登记（DN006 §8.7）",
       "actor": "主会话 / 例行会话 / 用户",

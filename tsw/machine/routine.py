@@ -16,6 +16,9 @@ programs: the routine session decides nothing.
 - ``teams-replies`` (added by ``channel_sent``): messages in the Teams chat the question cards
   went to, sent by the user, starting with the ID of a task whose Teams question is still
   waiting (DN006 §8.7). The orchestrator decides whether a message answers the question.
+- ``chat-watch`` (added by a worker's ``chat_watch_add``, one row per watch that is due): a Teams
+  chat listed without bodies; once someone else wrote in it, the worker that added the watch is
+  told to read it itself (DN006 §8.9.5a, :mod:`tsw.machine.chat_watch`).
 
 The routine session itself is started by the orchestrator (``routine_start`` / ``routine_bind``)
 and keeps its host timer armed (``routine_armed``); ``board`` tells it when to arm, renew or
@@ -44,7 +47,7 @@ from tsw.events import EventDraft
 from tsw.home import Home
 from tsw.lease import format_time, parse_time
 from tsw.lease import orchestrator_session as lease_orchestrator
-from tsw.machine import session_titles
+from tsw.machine import chat_watch, session_titles
 from tsw.machine.ask_user import handed_off_event, handoff_due
 from tsw.machine.base import ToolEnv, flag, integer, opt_text, text, tool
 from tsw.machine.model import row_dict, task
@@ -436,6 +439,7 @@ def board(
                 },
             }
         )
+    jobs.extend(watch_rows(conn, kept, now, interval, host))
     return {
         "enabled": True,
         "generation": generation,
@@ -443,6 +447,77 @@ def board(
         "jobs": jobs,
         "orchestrator_session": orchestrator_session(conn, now),
     }, kept
+
+
+def watch_rows(
+    conn: sqlite3.Connection, kept: dict[str, Any], now: str, interval: int, host: str
+) -> list[dict[str, Any]]:
+    """One ``chat-watch`` row per watch that is due (DN006 §8.9.5a). Listing a watch is when it
+    was looked at (``watch_checked``): a failed read waits for the next interval too. Where each
+    watch's read is (``watch_steps``) starts over every run; watches no longer running are
+    dropped from both, and from the failure counts."""
+    active = chat_watch.active_watches(conn)
+    ids = {str(w["watch_id"]) for w in active}
+    before = kept.get("watch_checked")
+    checked: dict[str, Any] = (
+        {k: v for k, v in before.items() if k in ids} if isinstance(before, dict) else {}
+    )
+    failures = kept.get("watch_failures")
+    if isinstance(failures, dict):
+        kept["watch_failures"] = {k: v for k, v in failures.items() if k in ids}
+    steps: dict[str, Any] = {}
+    rows: list[dict[str, Any]] = []
+    for row in active:
+        watch_id = str(row["watch_id"])
+        if not chat_watch.due(row, checked.get(watch_id), now, interval):
+            continue
+        checked[watch_id] = now
+        step = chat_watch.first_step(str(row["chat_id"]))
+        steps[watch_id] = step
+        rows.append(
+            {
+                "job_id": chat_watch.CHAT_WATCH,
+                "script": "chat_watch",
+                "every": 1,
+                "forward": "if_any",
+                "input": {
+                    "watch_id": watch_id,
+                    "task_id": row["task_id"],
+                    "chat_id": row["chat_id"],
+                },
+                "run": {"job_id": chat_watch.CHAT_WATCH, "watch_id": watch_id},
+                "fetch": {
+                    "kind": "teams.list_chat",
+                    "chat_id": row["chat_id"],
+                    "since": row["watermark_at"],
+                    "tool": FETCH_TOOLS.get(host, {}).get("teams.read_chat"),
+                    "arguments": step["arguments"],
+                    "then": (
+                        "取数后用 run 调用 routine_run，不用传 fetched："
+                        "tsw 的 hook 已记下取到的结果"
+                    ),
+                    "paging": "next",
+                    "on_error": (
+                        "工具报错或返回错误时，照样调用 routine_run，fetched 为工具返回的原文"
+                    ),
+                },
+            }
+        )
+    kept["watch_checked"] = checked
+    kept["watch_steps"] = steps
+    return rows
+
+
+def watch_next(watch_id: str, step: Mapping[str, Any] | None, host: str) -> dict[str, Any] | None:
+    """What a routine session does after ``routine_run`` of a ``chat-watch`` row whose read goes
+    on: the next page, then the row again (DN006 §8.9.3)."""
+    if step is None:
+        return None
+    return {
+        "tool": FETCH_TOOLS.get(host, {}).get("teams.read_chat"),
+        "arguments": step["arguments"],
+        "run": {"job_id": chat_watch.CHAT_WATCH, "watch_id": watch_id},
+    }
 
 
 def orchestrator_session(conn: sqlite3.Connection, now: str) -> str | None:
@@ -629,6 +704,9 @@ def _listing_problem(fetched: Any, messages: Sequence[Mapping[str, Any]]) -> str
         if abs((created - at).total_seconds()) >= 0.001:
             return f"消息 {message.get('id')} 的 ID 与创建时间 {value} 不一致"
     return None
+
+
+listing_problem = _listing_problem  # the listing check, shared with chat-watch
 
 
 def _has_body(message: Mapping[str, Any]) -> bool:
@@ -1075,22 +1153,64 @@ def note_fetch(
 
 def failing_fetches(cache: Mapping[str, Any]) -> list[dict[str, Any]]:
     """The chats whose reads have failed ``TEAMS_FETCH_ALERT_AFTER`` times or more in a row, for
-    ``attention`` (the forwarded message may not have reached anyone)."""
+    ``attention`` (the forwarded message may not have reached anyone): the ``teams-replies``
+    chats, then the workers' watches (``watch_id``, DN006 §8.9.5a)."""
+    out: list[dict[str, Any]] = []
     failures = cache.get("fetch_failures")
-    if not isinstance(failures, Mapping):
-        return []
-    return [
-        {
-            "state": "fetch_failing",
-            "job_id": TEAMS_REPLIES,
-            "chat_id": chat_id,
-            "count": entry.get("count"),
-            "since": entry.get("first"),
-            "reason": entry.get("reason"),
-        }
-        for chat_id, entry in sorted(failures.items())
-        if isinstance(entry, Mapping) and int(entry.get("count") or 0) >= TEAMS_FETCH_ALERT_AFTER
-    ]
+    if isinstance(failures, Mapping):
+        out.extend(
+            {
+                "state": "fetch_failing",
+                "job_id": TEAMS_REPLIES,
+                "chat_id": chat_id,
+                "count": entry.get("count"),
+                "since": entry.get("first"),
+                "reason": entry.get("reason"),
+            }
+            for chat_id, entry in sorted(failures.items())
+            if isinstance(entry, Mapping)
+            and int(entry.get("count") or 0) >= TEAMS_FETCH_ALERT_AFTER
+        )
+    watches = cache.get("watch_failures")
+    if isinstance(watches, Mapping):
+        out.extend(
+            {
+                "state": "fetch_failing",
+                "job_id": chat_watch.CHAT_WATCH,
+                "watch_id": watch_id,
+                "chat_id": entry.get("chat_id"),
+                "count": entry.get("count"),
+                "since": entry.get("first"),
+                "reason": entry.get("reason"),
+            }
+            for watch_id, entry in sorted(watches.items())
+            if isinstance(entry, Mapping)
+            and int(entry.get("count") or 0) >= TEAMS_FETCH_ALERT_AFTER
+        )
+    return out
+
+
+def note_watch_fetch(
+    kept: dict[str, Any], row: Mapping[str, Any], failure: str | None, now: str, *, done: bool
+) -> dict[str, Any] | None:
+    """Count a ``chat-watch`` read like a ``teams-replies`` one (:func:`note_fetch`), keyed by the
+    watch: returns the run of failures when it has just reached ``TEAMS_FETCH_ALERT_AFTER``."""
+    failures = kept.get("watch_failures")
+    failures = dict(failures) if isinstance(failures, Mapping) else {}
+    watch_id = str(row["watch_id"])
+    if failure is None:
+        if done:
+            failures.pop(watch_id, None)
+        kept["watch_failures"] = failures
+        return None
+    entry = failures.get(watch_id)
+    entry = dict(entry) if isinstance(entry, Mapping) else {"count": 0, "first": now}
+    entry.update(
+        count=int(entry.get("count") or 0) + 1, last=now, reason=failure, chat_id=row["chat_id"]
+    )
+    failures[watch_id] = entry
+    kept["watch_failures"] = failures
+    return entry if entry["count"] == TEAMS_FETCH_ALERT_AFTER else None
 
 
 def fetch_alert_text(conn: sqlite3.Connection, chat_id: str, entry: Mapping[str, Any]) -> str:
@@ -1149,6 +1269,10 @@ def _created(message: Mapping[str, Any]) -> datetime | None:
 
 
 # Teams message IDs are the time the message was created, in milliseconds since the epoch.
+created_at = _created  # shared with chat-watch
+sender_of = _sender
+ms_time = _ms_time
+
 _ID_TIMES = (datetime(2000, 1, 1, tzinfo=timezone.utc), datetime(2100, 1, 1, tzinfo=timezone.utc))
 
 
@@ -1356,9 +1480,10 @@ TEAMS_COMMANDS_KEPT = 20  # the latest Teams steps run with a command_id, for re
 
 
 def teams_command(kept: Mapping[str, Any], command_id: Any) -> dict[str, Any] | None:
-    """What a Teams step run with ``command_id`` gave back the first time (its next step and the
-    alert it carried), or None. Steps without ledger events are not in the ledger's commands, so
-    the routine cache keeps them for a retry (review F6 of T286)."""
+    """What a Teams step (``teams-replies`` or ``chat-watch``) run with ``command_id`` gave back
+    the first time (its next step and the alert it carried), or None. Steps without ledger
+    events are not in the ledger's commands, so the routine cache keeps them for a retry
+    (review F6 of T286)."""
     commands = kept.get("teams_commands")
     if command_id is None or not isinstance(commands, Mapping):
         return None
@@ -1805,6 +1930,28 @@ def routine_run(inp: Mapping[str, Any], env: ToolEnv) -> Command:
                 )
                 for reply in found
             ]
+        if job_id == chat_watch.CHAT_WATCH:
+            watch_id = opt_text(inp, "watch_id")
+            row = chat_watch.watch(ctx.conn, watch_id or "")
+            if row is None:
+                raise rejected(
+                    "例行表中没有这一行（watch_id 取自 routine_board 的 run）",
+                    reason="unknown_job",
+                    job_id=job_id,
+                    watch_id=watch_id,
+                )
+            found = inp.get("_watch")
+            if not isinstance(found, Mapping) or chat_watch.inactive_reason(ctx.conn, row):
+                # Still reading, the read failed, or the watch ended meanwhile: nothing to tell.
+                return []
+            event = chat_watch.notified_event(
+                ctx.conn,
+                row,
+                list(found.get("found") or []),
+                bool(found.get("at_least")),
+                orchestrator_session(ctx.conn, ctx.now),
+            )
+            return [event] if event is not None else []
         raise rejected("例行表中没有这一行", reason="unknown_job", job_id=job_id)
 
     return _cmd(env, "routine_run", request, build)

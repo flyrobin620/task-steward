@@ -1086,6 +1086,46 @@ def routine_job_removed(conn: sqlite3.Connection, event: Event) -> None:
     conn.execute("DELETE FROM routine_jobs WHERE job_id = ?", (event.data["job_id"],))
 
 
+def routine_watch_added(conn: sqlite3.Connection, event: Event) -> None:
+    data = event.data
+    conn.execute(
+        "INSERT OR REPLACE INTO chat_watches(watch_id, task_id, attempt, chat_id, label, since, "
+        "user_id, ignore_senders, every_minutes, session_ref, added_at, added_seq, watermark_at) "
+        "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            data["watch_id"],
+            event.task_id,
+            event.attempt,
+            data["chat_id"],
+            data.get("label") or "",
+            data["since"],
+            data["user_id"],
+            dumps(data.get("ignore_senders") or []),
+            int(data["every_minutes"]),
+            data.get("session_ref"),
+            event.time,
+            event.sequence,
+            data["since"],
+        ),
+    )
+
+
+def routine_watch_removed(conn: sqlite3.Connection, event: Event) -> None:
+    conn.execute(
+        "UPDATE chat_watches SET removed_at = ?, removed_reason = ? WHERE watch_id = ?",
+        (event.time, event.data.get("reason"), event.data["watch_id"]),
+    )
+
+
+def routine_watch_notified(conn: sqlite3.Connection, event: Event) -> None:
+    data = event.data
+    conn.execute(
+        "UPDATE chat_watches SET watermark_at = ?, watermark_id = ?, notified_at = ?, "
+        "notified_count = ?, notices = notices + 1 WHERE watch_id = ?",
+        (data["latest_at"], data["latest_id"], event.time, int(data["count"]), data["watch_id"]),
+    )
+
+
 def channel_message_sent(conn: sqlite3.Connection, event: Event) -> None:
     data = event.data
     conn.execute(
@@ -1282,6 +1322,9 @@ REDUCERS: dict[str, Reducer] = {
     "routine.job_added": routine_job_added,
     "routine.job_updated": routine_job_updated,
     "routine.job_removed": routine_job_removed,
+    "routine.watch_added": routine_watch_added,
+    "routine.watch_removed": routine_watch_removed,
+    "routine.watch_notified": routine_watch_notified,
     "channel.message_sent": channel_message_sent,
     "channel.reply_seen": channel_reply_seen,
     "follow_up.recorded": follow_up_recorded,
