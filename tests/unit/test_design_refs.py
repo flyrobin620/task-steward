@@ -69,6 +69,21 @@ def test_a_missing_document_fails(tmp_path: Path) -> None:
     assert design_refs.check(files, tmp_path) == ["README.md:1: 引用的设计文档不存在：CX001"]
 
 
+def test_a_reference_wrapped_across_lines_is_checked(tmp_path: Path) -> None:
+    files = _repo(
+        tmp_path,
+        **{
+            "tsw__a.py": '"""Text, DN001\n    §2."""\n# see DN001\n# §1, CC001\n# §3\n',
+            "README.md": "见 DN001\n附录 B。\n",
+        },
+    )
+    assert design_refs.check(files, tmp_path) == [
+        "README.md:1: 引用的章节不存在：DN001 附录 B（见 docs/design/section-map.md）",
+        "tsw/a.py:1: 引用的章节不存在：DN001 §2（见 docs/design/section-map.md）",
+        "tsw/a.py:4: 引用的章节不存在：CC001 §3（见 docs/design/section-map.md）",
+    ]
+
+
 def test_every_section_of_a_chain_is_checked(tmp_path: Path) -> None:
     files = _repo(
         tmp_path, **{"README.md": "见 DN001 §1、§1.2a 与 §3，DN001 §1–§4；不带文档的 §5 不查。\n"}

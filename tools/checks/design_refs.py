@@ -24,9 +24,13 @@ EXEMPT = {"tests/unit/test_design_refs.py"}
 
 _DOC = re.compile(r"^docs/design/(?:[a-z-]+/)?((?:DN|CC|CX|CP)\d{3})-[^/]*\.md$")
 _HEADING = re.compile(r"^#{2,6} (?:(附录 [A-Z])：|(\d+[a-z]?(?:\.\d+[a-z]?)*)\.? )")
+# between the document and its section: a space, or a line break with a comment prefix on the
+# next line ("DN006\n    # §8"), as wrapped text writes it
+_GAP = r"(?: ?|[ \t]*\r?\n[ \t]*(?:(?:#|//|\*|--)[ \t]*)?)"
 _REF = re.compile(
-    r"(?<![A-Za-z0-9_])((?:DN|CC|CX|CP)\d{3})(?![A-Za-z0-9_]) ?"
-    r"(?:§ ?(\d+[a-z]?(?:\.\d+[a-z]?)*)|附录 ?([A-Z])(?![A-Za-z0-9_]))"
+    r"(?<![A-Za-z0-9_])((?:DN|CC|CX|CP)\d{3})(?![A-Za-z0-9_])"
+    + _GAP
+    + r"(?:§ ?(\d+[a-z]?(?:\.\d+[a-z]?)*)|附录 ?([A-Z])(?![A-Za-z0-9_]))"
 )
 # a further section of the same document right after a reference: "DN009 §5、§8", "DN006 §6–§9"
 _CHAIN = re.compile(
