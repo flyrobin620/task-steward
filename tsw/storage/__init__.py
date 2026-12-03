@@ -1,4 +1,4 @@
-"""P4 storage backends (DN006 §9)."""
+"""P4 storage backends (DN015)."""
 
 from tsw.storage.base import BackupManifest, LedgerTail, StorageBackend
 

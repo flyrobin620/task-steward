@@ -1,4 +1,4 @@
-"""Preference candidates collected when a task ends (DN007 §6.3), on a real data directory,
+"""Preference candidates collected when a task ends (DN045), on a real data directory,
 ledger and SQLite: the task's words with their numbers, a scan recorded by the worker with every
 quote checked against the material it cites, and nothing a preference until the user says so.
 

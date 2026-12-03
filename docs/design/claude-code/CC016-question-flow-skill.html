@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="tsw-source-sha256" content="00c2258dc8facdb2ddebc0f5d2c5de441aab14aaa34966c60fed0e042197927c">
+<title>CC016 Claude Code 主会话的问题流程 skill</title>
+<style>
+:root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.7 "Segoe UI","Microsoft YaHei",sans-serif;color:var(--fg);background:#fff}
+.layout{display:grid;grid-template-columns:260px minmax(0,1fr);max-width:1400px;margin:0 auto}
+nav.toc{position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;padding:28px 18px;border-right:1px solid var(--line);font-size:13px}
+nav.toc h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 8px}
+nav.toc a{display:block;color:var(--fg);text-decoration:none;padding:2px 0}
+nav.toc a.l3{padding-left:14px;color:var(--muted)}
+nav.toc a:hover{color:var(--accent)}
+main{padding:32px 48px 64px;min-width:0}
+h1{font-size:28px;margin:0 0 16px;border-bottom:3px solid var(--accent);padding-bottom:10px}
+h2{font-size:21px;margin:36px 0 12px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+h3{font-size:17px;margin:26px 0 10px}
+h4{font-size:15px;margin:20px 0 8px}
+a{color:var(--accent)}
+code{font-family:Consolas,"Cascadia Mono",monospace;font-size:13px;background:var(--code);padding:1px 5px;border-radius:4px}
+pre{background:#1e2230;color:#e8eaf2;padding:14px 16px;border-radius:8px;overflow:auto;line-height:1.5}
+pre code{background:none;padding:0;color:inherit}
+table{border-collapse:collapse;width:100%;margin:12px 0 18px;font-size:13.5px;display:block;overflow-x:auto}
+th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+th{background:var(--bg-soft);white-space:nowrap}
+tr:nth-child(even) td{background:#fbfcfe}
+blockquote{margin:12px 0;padding:8px 16px;border-left:4px solid var(--accent);background:var(--bg-soft)}
+figure{margin:18px 0 8px;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fff}
+figure svg{display:block;width:100%;height:auto;max-height:none}
+figcaption{font-size:13px;color:var(--muted);margin-top:6px;display:flex;justify-content:space-between;gap:12px}
+.meta{color:var(--muted);font-size:13px}
+footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid var(--line);padding-top:10px}
+@media (max-width:900px){.layout{grid-template-columns:1fr}nav.toc{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line)}main{padding:20px}}
+@media print{nav.toc{display:none}.layout{display:block}main{padding:0}a{color:inherit;text-decoration:none}
+ pre{white-space:pre-wrap;background:#f3f4f8;color:#111}figure,table,pre{break-inside:avoid}h2,h3{break-after:avoid}
+ body{font-size:11pt}@page{margin:16mm 14mm}}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc"><h2>目录</h2></nav>
+<main>
+<h1>CC016 Claude Code 主会话的问题流程 skill</h1>
+<p><code>render_instructions</code> 在数据目录生成项目 skill <code>.claude/skills/handle-input/SKILL.md</code>（来源 <code>tsw/host/handle_input_skill.md</code>），写明 DN016 §3 的三步（T256）：</p>
+<ol><li><strong>超时转交并通知主会话</strong>：例行会话的 <code>handoff-scan</code> 转交到期的问题，转来的消息列出问题、是否 <code>reserved</code>、worker 会话，以及配置的人类渠道与各自的做法（<code>plugins.human_channels</code> 加载、<code>input.channels</code> 选中的渠道；一个也没有时写明问题留在 worker 会话）。</li><li><strong>主会话判断</strong>：读问题与任务书，按 DN016 §5 的授权边界与因素判断。能代答时 <code>handoff_resolve</code>，再用 <code>send_message</code> 把决定告诉 worker，让它继续；<code>reserved</code> 或超出授权的交给用户。</li><li>**按 <code>plugins.human_channels</code> 交给用户**：配置的是什么就用什么，没有配置的方式不用。<code>in-session</code>：<code>input_relay</code>（<code>channel: in-session</code>）后在主会话中直接问，用户的答复用 <code>input_resolve</code> 登记（来源渠道 <code>main-session</code>）；<code>teams-chat</code>：<code>input_relay</code> 后按与渠道同名的 skill 发出（CC014 §2）。没有配置 <code>in-session</code> 时不在主会话里问用户（<code>input_relay</code> 也会拒绝），也不用“去 worker 会话回答”代替渠道。发送失败时问题保持待答，向用户说明，问题仍可在 worker 会话里回答。</li></ol>
+<ol><li><strong>用户在主会话里的话回答了待答的问题</strong>（T292，DN034 §1）：不论问题是否已转交，主会话用 <code>context_task</code> 读出问题正文对照用户的话；是回答就 <code>input_resolve</code>（来源渠道 <code>main-session</code>），有需求变更时再 <code>task_update</code>，把答复与新任务书一起告诉 worker；与问题无关的需求变更只 <code>task_update</code>，问题继续等待；拿不准时问用户。</li></ol>
+<p>渠道转回的答复与渠道的故障（Teams 的回复登记与读取失败）按渠道的 skill 处理。通用的 skill 不写渠道的工具、路径、格式与 <code>channel_sent</code> 字段：新增渠道时只加它自己的 skill，问题流程不变。</p>
+<p>改动原因：Q-T255-1 超时转交后，主会话只在主会话里提示“去 worker 会话回答”，没有经 Teams 转达。原 skill 把“用户正在本会话对话时转达到 <code>main-session</code>”与“否则转 Teams”并列，主会话据此判断出了偏差；<code>input_relay</code> 也总是允许 <code>main-session</code>，与配置无关（用户 2026-11-10）。现在只有配置的渠道可用，本机配置为只有 <code>teams-chat</code>。</p>
+<footer>本页由同目录的 <a href="CC016-question-flow-skill.md">CC016-question-flow-skill.md</a> 生成，内容与 Markdown 版本一致。</footer>
+</main>
+</div>
+</body>
+</html>

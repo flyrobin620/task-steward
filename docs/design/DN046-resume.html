@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="tsw-source-sha256" content="f8a8252fbffbf2bf1e8fec8eb04624f37290693c29e25399342018c3901a4767">
+<title>DN046 resume</title>
+<style>
+:root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.7 "Segoe UI","Microsoft YaHei",sans-serif;color:var(--fg);background:#fff}
+.layout{display:grid;grid-template-columns:260px minmax(0,1fr);max-width:1400px;margin:0 auto}
+nav.toc{position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;padding:28px 18px;border-right:1px solid var(--line);font-size:13px}
+nav.toc h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 8px}
+nav.toc a{display:block;color:var(--fg);text-decoration:none;padding:2px 0}
+nav.toc a.l3{padding-left:14px;color:var(--muted)}
+nav.toc a:hover{color:var(--accent)}
+main{padding:32px 48px 64px;min-width:0}
+h1{font-size:28px;margin:0 0 16px;border-bottom:3px solid var(--accent);padding-bottom:10px}
+h2{font-size:21px;margin:36px 0 12px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+h3{font-size:17px;margin:26px 0 10px}
+h4{font-size:15px;margin:20px 0 8px}
+a{color:var(--accent)}
+code{font-family:Consolas,"Cascadia Mono",monospace;font-size:13px;background:var(--code);padding:1px 5px;border-radius:4px}
+pre{background:#1e2230;color:#e8eaf2;padding:14px 16px;border-radius:8px;overflow:auto;line-height:1.5}
+pre code{background:none;padding:0;color:inherit}
+table{border-collapse:collapse;width:100%;margin:12px 0 18px;font-size:13.5px;display:block;overflow-x:auto}
+th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+th{background:var(--bg-soft);white-space:nowrap}
+tr:nth-child(even) td{background:#fbfcfe}
+blockquote{margin:12px 0;padding:8px 16px;border-left:4px solid var(--accent);background:var(--bg-soft)}
+figure{margin:18px 0 8px;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fff}
+figure svg{display:block;width:100%;height:auto;max-height:none}
+figcaption{font-size:13px;color:var(--muted);margin-top:6px;display:flex;justify-content:space-between;gap:12px}
+.meta{color:var(--muted);font-size:13px}
+footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid var(--line);padding-top:10px}
+@media (max-width:900px){.layout{grid-template-columns:1fr}nav.toc{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line)}main{padding:20px}}
+@media print{nav.toc{display:none}.layout{display:block}main{padding:0}a{color:inherit;text-decoration:none}
+ pre{white-space:pre-wrap;background:#f3f4f8;color:#111}figure,table,pre{break-inside:avoid}h2,h3{break-after:avoid}
+ body{font-size:11pt}@page{margin:16mm 14mm}}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc"><h2>目录</h2><a class="l2" href="#1-resume-资料包">1. resume 资料包</a><a class="l2" href="#2-各状态的-resume-方式">2. 各状态的 resume 方式</a><a class="l2" href="#3-不支持-resume-的任务">3. 不支持 resume 的任务</a></nav>
+<main>
+<h1>DN046 resume</h1>
+<h2 id="1-resume-资料包">1. resume 资料包</h2>
+<p>对可 resume 的任务，<code>task_dispatch</code> 生成新 attempt 的 <code>brief.md</code> 时，额外包含一个 resume 资料包（附在任务书之后，资料以数据目录内的路径给出）：</p>
+<table><thead><tr><th>内容</th><th>来源</th></tr></thead><tbody><tr><td>任务书当前 revision 全文</td><td><code>todo/Txxx.md</code></td></tr><tr><td>上一个 attempt 的 brief</td><td><code>runs/Txxx/aN/brief.json</code></td></tr><tr><td>已有交付报告</td><td><code>worker_report</code>（如 <code>runs/Txxx/aN/result.html</code>）及其 md 来源（如有）</td></tr><tr><td>主控验收结论与最近反馈</td><td><code>review_report</code>、<code>last_feedback</code></td></tr><tr><td>PR 与产出登记</td><td><code>pull_requests</code>、<code>outputs</code>（含交付状态与核实时间）</td></tr><tr><td>暂停与待答问题</td><td>pause 字段、<code>input_request</code>、用户决定回执</td></tr><tr><td>执行现场</td><td>worktree 路径、分支、base commit、候选提交 / 集成提交</td></tr><tr><td>依赖成果</td><td>已完成依赖任务的报告链接</td></tr></tbody></table>
+<p>worker 的第一步是<strong>对账</strong>，然后才继续工作：</p>
+<ol><li>核对 worktree 是否存在，分支与提交是否与记录一致，有无未提交改动；</li><li>核对 PR 当前状态（open / merged / closed）与 CI；</li><li>对照报告列出“已完成 / 未完成”项。</li></ol>
+<p>对账发现与记录不符时，先 <code>progress_note</code> 记录差异；影响范围需要用户决定时，用 <code>question</code> 提问。</p>
+<h2 id="2-各状态的-resume-方式">2. 各状态的 resume 方式</h2>
+<table><thead><tr><th>导入状态</th><th>resume 方式</th></tr></thead><tbody><tr><td>intake</td><td>主会话重新受理与规划（T02–T04），之后正常派发；有旧执行目录则复用</td></tr><tr><td>paused（原暂停或 failure）</td><td>resume_condition 满足后 T21 → ready → 新 attempt 在原执行目录继续</td></tr><tr><td>paused（import_handover）</td><td>先核实旧 worker 已停止（旧平台会话状态或执行目录无新写入），记录证据，再 T21</td></tr><tr><td>done（待用户验收）</td><td>不重新执行。用户可直接验收（T22）；也可退回（T23）→ 新 revision → intake，以已有报告为基础继续</td></tr></tbody></table>
+<p>旧任务没有 Codex 自评审证据。为了让 resume 后的提交满足 G-SUBMIT，新 attempt 在提交前必须对自己的改动做自评审：</p>
+<ul><li>有新提交：评审范围是“导入时的 HEAD..新 HEAD”，并附导入时的报告作为背景。</li><li>没有新代码提交（例如只更新报告）：对更新后的报告做一轮评审。</li></ul>
+<h2 id="3-不支持-resume-的任务">3. 不支持 resume 的任务</h2>
+<p>archived、accepted、cancelled 的只读任务：</p>
+<ul><li>拒绝 <code>task_dispatch</code>、<code>resume</code>、<code>feedback</code>、<code>attempt_bind</code>；</li><li>可以作为 context 读取；作为新任务依赖时按 G-DEP 判定：<code>accepted</code>，以及退役前为 <code>done</code> / <code>accepted</code> 的归档任务，在被依赖的 revision 与其完成证据一致时满足依赖；<code>cancelled</code> 和取消归档的任务不满足；</li><li>用户要求基于它们继续工作时，主会话新建关联任务（新 ID），任务书中注明来源任务与可复用成果，不复用旧会话或 worker。</li></ul>
+<footer>本页由同目录的 <a href="DN046-resume.md">DN046-resume.md</a> 生成，内容与 Markdown 版本一致。</footer>
+</main>
+</div>
+</body>
+</html>

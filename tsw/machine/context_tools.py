@@ -1,9 +1,10 @@
 # Tool inputs are untyped JSON checked field by field; unknown-type reports carry no signal.
 # pyright: reportUnknownMemberType=false, reportUnknownArgumentType=false
 # pyright: reportUnknownVariableType=false
-"""The orchestrator's writes for task context (DN007 §5.1, §6, §12): a task card's keywords and
+"""The orchestrator's writes for task context (DN043 §2.1, DN044 §1, DN007 §7): a task card's
+keywords and
 summary (``task_summary``) and the user's standing preferences (``preference_record``,
-``preference_revoke``; DN007 §6.2).
+``preference_revoke``; DN044 §1.2).
 
 Neither changes a task's state. Both write only tables that no earlier event writes, so a
 projection made before them stays valid.
@@ -42,7 +43,7 @@ def _cmd(env: ToolEnv, op: str, inp: Mapping[str, Any], build: Any) -> Command:
 
 
 def outputs_digest(conn: sqlite3.Connection, task_id: str) -> str:
-    """The task's output generation: what is registered and how it was delivered (DN007 §5.1)."""
+    """The task's output generation: what is registered and how it was delivered (DN043 §2.1)."""
     rows = conn.execute(
         "SELECT output_id, type, ref, delivery FROM outputs WHERE task_id = ? ORDER BY output_id",
         (task_id,),
@@ -70,7 +71,7 @@ def _keywords(inp: Mapping[str, Any]) -> list[str]:
 @tool(
     "task_summary",
     "orchestrator",
-    description="写入任务卡片的关键词与摘要（DN007 §5.1）：受理时 stage=intake 写初版关键词，"
+    description="写入任务卡片的关键词与摘要（DN043 §2.1）：受理时 stage=intake 写初版关键词，"
     "技术验收时 stage=acceptance 写实际成果的摘要与关键词；不改变任务状态",
 )
 def task_summary(inp: Mapping[str, Any], env: ToolEnv) -> Command:
@@ -114,9 +115,9 @@ def task_summary(inp: Mapping[str, Any], env: ToolEnv) -> Command:
     "preference_record",
     "orchestrator",
     "user",
-    description="记录用户明确说出的长期偏好（DN007 §6、§6.2）：附用户原话，target 为 "
+    description="记录用户明确说出的长期偏好（DN044 §1、§1.2）：附用户原话，target 为 "
     '["preference", <scope>, "standing"]；修改即替代：在 supersedes 中列出被替代的'
-    "（同范围或更窄、现行的）；用户确认偏好候选时带 candidate（DN007 §6.3）",
+    "（同范围或更窄、现行的）；用户确认偏好候选时带 candidate（DN045）",
 )
 def preference_record(inp: Mapping[str, Any], env: ToolEnv) -> Command:
     from_candidate = (opt_text(inp, "candidate") or "").strip()
@@ -175,7 +176,7 @@ def preference_record(inp: Mapping[str, Any], env: ToolEnv) -> Command:
     "preference_revoke",
     "orchestrator",
     "user",
-    description="撤销用户的一条长期偏好（DN007 §6.2）：只按用户明确的撤销要求，附原话，target 为 "
+    description="撤销用户的一条长期偏好（DN044 §1.2）：只按用户明确的撤销要求，附原话，target 为 "
     '["preference", <编号>, "revoke"]；只能撤销现行的（未被同范围替代、未撤销）；只追加事件，'
     "原文与历史仍可查询",
 )
@@ -260,7 +261,7 @@ def reduce_preference_recorded(conn: sqlite3.Connection, event: Event) -> None:
         ),
     )
     # A preference of the same scope replaces the old one everywhere; a narrower one only takes
-    # precedence inside its own scope (DN007 §6), which the readers work out per query.
+    # precedence inside its own scope (DN044 §1), which the readers work out per query.
     for old in data.get("supersedes") or []:
         conn.execute(
             "UPDATE user_decisions SET superseded_by = ? WHERE ref = ? AND scope = ?",

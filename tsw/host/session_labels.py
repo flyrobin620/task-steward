@@ -1,4 +1,4 @@
-"""Session labels for an embedding portal: ``POST /workdeck/labels`` (DN006 §8.10, T297).
+"""Session labels for an embedding portal: ``POST /workdeck/labels`` (DN018 §2, T297).
 
 The contract is the embedding portal's (workdeck DN005 §10, decision 0023): the portal asks for
 the sessions it lists, ``{"sessions": [{"id": "<session id>"}, ...]}``, and shows the plain-text
@@ -19,14 +19,14 @@ ref``
 =============================  =========================  ===================
 
 A worker's label also names its ``parent``: the session the portal hangs it under when the host
-records no parent (Codex threads are peers; T369 POC, CX001 §7.1, DN006 §7.5). It is the session
-holding the scheduling lease, the orchestrator that controls the attempt (DN001 §6.4); with no
+records no parent (Codex threads are peers; T369 POC, CX018 §1, DN013 §5). It is the session
+holding the scheduling lease, the orchestrator that controls the attempt (DN010 §4); with no
 holder, the session that last gave the lease up (``lease_stood_down``); when nobody ever held it,
 the orchestrator that started the attempt (``attempts.controller``). A worker is never its own
 parent. An id the portal prefixes
 with its provider (``codex:<thread>``) is answered for the bare id tsw recorded.
 
-The spare pool's sessions (DN002 §5.9, T363) are labelled while they wait and once the user
+The spare pool's sessions (DN038, T363) are labelled while they wait and once the user
 claimed one as a conversation; one claimed for a task is labelled as that attempt's worker.
 
 ``title`` is what the portal showed as the annotator label's tooltip: its ``detail``, one
@@ -141,7 +141,7 @@ def all_labels(conn: sqlite3.Connection) -> dict[str, list[Label]]:
 
 
 def _controllers(conn: sqlite3.Connection) -> list[str]:
-    """Who controls the attempts now, in order of preference (DN001 §6.4): the lease holder, else
+    """Who controls the attempts now, in order of preference (DN010 §4): the lease holder, else
     the session that last gave the lease up. Empty when nobody ever held it."""
     held = [
         str(r["holder_session"])

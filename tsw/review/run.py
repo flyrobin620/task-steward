@@ -126,7 +126,7 @@ class Context:
 
 @dataclass
 class RepoScope:
-    """One extra repository a round reviews (DN004 §3.6, T387): its worktree and range."""
+    """One extra repository a round reviews (DN039 §2, T387): its worktree and range."""
 
     repo: str
     worktree: Path
@@ -147,7 +147,7 @@ def run_round(
 ) -> dict[str, Any]:
     """One round: a new one, or the open one again (E02).
 
-    ``repos`` gives the head and base of the task's extra repositories (DN004 §3.6): ``{<id>:
+    ``repos`` gives the head and base of the task's extra repositories (DN039 §2): ``{<id>:
     {"head": ..., "base": ...}}``; the ones it leaves out are reviewed from their worktree's HEAD.
     """
     config = load_config(home).require_valid()
@@ -257,7 +257,7 @@ def _run_locked(
                     (task_id, attempt_id),
                 ).fetchone()
             )
-        # The base each extra repository was last reviewed from in this cycle (DN004 §3.6).
+        # The base each extra repository was last reviewed from in this cycle (DN039 §2).
         earlier_bases: dict[str, str] = {}
         if row is not None:
             for r in conn.execute(
@@ -391,7 +391,7 @@ def _workdir(ctx: Context, row: Mapping[str, Any], attempt: Mapping[str, Any]) -
     task_id, attempt_id = str(row["task_id"]), str(attempt["attempt"])
     workdir = Path(str(attempt["workdir"] or ctx.home.root / "work" / task_id / attempt_id))
     # A repository task is reviewed in the worktree tsw made inside its execution directory
-    # (CC006 §8), where its commits are.
+    # (CC006 §3), where its commits are.
     ws = plan(ctx.home, ctx.config, row, attempt_id, str(attempt["workdir"] or workdir))
     if ws is not None and ws.worktree is not None and ws.worktree.is_dir():
         return ws.worktree
@@ -453,8 +453,8 @@ def _started(ledger: Ledger, task_id: str, attempt_id: str, round_no: int) -> di
 def _extra_worktrees(
     ctx: Context, row: Mapping[str, Any], attempt: Mapping[str, Any]
 ) -> dict[str, Path | None]:
-    """Each extra repository of the task (DN002 §5.10) with its worktree ``<workdir>/<id>``, or
-    None where there is no git worktree of its own there (DN004 §3.6)."""
+    """Each extra repository of the task (DN039 §1) with its worktree ``<workdir>/<id>``, or
+    None where there is no git worktree of its own there (DN039 §2)."""
     attempt_id = str(attempt["attempt"])
     recorded = str(attempt["workdir"] or ctx.home.root / "work" / str(row["task_id"]) / attempt_id)
     directory = workdir_path(ctx.home, recorded)
@@ -515,7 +515,7 @@ def _extra_scopes(
     earlier_bases: Mapping[str, str],
 ) -> tuple[list[RepoScope], dict[str, str]]:
     """The range of every extra repository a new round reviews, and the ones it does not
-    (DN004 §3.6), checked before the round is opened."""
+    (DN039 §2), checked before the round is opened."""
     scopes: list[RepoScope] = []
     skipped: dict[str, str] = {}
     for repo, wt in worktrees.items():
@@ -560,7 +560,7 @@ def _fork_point(ctx: Context, repo: str, wt: Path, head: str) -> tuple[str | Non
     """Where an extra repository's work starts, and whether the task has commits there."""
     repositories: dict[str, Any] = ctx.config.get("repositories", {}) or {}
     entry: dict[str, Any] = repositories.get(repo) or {}
-    # The repository's own remote, as its worktree was made from (CC006 §8.3).
+    # The repository's own remote, as its worktree was made from (CC006 §3.3).
     remote = str(entry.get("remote") or "origin")
     candidates = (
         entry.get("base_ref"),
@@ -636,7 +636,7 @@ def _review(
             since=str(carried["reviewed_head"]) if carried is not None else None,
             increment_only=resume is not None,
         )
-    # The HEAD the previous round reviewed in each extra repository (DN004 §3.6): an increment
+    # The HEAD the previous round reviewed in each extra repository (DN039 §2): an increment
     # starts there; a repository it did not review is reviewed in full.
     earlier: dict[str, Any] = loads(carried.get("repos"), {}) or {} if carried is not None else {}
     reviewed_extras: list[dict[str, Any]] = []
@@ -817,7 +817,7 @@ def _write_diffs(
 ) -> dict[str, str]:
     """The diffs a reviewer without a shell reads instead of running git (DN004 §3.1); an extra
     ``repo``'s go to a folder of its own, ``rK-repos/<id>/``, so that no repository ID can make
-    them collide with another range's (DN004 §3.6)."""
+    them collide with another range's (DN039 §2)."""
     written: dict[str, str] = {}
     ranges: list[tuple[str, str]] = []
     if base and not increment_only:
@@ -956,7 +956,7 @@ def _check_head(result: dict[str, Any], head: str, workdir: Path, is_git: bool) 
 
 
 def _check_repos(result: dict[str, Any], extras: list[RepoScope]) -> str | None:
-    """The reviewer must echo each extra repository's HEAD it was given (DN004 §3.6)."""
+    """The reviewer must echo each extra repository's HEAD it was given (DN039 §2)."""
     if not extras:
         result.pop("reviewed_repos", None)
         return None
@@ -1002,7 +1002,7 @@ def render_request(
     with the full scope. ``diffs`` names the diff files written for a reviewer without a shell.
     ``extras`` are the task's extra repositories the round reviews (repo, worktree, head, base,
     the HEAD the previous round reviewed there as ``since``, and their ``diffs``) and
-    ``skipped`` the ones it does not, with the reason (DN004 §3.6); a task without extra
+    ``skipped`` the ones it does not, with the reason (DN039 §2); a task without extra
     repositories gets the request it always did.
     """
     if resumed is None:
@@ -1124,7 +1124,7 @@ SKIP_TEXT = {"no_worktree": "执行目录中没有它的 worktree", "no_changes"
 def _extra_scope_lines(
     extras: Sequence[Mapping[str, Any]], skipped: Mapping[str, str], *, resumed: bool
 ) -> list[str]:
-    """The request's part on each extra repository (DN004 §3.6)."""
+    """The request's part on each extra repository (DN039 §2)."""
     lines: list[str] = [""]
     for extra in extras:
         repo, wt, head, base = extra["repo"], extra["worktree"], extra["head"], extra["base"]
@@ -1166,7 +1166,7 @@ def _extra_scope_lines(
 
 def _diff_ref(start: str, head: str, written: str | None, worktree: Any = None) -> str:
     """Where the reviewer finds a diff: a file tsw wrote, or the git command to run (in an extra
-    repository's ``worktree``, DN004 §3.6)."""
+    repository's ``worktree``, DN039 §2)."""
     if written:
         return f"`{start}..{head}` 的 diff（已写入 `{written}`，只读查阅，不运行命令）"
     if worktree is not None:

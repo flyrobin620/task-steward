@@ -1,4 +1,4 @@
-"""Answering a worker's question in the Dashboard (DN006 §8.10 "在 Dashboard 中回答问题", T357).
+"""Answering a worker's question in the Dashboard (DN025 "在 Dashboard 中回答问题", T357).
 
 The app delivers the words the user confirmed to the worker's session inbox, the way the workdeck
 daemon does; the real UserPromptSubmit hook then records them and the worker registers the answer.
@@ -191,7 +191,7 @@ def test_a_question_answered_elsewhere_is_not_sent_unless_the_user_insists(
     assert result["effective"] == {"by": "主会话代答", "text": "用 A：与现有接口一致"}
     assert inbox.messages() == []
     # 「仍发给 worker」: delivered, and the hook ties it to this very question, so the worker
-    # records it as the late answer that prevails over the orchestrator's (DN006 §8.1c).
+    # records it as the late answer that prevails over the orchestrator's (DN016 §4).
     status, result = answer(app, request_id, "还是 B 吧", late=True)
     assert (status, result["state"], result["late"]) == (HTTPStatus.OK, "sent", True)
     assert [m["message"]["content"] for m in inbox.wait(1)] == [

@@ -1,4 +1,4 @@
-"""Preference candidates through the real surfaces (DN007 §6.3, CC007): the hook records the
+"""Preference candidates through the real surfaces (DN045, CC045): the hook records the
 user's words, the worker's MCP server over stdio hands out the materials and the subagent's prompt
 and records a scan, the orchestrator's server confirms a candidate as a preference, and the user
 lists, confirms and turns candidates down with ``tsw preference`` in a separate process."""

@@ -1,4 +1,4 @@
-"""Which words of the user's are a quick question to the main session (DN006 §8.12, T397)."""
+"""Which words of the user's are a quick question to the main session (DN017, T397)."""
 
 from __future__ import annotations
 

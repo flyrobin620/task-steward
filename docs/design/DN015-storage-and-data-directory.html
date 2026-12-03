@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="tsw-source-sha256" content="8b975e41ada946b9998d8797cd207864de9e8bb7b926586d95abce19be31ee3a">
+<title>DN015 存储后端与数据目录（P4）</title>
+<style>
+:root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.7 "Segoe UI","Microsoft YaHei",sans-serif;color:var(--fg);background:#fff}
+.layout{display:grid;grid-template-columns:260px minmax(0,1fr);max-width:1400px;margin:0 auto}
+nav.toc{position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;padding:28px 18px;border-right:1px solid var(--line);font-size:13px}
+nav.toc h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 8px}
+nav.toc a{display:block;color:var(--fg);text-decoration:none;padding:2px 0}
+nav.toc a.l3{padding-left:14px;color:var(--muted)}
+nav.toc a:hover{color:var(--accent)}
+main{padding:32px 48px 64px;min-width:0}
+h1{font-size:28px;margin:0 0 16px;border-bottom:3px solid var(--accent);padding-bottom:10px}
+h2{font-size:21px;margin:36px 0 12px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+h3{font-size:17px;margin:26px 0 10px}
+h4{font-size:15px;margin:20px 0 8px}
+a{color:var(--accent)}
+code{font-family:Consolas,"Cascadia Mono",monospace;font-size:13px;background:var(--code);padding:1px 5px;border-radius:4px}
+pre{background:#1e2230;color:#e8eaf2;padding:14px 16px;border-radius:8px;overflow:auto;line-height:1.5}
+pre code{background:none;padding:0;color:inherit}
+table{border-collapse:collapse;width:100%;margin:12px 0 18px;font-size:13.5px;display:block;overflow-x:auto}
+th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+th{background:var(--bg-soft);white-space:nowrap}
+tr:nth-child(even) td{background:#fbfcfe}
+blockquote{margin:12px 0;padding:8px 16px;border-left:4px solid var(--accent);background:var(--bg-soft)}
+figure{margin:18px 0 8px;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fff}
+figure svg{display:block;width:100%;height:auto;max-height:none}
+figcaption{font-size:13px;color:var(--muted);margin-top:6px;display:flex;justify-content:space-between;gap:12px}
+.meta{color:var(--muted);font-size:13px}
+footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid var(--line);padding-top:10px}
+@media (max-width:900px){.layout{grid-template-columns:1fr}nav.toc{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line)}main{padding:20px}}
+@media print{nav.toc{display:none}.layout{display:block}main{padding:0}a{color:inherit;text-decoration:none}
+ pre{white-space:pre-wrap;background:#f3f4f8;color:#111}figure,table,pre{break-inside:avoid}h2,h3{break-after:avoid}
+ body{font-size:11pt}@page{margin:16mm 14mm}}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc"><h2>目录</h2><a class="l2" href="#1-产品-repo-与数据目录分离">1. 产品 repo 与数据目录分离</a><a class="l2" href="#2-数据目录布局">2. 数据目录布局</a><a class="l2" href="#3-接口">3. 接口</a><a class="l2" href="#4-写入边界">4. 写入边界</a><a class="l2" href="#5-备份与恢复">5. 备份与恢复</a><a class="l2" href="#6-单写者与跨机器">6. 单写者与跨机器</a><a class="l2" href="#7-主会话可运行的维护">7. 主会话可运行的维护</a></nav>
+<main>
+<h1>DN015 存储后端与数据目录（P4）</h1>
+<p>存储后端只负责数据目录的读写、锁与备份；账本、投影与检索索引的分层及读取方式见 <a href="DN007-ledger-and-context.html">DN007</a>。</p>
+<h2 id="1-产品-repo-与数据目录分离">1. 产品 repo 与数据目录分离</h2>
+<table><thead><tr><th>位置</th><th>内容</th><th>是否提交到产品 repo</th></tr></thead><tbody><tr><td>产品 repo（<code>task-steward</code>）</td><td>tsw 代码、插件、schema、默认配置模板、角色指令来源、文档</td><td>是</td></tr><tr><td>数据目录（<code>TSW_HOME</code>）</td><td>用户配置、TODO 与任务书、事件账本、runs（brief、报告、评审证据、验收记录）、通知 outbox、生成视图、投影缓存</td><td>否</td></tr><tr><td>执行目录中的仓库 worktree（<code>work/&lt;任务&gt;/&lt;attempt&gt;/&lt;仓库 id&gt;</code>，<a href="claude-code/CC006-plugins.html">CC006 §3</a>）</td><td>仓库任务的 worktree，worker 的会话目录</td><td>否（属于各业务仓库）；<code>worktrees.root</code> 不再使用</td></tr><tr><td>凭据</td><td>系统凭据库或用户指定的认证目录</td><td>否；也不放进数据目录</td></tr></tbody></table>
+<p>数据目录的定位顺序：当前目录（宿主在会话目录中启动 MCP server 与 hooks，与解析会话身份用的是同一个目录）位于某个声明了 <code>claim_sessions</code> 的数据目录之中时，用该数据目录（只看最近的一个数据目录；它没有声明时不适用）→ 环境变量 <code>TSW_HOME</code> → 产品 repo 下 <code>.local/tsw-home</code> 中记录的路径 → 默认 <code>~/.tsw</code>。<code>claim_sessions</code> 是 <code>tsw-home.json</code> 的可选字段（<code>tsw init --claim-sessions</code> 写入），供 live 运行等隔离场景使用：宿主给所有会话同一个 <code>TSW_HOME</code>，而在会话文件夹中写设置文件来改变它会让宿主再次要求信任（决定记录 0003）。真实数据目录不需要声明：它的会话本来就从 <code>TSW_HOME</code> 得到它。主会话在数据目录中打开（它就是 DN001 所说的“控制根”）。</p>
+<p>运行时与数据目录分别定位（用户 2026-11-10 要求写清）：</p>
+<ul><li><strong>运行时（tsw 代码）在产品 repo 中</strong>。用户在终端使用时，在产品 repo 中运行一次 <code>python -m pip install -e .</code>，之后在任何目录都可以直接运行 <code>tsw</code>（Windows 的 PowerShell、cmd 与 Git Bash 运行的都是 Python <code>Scripts</code> 目录中的 <code>tsw.exe</code>）；可编辑安装运行的就是这个 repo 当前的代码，<code>git pull</code> 后不需要重装。只支持可编辑安装：<code>host render</code>、<code>host install-hint</code> 与插件副本的核对要用 repo 中的 <code>plugin/</code>，它不在 Python 包里。不安装时在产品 repo 根目录运行 <code>python -m tsw</code>。插件中的启动器 <code>tsw_launch.py</code> 只给宿主用（MCP server 与 hooks），它按 <code>TSW_REPO</code>、插件所在的 repo、数据目录中 <code>tsw init</code> 记录的 <code>product_repo</code>、已安装的包依次定位运行时。用户（非开发者）的安装由安装脚本 <code>tsw setup</code> 完成（DN009）：它管理一个固定位置的检出，用 PATH 中的垫片提供 <code>tsw</code> 命令，不需要 pip；可编辑安装只对开发者保留。</li><li><strong>数据目录按上面的顺序定位</strong>。宿主的会话从用户设置得到 <code>TSW_HOME</code>，用户的终端通常没有。在终端运行一次 <code>tsw init --home &lt;数据目录&gt; --remember</code>，把它写入产品 repo 的 <code>.local/tsw-home</code>，之后终端中的命令都能找到它，不必设置 <code>TSW_HOME</code>。<code>tsw home</code> 显示找到的数据目录与依据（<code>claim_sessions</code>、<code>TSW_HOME</code>、<code>.local/tsw-home</code> 或默认）。</li><li><strong>只有两处看当前目录</strong>：当前目录位于声明了 <code>claim_sessions</code> 的数据目录中时用该数据目录（live 等隔离场景）；<code>tsw review run</code> 在 worker 的执行目录（git worktree）中运行，评审该处的 HEAD。其他命令都不要求在数据目录或产品 repo 中运行；<code>backup</code>、<code>restore</code> 的相对路径按当前目录解析。</li></ul>
+<h2 id="2-数据目录布局">2. 数据目录布局</h2>
+<pre><code class="lang-text">&lt;TSW_HOME&gt;/
+  tsw-home.json                数据目录版本、创建时间、产品兼容版本
+  config/task-steward.json      统一配置（DN003）
+  config/prompts/              用户覆盖的角色指令与评审模板（可选）
+  roles/worker.md              worker 说明，worker 会话提示语的开头（tsw host render 生成，DN012 §2）
+  todo/TODO.md, todo/Txxx.md   任务索引与任务书
+  ledger/events/*.jsonl(.gz)   事件账本（唯一事实）
+  ledger/imported/             导入的历史原始卷与 manifest（DN005）
+  runs/Txxx/aN/                brief、报告（md + html）、评审证据、决定记录、验收记录
+  outbox/                      通知与人类渠道请求的持久队列
+  views/STATUS.html, ARCHIVE.html  生成视图
+  legacy/                      导入的旧系统只读成果（DN005）
+  work/                        worker 草稿与研究缓存（尽力备份）
+  cache/                       投影 state.sqlite 等可重建缓存（备份时可排除）
+  locks/                       调度租约与写锁（备份时排除）</code></pre>
+<h2 id="3-接口">3. 接口</h2>
+<pre><code class="lang-python">class StorageBackend(Protocol):
+    def append(self, events: list[Event], *, expected_sequence: int) -&gt; Result[int]: ...   # 原子追加，乐观并发
+    def read(self, since: int = 0) -&gt; Iterator[Event]: ...
+    def put_artifact(self, rel: str, data: bytes) -&gt; Result[str]: ...                     # runs/ 下的文件
+    def lock(self, name: str, ttl: int) -&gt; ContextManager[Lease]: ...
+    def snapshot(self, dest: Path) -&gt; Result[BackupManifest]: ...                         # 一致性备份</code></pre>
+<table><thead><tr><th>实现</th><th>说明</th></tr></thead><tbody><tr><td><code>fs</code>（默认）</td><td>本地文件系统数据目录；追加采用临时文件 + 原子替换；锁用文件锁加租约</td></tr><tr><td><code>fs+git</code>（可选）</td><td>在 <code>fs</code> 之上，把数据目录本身作为用户的私有 Git 仓库，按配置在阶段节点提交并推送；与产品 repo 无关</td></tr></tbody></table>
+<h2 id="4-写入边界">4. 写入边界</h2>
+<ul><li><code>ledger/</code>、<code>runs/</code>、<code>todo/</code>、<code>config/</code>、<code>outbox/</code>、<code>legacy/</code> 只由 tsw 写入：MCP 工具、<code>review_run</code>、<code>submit</code>（把 worker 草稿导入 <code>runs/</code>）、人类渠道回调、后台轮询器都经 tsw 的写入口。<code>config/task-steward.json</code> 由主会话经 <code>config_change</code> / <code>config_revert</code> 修改（DN003 §7）；用户在会话外手工编辑仍然允许。</li><li><code>roles/</code> 只由 <code>tsw host render</code> 与 <code>tsw init</code> 写入（DN012 §2），会话不能修改；要改 worker 说明，改产品仓库的 <code>plugin/roles/</code> 后重新 render。</li><li>worker 的草稿（报告、证据）统一放在 <code>work/Txxx/aN/</code>，不直接写 <code>runs/</code>；<code>submit</code> 时由 tsw 复制定稿并记录内容摘要。执行目录就是 <code>work/Txxx/aN/</code>；仓库任务的 worker 以其中由 tsw 创建的仓库 worktree <code>work/Txxx/aN/&lt;仓库 id&gt;/</code> 为会话目录（<a href="claude-code/CC006-plugins.html">CC006 §3</a>），可写范围仍是整个执行目录。</li><li>tsw 的所有写入口按固定顺序准入：<strong>先取得数据目录的共享写闸，再检查静止标记</strong>；有标记则立即释放共享写闸并返回 <code>QUIESCED</code>，没有才执行写入，写完释放。<code>tsw backup</code> 取<strong>排他写闸</strong>；排他期间新的写入等待，不丢失。</li></ul>
+<h2 id="5-备份与恢复">5. 备份与恢复</h2>
+<ul><li><code>tsw backup &lt;dest&gt;</code>（在线）：取排他写闸 → 复制 <code>ledger/</code>、<code>runs/</code>、<code>todo/</code>、<code>config/</code>、<code>outbox/</code>、<code>legacy/</code>、<code>tsw-home.json</code> → 写备份 manifest（文件清单、字节数、账本末端序号、账本文本摘要；不含任何可执行文件哈希）→ 释放写闸。<code>work/</code> 尽力复制，不保证一致；<code>cache/</code>、<code>locks/</code> 不备份。</li><li>冷复制：先运行 <code>tsw quiesce</code>。它先在 <code>locks/</code> 中原子写入静止标记，再取得排他写闸：排他写闸要等此前已获准、正在写入的共享持有者全部释放后才能取得，而之后新到的写入者取得共享写闸时一定能看到标记并放弃（MCP 工具、<code>review_run</code>、<code>submit</code>、渠道回调、后台轮询器都遵守同一准入顺序）。取得排他写闸后写入 manifest 并释放排他写闸；静止标记一直保持到 <code>tsw resume-writes</code>，期间没有任何写入，直接复制整个目录即为有效备份。没有 manifest 的普通复制在恢复时标为“未核实备份”，需通过 <code>tsw ledger audit</code> 全审计后才能使用。</li><li><code>tsw restore &lt;src&gt;</code>：校验 manifest 与账本链，恢复到空目录，再用 <code>tsw ledger rebuild</code> 重建投影。</li></ul>
+<h2 id="6-单写者与跨机器">6. 单写者与跨机器</h2>
+<ul><li>同一数据目录同一时间只允许一个主会话持有调度租约；<code>fs</code> 的锁与租约只在本机有效。同一台机器上换主会话用交接：原主会话 <code>lease_release</code> 让出，新主会话直接领取（DN010 §4）。</li><li><strong>不支持</strong>在多台机器上同时使用同步中的数据目录副本。换机器只支持冷迁移：在原机器 <code>tsw quiesce</code> 并释放租约 → 复制或同步数据目录 → 在新机器领取租约（新机器上是另一个会话，释放者不会领回，DN010 §4）。</li><li>租约记录机器标识。新机器发现租约属于另一台机器且未释放时拒绝写入，只有用户确认原机器已停止后才能 <code>controller_takeover --from-machine</code>。</li><li><code>fs+git</code> 只在 <code>quiesce</code> 状态下提交与推送；新机器拉取后若发现远端有未释放的租约记录，同样拒绝写入。</li></ul>
+<h2 id="7-主会话可运行的维护">7. 主会话可运行的维护</h2>
+<p>宿主会话中的 <code>tsw</code> 命令行只开放只读入口（DN011 §1）。用户 2026-11-06 决定把以下维护经 MCP 工具开放给主会话，都要求持有调度租约：</p>
+<table><thead><tr><th>工具</th><th>对应命令</th><th>约束</th><th>记账</th></tr></thead><tbody><tr><td><code>home_backup</code></td><td><code>tsw backup &lt;dest&gt;</code></td><td>目标为数据目录之外的绝对路径，不存在或为空</td><td><code>maintenance.performed</code>（<code>kind: backup</code>，目标、账本末端、文件数）</td></tr><tr><td><code>ledger_audit</code></td><td><code>tsw ledger audit</code></td><td>只读，不需要租约</td><td>不记</td></tr><tr><td><code>ledger_rebuild</code></td><td><code>tsw ledger rebuild</code></td><td>先全量审计，有问题时拒绝</td><td><code>maintenance.performed</code>（<code>kind: ledger_rebuild</code>）</td></tr><tr><td><code>context_rebuild</code></td><td><code>tsw context rebuild</code></td><td>只重建检索索引 <code>cache/context.sqlite</code>，不改变账本与投影（DN007 §7）</td><td><code>maintenance.performed</code>（<code>kind: context_rebuild</code>，卡片数、索引到的序号）</td></tr><tr><td><code>import_orchestrator_agent</code>（<code>dry_run: true</code>）</td><td><code>tsw import orchestrator-agent --dry-run</code></td><td>只读演练</td><td><code>maintenance.performed</code>（<code>kind: import_dry_run</code>，参数与参数摘要）</td></tr><tr><td><code>import_orchestrator_agent</code></td><td><code>tsw import orchestrator-agent</code></td><td>附用户原话（决定对象 <code>[&quot;import&quot;, &quot;orchestrator-agent&quot;, &quot;authorize&quot;]</code>）；在上一次完成的导入之后有同参数的演练；一条原话只授权一次完成的导入</td><td><code>maintenance.performed</code>（<code>kind: import_authorized</code>，参数、用户来源），然后是导入事件（DN005）</td></tr></tbody></table>
+<p>正式导入的授权检查（演练、原话是否用过）在导入锁内、任何导入写入之前进行，并以 <code>import_authorized</code> 记账；导入的每一次提交都在提交锁内重新检查调用者的租约；导入在提交之外直接写的文件（事件卷、legacy 文件、导入报告）也在持有提交锁、检查租约之后才写，写入期间其他主会话无法领取租约。租约在导入途中被他人领取时，之后的写入一律拒绝。备份与重建不改变账本事实，只在开始前检查租约。</p>
+<p><code>restore</code>、<code>quiesce</code> / <code>resume-writes</code> 不开放：恢复要求先停止会话，静止会挡住主会话自己的写入。它们仍由用户在终端运行。</p>
+<p><strong>主会话可以自我更新</strong>（用户 2026-11-15 决定，T282；此前 <code>host render</code> 与上面两项一样不开放）：用户明确确认时，主会话可以在会话中运行 <code>tsw host render</code>，重新生成数据目录的说明与设置并更新插件副本（DN012 §2）。规则：</p>
+<ul><li>只有主会话（在数据目录打开、角色为 orchestrator）可以运行；worker、例行会话、已撤销与待绑定的会话，以及其他目录中的会话仍被拒绝，由主会话或用户运行。例外：安装脚本 <code>tsw setup install</code> / <code>uninstall</code> 中的 render 在没有绑定数据目录的会话中也允许（第一次安装时还没有主会话，DN009 §8）。用户本人的操作（<code>task accept</code> / <code>reject</code> / <code>cancel</code>、Dashboard、不带 <code>--user-source</code> 的 <code>lease takeover</code>，DN021）在任何会话中仍被拒绝。</li><li>“明确确认”是用户在主会话中、针对这一次 render 说的话（经 workdeck 发到主会话的也算，DN018 §4；但宿主不允许因会话间消息重写说明与权限设置，这时仍请用户在宿主界面中确认，或在终端运行 <code>tsw host update</code> 完成整个更新，DN031）；主会话自己的判断、worker 与例行会话的消息、定时提示都不算。主会话按 skill 先向用户说明并请用户确认，再运行；tsw 只按会话角色放行，不核对确认（用户 2026-11-15 决定：引用原话的参数不能证明那是确认）。各宿主怎样判断会话角色见实现文档（Claude Code：CC030 §2）。</li><li>render 只改可重建的文件，不记账本事件。已在运行的会话要重新加载后才用上新的说明、插件与运行时；会话不能重启自己。render 是自我更新（DN030 §1）中的一步：之后怎样让各会话生效，按 DN030 §1 与配置 <code>update</code>（DN003 §3.6）决定。</li></ul>
+<p>由用户在终端运行的命令（安装与定位见 §1；README 给出示例）：<code>init</code>（<code>--remember</code>）、<code>home</code>、<code>host render</code> / <code>install-hint</code> / <code>update-plan</code> / <code>update</code>（DN031）、<code>dashboard install</code> / <code>uninstall</code> / <code>open</code> / <code>restart</code> / <code>status</code>（DN022 §1）、<code>lease show</code> / <code>takeover</code> / <code>release</code>、<code>backup</code> / <code>restore</code>、<code>quiesce</code> / <code>resume-writes</code>、<code>ledger audit</code> / <code>rebuild</code>、<code>context rebuild</code>、<code>config show</code> / <code>validate</code>，以及用户直接操作 <code>task accept</code> / <code>reject</code> / <code>cancel</code> 与 <code>status serve</code>（DN021）。tsw 在会话中请用户运行命令时（租约被占等）给出的就是这些简短形式；插件副本过期、需要 <code>host render</code> 时，主会话先请用户确认，确认后自己运行（上文），用户也可以在终端运行。用户自己运行 <code>lease takeover</code> 时，运行命令本身就是确认原主会话已停止的来源：<code>--user-source</code> 可省略，tsw 记为渠道 <code>user-cli</code>（DN021）。</p>
+<footer>本页由同目录的 <a href="DN015-storage-and-data-directory.md">DN015-storage-and-data-directory.md</a> 生成，内容与 Markdown 版本一致。</footer>
+</main>
+</div>
+</body>
+</html>

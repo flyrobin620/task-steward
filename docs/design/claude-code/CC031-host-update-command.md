@@ -1,0 +1,11 @@
+# CC031 Claude Code 上的 tsw host update
+
+DN031 在 Claude Code（Windows 上的 Claude app）中的做法。
+
+- **只在会话外的终端**：命令先检查 `CLAUDE_CODE_HOST_SESSION_ID` / `CLAUDECODE`（与 `tsw dashboard open` 相同，DN021），在任何会话中拒绝（`host_session_cli`）；会话的 Bash 中运行时 PreToolUse hook 也按“宿主会话中不能运行 tsw host …”拒绝（CC008 已有规则，不新增）。
+- **拉取与 CI**：产品检出是运行时所在的检出（DN015 §1）。仓库从 `git remote get-url origin` 得到 `<host>/<owner>/<name>`；CI 用 `gh run list --commit <目标提交> -R <host>/<owner>/<name> --json name,status,conclusion,url`。账号：`--gh-user`，否则 `gh auth status --hostname <host> --json hosts` 中与 owner 同名的已登录账号，否则活动账号；选定的不是活动账号时，令牌由 `gh auth token --hostname <host> --user <账号>` 取得，只放进 `gh run list` 子进程的 `GH_TOKEN`（GitHub Enterprise Server 为 `GH_ENTERPRISE_TOKEN`），不进入参数、输出与日志（`gh-account` skill 的做法 A）。gh 不存在、未登录或读不到时停下，提示 `--gh-user`、`--allow-ci-failure`，或自己拉取（切到任意提交、本地构建）后用 `--no-pull`。
+- **新版本继续**：拉取后用当前解释器在检出中运行 `python -m tsw --home <数据目录> host update --no-pull --pulled-from <旧 HEAD> …`（工作目录为检出，`-m` 使检出中的 `tsw` 优先），把子进程的输出与退出码原样交给用户。
+- **用户设置**：文件为 `CLAUDE_CONFIG_DIR` 下（默认 `~/.claude`）的 `settings.json`，与 `update-plan` 核对的是同一个；不是合法 JSON 时不改、列为剩余步骤。只写 `autoMode.allow` 中 install hint 的规则（按规则名，`env` 不动）；备份在 `%LOCALAPPDATA%\TaskSteward\backups\claude-settings.<时间>.json`（与 `tsw setup` 相同的目录）。不是由 `tsw setup` 安装的机器不写 `install.json`（它只记安装脚本的归属；卸载照旧只移除安装脚本加入的规则）。
+- **剩余步骤的写法**：`restart_host` 为“完全退出并重新打开 Claude app”；`new_session` 为“在主会话中说‘已在终端更新 tsw’，主会话建接班主会话”（CC030 §1.4）；`compact` 为“在主会话输入 /compact”；`clear` 与重读 skill 由主会话做。最后一项总是“在主会话中说一句（例如‘已在终端更新 tsw’），主会话按 tsw-update skill 验证并记录”。
+- **确认**：交互运行时在执行任何动作之前一次问完：要重建投影时问“这次更新需要重启 Claude app，继续吗”（默认是），要改 auto 模式规则时列出规则名与 `settings.json` 后问是否更新（默认是）；其余步骤不问。只需要重启 app、不重建投影时不问，结束时提示重启。
+- **更新 skill**：预览（快进之前以目标提交运行 `update-plan`，CC030 §1.3）或拉取后运行 `update-plan`，计划需要重启 Claude app（`reload` 为 `restart_host`、`instructions` 为 `restart_host`，或有 `ledger_rebuild`），或 `host_rules` 的 `who` 为 `user` 时，主会话不在会话中逐步执行，而是请用户在终端运行 `tsw host update`（已在会话中拉取过时，命令发现 `HEAD` 已是目标就不再拉取），再重启 app、回到主会话说一句；其他情况主会话照旧在会话中做完。预览中就需要终端（包括 `actions` 中有 `ledger_rebuild`）时主会话不快进检出，拉取也由命令做（DN030 §1 原则 2，T391）。主会话从 `update-plan` 的 `state.last_update`（`via: terminal`，`to` 等于目标）知道终端已做完拉取与终端能做的动作，从生效步骤继续（CC030 §1.3）；`host_rules` 的 `who` 为 `user` 时 `how` 写“请用户在会话外的终端运行 tsw host update”，不再要求用户抄 `install-hint` 的输出（`install-hint` 仍保留给手工安装的人，DN009 §7）。

@@ -62,7 +62,7 @@ PERMISSION_KEYS = (
     "review.orchestrator_extension_limit",
     "review.self_review",
     "repositories.*.self_review",
-    # An update nobody confirms, which also changes the user settings' rules (DN006 §9.8.3).
+    # An update nobody confirms, which also changes the user settings' rules (DN033).
     "update.auto_on_app_close",
 )
 

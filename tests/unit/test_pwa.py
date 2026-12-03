@@ -1,5 +1,5 @@
 """The Dashboard as a home-screen web app: manifest, icons and the page's links (UC-DIRECT-012,
-DN006 §8.10, T355)."""
+DN023, T355)."""
 
 from __future__ import annotations
 

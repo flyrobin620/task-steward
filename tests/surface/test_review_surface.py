@@ -254,7 +254,7 @@ def mcp_error(arguments: dict[str, Any], env: dict[str, str], cwd: Path) -> str:
 def test_extra_repositories_are_reviewed_over_mcp_and_the_command_line(
     home: Home, tmp_path: Path
 ) -> None:
-    """DN004 §3.6: ``repos`` over MCP and ``--repo-head`` / ``--repo-base`` on the command line
+    """DN039 §2: ``repos`` over MCP and ``--repo-head`` / ``--repo-base`` on the command line
     name an extra repository's range; the round reviews it and records its HEAD."""
     from tests.component.test_workspace import checkout, git  # noqa: PLC0415
 

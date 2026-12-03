@@ -1,4 +1,4 @@
-"""The routine board's deterministic pieces (DN006 §8.9): cron expressions and the Teams script."""
+"""The routine board's deterministic pieces (DN019): cron expressions and the Teams script."""
 
 from __future__ import annotations
 

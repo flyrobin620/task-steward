@@ -1,4 +1,4 @@
-"""A quick question in the main session (DN006 §8.12, T397) through the real hook process: the
+"""A quick question in the main session (DN017, T397) through the real hook process: the
 plugin's UserPromptSubmit hook reads the payload from stdin and answers with the reminder."""
 
 from __future__ import annotations

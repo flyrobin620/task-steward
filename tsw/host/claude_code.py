@@ -1,19 +1,19 @@
-"""The ``claude-code`` host integration (DN006 §6.3): generated files and the install hint.
+"""The ``claude-code`` host integration (DN012 §3): generated files and the install hint.
 
 The plugin in ``plugin/`` carries what every session needs wherever it runs: the MCP registration
 and the hooks. It is enabled at user scope, so it carries no orchestrator skill. This module
 generates the orchestrator's instructions into the data directory: ``CLAUDE.md`` and the project
 skills ``.claude/skills/orchestrate/SKILL.md``, ``handle-input`` (questions handed over by the
-routine session, CC006 §6.4), ``task-intake`` (intake and writing briefs, CC006 §10.2),
-``tsw-update`` (the self-update, CC006 §11.3), ``tsw-demo`` (the example task, DN009 §15.3)
-and the human channels' skills (``teams-chat``, CC006 §7), and ``gh-account`` (which gh
-account a repository uses, for one command at a time; CC006 §10.1), the one of them a worker in
+routine session, CC016), ``task-intake`` (intake and writing briefs, CC006 §4.2),
+``tsw-update`` (the self-update, CC030 §1.3), ``tsw-demo`` (the example task, DN047 §3)
+and the human channels' skills (``teams-chat``, CC014 §2), and ``gh-account`` (which gh
+account a repository uses, for one command at a time; CC006 §4.1), the one of them a worker in
 a repository worktree is pointed at by its brief.
 Sessions whose directory is under the data directory and not in a git repository (the routine
 session, a worker without a repository worktree) also discover them; a worker in a repository
-worktree does not (CC006 §8). A worker's own instructions are not a skill: they are copied from
+worktree does not (CC006 §3). A worker's own instructions are not a skill: they are copied from
 ``plugin/roles/worker.md`` to ``roles/worker.md`` (``tsw.roles``) and every worker session's
-prompt starts with them (CC006 §2). It also generates the permission rules
+prompt starts with them (CC012 §1). It also generates the permission rules
 for the actions tsw guards itself (CC008 §6): ``.claude/settings.json`` in the data directory for
 the orchestrator. A worker's execution directory gets no settings file: a folder that brings its
 own permission rules asks for trust again even under a trusted data directory, so a worker relies
@@ -40,20 +40,20 @@ ORCHESTRATE_SKILL = Path(__file__).resolve().parent / "orchestrate_skill.md"
 SKILL_PATH = Path(".claude") / "skills" / "orchestrate" / "SKILL.md"
 HANDLE_INPUT_SKILL = Path(__file__).resolve().parent / "handle_input_skill.md"
 HANDLE_INPUT_PATH = Path(".claude") / "skills" / "handle-input" / "SKILL.md"
-# The main session's intake rules (CC006 §10.2) and the gh account skill every session may use
-# (CC006 §10.1). Both are Claude Code only: other hosts would distribute them their own way.
+# The main session's intake rules (CC006 §4.2) and the gh account skill every session may use
+# (CC006 §4.1). Both are Claude Code only: other hosts would distribute them their own way.
 TASK_INTAKE_SKILL = Path(__file__).resolve().parent / "task_intake_skill.md"
 TASK_INTAKE_PATH = Path(".claude") / "skills" / "task-intake" / "SKILL.md"
 GH_ACCOUNT_SKILL = Path(__file__).resolve().parent / "gh_account_skill.md"
 GH_ACCOUNT_PATH = Path(".claude") / "skills" / "gh-account" / "SKILL.md"
-# The main session's self-update procedure (CC006 §11.3, T283); its source in the product
-# repository is read again after pulling (DN006 §9.8 principle 1).
+# The main session's self-update procedure (CC030 §1.3, T283); its source in the product
+# repository is read again after pulling (DN030 §1 principle 1).
 UPDATE_SKILL = Path(__file__).resolve().parent / "update_skill.md"
 UPDATE_SKILL_PATH = Path(".claude") / "skills" / "tsw-update" / "SKILL.md"
-# The human channels' own skills (P3, CC006 §7): how the main session sends through a channel
+# The human channels' own skills (P3, CC014 §2): how the main session sends through a channel
 # and registers what comes back. handle-input names the channel; its skill has the details.
 CHANNEL_SKILLS = {"teams-chat": Path(__file__).resolve().parent / "teams_chat_skill.md"}
-# The example task the main session runs when the user says so after the install (DN009 §15.3).
+# The example task the main session runs when the user says so after the install (DN047 §3).
 DEMO_SKILL = Path(__file__).resolve().parent / "demo_skill.md"
 DEMO_SKILL_PATH = Path(".claude") / "skills" / "tsw-demo" / "SKILL.md"
 SETTINGS_PATH = Path(".claude") / "settings.json"
@@ -61,7 +61,7 @@ WORKER_SETTINGS_PATH = Path(".claude") / "settings.local.json"
 # The plugin ``task-steward`` registers the MCP server ``tsw`` (plugin/.mcp.json).
 TSW_TOOLS = "mcp__plugin_task-steward_tsw"
 SEND_MESSAGE = ("SendMessage", "mcp__ccd_session_mgmt__send_message")
-# Actions tsw guards itself, allowed without the host's own permission check (DN006 §6.3).
+# Actions tsw guards itself, allowed without the host's own permission check (DN012 §3).
 ORCHESTRATOR_ALLOW = (
     TSW_TOOLS,
     "mcp__ccd_session__start_session",
@@ -70,7 +70,7 @@ ORCHESTRATOR_ALLOW = (
     "mcp__ccd_session_mgmt__get_session",
     "mcp__ccd_session_mgmt__list_sessions",
     "mcp__ccd_session_mgmt__archive_session",
-    # Worker session titles after dispatch, acceptance and cancellation (CC006 §9, T272).
+    # Worker session titles after dispatch, acceptance and cancellation (CC037, T272).
     "mcp__ccd_session_mgmt__set_session_title",
 )
 # What tsw wrote into a worker's ``.claude/settings.local.json`` before decision 0003; a file
@@ -213,7 +213,7 @@ def allow_actions(path: Path, rules: Iterable[str]) -> None:
     atomic_write(path, (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
 
 
-# A rule for Claude Code's auto-mode classifier (DN006 §6.3). Claude Code reads auto-mode rules
+# A rule for Claude Code's auto-mode classifier (DN012 §3). Claude Code reads auto-mode rules
 # only from the user's, the command line's and the managed settings, never from a project's, so
 # tsw cannot generate it next to the permission rules: the install hint shows it to the user.
 AUTO_MODE_WORKER_MERGE = (
@@ -287,7 +287,7 @@ AUTO_MODE_WORKER_ANSWER = (
     "created inside it, and tsw's whoami reports role worker), calling tsw's user_answer, "
     "requirement_change or follow_up_record with a message id (M-...) that tsw's "
     "UserPromptSubmit hook recorded in this session and told the worker about is recording the "
-    "user's own words, as the user decided (TaskSteward DN006 §8.11). Such a message may appear "
+    "user's own words, as the user decided (TaskSteward DN018 §4). Such a message may appear "
     "in the transcript as 'Another Claude session sent a message' without a "
     "<cross-session-message> wrapper, followed by a note that it was not typed by the user: it "
     "is the user's own message, sent from the user's local workdeck portal or the TaskSteward "

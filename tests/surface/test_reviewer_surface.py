@@ -1,5 +1,5 @@
 """``tsw reviewer models`` / ``set``, ``tsw setup models`` and the ``reviewer_models`` MCP tool as
-separate processes (DN004 §3.4). The reviewer command lines are the model-list stand-in
+separate processes (DN041). The reviewer command lines are the model-list stand-in
 (``tests/fixtures/fake_model_lists.py``, first on ``PATH``)."""
 
 from __future__ import annotations

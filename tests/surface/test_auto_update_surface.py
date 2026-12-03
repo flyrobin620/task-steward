@@ -1,4 +1,4 @@
-"""The update on closing Claude app as the Dashboard service runs it (DN006 §9.8.3, CC006 §11.6;
+"""The update on closing Claude app as the Dashboard service runs it (DN033, CC033;
 T398): the watcher, after the app has exited, runs ``tsw host update --auto`` in a child process
 on a product installed by ``tsw setup``.
 
@@ -149,7 +149,7 @@ def test_closing_the_app_updates_tsw_and_the_main_session_is_told(installed: Ins
     assert marker["rendered"]["commit"] == target
     assert marker["updated"]["via"] == "auto"
     # The service restarts by exiting (Task Scheduler's repeating trigger starts it again): the
-    # update never ends the task, which would end the update's own process (CC006 §11.6).
+    # update never ends the task, which would end the update's own process (CC033).
     assert len([c for c in _schtasks_calls(installed.env) if c[:1] == ["/End"]]) == ended
     code, out, text = installed.tsw("host", "update-plan", "--json")
     assert code == 0, text
@@ -183,7 +183,7 @@ def test_closing_the_app_updates_tsw_and_the_main_session_is_told(installed: Ins
 def _broken_render(repo: Path) -> None:
     path = repo / "tsw" / "host" / "self_update.py"
     text = path.read_text(encoding="utf-8")
-    anchor = '    """What ``tsw host render`` does (DN006 §6.2, §9.9)."""\n'
+    anchor = '    """What ``tsw host render`` does (DN012 §2, DN030 §2)."""\n'
     assert anchor in text
     broken = anchor + '    raise OSError("render broken in this version")\n'
     path.write_text(text.replace(anchor, broken), encoding="utf-8")

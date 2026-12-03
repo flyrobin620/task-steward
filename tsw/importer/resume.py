@@ -1,4 +1,4 @@
-"""The resume package of an imported task (DN005 §5.1).
+"""The resume package of an imported task (DN046 §1).
 
 A task imported as resumable carries its history in ``imported_tasks.legacy``. When a new
 attempt is dispatched, its brief gets this section: where the earlier work is, what was
@@ -79,7 +79,7 @@ def resume_package(conn: sqlite3.Connection, task_id: str) -> str:
     ).fetchall()
     lines = [
         "",
-        f"## resume 资料包（导入自 {imported['source']}，DN005 §5.1）",
+        f"## resume 资料包（导入自 {imported['source']}，DN046 §1）",
         "",
         "本任务是从旧系统导入的。开始前先读这些资料，再对账，最后才继续工作。",
         "",
@@ -133,7 +133,7 @@ def resume_package(conn: sqlite3.Connection, task_id: str) -> str:
         lines.append("- 无")
     lines += [
         "",
-        "### 先对账（DN005 §5.1）",
+        "### 先对账（DN046 §1）",
         "",
         "1. 核对执行目录是否存在，分支与提交是否与上面的记录一致，有无未提交改动；",
         "2. 核对 PR 当前状态（open / merged / closed）与 CI；",
@@ -142,7 +142,7 @@ def resume_package(conn: sqlite3.Connection, task_id: str) -> str:
         "与记录不符时先用 progress_note 记录差异；需要用户决定时用 question 提问。"
         "旧 worker 句柄只是历史记录，不要向旧会话发消息。",
         "",
-        "提交前对自己的改动做自评审（DN005 §5.2）：有新提交时评审范围是对账时的 HEAD..新 HEAD，"
+        "提交前对自己的改动做自评审（DN046 §2）：有新提交时评审范围是对账时的 HEAD..新 HEAD，"
         "并附导入时的报告作为背景；没有新代码提交时，对更新后的报告做一轮评审。",
         "",
     ]

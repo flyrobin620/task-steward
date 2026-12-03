@@ -1,10 +1,10 @@
-"""Data-directory maintenance the orchestrator may run through MCP (DN006 §9.7).
+"""Data-directory maintenance the orchestrator may run through MCP (DN015 §7).
 
 The user decided (2026-11-06) which host-side commands the orchestrator may run: backups, the
 ledger audit, a projection rebuild and import dry runs; a real import needs the user's own words
 and a dry run with the same arguments. ``restore`` and ``quiesce`` / ``resume-writes`` stay with
 the user on the command line. ``host render`` is not a tool either: the main session runs the
-command itself once the user confirms (T282, DN006 §9.7).
+command itself once the user confirms (T282, DN015 §7).
 """
 
 from __future__ import annotations
@@ -93,14 +93,14 @@ class Maintenance:
         return {**out, "sequence": self._record(out)}
 
     def context_rebuild(self, service: ContextService) -> dict[str, Any]:
-        """Rebuild the retrieval index only (DN007 §12); the ledger and projection are untouched."""
+        """Rebuild the retrieval index only (DN007 §7); the ledger and projection are untouched."""
         self._require_lease()
         built = service.rebuild()
         out = {"kind": "context_rebuild", **built}
         return {**out, "sequence": self._record(out)}
 
     def update_record(self, args: Mapping[str, Any]) -> dict[str, Any]:
-        """Record a self-update's result (DN006 §9.8 principle 6, T283): what ran, what was
+        """Record a self-update's result (DN030 §1 principle 6, T283): what ran, what was
         verified, what is left. Nothing else changes; the plan itself is ``host update-plan``."""
         self._require_lease()
         commits: dict[str, str] = {}
@@ -252,7 +252,7 @@ class Maintenance:
 
 
 class _LeaseGuarded(Ledger):
-    """The same ledger, with the caller's lease checked inside every commit (DN006 §9.7)."""
+    """The same ledger, with the caller's lease checked inside every commit (DN015 §7)."""
 
     def __init__(self, inner: Ledger, guard: Callable[[CommitContext], None]) -> None:  # pyright: ignore[reportMissingSuperCall]
         self.__dict__.update(inner.__dict__)

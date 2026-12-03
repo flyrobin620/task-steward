@@ -120,7 +120,7 @@ def _file_sha256(path: Path) -> str:
 
 
 def check_volumes(source: Path, snapshot: Mapping[str, Any]) -> list[str]:
-    """Problems with the source's event volumes compared with the snapshot (DN005 §6 item 2)."""
+    """Problems with the source's event volumes compared with the snapshot (DN005 §5 item 2)."""
     problems: list[str] = []
     for volume in snapshot.get("volumes") or []:
         path = source / safe_rel(volume["path"])
@@ -672,9 +672,9 @@ def _run_import(
     storage = ledger.storage
     assert isinstance(storage, FsStorage)
     batch = _batch(ledger, last_seq)
-    # A repeat of a finished import with nothing left to write decides DN005 §6 item 6.
+    # A repeat of a finished import with nothing left to write decides DN005 §5 item 6.
     report.rerun = not todo and batch == "completed" and report.appended == 0
-    if not todo and batch == "completed":  # nothing new: no events at all (DN005 §6 item 6)
+    if not todo and batch == "completed":  # nothing new: no events at all (DN005 §5 item 6)
         report.missing_files = _unresolved_refs(home, report.planned)
         _verify(home, ledger, report)
         with storage.writer(), file_guard():
@@ -712,7 +712,7 @@ def _run_import(
 
 
 def _verify(home: Home, ledger: Ledger, report: Report) -> None:
-    """The DN005 §6 checks, after the import's events (they are not part of the summary)."""
+    """The DN005 §5 checks, after the import's events (they are not part of the summary)."""
     report.checks = verify.checks(
         home,
         ledger,
@@ -802,7 +802,7 @@ def _copy_legacy(home: Home, source: Path, snapshot: Mapping[str, Any], snapshot
 
 
 def _unresolved_refs(home: Home, planned: list[Planned]) -> list[str]:
-    """Result references that do not resolve inside the data directory (DN005 §6 item 3)."""
+    """Result references that do not resolve inside the data directory (DN005 §5 item 3)."""
     missing: list[str] = []
     for plan in planned:
         read_only = not plan.resumable
@@ -971,7 +971,7 @@ def _write_report(home: Home, report: Report) -> None:
             + "、".join(report.excluded)
             + "（旧索引 TODO.md 原样存档在 legacy/，其中仍有它们的索引行）",
         ]
-    lines += ["", "## 验证清单（DN005 §6）", "", "| 项 | 检查 | 结果 |", "| --- | --- | --- |"]
+    lines += ["", "## 验证清单（DN005 §5）", "", "| 项 | 检查 | 结果 |", "| --- | --- | --- |"]
     for check in sorted(report.checks, key=lambda c: c.number):
         lines.append(f"| {check.number} | {check.title} | {check.mark()} |")
     for check in sorted(report.checks, key=lambda c: c.number):

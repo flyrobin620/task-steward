@@ -6,12 +6,12 @@ status, with the user's pending items called out on the card. The inlined script
 (:mod:`tsw.host.status_assets`) adds filtering, search, sorting, regrouping, folding and the task
 flow view (:mod:`tsw.host.flow`); without it the page still shows every card.
 
-The page is called TaskSteward Dashboard (DN006 §8.10, T273); the command, the file and the
+The page is called TaskSteward Dashboard (DN022, T273); the command, the file and the
 configuration key keep their ``status`` names. The Dashboard app (:mod:`tsw.host.status_app`)
 renders the same page with an
 :class:`AppView`: every card then offers the user's direct actions as buttons and links to the
 task's own view (:mod:`tsw.host.task_view`). A card with a session links to it in its host, with
-the ``data-tsw-*`` attributes pages that embed this one rely on (DN006 §8.10).
+the ``data-tsw-*`` attributes pages that embed this one rely on (DN018 §1).
 """
 
 from __future__ import annotations
@@ -57,7 +57,7 @@ ORDER = (
     "accepted",
     "cancelled",
 )
-# The name the user sees (DN006 §8.10, T273).
+# The name the user sees (DN022, T273).
 TITLE = "TaskSteward Dashboard"
 # Groups folded until the user opens them: finished work stays out of the way.
 FOLDED = ("accepted", "cancelled")
@@ -85,7 +85,7 @@ _e = escape
 
 
 def work_parts(ref: str) -> list[str] | None:
-    """The segments of a path in the data directory's ``work/`` (DN006 §8.10, T341):
+    """The segments of a path in the data directory's ``work/`` (DN029, T341):
     ``work/<task>/...`` with every segment non-empty, not ``.`` or ``..``, and free of ``\\``,
     ``:`` and control characters; None for any other text."""
     parts = ref.split("/")
@@ -101,7 +101,7 @@ def link_for(ref: str, up: str = "../") -> str | None:
     """A link for an output reference; None when it is not a location. A file of the data
     directory is reached through ``up``: ``../`` from ``views/`` and from the app's task views,
     nothing from the app's board at its root, so the link stays under a proxy's path prefix even
-    when the proxy does not rewrite it (DN006 §8.10)."""
+    when the proxy does not rewrite it (DN022 §5)."""
     if ref.startswith(("https://", "http://")):
         return ref
     if ref.startswith("legacy://"):
@@ -111,20 +111,20 @@ def link_for(ref: str, up: str = "../") -> str | None:
     return None
 
 
-# The address of a session in its host, by the attempt's session adapter (DN006 §8.10). An attempt
+# The address of a session in its host, by the attempt's session adapter (DN018 §1). An attempt
 # with no adapter recorded (imported, or recorded before adapters were) is a ``claude-app`` one.
 SESSION_URLS = {"claude-app": "claude://claude.ai/epitaxy/{ref}"}
 DEFAULT_ADAPTER = "claude-app"
 
 
 def session_href(adapter: str | None, session_ref: str) -> str | None:
-    """The host's address of a session, or None when its adapter has none (CC006 §3)."""
+    """The host's address of a session, or None when its adapter has none (CC013)."""
     template = SESSION_URLS.get(adapter or DEFAULT_ADAPTER)
     return template.format(ref=quote(session_ref, safe="")) if template else None
 
 
 def session_link(task_id: str, attempt: dict[str, Any] | None) -> str:
-    """A link to the attempt's session with the attributes embedders rely on (DN006 §8.10).
+    """A link to the attempt's session with the attributes embedders rely on (DN018 §1).
 
     ``data-tsw-session``, ``data-tsw-task``, ``data-tsw-attempt`` and ``data-tsw-adapter`` are a
     contract with pages that embed this one: they only grow, never change.
@@ -149,12 +149,12 @@ def session_link(task_id: str, attempt: dict[str, Any] | None) -> str:
 
 
 def task_href(task_id: str) -> str:
-    """The task view's address relative to the board (the STATUS app only, DN006 §8.10)."""
+    """The task view's address relative to the board (the STATUS app only, DN022 §4)."""
     return "tasks/" + quote(task_id, safe="")
 
 
 def follow_up_anchor(follow_up_id: str) -> str:
-    """The anchor of a follow-up on its task's view (DN006 §8.10)."""
+    """The anchor of a follow-up on its task's view (DN036 §2)."""
     return "follow-up-" + quote(follow_up_id, safe="")
 
 
@@ -192,7 +192,7 @@ def follow_up_facts(
 
 
 def watch_facts(watches: list[dict[str, Any]]) -> str:
-    """The card's chat watches (DN006 §8.9.5a): ID, what it waits for, the chat, how often, and
+    """The card's chat watches (DN020): ID, what it waits for, the chat, how often, and
     when it last told the worker."""
     parts: list[str] = []
     for w in watches:
@@ -246,12 +246,12 @@ class Card:
     row: dict[str, Any]
     notes: list[tuple[str, str, str]] = field(default_factory=_no_notes)
     flags: set[str] = field(default_factory=_no_flags)
-    # Open follow-ups of the task, and the follow-ups it was made from (DN002 §5.7).
+    # Open follow-ups of the task, and the follow-ups it was made from (DN036 §1).
     follow_ups: int = 0
     follow_up_of: list[tuple[str, str]] = field(default_factory=_no_sources)
     # The pending question asked in the worker's session, shown as the answer panel (T357).
     ask: dict[str, Any] | None = None
-    # The worker's Teams chat watches that still run (DN006 §8.9.5a, T395).
+    # The worker's Teams chat watches that still run (DN020, T395).
     watches: list[dict[str, Any]] = field(default_factory=lambda: [])
 
 
@@ -286,7 +286,7 @@ class AppView:
     token: str
     actions: dict[str, tuple[tuple[str, ...], str | None]]
     history: dict[str, list[Revision]] = field(default_factory=_no_history)
-    # The count on 「＋ 新建任务」: the spare sessions the 「新建任务」 dialog lists (DN002 §5.9).
+    # The count on 「＋ 新建任务」: the spare sessions the 「新建任务」 dialog lists (DN038).
     spares: int = 0
 
 
@@ -377,13 +377,13 @@ def _ask_note(ask: dict[str, Any]) -> str:
     return "请在主会话中回答"
 
 
-# A question longer than this starts folded in the app (DN006 §8.10 item 1: more than 5 lines).
+# A question longer than this starts folded in the app (DN025 item 1: more than 5 lines).
 LONG_LINES = 5
 LONG_CHARS = 320
 
 
 def _ask_state(ask: dict[str, Any]) -> tuple[str, str]:
-    """Where the question stands, for the panel's first line (DN006 §8.10 item 1)."""
+    """Where the question stands, for the panel's first line (DN025 item 1)."""
     if ask["relayed_to"]:
         return "relay", f"已转交主会话 · 已转达到 {ask['relayed_to']}"
     if ask["handed_off_at"]:
@@ -402,8 +402,7 @@ def ask_panel(
     app: AppView | None,
     attempt: dict[str, Any] | None,
 ) -> str:
-    """The answer panel of a task waiting on a question asked in its worker's session (DN006
-    §8.10 "在 Dashboard 中回答问题", T357): the question, the registered outputs the card does not
+    """The answer panel of a task waiting on a question asked in its worker's session (DN025 "在 Dashboard 中回答问题", T357): the question, the registered outputs the card does not
     show elsewhere, and in the Dashboard app the options and a text box. The page's script sends
     the answer to the worker's session; the static page has no controls."""
     key, state = _ask_state(ask)
@@ -421,7 +420,7 @@ def ask_panel(
     text = str(ask["question"])
     long = app is not None and (text.count("\n") >= LONG_LINES or len(text) > LONG_CHARS)
     if long:
-        # The app shows the first lines; 「展开全文」 shows the rest (DN006 §8.10 item 1).
+        # The app shows the first lines; 「展开全文」 shows the rest (DN025 item 1).
         question += '<button type="button" class="qa-more">展开全文</button>'
     ctx = (
         '<div class="qa-ctx">'
@@ -604,7 +603,7 @@ def card_notes(
         card.notes.append(("start", "待启动", ""))
         card.flags.add("tostart")
     if ask is not None and ask.get("kind") == "in_session" and ask.get("asked_at"):
-        # Answered on the card itself (DN006 §8.10 "在 Dashboard 中回答问题", T357).
+        # Answered on the card itself (DN025 "在 Dashboard 中回答问题", T357).
         card.ask = ask
         card.flags |= {"asking", "user"}
     elif ask is not None:
@@ -669,7 +668,7 @@ def _tile(label: str, n: int, color: str, *, st: str = "", flag: str = "", extra
 
 
 def tiles(*, statuses: list[tuple[str, int]], archived: int) -> str:
-    """The count tiles: each status on the board, in one row (DN006 §8.10, T353).
+    """The count tiles: each status on the board, in one row (DN022, T353).
 
     A tile whose count is zero is not shown. The tiles are the statuses actually on the board,
     with the counts of the bar and the picks below; the last one counts the archived tasks and
@@ -697,17 +696,17 @@ def tiles(*, statuses: list[tuple[str, int]], archived: int) -> str:
 
 
 def new_task_count(available: int) -> str:
-    """The count on 「＋ 新建任务」 and what it says (DN006 §8.10, T375); amber at 0."""
+    """The count on 「＋ 新建任务」 and what it says (DN026, T375); amber at 0."""
     if available:
         return f'<span class="nt-n" title="可用的备用会话">{available}</span>'
     return '<span class="nt-n zero" title="没有可用的备用会话：任务会留在“待启动”">0</span>'
 
 
 def new_task_button(available: int) -> str:
-    """「＋ 新建任务」 beside the title (Dashboard app only; DN006 §8.10, T363, T375).
+    """「＋ 新建任务」 beside the title (Dashboard app only; DN026, T363, T375).
 
     It opens the 「新建任务」 dialog, which hands the user's request to the orchestrator
-    (DN002 §5.9). ``available`` is the number of spare sessions the dialog lists, shown as a
+    (DN038). ``available`` is the number of spare sessions the dialog lists, shown as a
     small count; at 0 the button still opens the dialog. A narrow screen shows 「＋ 新建」.
     """
     hint = (
@@ -826,7 +825,7 @@ def render(conn: sqlite3.Connection, app: AppView | None = None) -> str:
         )
         for row in shown
     ]
-    # Follow-ups (DN002 §5.7): open ones on their task's card, the source on the task made.
+    # Follow-ups (DN036 §1): open ones on their task's card, the source on the task made.
     open_follow_ups = open_count(conn)
     sources: dict[str, list[tuple[str, str]]] = {}
     for r in conn.execute(
@@ -846,7 +845,7 @@ def render(conn: sqlite3.Connection, app: AppView | None = None) -> str:
 
     archived = counts.get("archived", 0)
     # The statuses on the board, in board order: the tiles, the bar, the picks and the groups
-    # all come from this one count (DN006 §8.10, T273).
+    # all come from this one count (DN022, T273).
     present = [s for s in ORDER if counts.get(s)] + sorted(
         s for s in counts if s not in ORDER and s != "archived"
     )
@@ -860,7 +859,7 @@ def render(conn: sqlite3.Connection, app: AppView | None = None) -> str:
         for s in present
     )
     # Every status and kind has a pick, so a choice survives a reload while nothing has it;
-    # the empty ones stay hidden unless chosen (DN006 §8.10, T273).
+    # the empty ones stay hidden unless chosen (DN022, T273).
     pick_statuses = list(ORDER) + [s for s in present if s not in ORDER]
     status_picks = "".join(
         f'<button type="button" class="pick st-{_e(s)}" data-st="{_e(s)}" '
@@ -952,13 +951,13 @@ def render(conn: sqlite3.Connection, app: AppView | None = None) -> str:
             "本页由 Dashboard 应用（tsw status serve）按账本实时生成；"
             "按钮直接写入账本，记为你本人的操作"
         )
-        # The standing preferences have their own page in the app (DN006 §8.10, T290).
+        # The standing preferences have their own page in the app (DN044 §2, T290).
         in_force = sum(1 for p in preferences.load(conn, None) if preferences.in_force(p))
         prefs_link = (
             '<a class="ghost" id="prefs" href="preferences" title="查看与管理长期偏好">'
             f"长期偏好 {in_force}</a>\n"
         )
-        # A new task through the orchestrator, from beside the title (DN006 §8.10, T375).
+        # A new task through the orchestrator, from beside the title (DN026, T375).
         new_task = new_task_button(app.spares)
     else:
         new_task = ""

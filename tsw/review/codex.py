@@ -3,7 +3,7 @@
 Talks to ``codex app-server`` over stdio JSON-RPC: ``initialize`` → ``thread/start`` (read-only
 sandbox, approvals never) → ``turn/start`` (model and effort) → wait for ``turn/completed`` and
 take the last non-commentary ``agentMessage`` as the answer. The thread is kept for the next round
-of the same cycle; tsw archives an attempt's threads when the worker submits (DN004 §3.5,
+of the same cycle; tsw archives an attempt's threads when the worker submits (DN042,
 :mod:`tsw.review.threads`). Requests the server sends (approvals, elicitations) are declined.
 Standard library only.
 """
@@ -30,13 +30,13 @@ from tsw.errors import ErrorCode, TswError
 from tsw.review.process import NO_WINDOW, ProcessTree
 
 # The client name every review connection gives: Codex records it as the thread's originator, and
-# ``tsw review threads`` takes only threads with exactly this one (DN004 §3.5).
+# ``tsw review threads`` takes only threads with exactly this one (DN042).
 ORIGINATOR = "tsw-review"
-# Every source kind a thread may be listed under: review threads are ``vscode`` (CX004 §6), and
+# Every source kind a thread may be listed under: review threads are ``vscode`` (CX042), and
 # ``thread/list`` without ``sourceKinds`` returns interactive sources only.
 SOURCE_KINDS = ("cli", "vscode", "exec", "appServer", "unknown")
 # What ``thread/archive`` answers for a thread that has no unarchived record: already archived, or
-# never stored (CX004 §6).
+# never stored (CX042).
 NO_ROLLOUT = "no rollout found"
 
 
@@ -60,7 +60,7 @@ class AppServer:
         env: Mapping[str, str] | None = None,
     ) -> None:
         """A JSON-RPC peer over stdio: ``codex app-server`` by default; ``copilot --acp`` speaks
-        the same framing (one JSON message per line) and is listed with it (CP004 §8). ``env``
+        the same framing (one JSON message per line) and is listed with it (CP041). ``env``
         replaces the inherited environment (T369: Codex threads started for a tsw role)."""
         self.name = f"{Path(executable).stem} {args[0]}" if args else Path(executable).stem
         self.tree = ProcessTree(
@@ -303,7 +303,7 @@ def archive_threads(
     """Archive review threads on one App Server: ``{thread: (status, error)}``.
 
     ``archived``; ``not_found`` when Codex has no unarchived record of it (already archived, or
-    never stored: Codex answers both alike, CX004 §6); ``failed`` with the reason otherwise. A
+    never stored: Codex answers both alike, CX042); ``failed`` with the reason otherwise. A
     server that cannot be started fails every thread.
     """
     out: dict[str, tuple[str, str | None]] = {}
@@ -336,7 +336,7 @@ def archive_threads(
 
 
 def list_threads(*, archived: bool, executable: str | None = None) -> list[dict[str, Any]]:
-    """Every thread Codex lists as archived or not, page by page (CX004 §6)."""
+    """Every thread Codex lists as archived or not, page by page (CX042)."""
     server = AppServer(resolve_executable(executable))
     try:
         _hello(server)

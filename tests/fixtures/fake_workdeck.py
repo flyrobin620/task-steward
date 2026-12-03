@@ -9,7 +9,7 @@ changes anything; ``FAKE_WORKDECK_FAIL=restart`` makes ``add`` fail after writin
 configuration, as workdeck does when its daemon does not come back. ``FAKE_WORKDECK_RUNNING=1``:
 ``list`` reports the daemon running every plugin (``running: <id> ready``).
 
-``FAKE_WORKDECK_JSON=1`` stands in for a workdeck with DN006 §9.8.2 W2–W4 (T382): ``plugin list
+``FAKE_WORKDECK_JSON=1`` stands in for a workdeck with DN032 W2–W4 (T382): ``plugin list
 --json`` answers ``{"daemon": {"running", "capabilities"}, "plugins": [{"entry", "status"}]}``
 (the capabilities from ``FAKE_WORKDECK_CAPS``, comma-separated, default all three; each plugin's
 status from the JSON object at ``FAKE_WORKDECK_STATUS`` by id, else ``ready`` while running),

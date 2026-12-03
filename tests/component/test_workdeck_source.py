@@ -1,4 +1,4 @@
-"""Messages the user sends through workdeck are the user's own words (DN006 §8.11, CC001 §6.1):
+"""Messages the user sends through workdeck are the user's own words (DN018 §4, CC018 §1):
 the worker's hook records them, the main session cites them with ``via: workdeck``, and the host's
 own notices between sessions are never the user's words."""
 
@@ -141,7 +141,7 @@ def test_a_turn_begun_by_workdeck_is_told_it_cannot_create_sessions(home: Home) 
     assert "T001" in stop["reason"] and WORKDECK_TURN in stop["reason"]
 
 
-# --- T338: the turn's source, read from the transcript at Stop (CC001 §6.1) -----------------
+# --- T338: the turn's source, read from the transcript at Stop (CC018 §1) -----------------
 
 
 def entry(prompt_id: str, origin: dict[str, Any] | None, text: str = "x") -> str:

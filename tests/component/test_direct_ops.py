@@ -1,4 +1,4 @@
-"""The user's direct operations outside any session (DN006 §8.10, UC-DIRECT-001)."""
+"""The user's direct operations outside any session (DN021, UC-DIRECT-001)."""
 
 from __future__ import annotations
 

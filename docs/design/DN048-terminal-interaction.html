@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="tsw-source-sha256" content="7300e96eaf7531ae3fa2dba786a792e0078c2c4b901865d76262a5681a7d4f09">
+<title>DN048 终端入口的交互</title>
+<style>
+:root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.7 "Segoe UI","Microsoft YaHei",sans-serif;color:var(--fg);background:#fff}
+.layout{display:grid;grid-template-columns:260px minmax(0,1fr);max-width:1400px;margin:0 auto}
+nav.toc{position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;padding:28px 18px;border-right:1px solid var(--line);font-size:13px}
+nav.toc h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 8px}
+nav.toc a{display:block;color:var(--fg);text-decoration:none;padding:2px 0}
+nav.toc a.l3{padding-left:14px;color:var(--muted)}
+nav.toc a:hover{color:var(--accent)}
+main{padding:32px 48px 64px;min-width:0}
+h1{font-size:28px;margin:0 0 16px;border-bottom:3px solid var(--accent);padding-bottom:10px}
+h2{font-size:21px;margin:36px 0 12px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+h3{font-size:17px;margin:26px 0 10px}
+h4{font-size:15px;margin:20px 0 8px}
+a{color:var(--accent)}
+code{font-family:Consolas,"Cascadia Mono",monospace;font-size:13px;background:var(--code);padding:1px 5px;border-radius:4px}
+pre{background:#1e2230;color:#e8eaf2;padding:14px 16px;border-radius:8px;overflow:auto;line-height:1.5}
+pre code{background:none;padding:0;color:inherit}
+table{border-collapse:collapse;width:100%;margin:12px 0 18px;font-size:13.5px;display:block;overflow-x:auto}
+th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+th{background:var(--bg-soft);white-space:nowrap}
+tr:nth-child(even) td{background:#fbfcfe}
+blockquote{margin:12px 0;padding:8px 16px;border-left:4px solid var(--accent);background:var(--bg-soft)}
+figure{margin:18px 0 8px;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fff}
+figure svg{display:block;width:100%;height:auto;max-height:none}
+figcaption{font-size:13px;color:var(--muted);margin-top:6px;display:flex;justify-content:space-between;gap:12px}
+.meta{color:var(--muted);font-size:13px}
+footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid var(--line);padding-top:10px}
+@media (max-width:900px){.layout{grid-template-columns:1fr}nav.toc{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line)}main{padding:20px}}
+@media print{nav.toc{display:none}.layout{display:block}main{padding:0}a{color:inherit;text-decoration:none}
+ pre{white-space:pre-wrap;background:#f3f4f8;color:#111}figure,table,pre{break-inside:avoid}h2,h3{break-after:avoid}
+ body{font-size:11pt}@page{margin:16mm 14mm}}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc"><h2>目录</h2><a class="l2" href="#1-目标与边界">1. 目标与边界</a><a class="l2" href="#2-做法推荐">2. 做法（推荐）</a><a class="l2" href="#3-交互规范">3. 交互规范</a><a class="l2" href="#4-何时启用何时回退">4. 何时启用，何时回退</a><a class="l2" href="#5-安装进度">5. 安装进度</a><a class="l2" href="#6-测试">6. 测试</a><a class="l2" href="#附录-a备选方案存档">附录 A：备选方案存档</a></nav>
+<main>
+<h1>DN048 终端入口的交互</h1>
+<p>用户试装后提出（T308，M-T308-10）：终端入口太粗糙，要更现代的终端体验，有颜色，能真的选择，而不是要求用户输入字符串。现在 <code>tsw setup install --interactive</code> 每一问都是一行文字：选择题要照着提示打出 <code>teams-chat</code>、是否题要打“是”，计划与结果是单色的列表，最后的确认也要打字。</p>
+<h2 id="1-目标与边界">1. 目标与边界</h2>
+<ul><li><strong>选择而不是输入</strong>：选择题与是否题用方向键移动、回车确认；只有本来就要用户给出的值（数据目录路径、语言标签、端口）才输入文字，回车采用默认值。</li><li><strong>有颜色、有层次</strong>：标题、问题、默认值、成功、警告与错误用颜色与符号区分；回答过的问题收成一行。</li><li><strong>问题清单仍只有一份</strong>（DN009 §2 原则 5）：交互层只读 <code>tsw setup</code> 问题清单中的类型、选项、默认值与说明，不自己定义问题；校验仍是清单的 <code>normalize</code>。会话入口（宿主中的 setup 说明）与 <code>install --answers</code> 不变。</li><li><strong>不支持时自动回退</strong>：不在交互终端中（管道、重定向、宿主的工具调用）、终端不支持颜色控制、或用户要求纯文本时，回到现在的逐行文字问答，行为与输入格式不变。</li><li><strong>运行时只用标准库</strong>（AGENTS.md 第 7 节，DN009 §2 原则 1）：不引入第三方包。</li><li>不做全屏界面、鼠标操作与窗口大小改变后的重绘；不改其他命令的 <code>[y/N]</code> 确认。</li></ul>
+<h2 id="2-做法推荐">2. 做法（推荐）</h2>
+<p>在 tsw 运行时中用标准库实现一个小的终端交互层，只供 <code>tsw setup install --interactive</code> 使用：</p>
+<ul><li><strong>输出</strong>：ANSI 转义序列（16 色、粗体、暗色、光标上移与清行）；各宿主操作系统怎样打开终端的转义序列处理写在实现文档中。</li><li><strong>按键</strong>：在原始模式下逐键读取（方向键、回车、Esc、数字、<code>y</code> / <code>n</code>、Ctrl+C）；文字输入仍用终端自己的行编辑（保留输入法、粘贴与系统的编辑键），只在提示上加颜色。</li><li><strong>终端入口自己的提问</strong>（运行 Python 之前，例如“现在用系统包管理器安装 Python 吗”）用入口脚本语言实现同样的方向键选择，外观与 Python 部分一致；不能逐键读取时回退到逐行输入。</li><li>先实现 Windows（DN009 §12）；其他操作系统在有终端入口（<code>setup.sh</code>）时补上逐键读取，在此之前自动回退到纯文本问答。</li></ul>
+<p>方案比较见附录 A 的“终端交互”一项。</p>
+<h2 id="3-交互规范">3. 交互规范</h2>
+<p>整个流程按顺序显示五段，每段有标题：</p>
+<table><thead><tr><th>段</th><th>显示</th><th>操作</th></tr></thead><tbody><tr><td>环境</td><td>产品检出、Python、宿主命令行各一行，满足的标 <code>√</code>（绿），缺少的标 <code>×</code>（红）；警告（如找不到评审器命令行）标 <code>!</code>（黄）</td><td>无</td></tr><tr><td>问题</td><td>标题带进度（<code>问题 3/8</code>）；问题文字为粗体，说明（<code>note</code>）为暗色，在问题下方</td><td>见下表</td></tr><tr><td>计划</td><td>每一步一行：要做 <code>►</code>（青）、已满足 <code>√</code>（暗色）、不做 <code>–</code>（暗色）、手工 <code>!</code>（黄）、受阻 <code>×</code>（红）；动作与用户设置的差异缩进为暗色；问题为红色，注意为黄色</td><td>方向键选择：<strong>按计划安装</strong> / <strong>修改某个答案</strong> / <strong>取消</strong></td></tr><tr><td>安装</td><td>每一步开始时显示 <code>► 正在…</code>，结束后在原处改为 <code>√</code> / <code>–</code> / <code>!</code> 与结果</td><td>无（一步失败时显示红色的原因，停止）</td></tr><tr><td>结果</td><td>核对逐项 <code>√</code> / <code>×</code>；“下一步”（DN047 §2 的三件事）单独成段、加粗，<code>/orchestrate</code> 高亮</td><td>无</td></tr></tbody></table>
+<p>各类问题的操作：</p>
+<table><thead><tr><th>类型</th><th>显示与操作</th></tr></thead><tbody><tr><td>选择（<code>choice</code>）</td><td>竖排列出选项，每项是说明加选项值（例如 <code>只在会话中  in-session</code>），默认值后标“（默认）”；光标 <code>►</code> 起始于上次的答案或默认值。<code>↑</code> / <code>↓</code> 移动（首尾循环），数字键直接跳到第 n 项，回车确认</td></tr><tr><td>是否（<code>bool</code>）</td><td>同上，两项“是 / 否”；另外 <code>y</code> / <code>n</code> 直接选中，<code>←</code> / <code>→</code> 也可移动</td></tr><tr><td>文字（<code>path</code>、<code>text</code>、<code>int</code>）</td><td>一行输入，暗色提示“回车采用 &lt;默认值&gt;”；必填项没有默认值时提示“必须由你给出”；校验失败时在下方显示红色原因并重新输入同一问</td></tr><tr><td>入口已决定的（<code>asked_by: entry</code>）</td><td>只显示一行，不提问</td></tr></tbody></table>
+<ul><li><strong>回答后收起</strong>：一个问题答完后，它占的几行清除，改为一行 <code>√ 评审器：codex-app-server</code>（勾为绿色，答案为粗体），屏幕上留下已回答的清单。</li><li><strong>修改与回退</strong>：在选择题中按 <code>Esc</code> 回到上一问；计划段的“修改某个答案”先用方向键选出要改的问题，重新回答后再生成一次计划。答案在显示计划前保存（与现在相同），修改后再次保存。</li><li><strong>取消</strong>：提问时按 Ctrl+C 结束，显示“已取消”，不执行任何步骤（安装步骤开始之后按 Ctrl+C 则说明可能已经执行了部分步骤，重跑从没有完成的步骤继续，DN009 §5）；已经保存的答案留着，下次作为默认值。计划段选“取消”同样不执行、答案保留。</li><li><strong>选项的说明</strong>：问题清单为选择题增加选项说明（<code>labels</code>，选项值到中文说明的映射；没有说明的选项只显示值）。<code>tsw setup check --questions</code> 的输出同样带上它（只增字段），会话入口可以用来展示。</li><li><strong>输出不混入机器格式</strong>：交互界面下最后不再打印结果的键值列表（只有 <code>--json</code> 时输出 JSON）；纯文本回退时与现在相同。</li></ul>
+<p>示意（选择题，光标在第二项）：</p>
+<pre><code class="lang-text"> TaskSteward 安装                                             问题 5/8
+ √ 数据目录：D:\tsw-home
+ √ 交流语言：zh-CN
+ √ 评审器：codex-app-server
+
+ 需要你决定的事怎样找到你
+   teams-chat 表示会话中之外另加 Teams 自聊（需要 WorkIQ）
+     只在会话中            in-session（默认）
+   ► 另加 Teams 自聊       teams-chat
+
+ ↑↓ 选择  回车 确认  Esc 上一问  Ctrl+C 取消</code></pre>
+<h2 id="4-何时启用何时回退">4. 何时启用，何时回退</h2>
+<table><thead><tr><th>条件</th><th>方向键界面</th><th>颜色</th></tr></thead><tbody><tr><td>标准输入与标准输出都是交互终端，且终端能打开转义序列处理</td><td>启用</td><td>启用</td></tr><tr><td>标准输入不是交互终端（管道、重定向、测试）</td><td>回退到逐行文字问答</td><td>标准输出是交互终端时启用</td></tr><tr><td>标准输出不是交互终端，或 <code>TERM=dumb</code></td><td>回退</td><td>不启用</td></tr><tr><td>设置了非空的 <code>NO_COLOR</code>（<a href="https://no-color.org/">no-color.org</a> 约定）</td><td>启用（反显代替颜色标出光标）</td><td>不启用</td></tr><tr><td>命令行加 <code>--plain</code></td><td>回退</td><td>不启用</td></tr><tr><td>操作系统还没有实现逐键读取（§2）</td><td>回退</td><td>按上面各行</td></tr></tbody></table>
+<p>符号只用常见终端字体都有的字形（<code>►</code> <code>√</code> <code>×</code> <code>!</code> <code>–</code>）；标准输出的编码不能表示它们时改用 ASCII（<code>&gt;</code> <code>+</code> <code>x</code> <code>!</code> <code>-</code>）。</p>
+<h2 id="5-安装进度">5. 安装进度</h2>
+<p><code>tsw setup install</code> 的步骤函数增加一个可选的进度回调：每一步开始与结束时调用（步骤名、状态、结果）。交互界面用它逐步显示；<code>--answers</code> 与 <code>--json</code> 的运行不传回调，输出不变。</p>
+<h2 id="6-测试">6. 测试</h2>
+<ul><li>unit：按键解码（各操作系统原始按键序列到“上、下、回车、Esc、数字、y/n、Ctrl+C”）、选择的状态（移动、循环、数字、默认值、回退）、启用与回退的判断（§4 每一行）、显示宽度（中文按两列计）、有无颜色时的输出。</li><li>component：交互层的按键来源与输出替换为脚本给定的按键序列与内存中的屏幕（只替换控制台这个平台），完整跑一遍 <code>install --interactive</code>：提问、收起、修改答案、取消、安装进度与结果，核对写出的答案与安装结果。</li><li>surface：管道输入的 <code>setup.ps1</code> 与 <code>install --interactive</code>（现有测试）照常通过且输出中没有转义序列；<code>--plain</code> 与 <code>NO_COLOR</code> 时没有转义序列。</li><li>本机实测：在真实控制台中运行 <code>setup.ps1</code>（隔离的 <code>LOCALAPPDATA</code>、<code>HOME</code> 与宿主配置目录），走完提问、计划、安装与结果，并截图。</li></ul>
+<h2 id="附录-a备选方案存档">附录 A：备选方案存档</h2>
+<ul><li><strong>终端交互（DN048）</strong>：采用的做法是标准库自己实现的交互层（§2）。比较过的其他做法： | 做法 | 好处 | 不采用的原因 | | --- | --- | --- | | 第三方交互库（questionary、InquirerPy、prompt_toolkit、rich 等），装在安装入口自己的虚拟环境里，不进入运行时 | 外观与按键处理成熟，跨平台 | 安装时要从包索引下载，违背“检出即可运行、不需要包管理器”（DN009 §2 原则 1），代理与离线环境会失败；还要管理、升级与卸载这个环境；只为一次安装引入依赖 | | 交互全部写在入口脚本里（PowerShell 读 <code>check --questions</code> 的清单，逐项问，写答案文件后运行 <code>install --answers</code>） | Python 部分不用改 | 提问、校验提示、计划与结果的显示要在 PowerShell 与以后的 <code>setup.sh</code> 各写一遍，与 <code>install --interactive</code> 分成两套；校验要往返调用或重复实现 | | 标准库 <code>curses</code> | 完整的终端界面库 | Windows 的 Python 没有 <code>curses</code>（要另装 <code>windows-curses</code>） | | 保留逐行问答，选项改为编号（输入 1、2） | 改动最小 | 仍要输入，不是用户要的“真的选择”，也没有颜色与层次 |</li></ul>
+<footer>本页由同目录的 <a href="DN048-terminal-interaction.md">DN048-terminal-interaction.md</a> 生成，内容与 Markdown 版本一致。</footer>
+</main>
+</div>
+</body>
+</html>

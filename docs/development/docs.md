@@ -29,6 +29,15 @@
   `docs/design/<宿主>/` 下，文件名以宿主前缀加所实现的 DN 编号开头：Claude Code 为 `claude-code/CC<nnn>-*.md`，
   Codex 为 `codex/CX<nnn>-*.md`，GitHub Copilot 为 `copilot/CP<nnn>-*.md`。一个 DN 没有某个宿主的实现时不建对应文件。DN 中只保留指向实现文档的链接，
   不重复宿主细节。
+- 一份 DN 只写一个 feature。新 feature 新建 DN，编号顺延；不往已有的 DN 里追加别的 feature。宿主实现
+  与它实现的 DN 同号。
+- 文件名为 `<编号>-<英文短名>.md`，一级标题为 `# <编号> <中文标题>`。各节从 §1 连续编号，附录从
+  “附录 A”起编字母；备选方案放在附录，正文只写确定的方案。
+- 引用写成 `DN<nnn> §<n>`、`CC<nnn> §<n>.<m>` 或 `DN<nnn> 附录 <X>`。`tools/docs.py check` 核对全仓库
+  （代码注释、测试、目录与规则文档在内）这类引用指向存在的文档与标题；其他仓库的文档写明仓库名
+  （`workdeck DN<nnn> §<n>`），不在检查范围内。移动或重新编号章节时，同一 PR 改写所有引用。
+- 2026-12 按 feature 拆分前的旧编号与新位置的对照见 [section-map.md](../design/section-map.md)，供查阅
+  账本历史与旧报告。
 - 实现必须与设计一致。实现中发现设计需要调整时，先改设计文档（同一 PR 或先行的设计 PR），设计改动
   合并前须用户确认。
 - 设计文档的“待定”“假设”内容在被决定或验证后更新原处，并在 `docs/decisions/` 记录已确认的决定。

@@ -1,7 +1,7 @@
 # Tool inputs and fetched host data are untyped JSON walked field by field.
 # pyright: reportUnknownMemberType=false, reportUnknownArgumentType=false
 # pyright: reportUnknownVariableType=false
-"""The routine session and its routine board (DN006 §8.9).
+"""The routine session and its routine board (DN019).
 
 The routine board is a list of routine jobs. Every run, the routine session reads the jobs that
 are due (``routine_board``), runs each job's built-in script (``routine_run``) and passes the
@@ -9,22 +9,22 @@ message a script produces on to the orchestrator, word for word. Scripts are det
 programs: the routine session decides nothing.
 
 - ``handoff-scan`` (always on the board): in-session questions past their timeout with no reply
-  from the user are handed off (``by: system``) and listed for the orchestrator (DN006 §8.1b).
+  from the user are handed off (``by: system``) and listed for the orchestrator (DN016 §3).
 - ``session-scan`` (always on the board): worker sessions whose title or archive has not caught
   up with their task, for instance after the user accepted it in a terminal, are listed for the
-  orchestrator, which renames or archives them (DN002 §5.8, DN006 §8.9.4a).
+  orchestrator, which renames or archives them (DN037, DN019 §5).
 - ``teams-replies`` (added by ``channel_sent``): messages in the Teams chat the question cards
   went to, sent by the user, starting with the ID of a task whose Teams question is still
-  waiting (DN006 §8.7). The orchestrator decides whether a message answers the question.
+  waiting (DN014 §3). The orchestrator decides whether a message answers the question.
 - ``chat-watch`` (added by a worker's ``chat_watch_add``, one row per watch that is due): a Teams
   chat listed without bodies; once someone else wrote in it, the worker that added the watch is
-  told to read it itself (DN006 §8.9.5a, :mod:`tsw.machine.chat_watch`).
+  told to read it itself (DN020, :mod:`tsw.machine.chat_watch`).
 
 The routine session itself is started by the orchestrator (``routine_start`` / ``routine_bind``)
 and keeps its host timer armed (``routine_armed``); ``board`` tells it when to arm, renew or
-clear its context (DN006 §8.9.6). Where the host tells the starting session about every turn of a
+clear its context (DN019 §7). Where the host tells the starting session about every turn of a
 session it started, the orchestrator detaches the routine session right after binding it
-(``routine_detached``), so only forwarded results wake the orchestrator (DN006 §8.9.7).
+(``routine_detached``), so only forwarded results wake the orchestrator (DN019 §8).
 """
 
 from __future__ import annotations
@@ -75,7 +75,7 @@ START_BACKGROUND = (
     "告诉主会话哪些 worker 会话的标题还没跟上任务状态），"
     "把脚本给出的消息原样转给主会话。它不改代码、不运行命令、不建会话，也不作任何判断。"
 )
-# What a routine session does with ``disarm`` (DN006 §8.9.6, T345). The maintenance item carries
+# What a routine session does with ``disarm`` (DN019 §7, T345). The maintenance item carries
 # it, so a routine session started before ``disarm`` existed does it too.
 DISARM_DO = (
     "CronDelete 删除 job_ref 这个定时任务；然后调用 routine_disarmed（job_ref，result 为 "
@@ -108,15 +108,15 @@ def disarm_tried(cache: Mapping[str, Any], generation: int, job_ref: str) -> boo
     return cache.get("generation") == generation and cache.get(DISARM_TRIED) == job_ref
 
 
-RECENT_RUNS = 24  # run times kept in cache/routine.json (DN006 §8.9.3)
-# Host tools for the data a job fetches before its script runs, by host integration (CC006 §6).
+RECENT_RUNS = 24  # run times kept in cache/routine.json (DN019 §3)
+# Host tools for the data a job fetches before its script runs, by host integration (CC019).
 # Teams chats are read with WorkIQ (T253): the Teams MCP tools answered "Session not found" in the
 # orchestrator while WorkIQ worked, and WorkIQ is the tool the cards are sent with.
 FETCH_TOOLS: dict[str, dict[str, str]] = {
     "claude-code": {"teams.read_chat": "mcp__workiq__fetch"},
 }
 # One page of a chat at a time: a page has to fit in one host tool result (a self chat holds
-# long notes; 50 messages did not fit in the T243 live run). Paging reads the rest (DN006 §8.9.5).
+# long notes; 50 messages did not fit in the T243 live run). Paging reads the rest (DN019 §6).
 TEAMS_READ_TOP = 10
 # A page is listed first with these fields only, and the bodies of the messages left once tsw's
 # own cards are taken out are read next (T286): whole pages of cards were too long to pass on.
@@ -124,7 +124,7 @@ TEAMS_LIST_FIELDS = "id,createdDateTime,lastModifiedDateTime"
 TEAMS_BODY_FIELDS = "id,from,body"
 # Deprecated (T286): the fields of the one-step read. Kept for code that imported it.
 TEAMS_READ_FIELDS = "id,createdDateTime,from,body"
-# The host tool results the routine session's PostToolUse hook keeps for routine_run (CC006 §6.2).
+# The host tool results the routine session's PostToolUse hook keeps for routine_run (CC019 §2).
 FETCH_CAPTURES = "routine-fetch.json"
 CAPTURES_KEPT = 8
 # Consecutive failed reads of a chat before the orchestrator is told (T253): a failure or two
@@ -221,7 +221,7 @@ def cron_for(interval_minutes: int) -> str:
 def status(
     conn: sqlite3.Connection, config: EffectiveConfig, now: str, cache: Mapping[str, Any]
 ) -> dict[str, Any]:
-    """The routine session's state for ``attention`` (DN006 §8.9.7)."""
+    """The routine session's state for ``attention`` (DN019 §8)."""
     if not config.get("routine.enabled"):
         return retiring(conn, cache) or {"state": "disabled"}
     newest = latest(conn)
@@ -238,7 +238,7 @@ def status(
     }
     if must_detach(config) and not detached(conn, int(current["generation"])):
         # Still nested under the orchestrator: every turn it ends wakes the orchestrator, which
-        # detaches it then, in any turn (DN006 §8.9.6).
+        # detaches it then, in any turn (DN019 §7).
         return {"state": "attached", "generation": int(current["generation"]), **out}
     if current["armed_at"] is None:
         # Bound but never armed (it stopped before its first run finished): after the same
@@ -259,7 +259,7 @@ def retiring(
 ) -> dict[str, Any] | None:
     """With the routine session switched off, the one still bound and what is left to do: delete
     its timer (``disarm``), then archive it (``archive``). A host may refuse to archive a session
-    that still holds a timer (DN006 §8.9.6, T345)."""
+    that still holds a timer (DN019 §7, T345)."""
     current = bound(conn)
     if current is None:
         return None
@@ -281,7 +281,7 @@ def retiring(
 
 def disarmed_text(row: Mapping[str, Any], *, deleted: bool = True) -> str:
     """What the routine session tells the orchestrator once it tried to delete its timer
-    (CC006 §6.6)."""
+    (CC019 §5)."""
     generation = int(row["generation"])
     done = (
         "已删除定时任务"
@@ -310,7 +310,7 @@ def _stale(
     """No run for ``stale_after_intervals`` intervals since the last run or the last arming.
 
     The last run lives in a cache file; when it is lost the arming time stands in, so the worst
-    case is one message too many from the orchestrator (DN006 §8.9.3)."""
+    case is one message too many from the orchestrator (DN019 §3)."""
     seen = [t for t in (_last_run(current, cache), current["armed_at"]) if t]
     if not seen:
         return False
@@ -329,7 +329,7 @@ def board(
     cache: Mapping[str, Any],
     session_id: str | None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
-    """What the routine session does in this run, and the cache to keep (DN006 §8.9.3).
+    """What the routine session does in this run, and the cache to keep (DN019 §3).
 
     Read-only for the ledger. The cache remembers the time of this run and of the last context
     reset; losing it only makes the next run arm or clear once more.
@@ -344,7 +344,7 @@ def board(
     if not config.get("routine.enabled"):
         if current["armed_ref"] and not disarm_tried(kept, generation, str(current["armed_ref"])):
             # Switched off with the timer still set: delete it first, so the host lets the
-            # orchestrator archive this session (DN006 §8.9.6, T345).
+            # orchestrator archive this session (DN019 §7, T345).
             return {
                 "enabled": False,
                 "generation": generation,
@@ -452,7 +452,7 @@ def board(
 def watch_rows(
     conn: sqlite3.Connection, kept: dict[str, Any], now: str, interval: int, host: str
 ) -> list[dict[str, Any]]:
-    """One ``chat-watch`` row per watch that is due (DN006 §8.9.5a). Listing a watch is when it
+    """One ``chat-watch`` row per watch that is due (DN020). Listing a watch is when it
     was looked at (``watch_checked``): a failed read waits for the next interval too. Where each
     watch's read is (``watch_steps``) starts over every run; watches no longer running are
     dropped from both, and from the failure counts."""
@@ -510,7 +510,7 @@ def watch_rows(
 
 def watch_next(watch_id: str, step: Mapping[str, Any] | None, host: str) -> dict[str, Any] | None:
     """What a routine session does after ``routine_run`` of a ``chat-watch`` row whose read goes
-    on: the next page, then the row again (DN006 §8.9.3)."""
+    on: the next page, then the row again (DN019 §3)."""
     if step is None:
         return None
     return {
@@ -522,7 +522,7 @@ def watch_next(watch_id: str, step: Mapping[str, Any] | None, host: str) -> dict
 
 def orchestrator_session(conn: sqlite3.Connection, now: str) -> str | None:
     """Where forwarded results go: the session that holds or last held the scheduling lease
-    (:func:`tsw.lease.orchestrator_session`, DN006 §8.9.3)."""
+    (:func:`tsw.lease.orchestrator_session`, DN019 §3)."""
     del now  # an expired lease still names the orchestrator to wake
     return lease_orchestrator(conn)
 
@@ -534,7 +534,7 @@ def teams_jobs(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     """The ``teams-replies`` rows, one per chat that has a waiting Teams question.
 
     Each row's input is derived from the ledger: the chat's tasks whose Teams question is still
-    waiting (a task leaves as soon as its question is no longer pending, DN006 §8.7), the Teams
+    waiting (a task leaves as soon as its question is no longer pending, DN014 §3), the Teams
     questions of those tasks in that chat (older ones included: a reply is matched to the
     question it answers, never pinned on whatever question waits now), the user's Teams ID from
     the latest card, every message tsw sent, to leave out, and ``since``: where the read window
@@ -624,7 +624,7 @@ def list_path(chat_id: str, before: str | None = None) -> str:
 
 def read_arguments(chat_id: str) -> dict[str, Any]:
     """The arguments of the first fetch of a ``teams-replies`` row: the newest page of the chat,
-    listed (``mcp__workiq__fetch``, CC006 §6.2)."""
+    listed (``mcp__workiq__fetch``, CC019 §2)."""
     return {"entityUrls": [list_path(chat_id)]}
 
 
@@ -666,7 +666,7 @@ def _results(fetched: Any) -> list[Any] | None:
 
 
 def _listing_problem(fetched: Any, messages: Sequence[Mapping[str, Any]]) -> str | None:
-    """Why a listed page does not hold together, or None (DN006 §8.9.5 “核对”): a Teams message
+    """Why a listed page does not hold together, or None (DN019 §6 “核对”): a Teams message
     ID is the time it was created, in milliseconds, and the page names its own count."""
     page = _decoded(fetched)
     if isinstance(page, Mapping):
@@ -719,7 +719,7 @@ def teams_progress(
     fetched: Any,
     checked: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """One step of reading a ``teams-replies`` row (DN006 §8.9.5, T286): what was fetched for
+    """One step of reading a ``teams-replies`` row (DN019 §6, T286): what was fetched for
     ``step``, checked, and the step after it.
 
     Returns ``failure`` (why this read failed, or None), ``page_done`` (a page was read through:
@@ -990,8 +990,8 @@ def _keep_captures(home: Home, entries: Sequence[Mapping[str, Any]]) -> bool:
 
 
 def record_fetch(home: Home, arguments: Any, response: Any, now: str) -> bool:
-    """Keep a fetch the routine session made, for ``routine_run`` (its PostToolUse hook, CC006
-    §6.2): the session then does not copy what it fetched. Only the latest few are kept."""
+    """Keep a fetch the routine session made, for ``routine_run`` (its PostToolUse hook, CC019
+    §2): the session then does not copy what it fetched. Only the latest few are kept."""
     key = capture_key(arguments)
     if key is None:
         return False
@@ -1154,7 +1154,7 @@ def note_fetch(
 def failing_fetches(cache: Mapping[str, Any]) -> list[dict[str, Any]]:
     """The chats whose reads have failed ``TEAMS_FETCH_ALERT_AFTER`` times or more in a row, for
     ``attention`` (the forwarded message may not have reached anyone): the ``teams-replies``
-    chats, then the workers' watches (``watch_id``, DN006 §8.9.5a)."""
+    chats, then the workers' watches (``watch_id``, DN020)."""
     out: list[dict[str, Any]] = []
     failures = cache.get("fetch_failures")
     if isinstance(failures, Mapping):
@@ -1332,7 +1332,7 @@ def select_replies(
     exclude: set[str],
     cap: int | None = None,
 ) -> list[dict[str, Any]]:
-    """The ``teams_replies`` script (DN006 §8.9.5): messages from the user, not older than
+    """The ``teams_replies`` script (DN019 §6): messages from the user, not older than
     ``since`` (the read window), starting with a question number or a waiting task's ID, that tsw
     neither sent nor passed on before, each with the question it answers. Oldest first. A text
     longer than ``cap`` keeps its first ``cap`` characters, with ``truncated`` and its ``length``
@@ -1386,7 +1386,7 @@ def select_replies(
 
 
 def card(conn: sqlite3.Connection, request: Mapping[str, Any]) -> str:
-    """The question card as plain text (DN006 §8.7 step 1). Teams shows a text message on one
+    """The question card as plain text (DN014 §3 step 1). Teams shows a text message on one
     line, so the card goes out as ``card_html``; this one stays for other uses (T256)."""
     task_id = str(request["task_id"])
     row = task(conn, task_id)
@@ -1400,7 +1400,7 @@ def card(conn: sqlite3.Connection, request: Mapping[str, Any]) -> str:
 
 
 def card_html(conn: sqlite3.Connection, request: Mapping[str, Any]) -> str:
-    """The question card as a Teams rich-text message (``contentType: html``, CC006 §7): the
+    """The question card as a Teams rich-text message (``contentType: html``, CC014 §2): the
     heading, the task, the question with its paragraphs, lists and code kept, how to reply and
     the worker session's link, each on its own lines. Its text still starts with
     ``[TaskSteward]``, so a read never takes it for a reply (DN008 §9)."""
@@ -1522,8 +1522,8 @@ def note_teams_command(
 
 def run_next(chat_id: str, step: Mapping[str, Any] | None, host: str) -> dict[str, Any] | None:
     """What a routine session does after ``routine_run`` of a ``teams-replies`` row whose read
-    goes on: fetch with ``tool`` and ``arguments``, then run the row again with ``run`` (DN006
-    §8.9.3). Which step comes next is kept by tsw (``teams_steps``), not passed along. None when
+    goes on: fetch with ``tool`` and ``arguments``, then run the row again with ``run`` (DN019
+    §3). Which step comes next is kept by tsw (``teams_steps``), not passed along. None when
     the row has been read through."""
     if step is None:
         return None
@@ -1551,7 +1551,7 @@ def session_scan(
     *,
     sending: bool = True,
 ) -> list[dict[str, Any]]:
-    """The ``session-scan`` row (DN006 §8.9.4a): worker sessions whose title or archive has not
+    """The ``session-scan`` row (DN019 §5): worker sessions whose title or archive has not
     caught up, not passed on lately.
 
     ``cache`` remembers when each item still to do was passed on. An item comes again once it
@@ -1771,7 +1771,7 @@ def routine_bind(inp: Mapping[str, Any], env: ToolEnv) -> Command:
 @tool(
     "routine_detached",
     "orchestrator",
-    description="记录例行会话已从主会话名下分离（routine.detached，DN006 §8.9.7）",
+    description="记录例行会话已从主会话名下分离（routine.detached，DN019 §8）",
 )
 def routine_detached(inp: Mapping[str, Any], env: ToolEnv) -> Command:
     generation = integer(inp, "generation", minimum=1)
@@ -1817,7 +1817,7 @@ def routine_armed(inp: Mapping[str, Any], env: ToolEnv) -> Command:
 @tool(
     "routine_disarmed",
     "routine",
-    description="登记已删除的定时任务（routine.disarmed，关闭例行会话后的 disarm，DN006 §8.9.6）",
+    description="登记已删除的定时任务（routine.disarmed，关闭例行会话后的 disarm，DN019 §7）",
 )
 def routine_disarmed(inp: Mapping[str, Any], env: ToolEnv) -> Command:
     job_ref = text(inp, "job_ref")
@@ -1849,7 +1849,7 @@ def routine_disarmed(inp: Mapping[str, Any], env: ToolEnv) -> Command:
 @tool(
     "routine_archived",
     "orchestrator",
-    description="登记例行会话已归档（routine.archived，DN006 §8.9.6）：该代次不再是当前的例行会话",
+    description="登记例行会话已归档（routine.archived，DN019 §7）：该代次不再是当前的例行会话",
 )
 def routine_archived(inp: Mapping[str, Any], env: ToolEnv) -> Command:
     generation = integer(inp, "generation", minimum=1)
@@ -1877,7 +1877,7 @@ def routine_archived(inp: Mapping[str, Any], env: ToolEnv) -> Command:
 @tool(
     "routine_run",
     "routine",
-    description="运行一个例行项的脚本；有 fetch 的行带上取到的原始数据（DN006 §8.9.3）",
+    description="运行一个例行项的脚本；有 fetch 的行带上取到的原始数据（DN019 §3）",
 )
 def routine_run(inp: Mapping[str, Any], env: ToolEnv) -> Command:
     job_id = text(inp, "job_id")
@@ -1992,7 +1992,7 @@ def channel_sent(inp: Mapping[str, Any], env: ToolEnv) -> Command:
             raise rejected("没有这个会话内问题", reason="request_not_found", request_id=request_id)
         if request["status"] != "pending":
             raise rejected("问题已答复", reason="request_not_pending", request_id=request_id)
-        # A question may be relayed to several channels in any order (DN006 §8.6, T256), and
+        # A question may be relayed to several channels in any order (DN014 §2, T256), and
         # relayed_to keeps only the last: the ledger says whether it ever went to Teams.
         if request["relayed_to"] != TEAMS_CHANNEL and not _relayed_to_teams(
             ctx.storage.read(since=0), request_id

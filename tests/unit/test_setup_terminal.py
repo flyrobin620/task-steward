@@ -1,4 +1,4 @@
-"""The terminal layer of ``tsw setup install --interactive`` (DN009 §16, CC009 §11): keys,
+"""The terminal layer of ``tsw setup install --interactive`` (DN048, CC048): keys,
 when the arrow-key interface and colour are used, widths, and the selection widget on a scripted
 console."""
 
@@ -57,7 +57,7 @@ def mode(env: dict[str, str] | None = None, /, **overrides: object) -> t.Mode:
 @pytest.mark.use_case(UC)
 def test_the_arrow_keys_and_colour_need_a_console_and_fall_back_otherwise() -> None:
     assert mode() == t.Mode(keys=True, color=True, unicode=True)
-    # Piped input: the line questions, still in colour on the console (DN009 §16.4).
+    # Piped input: the line questions, still in colour on the console (DN048 §4).
     assert mode(stdin_tty=False) == t.Mode(keys=False, color=True, unicode=True)
     for off in ({"stdout_tty": False}, {"escapes": False}, {"plain": True}):
         found = mode(**off)

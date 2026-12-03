@@ -1,4 +1,4 @@
-"""The reviewer model lists and the choice from them (DN004 §3.4): parsing the hosts' recorded
+"""The reviewer model lists and the choice from them (DN041): parsing the hosts' recorded
 answers, what is offered first, what a choice may be, and the install's model questions."""
 
 from __future__ import annotations
@@ -271,7 +271,7 @@ def test_differences_name_the_model_and_effort() -> None:
 def test_sessions_may_list_but_not_change_the_reviewer(
     home: Home, command: str, worker: bool, orchestrator: bool, refused: bool
 ) -> None:
-    """Listing only reads; changing is the user's own command in a terminal (DN006 §8.10)."""
+    """Listing only reads; changing is the user's own command in a terminal (DN021)."""
     problem = guard.bash_problem(
         command,
         home=home,

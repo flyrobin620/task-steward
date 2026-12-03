@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="tsw-source-sha256" content="e91df31667de4cb87b5328904979bb2b9a38f6746b111f665b949f837fb18e61">
+<title>DN023 Dashboard 添加到主屏幕</title>
+<style>
+:root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.7 "Segoe UI","Microsoft YaHei",sans-serif;color:var(--fg);background:#fff}
+.layout{display:grid;grid-template-columns:260px minmax(0,1fr);max-width:1400px;margin:0 auto}
+nav.toc{position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;padding:28px 18px;border-right:1px solid var(--line);font-size:13px}
+nav.toc h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 8px}
+nav.toc a{display:block;color:var(--fg);text-decoration:none;padding:2px 0}
+nav.toc a.l3{padding-left:14px;color:var(--muted)}
+nav.toc a:hover{color:var(--accent)}
+main{padding:32px 48px 64px;min-width:0}
+h1{font-size:28px;margin:0 0 16px;border-bottom:3px solid var(--accent);padding-bottom:10px}
+h2{font-size:21px;margin:36px 0 12px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+h3{font-size:17px;margin:26px 0 10px}
+h4{font-size:15px;margin:20px 0 8px}
+a{color:var(--accent)}
+code{font-family:Consolas,"Cascadia Mono",monospace;font-size:13px;background:var(--code);padding:1px 5px;border-radius:4px}
+pre{background:#1e2230;color:#e8eaf2;padding:14px 16px;border-radius:8px;overflow:auto;line-height:1.5}
+pre code{background:none;padding:0;color:inherit}
+table{border-collapse:collapse;width:100%;margin:12px 0 18px;font-size:13.5px;display:block;overflow-x:auto}
+th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+th{background:var(--bg-soft);white-space:nowrap}
+tr:nth-child(even) td{background:#fbfcfe}
+blockquote{margin:12px 0;padding:8px 16px;border-left:4px solid var(--accent);background:var(--bg-soft)}
+figure{margin:18px 0 8px;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fff}
+figure svg{display:block;width:100%;height:auto;max-height:none}
+figcaption{font-size:13px;color:var(--muted);margin-top:6px;display:flex;justify-content:space-between;gap:12px}
+.meta{color:var(--muted);font-size:13px}
+footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid var(--line);padding-top:10px}
+@media (max-width:900px){.layout{grid-template-columns:1fr}nav.toc{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line)}main{padding:20px}}
+@media print{nav.toc{display:none}.layout{display:block}main{padding:0}a{color:inherit;text-decoration:none}
+ pre{white-space:pre-wrap;background:#f3f4f8;color:#111}figure,table,pre{break-inside:avoid}h2,h3{break-after:avoid}
+ body{font-size:11pt}@page{margin:16mm 14mm}}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc"><h2>目录</h2></nav>
+<main>
+<h1>DN023 Dashboard 添加到主屏幕</h1>
+<p>添加到主屏幕（用户 2026-11-24 要求，T355）：Dashboard 应用可以由浏览器安装为主屏幕应用（PWA），本机地址与经 workdeck gateway 的插件路径（<code>/d/&lt;设备&gt;/plugins/tsw/</code>）都可以；用户在 iPhone Safari 上用“添加到主屏幕”时，图标与名称是 TaskSteward 的，而不是 Safari 按站点名生成的首字母图标。</p>
+<ol><li>页面：看板、长期偏好页与单任务视图的 <code>&lt;head&gt;</code> 带 <code>&lt;link rel=&quot;manifest&quot; href=&quot;…manifest.webmanifest&quot; crossorigin=&quot;use-credentials&quot;&gt;</code>、<code>&lt;link rel=&quot;icon&quot;&gt;</code>（<code>icon.svg</code>，另有 192 的 PNG）、<code>&lt;link rel=&quot;apple-touch-icon&quot;&gt;</code>（180×180 PNG）、<code>&lt;meta name=&quot;apple-mobile-web-app-title&quot; content=&quot;TaskSteward&quot;&gt;</code>、<code>mobile-web-app-capable</code> / <code>apple-mobile-web-app-capable</code> 与浅色、深色两种 <code>theme-color</code>。地址都相对应用根（看板与偏好页 <code>./</code>，单任务视图 <code>../</code>），与“路径与代理”一样经前缀也解析到前缀之下。manifest 用 <code>use-credentials</code> 取：经 gateway 时登录状态在 cookie 中，不带 cookie 的 manifest 请求会被转到登录页（HTML 规范：manifest 按 <code>crossorigin</code> 决定是否带凭据）。应用的 CSP 为此加上 <code>manifest-src &#x27;self&#x27;</code> 与 <code>img-src &#x27;self&#x27;</code>。静态 <code>views/STATUS.html</code> 没有服务，不带这些链接。</li><li>manifest（<code>application/manifest+json</code>）：<code>name</code> 为 <code>TaskSteward Dashboard</code>，<code>short_name</code> 为 <code>TaskSteward</code>，<code>display</code> 为 <code>standalone</code>，<code>start_url</code>、<code>scope</code> 都是 <code>./</code>，图标地址也是相对的；它们相对 manifest 自己的地址解析，所以安装后的应用从 Dashboard 开始、范围限于 Dashboard，而不是代理的根（gateway 的根是设备列表），代理也不必改写 manifest 的内容。manifest 不写 <code>id</code>：<code>id</code> 只相对 <code>start_url</code> 的 origin 解析，写 <code>./</code> 会让同一 gateway 下各设备的 Dashboard 成为同一个应用；不写时应用身份就是解析后的 <code>start_url</code>，每台设备各不相同（T355 评审 r1 F1）。图标：<code>icon.svg</code>（<code>any</code>）、192 与 512 的 PNG 各有 <code>any</code>（圆角，角透明）与 <code>maskable</code>（满版，图形在中心 40% 半径的安全区内）两种。<code>apple-touch-icon</code> 是满版的 180×180 PNG（iOS 自己加圆角，不接受 SVG；同时有 manifest 图标时 iOS 优先用它）。</li><li>来源：图标只画一次，<code>tsw/host/icons/icon.svg</code>；PNG 由 <code>tools/icons.py render</code> 用本机的 Chromium 浏览器从它生成（满版的把背景矩形的圆角去掉），与来源一起提交，<code>icons.json</code> 记录来源与每张 PNG 的摘要；<code>tools/icons.py check</code>（单元测试中运行）在来源改过而 PNG 没有重新生成时失败。运行时只读这些文件，不依赖标准库之外的东西。</li><li>访问权限：<code>manifest.webmanifest</code>、<code>icon.svg</code> 与这些 PNG 在应用根下不要令牌即可取（与 <code>/healthz</code>、workdeck 插件 manifest 相同），照常核对 <code>Host</code>，不发 cookie，不带 CORS 头。评估：它们是产品自带的静态文件与产品名，不含账本数据、令牌、路径或本机信息，所以不比 <code>/healthz</code> 多透露什么；只是本机能连上端口的进程可以知道这里运行着 TaskSteward Dashboard（<code>/healthz</code> 已经如此）。不要令牌也是必需的：浏览器取 manifest 与图标的请求不一定带应用的 cookie（本机 manifest 默认不带凭据，主屏幕图标由系统另外取），要令牌时安装会退回到首字母图标。经 gateway 时这些请求仍要先通过 gateway 自己的登录。其他地址照旧要令牌。</li><li>依据：Apple《Configuring Web Applications》（<code>apple-touch-icon</code>、<code>apple-mobile-web-app-title</code>、<code>apple-mobile-web-app-capable</code>）；WebKit 博客《Web Push for Web Apps on iOS and iPadOS》（iOS 16.4：<code>display</code> 为 <code>standalone</code> 的 manifest 使添加到主屏幕的网站成为主屏幕应用，<code>apple-touch-icon</code> 优先于 manifest 图标，没有图标时用首字母生成）；HTML 规范 <code>link-type-manifest</code>（manifest 的取法与 <code>crossorigin</code>）；W3C Web App Manifest（<code>start_url</code>、<code>scope</code> 与图标地址相对 manifest 的地址解析，<code>id</code> 相对 <code>start_url</code> 的 origin 解析、缺省为 <code>start_url</code>，<code>purpose: maskable</code> 的安全区）。</li></ol>
+<footer>本页由同目录的 <a href="DN023-dashboard-home-screen.md">DN023-dashboard-home-screen.md</a> 生成，内容与 Markdown 版本一致。</footer>
+</main>
+</div>
+</body>
+</html>

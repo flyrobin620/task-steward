@@ -64,7 +64,7 @@
   后才能用 `live.py discard <runId>` 删除运行目录。
 - 例行会话带着会话内的定时任务，app 不让会话工具直接归档它（“still has live work”）。收尾时先
   `live.py <场景> retire-routine <runId>`：它在隔离数据目录中关闭例行会话并给出例行会话的 ID；运行 live
-  的会话给它发消息“运行 routine_board”，它删除定时任务并告诉隔离的主会话，主会话归档它（CC006 §6.6）；
+  的会话给它发消息“运行 routine_board”，它删除定时任务并告诉隔离的主会话，主会话归档它（CC019 §5）；
   再 `retire-routine <runId> --wait` 等到账本中有 `routine.archived`。超时时按它的提示由运行 live 的会话
   自己归档并登记。
 - 运行 live 的会话归档本运行的会话、给例行会话发那一条消息，在 auto 模式下由分类器判断。`archive_session`
@@ -97,7 +97,7 @@
   不会自动发送（桌面 app 6.28899 的链接处理代码，2026-11-22 核实）。
 - `live.py <场景> drive <runId>`（在后台运行）：按场景的 `drive` 规则，在账本出现规则等待的事件后，经本机
   workdeck 把场景写好的话发到本运行的会话（回答问题、验收、追加要求、派发与暂停等），或打开下一个链接。
-  workdeck 发来的消息就是用户本人的话（DN008 §2、DN006 §8.11），其他会话发的消息不是，所以不能改由会话的
+  workdeck 发来的消息就是用户本人的话（DN008 §2、DN018 §4），其他会话发的消息不是，所以不能改由会话的
   `send_message` 代发。drive 每发一条消息都启动一个只在本机回环地址上服务（`--no-gateway`，不登录、不连
   网关）、只允许给目标会话投递（`messaging.allowSessions`）的 workdeck 守护进程，并核对目标会话在运行目录
   中工作；投递结果未知时不重发（与 workdeck 门户相同），停下并报告。记录在运行目录的 `drive.jsonl`。
@@ -113,7 +113,7 @@
 | --- | --- | --- | --- | --- | --- |
 | host、change、title | 信任 `repo/`（新建会话、选文件夹、发送、信任） | 用户全部手动 | 用户点发送并信任 | `open trust` | 信任确认是宿主要求用户本人的动作；deeplink 不自动发送（同上） |
 | host、change、title | 归档信任用的会话 | 用户 | 运行 live 的会话 | `sessions`、`archive_session` | — |
-| 全部 | 新建主会话、把权限模式设为 auto、发出第一条消息 | 用户全部手动 | 用户点发送（首次打开时信任） | `open main`；`permissions.defaultMode` | 主会话的第一条消息必须是用户的话：`start_session` 建的会话，第一条消息来自启动它的会话（CC001 §4、DN008 §2）；deeplink 不自动发送 |
+| 全部 | 新建主会话、把权限模式设为 auto、发出第一条消息 | 用户全部手动 | 用户点发送（首次打开时信任） | `open main`；`permissions.defaultMode` | 主会话的第一条消息必须是用户的话：`start_session` 建的会话，第一条消息来自启动它的会话（CC010 §3、DN008 §2）；deeplink 不自动发送 |
 | host | 回答 T001 的问题 | 用户点按钮 | drive | workdeck | — |
 | host | 派发、暂停、恢复、取消 T003 | 用户在主会话中说 | drive | workdeck | — |
 | host | 验收、把 follow-up 转成任务 | 用户（T332 第一次从 workdeck 门户发） | drive | workdeck | — |

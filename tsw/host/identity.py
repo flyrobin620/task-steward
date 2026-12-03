@@ -1,4 +1,4 @@
-"""Who is calling (DN001 §7.1).
+"""Who is calling (DN011 §1).
 
 The app gives every session process its app session ID (``CLAUDE_CODE_HOST_SESSION_ID``), for
 the MCP server and for hooks alike. A session bound to an attempt is that attempt's worker; a
@@ -6,8 +6,8 @@ session opened in the data directory is the orchestrator role; anything else may
 it is. A session that was ever bound to an attempt keeps that binding: once the attempt is
 replaced or closed the session is ``revoked`` (it may only ask who it is and read), and it never
 falls back to the orchestrator role even if it is opened in the data directory. The session
-bound to the newest routine generation is the routine session (DN006 §8.9); one bound to an older
-generation is revoked. A session of the spare pool (DN002 §5.9) is ``spare`` until it is claimed:
+bound to the newest routine generation is the routine session (DN019); one bound to an older
+generation is revoked. A session of the spare pool (DN038) is ``spare`` until it is claimed:
 claimed for a task it is that attempt's worker (its MCP server keeps the spare's folder as its
 working directory after the session moves, so that folder counts as consistent); claimed as the
 user's conversation it is an unrelated session. The working directory is a consistency check,
@@ -28,14 +28,14 @@ from tsw.machine.model import row_dict
 
 SESSION_ENV = "CLAUDE_CODE_HOST_SESSION_ID"
 # Hosts that name the calling session in every MCP call instead of in the server's environment
-# (T369 prototype, CX001 §5): the Codex app-server puts the thread in each ``tools/call``'s
+# (T369 prototype, CX011): the Codex app-server puts the thread in each ``tools/call``'s
 # ``_meta`` and starts MCP servers without it. Set ``TSW_HOST`` to one of these in the MCP
 # registration; without it the server keeps reading ``SESSION_ENV`` only.
 HOST_ENV = "TSW_HOST"
 META_HOSTS = frozenset({"codex"})
 WORKER_PHASES = frozenset({"live", "standby", "stopped"})
 # The only ``tsw`` commands a host session may run on the command line; everything that writes
-# the ledger goes through the MCP server, where the caller is the session itself (DN001 §7.1).
+# the ledger goes through the MCP server, where the caller is the session itself (DN011 §1).
 HOST_CLI_COMMANDS = frozenset(
     {
         "mcp",
@@ -52,27 +52,27 @@ HOST_CLI_COMMANDS = frozenset(
         "dashboard workdeck-manifest",
         "lease show",
         "ledger audit",
-        # The install script's read-only commands run in any session (DN009 §8, CC008 §5.8).
+        # The install script's read-only commands run in any session (DN009 §8, CC008 §5.7).
         "setup check",
         "setup plan",
         "setup verify",
-        # The model lists (DN004 §3.4): read-only; the session entry asks the install's model
-        # questions with ``setup models``. ``reviewer set`` is the user's own (DN006 §8.10).
+        # The model lists (DN041): read-only; the session entry asks the install's model
+        # questions with ``setup models``. ``reviewer set`` is the user's own (DN021).
         "setup models",
         "reviewer models",
-        # The reviewers' unarchived Codex threads (T372, DN004 §3.5): listing only reads; its
+        # The reviewers' unarchived Codex threads (T372, DN042): listing only reads; its
         # ``--archive`` is refused by the command itself in every session (T379: the user's own).
         "review threads",
     }
 )
-# The main session updates itself (T282, CC008 §5.7): inside a session only the orchestrator role
+# The main session updates itself (T282, CC030 §2): inside a session only the orchestrator role
 # may run these on the command line, once the user confirmed in the conversation (the orchestrate
 # skill asks; tsw cannot tell a confirmation from other words). Every other session, including
 # one opened outside the data directory, is refused.
 # ``dashboard restart`` (T283): the OS restarts the user's installed service, which reads its own
-# token; the session never sees it (DN006 §8.10).
+# token; the session never sees it (DN022 §1).
 MAIN_SESSION_CLI_COMMANDS = frozenset({"host render", "dashboard restart"})
-# The install script (DN009 §8, CC008 §5.8, T305): a terminal, a session bound to no data
+# The install script (DN009 §8, CC008 §5.7, T305): a terminal, a session bound to no data
 # directory (the first install has none: tsw resolves it as an unrelated session) and the main
 # session (upgrade, repair, uninstall) may run these, including the Dashboard registration and the
 # render inside them; a worker, the routine session, a revoked or a pending session may not.
@@ -102,7 +102,7 @@ class Identity:
     cwd_consistent: bool = True
     pending: bool = False  # not bound yet, but started in a starting attempt's directory
     pending_role: str | None = None  # the role a pending session is about to get
-    spare_id: str | None = None  # the spare session this was (DN002 §5.9)
+    spare_id: str | None = None  # the spare session this was (DN038)
     claimed_as: str | None = None  # task | chat, once claimed
 
     def to_dict(self) -> dict[str, object]:
@@ -256,7 +256,7 @@ def resolve(conn: sqlite3.Connection, home: Home, env: Mapping[str, str], cwd: P
 
 
 def session_from_meta(env: Mapping[str, str], meta: Any) -> str | None:
-    """The calling session a host names in an MCP call's ``_meta`` (T369, CX001 §5).
+    """The calling session a host names in an MCP call's ``_meta`` (T369, CX011).
 
     Only for a server registered with ``TSW_HOST=codex`` and started without ``SESSION_ENV``:
     Codex puts the thread id in ``_meta.threadId`` (and in ``x-codex-turn-metadata.thread_id``)
@@ -277,7 +277,7 @@ def session_from_meta(env: Mapping[str, str], meta: Any) -> str | None:
 
 
 def listing_identity(conn: sqlite3.Connection, home: Home, cwd: Path) -> Identity:
-    """Who a meta-host session most likely is, for ``tools/list`` only (T369, CX001 §5).
+    """Who a meta-host session most likely is, for ``tools/list`` only (T369, CX011).
 
     Codex lists an MCP server's tools when the thread starts, before any call names the thread,
     so the list follows the place: the data directory lists the orchestrator's tools, an
@@ -315,7 +315,7 @@ def listing_identity(conn: sqlite3.Connection, home: Home, cwd: Path) -> Identit
 
 
 def _spare_of(conn: sqlite3.Connection, session: str) -> dict[str, Any] | None:
-    """The spare-pool record of this session (DN002 §5.9), if it was one."""
+    """The spare-pool record of this session (DN038), if it was one."""
     try:
         found = conn.execute(
             "SELECT * FROM spares WHERE session_ref = ? ORDER BY number DESC LIMIT 1", (session,)

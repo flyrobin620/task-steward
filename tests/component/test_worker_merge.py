@@ -1,5 +1,5 @@
 """In a repository that lets the worker merge, the worker merges its own PR, waits for the merge
-commit's CI and submits with the evidence; the orchestrator checks the evidence (DN002 §3.5,
+commit's CI and submits with the evidence; the orchestrator checks the evidence (DN002 §3.6,
 G-SUBMIT / G-ACCEPT, decision 0003)."""
 
 from __future__ import annotations

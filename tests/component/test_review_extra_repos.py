@@ -1,4 +1,4 @@
-"""Self-review of a task with extra repositories (DN004 §3.6, T387): one round reviews the
+"""Self-review of a task with extra repositories (DN039 §2, T387): one round reviews the
 primary repository and every extra repository with a worktree, each over its own range; rounds
 record a HEAD per repository; submit checks an extra repository's merged head against it."""
 

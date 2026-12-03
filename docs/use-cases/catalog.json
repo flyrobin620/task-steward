@@ -11,7 +11,7 @@
       "id": "UC-HOME-001",
       "title": "初始化与定位数据目录",
       "actor": "用户 / tsw CLI",
-      "acceptance": "数据目录按 DN001 §8.1 的布局创建，tsw-home.json 记录版本；重复初始化不改变内容；非空的其他目录被拒绝；版本不受支持时拒绝打开；声明 claim_sessions（tsw init --claim-sessions）的数据目录优先于 TSW_HOME，用于在其中工作的会话（最近的数据目录决定），插件启动器同样按它找到运行时；tsw init --home <目录> --remember 把数据目录写入产品仓库的 .local/tsw-home，没有 TSW_HOME 的终端据此找到它（不带 --remember 不写仓库）；tsw home 给出定位依据（claim_sessions、TSW_HOME、.local/tsw-home、default 或 --home）与产品仓库",
+      "acceptance": "数据目录按 DN001 §6.1 的布局创建，tsw-home.json 记录版本；重复初始化不改变内容；非空的其他目录被拒绝；版本不受支持时拒绝打开；声明 claim_sessions（tsw init --claim-sessions）的数据目录优先于 TSW_HOME，用于在其中工作的会话（最近的数据目录决定），插件启动器同样按它找到运行时；tsw init --home <目录> --remember 把数据目录写入产品仓库的 .local/tsw-home，没有 TSW_HOME 的终端据此找到它（不带 --remember 不写仓库）；tsw home 给出定位依据（claim_sessions、TSW_HOME、.local/tsw-home、default 或 --home）与产品仓库",
       "surfaces": [
         "cli"
       ],
@@ -331,7 +331,7 @@
       "id": "UC-PLAN-002",
       "title": "主会话的调度规则：按任务内容决定能否并行、每个仓库的 code 任务上限、派发时预留决定编号（T389、T391，orchestrate 与 task-intake skill）",
       "actor": "主会话 / worker",
-      "acceptance": "orchestrate skill 的“受理与规划”写明：规划与派发前按任务内容判断与执行中、待命或就绪任务会不会改同一处（护栏或契约、设计文档章节、宿主分支点、测试替身、Dashboard 文件、编号），会的用 task_plan 的 dependencies 排先后，或双方都在待受理时在 resources 中声明同一个 <仓库>:<热点> 独占资源（派发时被占用以 g_res 拒绝；task_plan 只在 intake 可用），派发前才发现已规划任务与执行中任务冲突时暂不派发、等对方提交，附热点参考表；每个仓库同时执行的 code 任务有上限（每个仓库可以有自己的上限，默认 2，可以改），上限是 repositories.<仓库>.scheduling.max_code_tasks，计数与校验由 tsw 做（DN002 §5.11、G-CAP，UC-DISPATCH-003），主会话派发前看 attention 的 code_cap，列出的任务留在就绪，task_dispatch 以 code_cap 拒绝时不绕过，越限只能按用户的话以 config_change 调大上限；“预启动与派发”第 2 步先核对这两项与决定编号。task-intake skill 的“决定编号的预留”写明查号（origin/main 的 docs/decisions/、未合并 PR 新增的文件、逐个读未完成任务（不论主仓库）目标与判断记录中的“预留决定编号”，context_search 只作辅助）与在目标中写“预留决定编号：<仓库> <编号>”；worker 说明要求只用预留的编号，没有预留时用 question 请主会话预留。tsw host render 把这些来源原样生成到数据目录（UC-HOST-004）",
+      "acceptance": "orchestrate skill 的“受理与规划”写明：规划与派发前按任务内容判断与执行中、待命或就绪任务会不会改同一处（护栏或契约、设计文档章节、宿主分支点、测试替身、Dashboard 文件、编号），会的用 task_plan 的 dependencies 排先后，或双方都在待受理时在 resources 中声明同一个 <仓库>:<热点> 独占资源（派发时被占用以 g_res 拒绝；task_plan 只在 intake 可用），派发前才发现已规划任务与执行中任务冲突时暂不派发、等对方提交，附热点参考表；每个仓库同时执行的 code 任务有上限（每个仓库可以有自己的上限，默认 2，可以改），上限是 repositories.<仓库>.scheduling.max_code_tasks，计数与校验由 tsw 做（DN040、G-CAP，UC-DISPATCH-003），主会话派发前看 attention 的 code_cap，列出的任务留在就绪，task_dispatch 以 code_cap 拒绝时不绕过，越限只能按用户的话以 config_change 调大上限；“预启动与派发”第 2 步先核对这两项与决定编号。task-intake skill 的“决定编号的预留”写明查号（origin/main 的 docs/decisions/、未合并 PR 新增的文件、逐个读未完成任务（不论主仓库）目标与判断记录中的“预留决定编号”，context_search 只作辅助）与在目标中写“预留决定编号：<仓库> <编号>”；worker 说明要求只用预留的编号，没有预留时用 question 请主会话预留。tsw host render 把这些来源原样生成到数据目录（UC-HOST-004）",
       "surfaces": [
         "cli"
       ],
@@ -352,7 +352,7 @@
       "id": "UC-DISPATCH-001",
       "title": "派发与 attempt（T07–T10、T15、R-ATTEMPT、预启动）",
       "actor": "主会话",
-      "acceptance": "派发须持有租约、有名额与资源、依赖满足，新建会话还须在用户 turn；按 R-ATTEMPT 选择新建、复用 planned、投递待命会话或续用；会话未创建经 T09 回到就绪且代次失效，迟到会话只记录；执行目录冲突暂停；会话丢失回到就绪并以新 attempt 接手；其他主会话启动的会话不能续用；执行目录可以不给（同一 attempt 续用时沿用它记录的目录，原 attempt 为 replaced / closed 时新 attempt 接手它的执行目录（DN002 §5.5），否则缺省 work/<任务>/<attempt>；给出时用给出的目录），含 { } < > 占位符的执行目录在记录任何事件之前被拒绝",
+      "acceptance": "派发须持有租约、有名额与资源、依赖满足，新建会话还须在用户 turn；按 R-ATTEMPT 选择新建、复用 planned、投递待命会话或续用；会话未创建经 T09 回到就绪且代次失效，迟到会话只记录；执行目录冲突暂停；会话丢失回到就绪并以新 attempt 接手；其他主会话启动的会话不能续用；执行目录可以不给（同一 attempt 续用时沿用它记录的目录，原 attempt 为 replaced / closed 时新 attempt 接手它的执行目录（DN002 §5.4），否则缺省 work/<任务>/<attempt>；给出时用给出的目录），含 { } < > 占位符的执行目录在记录任何事件之前被拒绝",
       "surfaces": [
         "cli"
       ],
@@ -378,9 +378,9 @@
     },
     {
       "id": "UC-DISPATCH-002",
-      "title": "仓库任务的 worktree 与任务书中的仓库说明（CC006 §8）",
+      "title": "仓库任务的 worktree 与任务书中的仓库说明（CC006 §3）",
       "actor": "主会话 / worker",
-      "acceptance": "仓库配置了本机 git 检出（repositories.<id>.path）的任务，attempt_start 在记录事件之前于执行目录下创建 worktree <执行目录>/<仓库 id>（分支按 worktrees.branch_pattern，基线为 base_ref 或远端默认分支），事件记录 worktree，MCP 返回的 cwd 为该 worktree；同一 attempt 的后续代次沿用已有 worktree，已有同名分支时用它；新 attempt 接手本任务较早的 replaced / closed attempt 的执行目录时（DN002 §5.5、CC006 §8.3），已有的所配置仓库的 worktree 在分支上就沿用它与当前分支，不 fetch、不切换、不动工作区（未提交与未跟踪的改动保留），事件的 worktree 记 created=false 与 taken_over，任务书写明接手自哪个 attempt 与实际分支；分离 HEAD 或不是所配置仓库的 worktree 照旧 worktree_conflict，其他任务的 attempt 也记录过的目录不按接手处理；路径上已有其他内容（worktree_conflict）或 git 失败（worktree_unavailable）时拒绝且不记录事件；没有可用检出时不建 worktree，会话在执行目录中启动；任务书含“仓库与 worktree”一节：会话目录与分支（或没有 worktree 的原因）、须完整阅读并遵守的仓库指令文件（repositories.<id>.instructions，默认 AGENTS.md、CLAUDE.md、.github/copilot-instructions.md）并在报告中写明读了哪些、有 worktree 时列出数据目录的 skill（不含主会话专用的）；未配置的仓库没有这一节",
+      "acceptance": "仓库配置了本机 git 检出（repositories.<id>.path）的任务，attempt_start 在记录事件之前于执行目录下创建 worktree <执行目录>/<仓库 id>（分支按 worktrees.branch_pattern，基线为 base_ref 或远端默认分支），事件记录 worktree，MCP 返回的 cwd 为该 worktree；同一 attempt 的后续代次沿用已有 worktree，已有同名分支时用它；新 attempt 接手本任务较早的 replaced / closed attempt 的执行目录时（DN002 §5.4、CC006 §3.3），已有的所配置仓库的 worktree 在分支上就沿用它与当前分支，不 fetch、不切换、不动工作区（未提交与未跟踪的改动保留），事件的 worktree 记 created=false 与 taken_over，任务书写明接手自哪个 attempt 与实际分支；分离 HEAD 或不是所配置仓库的 worktree 照旧 worktree_conflict，其他任务的 attempt 也记录过的目录不按接手处理；路径上已有其他内容（worktree_conflict）或 git 失败（worktree_unavailable）时拒绝且不记录事件；没有可用检出时不建 worktree，会话在执行目录中启动；任务书含“仓库与 worktree”一节：会话目录与分支（或没有 worktree 的原因）、须完整阅读并遵守的仓库指令文件（repositories.<id>.instructions，默认 AGENTS.md、CLAUDE.md、.github/copilot-instructions.md）并在报告中写明读了哪些、有 worktree 时列出数据目录的 skill（不含主会话专用的）；未配置的仓库没有这一节",
       "surfaces": [
         "mcp"
       ],
@@ -399,7 +399,7 @@
     },
     {
       "id": "UC-DISPATCH-003",
-      "title": "每个仓库同时执行的 code 任务上限（DN002 §5.11、G-CAP，T392）",
+      "title": "每个仓库同时执行的 code 任务上限（DN040、G-CAP，T392）",
       "actor": "主会话 / 用户",
       "acceptance": "repositories.<id>.scheduling.max_code_tasks 为正整数（其他取值校验失败），没有配置时为 2；kind 为 code、状态为 dispatching / in_progress / waiting_user 的任务计入它的主仓库与每个附加仓库；某仓库已占名额达到上限时，该仓库的 code 任务 task_dispatch（含 spare 派发）以 code_cap 拒绝（写明仓库、上限与已占的任务），不记录事件，任务保持 ready；task_resume 不满足时改经 T21 回到 ready；research 与 design 任务不检查也不计数；verifying 与待命会话不计数；预启动（attempt_start purpose=prestart）不受限；名额空出（提交、暂停等）后可派发；配置的值更大或更小时按配置；attention 的 code_cap 列出因上限不能派发的 ready code 任务（任务、仓库、上限、已占的任务），名额空出后不再列出",
       "surfaces": [
@@ -498,7 +498,7 @@
     },
     {
       "id": "UC-REVIEW-004",
-      "title": "评审模型的列表与选择：安装、命令行与主会话（DN004 §3.4，T330）",
+      "title": "评审模型的列表与选择：安装、命令行与主会话（DN041，T330）",
       "actor": "用户 / 主会话 / 安装入口",
       "acceptance": "每种评审器从它的命令行读回本机可用的模型而不调用模型：codex-app-server 用 app-server 的 model/list（跟随 nextCursor，不列 hidden），copilot-cli 用 copilot --acp 的 session/new（不列 auto 与未启用的，推理强度取会话的 reasoning_effort 选项），claude-headless 用 claude -p 的控制请求 initialize（清除继承的 CLAUDE*/ANTHROPIC*/TSW* 变量与隔离选项同评审，不列 default，别名附其完整 ID）；命令行不存在、报错、超时或列表为空时给出原因而不失败；预选顺序为当前配置、代码默认值（在列表中时）、宿主默认、第一个，推理强度只能是所选模型支持的；安装的终端入口在选了评审器（不是 none）后从列表问评审模型与推理强度（取不到列表时可输入模型 ID），会话入口用 tsw setup models 取列表，答案写到新数据目录的 roles.reviewer.model / effort，答案中没有时用代码默认值并警告；tsw reviewer models 只读列出模型与当前配置；tsw reviewer set 只在会话外的终端运行（会话中拒绝），缺的项在终端中选择，列表外的模型或强度及取不到列表时没有 --unlisted 即拒绝，确认后与 config_change 同样校验、记 config.changed 并写文件，来源为 tsw 记录的 user-cli 渠道、绑定修改前文件摘要；主会话的 reviewer_models 只读返回列表、当前配置、文件摘要与 ops 示例，config_change 不接受 user-cli 来源",
       "surfaces": [
@@ -525,7 +525,7 @@
     },
     {
       "id": "UC-REVIEW-005",
-      "title": "评审线程的归档：worker 提交时归档本 attempt 的评审线程，tsw review threads 列出并清理漏网与历史线程（DN004 §3.5，T372）",
+      "title": "评审线程的归档：worker 提交时归档本 attempt 的评审线程，tsw review threads 列出并清理漏网与历史线程（DN042，T372）",
       "actor": "worker / 用户 / 主会话",
       "acceptance": "submit 记账之后（MCP 与 tsw tool run 相同）tsw 按提交记录中的 attempt 与轮次，归档各轮 rK-run.json 记下的、只用于这次提交及更早轮次且还没归档的线程（重放的提交不碰之后新周期的线程）：oneshot_archive 的评审器（codex-app-server）用它自己的命令行 thread/archive，记 archived，宿主没有未归档记录时记 not_found，失败记 failed 与原因，没有归档概念的评审器记 none；结果写入 runs/<任务>/<attempt>/review/threads.json 并在 submit 的返回中给出 review_threads；归档失败或异常不影响提交，再次提交只重试失败的；读不到任务状态时 tsw review threads 报错不列出；续用已归档的线程前先取消归档；tsw review threads 默认只列出 originator 为 tsw-review 的未归档 Codex 线程（逐页 thread/list），按本数据目录的任务（rK-run.json 中的线程或 work/<任务>/<attempt>/ 下的目录）与其他目录分组，跳过评审锁被占用、所属任务尚未提交且是当前 attempt 的线程，以及其他目录中最近 timeout_seconds+10 分钟内更新过的线程；--archive 只归档用户确认过的清单（--from 列出时保存的 JSON 或 --thread）中现在仍可归档的线程，不加入新候选，并以已归档列表读回确认；--archive 只由用户本人在会话外的终端运行，任何会话中（包括主会话）都以 host_session_cli 拒绝，details.terminal_command 给出可复制的终端命令（T379）",
       "surfaces": [
@@ -548,7 +548,7 @@
     },
     {
       "id": "UC-JUDGE-001",
-      "title": "主会话判断与交给人类（T11、T12、DN006 §8.3）",
+      "title": "主会话判断与交给人类（T11、T12、DN016 §6）",
       "actor": "主会话 / 用户",
       "acceptance": "worker 提问、预算用完、延后请求、评审器不可用都成为待判断事项；主会话可回答、追加轮次（不超过上限）、认定不成立、批准延后、调整方向或交给人类；每个决定写入 DecisionRecord；交给人类后由用户答复恢复原子状态，迟到答复只记录",
       "surfaces": [
@@ -571,7 +571,7 @@
     },
     {
       "id": "UC-ASK-001",
-      "title": "worker 在自己的会话里问用户，超时转交主会话（T11、T12、DN006 §8.2–§8.5）",
+      "title": "worker 在自己的会话里问用户，超时转交主会话（T11、T12、DN016 §5–§7、DN014 §1）",
       "actor": "worker / 用户 / 主会话",
       "acceptance": "ask_user 经 T11 进入 waiting_user，问题不进入主会话 inbox，attention 只显示状态；用户在 worker 会话的消息由 UserPromptSubmit hook 记录（其他会话注入的消息不记），user_answer 必须引用本会话记录的消息，经 T12 回到离开时的子状态，可同时登记用户批准的追加轮次、延后或认定不成立；超时（input.in_session_timeout_minutes）且用户未回复时，例行表的 handoff-scan 或 sync 的系统规则记录 input.handed_off（可回传；worker 的 input_handoff 保留），主会话 Stop hook 提示转交；转交后主会话可 handoff_resolve 代答（标为 reserved 的不行）或 input_relay 转达并以 input_resolve 记录用户原话；worker 的会话内提问与回复不受 plugins.human_channels 控制（只配 teams-chat 时照常可用）；input_relay 只接受 plugins.human_channels 加载的人类渠道（in-session 为在主会话中直接问，记为 channel main-session、plugin in-session，旧名 main-session 同义且同样需要 in-session 已加载；只配 teams-chat 时拒绝主会话转达），同一问题可依任意顺序转达到多个渠道（channel_sent 按账本中是否有 teams-chat 的转达判断，投影的 relayed_to 仍只记最后一个）；转给主会话的 handoff-scan 消息写明配置的每个人类渠道的做法，一个也没有时写明问题留在 worker 会话；问题已由他人答复后用户在 worker 会话的回复记为 input.late_response 并标明被取代的答复；Dashboard 页面显示等待用户的问题与转交状态",
       "surfaces": [
@@ -600,9 +600,9 @@
     },
     {
       "id": "UC-CHANGE-001",
-      "title": "worker 凭用户在本会话中的话登记需求变更并重新提交（DN002 §5.1a，T28）",
+      "title": "worker 凭用户在本会话中的话登记需求变更并重新提交（DN034 §2，T28）",
       "actor": "用户 / worker / 主会话",
-      "acceptance": "UserPromptSubmit hook 记录用户在 live worker 会话中输入的每条消息（不限于有待答问题时；注入消息与已验收、取消、归档的任务不记），没有待答问题时消息不对应问题；requirement_change 只接受引用本任务、本会话、当前 revision 下记录的消息（G-CHANGE），来源取记录的原文；in_progress 经 E07、verifying 经 T17、done 经 T28 回到执行并开启新周期（旧技术验收失效、重新占用资源），T28 的 G-RES 或 G-DEP 不满足时改经 T23 回到 intake；waiting_user 要求先登记答复；accepted、cancelled、archived 拒绝；revision+1、任务书按新 revision 重写；登记后以系统身份运行 sync 传播依赖；worker 登记的 task.requirement_changed 进入主会话 inbox 并唤醒持租主会话，主会话自己的 task_update 不进入；之后 worker 在同一 attempt 内评审、提交，主会话按新 revision 验收；主会话在 waiting_user 时 task_update 不作废待答问题（事件的 superseded_requests 为空，T292 之前没有该字段的事件重放时仍作废全部待答请求），任务保持 waiting_user，hook 仍把用户回复关联到该问题，之后的答复经 T12 回到执行并因 revision 已变开启新周期，被代答后的迟到答复照常登记；用户的话就是回答时主会话先 input_resolve（T12）再 task_update（E07），worker 继续评审、提问与提交（DN002 §5.1）",
+      "acceptance": "UserPromptSubmit hook 记录用户在 live worker 会话中输入的每条消息（不限于有待答问题时；注入消息与已验收、取消、归档的任务不记），没有待答问题时消息不对应问题；requirement_change 只接受引用本任务、本会话、当前 revision 下记录的消息（G-CHANGE），来源取记录的原文；in_progress 经 E07、verifying 经 T17、done 经 T28 回到执行并开启新周期（旧技术验收失效、重新占用资源），T28 的 G-RES 或 G-DEP 不满足时改经 T23 回到 intake；waiting_user 要求先登记答复；accepted、cancelled、archived 拒绝；revision+1、任务书按新 revision 重写；登记后以系统身份运行 sync 传播依赖；worker 登记的 task.requirement_changed 进入主会话 inbox 并唤醒持租主会话，主会话自己的 task_update 不进入；之后 worker 在同一 attempt 内评审、提交，主会话按新 revision 验收；主会话在 waiting_user 时 task_update 不作废待答问题（事件的 superseded_requests 为空，T292 之前没有该字段的事件重放时仍作废全部待答请求），任务保持 waiting_user，hook 仍把用户回复关联到该问题，之后的答复经 T12 回到执行并因 revision 已变开启新周期，被代答后的迟到答复照常登记；用户的话就是回答时主会话先 input_resolve（T12）再 task_update（E07），worker 继续评审、提问与提交（DN034 §1）",
       "surfaces": [
         "mcp",
         "hook"
@@ -624,7 +624,7 @@
     },
     {
       "id": "UC-ROUTINE-001",
-      "title": "例行会话按例行表运行脚本，把超时的会话内问题转给主会话（DN006 §8.9）",
+      "title": "例行会话按例行表运行脚本，把超时的会话内问题转给主会话（DN019）",
       "actor": "主会话 / 例行会话 / tsw",
       "acceptance": "主会话在用户 turn 中 routine_start（routine.start_requested，返回会话名、目录与创建参数）、start_session、routine_bind（routine.bound，旧代次撤销），宿主在被启动会话每轮结束时唤醒启动者时（routine_start 返回 detach: true）随即分离它并 routine_detached（routine.detached，只对当前代次、只一次）；例行会话的角色按会话 ID 解析，只列出例行工具，hooks 拦下它的编辑、命令行与建会话（CC-B11），定时提示须带 <scheduled-task>；routine_board 返回到期的例行项与维护动作（首次与续期时 arm、按间隔 clear_context、失效后重新 arm），并把运行时间记在 cache/routine.json；routine_armed 记录 routine.armed；routine_run 运行 handoff-scan，把超时且用户未回复的会话内问题记为 input.handed_off（by: system），返回发给主会话的原文；attention 的 routine 给出 missing / starting / attached / unarmed / stale，主会话 Stop hook 在用户 turn 提醒启动、在失效时提醒发消息、在任何一轮提醒分离仍挂在名下（attached）的例行会话",
       "surfaces": [
@@ -653,7 +653,7 @@
     },
     {
       "id": "UC-ROUTINE-002",
-      "title": "关闭例行会话：先删除它的定时任务，再由主会话归档（DN006 §8.9.6，T345）",
+      "title": "关闭例行会话：先删除它的定时任务，再由主会话归档（DN019 §7，T345）",
       "actor": "主会话 / 例行会话 / tsw / live 收尾",
       "acceptance": "routine.enabled=false 且有已绑定的例行会话时，attention 的 routine 为 retiring（step 为 disarm：还有登记的定时任务；archive：没有），主会话 Stop hook 在任何一轮提醒下一步（发消息“运行 routine_board”或 archive_session 后 routine_archived）；routine_board 不列出例行项，有定时任务时只返回维护动作 disarm（job_ref 与做法 do）；例行会话 routine_disarmed 记录 routine.disarmed（只接受登记的 job_ref，带 CronDelete 原文；只有宿主确认删除了该任务时 deleted 为 true 并清除登记，否则保留登记，这次关闭期间不再要求删除，attention 标明 unconfirmed，打开期间的运行清除这个标记），结果的 forward 告诉主会话归档它（例行会话已重新打开时不转发）；主会话 routine_archived 记录 routine.archived（只对当前代次），该代次不再是当前的例行会话（之后解析为已撤销），重新打开时按 missing 启动新代次；已停未归档时重新打开则下次运行重新 arm；例行会话的 SessionStart 说明写明 disarm；live 收尾的 retire-routine 在运行的配置中关闭例行会话、给出例行会话 ID，--wait 等到 routine.archived（超时说明缺哪一步），--archived 登记运行 live 的会话代为归档的结果",
       "surfaces": [
@@ -678,7 +678,7 @@
     },
     {
       "id": "UC-ROUTINE-003",
-      "title": "worker 在例行表挂 Teams chat 监视项，有他人的新消息时例行会话通知该 worker 自己去读（DN006 §8.9.5a，T395）",
+      "title": "worker 在例行表挂 Teams chat 监视项，有他人的新消息时例行会话通知该 worker 自己去读（DN020，T395）",
       "actor": "worker / 例行会话 / tsw",
       "acceptance": "worker chat_watch_add 为本任务记录 routine.watch_added（W-<任务>-<n>、chat、起始水位、用户本人与其他忽略的发送者、间隔），chat_watch_remove 记录 routine.watch_removed；非本任务当前 attempt 的 worker 与例行会话不能加入或撤下；任务已结束、例行会话关闭、间隔超出范围、同一 chat 已有监视项、超过每任务 3 个、不知道用户的 Teams ID 时拒绝并给出 reason；routine_board 只列出有效且到期的监视项（每个一行 chat-watch，fetch 只取消息 ID、时间、发送者与类型），任务验收、取消、归档或 attempt 结束后不再列出；routine_run 按 hook 记下的页核对、分页（next），读完且有晚于水位的他人普通消息时记录 routine.watch_notified 推进水位，forward 发给该 worker 会话（chat、条数、最新时间、链接），带转给主会话的 fallback；worker 会话停止时直接发主会话；同一批消息不重复通知，用户自己的消息与系统消息不触发，没有新消息时不记事件、forward 为空；连续 3 次读取失败时通知一次，attention 的 routine 列出 fetch_failing；STATUS 卡片列出有效的监视项；worker 说明写明何时挂与收到通知后怎么做",
       "surfaces": [
@@ -703,7 +703,7 @@
     },
     {
       "id": "UC-CHANNEL-001",
-      "title": "经 Teams 转达问题，例行表取出以任务 ID 开头的回复交主会话登记（DN006 §8.7）",
+      "title": "经 Teams 转达问题，例行表取出以任务 ID 开头的回复交主会话登记（DN014 §3）",
       "actor": "主会话 / 例行会话 / 用户",
       "acceptance": "input_relay（channel: teams-chat）记录 input.relayed 并给出以 [TaskSteward] 开头的卡片与目标 chat：card_html 是按问题内容排版的富文本（标题、任务、问题、回复方式与 worker 会话链接各自成段，问题的段落、列表、带编号的选项与代码块保留，文字转义），去掉标签后仍以 [TaskSteward] 开头，读取时不会当作答复，card 为同一内容的纯文本；主会话发送后 channel_sent 记录 channel.message_sent，例行表随之有 teams-replies（routine.job_added / job_updated）；routine_board 只在有经 Teams 转达、仍待答的问题时列出它，带取数参数；routine_run 每次处理一步（读取窗口从最早一个待答问题的卡片起到现在，不限条数）：先只列出一页消息的 ID、创建时间与最后修改时间，去掉 tsw 发出的卡片、已转过、窗口外的消息，以及读过正文、判定不转出且之后没有改动的消息，再由 next 取剩下消息的正文；判定不转出的消息记在例行缓存（teams_checked），这一行出现新的问题或用户的 Teams ID 变化时作废重读，窗口前移或 chat 不再有待答问题时清理，读取失败的一步不记，不影响分页与连续失败计数；这一页满页且还没读到窗口起点时 next 给出以本页最早时间为界的下一页；读到哪一步由 tsw 记在缓存中，例行会话的 PostToolUse hook 把 mcp__workiq__fetch 的结果交给 routine_run，例行会话不转抄（没有记下时才用它传的 fetched）；列出的 ID 与创建时间、条数，以及取回正文的消息 ID 不一致时按读取失败计；从中选出用户发送、在读取窗口内、不是 tsw 发出（按出站消息 ID）、未转过、以问题编号或等待中任务 ID 开头的消息，对应到它回答的问题（以任务 ID 开头的不会算到之后才问的问题上），记为 channel.reply_seen（可回传）并返回发给主会话的原文，正文超过 routine.teams_message_chars 时截取并标明 truncated、原文长度与按消息 ID 读取全文的路径；主会话不在线、租约已过期时仍转给最后持有租约的主会话；主会话用 input_resolve 以 teams-chat 来源登记，经 T12 让 worker 继续；问题不再待答时自动移出列表；取数失败时例行会话照样调用 routine_run（fetched 为错误原文），同一 chat 连续 3 次读取失败时 forward 告诉主会话一次（有候选的列出不清零计数），attention 的 routine 列出 fetch_failing 直到读取恢复",
       "surfaces": [
@@ -753,7 +753,7 @@
     },
     {
       "id": "UC-MERGE-001",
-      "title": "worker 合并 PR 并等合并提交的 CI 通过后提交，主会话核对证据（DN002 §3.5、G-SUBMIT、G-ACCEPT）",
+      "title": "worker 合并 PR 并等合并提交的 CI 通过后提交，主会话核对证据（DN002 §3.6、G-SUBMIT、G-ACCEPT）",
       "actor": "worker / 主会话",
       "acceptance": "仓库授权 delivery.merge 的任务（不看任务类型）：任务书写明合并方式、合并后等 CI 与 live 的要求；hooks 只对授权仓库的任务放行 worker 的 gh 合并命令，且目标必须是本任务的仓库（配置须写明 repository）；submit 须带合并记录（PR、合并提交、合并的 head 等于提交 HEAD、主分支上合并提交的 CI 结果：提交等于合并提交、结论 success、运行链接，以及 live 说明）或 merge_skipped 原因，CI 未完成或失败时拒绝并写明等待或修复 / revert，未授权时不能带合并记录；task_accept 要求该 PR 已由主会话核验登记并写明对证据的核对，review.md 含“合并后核对”与 CI 链接",
       "surfaces": [
@@ -775,7 +775,7 @@
     },
     {
       "id": "UC-MULTIREPO-001",
-      "title": "一个任务登记多个仓库，worker 按各仓库的授权推送、开 PR 与合并（DN002 §5.10，T381）",
+      "title": "一个任务登记多个仓库，worker 按各仓库的授权推送、开 PR 与合并（DN039 §1，T381）",
       "actor": "主会话 / worker",
       "acceptance": "task_register 与 task_update 可带 extra_repos（配置中登记的其他仓库，别名解析为 ID 后记录；未登记、等于主仓库或重复时拒绝；task_update 给出时为新的完整列表并在事件中记录原列表，不给时不变），任务卡片与任务书列出附加仓库，G-PLAN 检查它们都已登记；attempt_start（派发、预启动与认领备用会话）为每个有本机检出的附加仓库在执行目录下创建 <执行目录>/<仓库 id> worktree（同一分支名），任何一个失败都拒绝，事件记录 extra_worktrees；task_update 增加附加仓库而当前 attempt 已有任务书时同一命令中创建 worktree 并重写任务书；任务书按仓库写交付方式，并为每个附加仓库写 worktree、指令文件、授权与交付规则；hooks 只放行合并任务登记的、有 delivery.merge 的仓库的 PR（未登记、未授权、一条命令指向不同仓库都拒绝），推送与开 PR 按命令所在的附加仓库 worktree 或 -R 指向的登记仓库的授权判断，其余按主仓库；submit 可带 extra_merges，tsw 检查仓库为本任务的附加仓库且有合并授权、不重复、字段完整、CI 为合并提交且 success",
       "surfaces": [
@@ -797,7 +797,7 @@
     },
     {
       "id": "UC-MULTIREPO-002",
-      "title": "多仓库任务的自评审覆盖附加仓库：review_run 评审每个仓库各自的范围并按仓库记 HEAD（DN004 §3.6，T387）",
+      "title": "多仓库任务的自评审覆盖附加仓库：review_run 评审每个仓库各自的范围并按仓库记 HEAD（DN039 §2，T387）",
       "actor": "worker",
       "acceptance": "任务登记了附加仓库时，一轮 review_run（MCP 的 repos、命令行的 --repo-head / --repo-base 可指定各附加仓库的 head 与 base，只能是本任务的附加仓库，别名解析为 ID）同时评审主仓库与每个在 <执行目录>/<仓库 id> 有 git worktree 的附加仓库各自的 base..head：head 缺省为该 worktree 的 HEAD，base 缺省沿用本周期较早轮次落账的该仓库 base，否则为分叉点；都必须是该 worktree 中的真实提交，开轮前校验，定不出起点（包括求不出分叉点）时以 base_missing 拒绝；没有 worktree（no_worktree）或没有本任务提交（no_changes）的附加仓库不评审并写明原因；review.started 记录 repos 与 repos_skipped，rK-run.json 记录各仓库的范围与 worktree；请求按仓库分节，评审器仍在主仓库 worktree 中启动，不能运行命令的评审器另得 rK-repos/<仓库 id>/diff.patch（与 diff-since.patch）；增量轮次按仓库计算差异；评审器须回显 reviewed_repos（Git 缩写在该仓库解析为同一提交），缺少或不一致时记录 review_fail，review_complete 只接受与落账一致的 reviewed_repos；E02 重试按落账的各仓库范围；没有附加仓库的任务不写这些字段，请求与契约不变；G-SUBMIT 要求 extra_merges 的 merged_head 等于本周期最后一轮记录的该仓库 HEAD，最后一轮没有评审该仓库时拒绝（check extra_merged_head），自评审关闭或 T387 之前开始的轮次不比较",
       "surfaces": [
@@ -821,7 +821,7 @@
       "id": "UC-LIFE-001",
       "title": "暂停恢复、用户验收退回、取消归档与依赖传播（T14、T16、T19–T27、sync）",
       "actor": "主会话 / 用户 / 系统",
-      "acceptance": "暂停须写明负责人、下一步、恢复条件与类别；恢复按 §5.3 选择 T27 / T20 / T21；用户验收与退回须有 G-USER 来源；退回与取消使下游失效或标记 stale，用户可保留成果；运行中的下游须先停止 worker 再经 T16 离开；已验收 7 天无变化自动归档；已取消的任务可归档",
+      "acceptance": "暂停须写明负责人、下一步、恢复条件与类别；恢复按 DN002 §5.2 选择 T27 / T20 / T21；用户验收与退回须有 G-USER 来源；退回与取消使下游失效或标记 stale，用户可保留成果；运行中的下游须先停止 worker 再经 T16 离开；已验收 7 天无变化自动归档；已取消的任务可归档",
       "surfaces": [
         "cli"
       ],
@@ -850,7 +850,7 @@
     },
     {
       "id": "UC-DIRECT-001",
-      "title": "用户在终端直接验收、退回、取消任务（DN006 §8.10）",
+      "title": "用户在终端直接验收、退回、取消任务（DN021）",
       "actor": "用户",
       "acceptance": "tsw task accept / reject / cancel 以 user 调用者运行 user_accept / user_reject / task_cancel（T22、T23、T25），来源由 tsw 记录为渠道 user-cli（本机用户与机器、cli 消息引用、原话或命令行、任务 revision 与决定类别）；交互时先确认，非交互须 --yes；退回须有理由；revision 不一致时 G-USER 拒绝；在任何宿主会话中（Claude Code 的会话环境变量）拒绝；主会话不能以 user-cli / status-app 记录来源，user 调用者也不能用其他渠道或其他工具；有活动 worker 的任务不提供取消",
       "surfaces": [
@@ -875,7 +875,7 @@
     },
     {
       "id": "UC-DIRECT-002",
-      "title": "Dashboard 应用：本机托管、直接读账本，一键验收、退回、取消（DN006 §8.10）",
+      "title": "Dashboard 应用：本机托管、直接读账本，一键验收、退回、取消（DN022）",
       "actor": "用户",
       "acceptance": "tsw status serve 只监听 127.0.0.1，每次启动生成令牌并输出带令牌的地址；带令牌的首次访问换成 HttpOnly、SameSite=Strict 的 cookie；没有 cookie、令牌错误或 Host 不是本机时拒绝；页面与 STATUS.html 相同并在卡片上加按钮（待验收：验收、退回；无活动 worker：取消；有活动 worker 时写明原因）；按钮请求须带请求头令牌与本页 Origin，按页面上的 revision 以渠道 status-app 记录并执行与 UC-DIRECT-001 相同的实现，结果以 JSON 返回并显示在卡片上；只读提供 runs/ 与 legacy/ 下的文件，其余路径 404；在宿主会话中拒绝启动；静态 STATUS.html 不含按钮与令牌；退回理由在卡片内的输入框填写并发送；卡片显示当前 revision 的任务书与 brief.md 链接，并从账本列出历史 revision（登记、需求变更附原话、退回附理由），.md 文件按纯文本提供；响应头 Referrer-Policy 为 same-origin，按钮与偏好页的写请求显式带 referrerPolicy same-origin，同源请求带本站 Referer（经网关时 App Service 内置认证要求它，T333）；任何页面的地址带令牌时都换成 cookie 并 303 到去掉令牌的同一页面",
       "surfaces": [
@@ -898,7 +898,7 @@
     },
     {
       "id": "UC-DIRECT-003",
-      "title": "Dashboard 应用的单任务视图与会话链接（DN006 §8.10）",
+      "title": "Dashboard 应用的单任务视图与会话链接（DN022 §4）",
       "actor": "用户 / 嵌入 Dashboard 应用的页面",
       "acceptance": "GET /tasks/<任务> 与看板同一令牌 cookie 与 Host 核对，返回只读的单任务视图（已归档任务也可打开，不存在的任务 404 并给出返回看板的链接）；视图带与看板相同的 CSP、meta 令牌与脚本，按钮与卡片相同；依次列出概况、当前需求与 revision 历史、每个 attempt（阶段、会话链接、适配器、执行目录、分支、任务书）、当前提交与评审周期、轮次、产出、依赖与被依赖、资源与集成、全部提问与判断、决定、暂停、进展记录与本任务最近 200 条账本事件（改号后保留原号的事件），缺少的数据显示为空；应用内链接全为相对路径（看板 → tasks/<任务>，视图 → ../#task-<任务>、依赖 <任务>、报告 ../runs/...），不含主机与端口；看板卡片（当前 attempt，静态 STATUS.html 也有）与视图（每个 attempt）对有 session_ref 的 attempt 渲染会话链接 class=session，带 data-tsw-session、data-tsw-task、data-tsw-attempt、data-tsw-adapter 与 data-workdeck-session（T309，见 UC-DIRECT-009），claude-app（或没有适配器记录）的地址为 claude://claude.ai/epitaxy/<session_ref>，其他适配器无地址时渲染为不带 href 的 span；视图的 main 带 data-tsw-task；静态 STATUS.html 没有详情链接",
       "surfaces": [
@@ -919,7 +919,7 @@
     },
     {
       "id": "UC-DIRECT-004",
-      "title": "TaskSteward Dashboard：名称、计数卡、任务流（依赖优先的布局、独立通道与端口、关系与线形选择）与刷新保留选择（DN006 §8.10，T273、T280、T304）",
+      "title": "TaskSteward Dashboard：名称、计数卡、任务流（依赖优先的布局、独立通道与端口、关系与线形选择）与刷新保留选择（DN022，T273、T280、T304）",
       "actor": "用户",
       "acceptance": "静态页、Dashboard 应用与单任务视图的标题为 TaskSteward Dashboard；tsw dashboard 与 tsw status serve 是同一命令（选项相同，宿主会话中同样拒绝），views/STATUS.html、control.status_page 与渠道 status-app 不变；顶部计数卡不显示计数为 0 的卡片，只有状态卡（T353 去掉关注卡）：看板上实际存在的每个状态一张，计数与分段条、状态筛选相同，最后为已归档（点击进入任务流并显示已归档）；「运行中」（占用名额的状态）与「follow-up」（有 open follow-up 的任务数）是筛选区类型之后的快捷项，计数为 0 时不显示；视图切换为按状态、按时间顺序、任务流；任务流每个任务一个卡片，显示编号、最近修改时间（任务最近一次业务变化的时间，投影的 last_record：导入、重编号、检索卡片、偏好搜集、会话改名与归档、任务归档、follow-up 的处置与通知等收尾记账不算，任务验收、取消或归档后只有离开该状态的记录才算，所以归档不让旧任务排到最新一列）、标题与状态；箭头按执行方向：依赖为从被依赖方指向依赖方的实线箭头，follow-up 为从来源指向转来任务的虚线箭头，引用为从被引用方指向引用方的点线箭头，跨仓库照画；横向依赖优先：依赖方总在被依赖方左边（含传递，也含经过不在布局中的任务的依赖），勾选 follow-up 时由 follow-up 转来的任务也在来源任务左边（与依赖冲突时依赖为准），不勾选时 follow-up 不影响左右，其余按最近修改时间越左越新（相邻两张卡片时间顺序反了时两者之间必有依赖或勾选的 follow-up 路径），序列切成连续的列：依赖与勾选的 follow-up 的两端不同列、同仓库每列最多 6 个，跨越列数之和最小；纵向按仓库泳道（按最近活动排序）；每条线独立端口与通道：同一卡片的端口互不相同，同一间隙中纵向区间重叠的线通道互不相同，线不穿过卡片，用户截图样例（9 个任务、9 条依赖）0 交叉；布局由 tsw 生成并写入页面中不执行的 JSON 数据块（卡片的列与纵坐标、泳道上下边界、各列横坐标与间隙、每条线的路点；每套带不含引用、悬停用的含引用（原间隙）、勾选用的含引用（间隙加宽）三组路线；相同的只写一次，文本不能结束数据块），组合为 follow-up 勾选与否 × 显示引用与否 × 含与不含已归档共 8 种，全部任务全部组合 1 秒内；结果确定（同输入同输出）；图例中依赖没有勾选框（总显示、总参与排布），follow-up 勾选框默认勾选（取消时不画线、不约束分列、不参与上下文），「显示引用」默认不勾选：引用不参与排布，勾选时卡片的列与纵坐标不变、列只向右移（间隙按需加宽），不勾选时悬停或聚焦卡片临时显示它的引用、卡片不动；「折线」「曲线」选项默认折线，两者用同一组路点；筛选作用于卡片，直接相连的不符合者淡色显示，已归档任务默认只作上下文（只按依赖与勾选的 follow-up；引用不带出上下文，勾选前后卡片不动），没有显示卡片的列与泳道收拢；卡片在应用中链接 tasks/<任务>，静态页链接看板卡片；自动刷新与重新载入保留筛选、搜索、视图、分组排序、缩放与滚动、follow-up 与引用的选择（地址片段 hide=fu、refs=1）与线形（line=curve），不再按地址中的任务锚点重新定位，暂时没有任务的已选筛选保留；清除筛选与计数卡不改变这些选择",
       "surfaces": [
@@ -942,7 +942,7 @@
     },
     {
       "id": "UC-DIRECT-005",
-      "title": "Dashboard：任务流的引用关系、单任务视图的检索卡片与 Markdown 弹框（DN006 §8.10，T278）",
+      "title": "Dashboard：任务流的引用关系、单任务视图的检索卡片与 Markdown 弹框（DN028，T278）",
       "actor": "用户",
       "acceptance": "A 引用 B：B 在 A 任一 attempt 的推荐读取集合（read_set）中，或 A 当前的标题、目标、验收以任务编号（T 加 3–6 位数字，前后不接字母数字下划线，只认存在的任务）点名 B；A 自己、已有依赖或 follow-up 关系（任一方向）的一对不算；任务流节点带 data-refs，脚本画从被引用方指向引用方的点线箭头（与依赖、follow-up 不同的线型与颜色，图例「A 引用 B」）；引用不参与排布（T304，取代 T278 的引用决定左右、互相引用同列与错行干线）：有无引用卡片的列、顺序与纵坐标相同，引用线在卡片与其他线之间的空白中走（跨两列以上的在经过的各列中取没有卡片与其他线的高度，找不到时从泳道下方绕过），有自己的端口与通道，同列两端的在右侧间隙折返；引用不带出上下文（T304，用户选定）：只与看板任务有引用关系的已归档任务只在含已归档的布局中，勾选显示引用只画两端都已显示的引用线；单任务视图的「关系与资源」列出本任务引用的与引用本任务的任务（链接、标题、状态、来源）；单任务视图在概况之后显示检索卡片（关键词与来源、摘要与来源、标签、项目、stale 与原因、卡片绑定、依赖、产出），只读打开 cache/context.sqlite 不创建或更新索引，索引缺失、版本不同、无法读取或与账本历史不符时写明原因与 tsw context rebuild 并只显示投影的结构字段，本任务在索引之后有记录或没有卡片时标「索引落后」（索引序号与本任务最近记录序号）并取投影的结构字段、沿用索引的关键词与摘要；Dashboard 应用对 runs/、legacy/ 下的 .md 加 ?view=html 返回标准库渲染的 HTML 片段（标题、列表、任务列表、表格、代码块、引用、链接；原始 HTML 转义，只保留 http/https/mailto/相对链接，图片为链接；同样核对 cookie 与 Host，带 script-src 'none' 的 CSP），不加时仍为纯文本；应用页面的脚本把这些链接在原页面的对话框中打开（窄屏全屏、可滚动、Esc/关闭/点外部关闭，打开期间不自动刷新），页面 CSP 不变；静态 STATUS.html 不变",
       "surfaces": [
@@ -1067,7 +1067,7 @@
     },
     {
       "id": "UC-HOST-007",
-      "title": "worker 说明的单一来源：host render 放入数据目录，worker 会话的 prompt 以它开头（DN006 §6.2）",
+      "title": "worker 说明的单一来源：host render 放入数据目录，worker 会话的 prompt 以它开头（DN012 §2）",
       "actor": "用户 / 主会话 / worker",
       "acceptance": "产品仓库的 plugin/roles/worker.md 是 worker 通用说明的唯一来源；tsw host render 把它复制到数据目录的 roles/worker.md 并列在 written 中，tsw init 为没有它的数据目录写入一次、不覆盖已有的；roles/ 属于 tsw 管理的目录，会话的编辑与 shell 写入被 hooks 拒绝；attempt_start（派发与预启动）的结果带 prompt：这份副本的全文，后接“---”与本会话的一句指令（派发：先调用 whoami，再按任务书 runs/<任务>/<attempt>/brief.md 执行；预启动：可以先读任务书、不要开始工作、等派发消息），事件记录 worker_instructions_sha256；任务书只写任务本身，不附 worker 说明；副本缺失（worker_instructions_missing）或与运行中 tsw 旁边的来源字节不同（worker_instructions_stale）时 attempt_start 拒绝并提示运行 tsw host render，且在任何写入之前（不建执行目录与 worktree、不写任务书、不记事件）；worker 的 SessionStart 只注入任务、attempt、任务书路径、可写路径、待命状态与副本路径，不含任何工具规则；会话得到的说明版本与当前副本不同或没有记录时，SessionStart 或 UserPromptSubmit 提示完整重读副本，每个版本一次",
       "surfaces": [
@@ -1090,7 +1090,7 @@
     },
     {
       "id": "UC-HOST-008",
-      "title": "主会话自我更新：会话中只有主会话可以运行 tsw host render（T282，CC008 §5.7）",
+      "title": "主会话自我更新：会话中只有主会话可以运行 tsw host render（T282，CC030 §2）",
       "actor": "主会话 / worker / 例行会话 / 用户",
       "acceptance": "在 Claude Code 会话中（CLAUDE_CODE_HOST_SESSION_ID 或 CLAUDECODE）运行 tsw host render：会话 ID 解析为主会话（数据目录中、角色 orchestrator）时照常运行，输出 written、plugin 与 restart（会话不能重启自己，请用户重启）；worker、例行会话、已撤销与待绑定会话、其他目录的会话（角色 none）以及只有 CLAUDECODE 没有会话 ID 的进程以 host_session_cli 拒绝（退出码 3，details 带 command 与 role，信息写明只有主会话可以运行、交给主会话或请用户在终端运行），拒绝发生在 render 写任何产出之前（不生成或改写 CLAUDE.md、skill、roles/、设置，不更新插件副本；解析身份时与其他读命令一样可能建立可重建的投影缓存与锁文件）；会话外的终端照旧运行；tsw task accept、tsw dashboard、tool run --role 等在主会话中仍被拒绝；PreToolUse 对主会话 Bash 中的 tsw host render（含 python -m tsw 写法）放行，对 worker、已撤销、待绑定会话拒绝；插件不一致的 SessionStart 提示与 orchestrate skill 让主会话先请用户确认，确认后自己运行并请用户重启会话",
       "surfaces": [
@@ -1135,7 +1135,7 @@
     },
     {
       "id": "UC-FOLLOWUP-001",
-      "title": "worker 与主会话记录、修改任务的 follow-up，主会话记下用户暂不处理的决定（DN002 §5.7）",
+      "title": "worker 与主会话记录、修改任务的 follow-up，主会话记下用户暂不处理的决定（DN036 §1）",
       "actor": "worker / 主会话 / 用户",
       "acceptance": "follow_up_record 在同一事件中分配 F-<任务>-<n> 编号，记录标题、说明、类别（缺省 remaining）、严重度、revision 与记录者；不改变任务状态、revision 与业务时间；worker 只能在自己持有任务、用户验收前（in_progress、waiting_user、verifying、done）记录，主会话除 archived 外都可以；出于用户原话时 worker 只能引用 hook 在本会话为该任务记录的消息，主会话可以引用该任务任何会话的消息或附 target 为 [任务, revision, follow_up] 的主会话原话，来源取记录的原文；follow_up_update 只改 open 的条目，worker 只改 worker 记录的、不能设复查日期，复查日期须附用户来源；attention 的 follow_ups 列出 open 且没有复查日期或已到期的条目；hook 提示 worker 用 follow_up_record 记录",
       "surfaces": [
@@ -1160,7 +1160,7 @@
     },
     {
       "id": "UC-FOLLOWUP-002",
-      "title": "主会话把一条或多条 follow-up 转为新任务或并入已登记的任务（DN002 §5.7）",
+      "title": "主会话把一条或多条 follow-up 转为新任务或并入已登记的任务（DN036 §1）",
       "actor": "主会话 / 用户",
       "acceptance": "follow_up_convert 给 task 时在同一命令中登记新任务（T01，task.registered 记录 follow_up_of），标题、仓库、类型、目标与验收缺省时由 follow-up 与来源任务生成（多条时须给标题，来源跨仓库或类型时须给出），每个来源任务一条 follow_up.converted（mode new）；给 into_task 时只建立关联（mode existing），目标任务须已登记、不是 accepted / cancelled / archived，也不是来源任务本身；来源 follow-up 变为 converted 并指向新任务，已处理或不存在的条目被拒；task_read 与 tsw task show 返回 follow_ups 与 follow_up_of；改号时 converted_to 跟随新编号",
       "surfaces": [
@@ -1184,7 +1184,7 @@
     },
     {
       "id": "UC-FOLLOWUP-003",
-      "title": "主会话驳回 follow-up；有 open follow-up 的任务不归档（DN002 §5.7、T24、T26）",
+      "title": "主会话驳回 follow-up；有 open follow-up 的任务不归档（DN036 §1、T24、T26）",
       "actor": "主会话 / 用户 / 系统",
       "acceptance": "follow_up_dismiss 须附理由，可附用户来源，条目变为 dismissed 并记录处理时间与理由，已处理的条目被拒；已验收任务的自动归档（T24）与已取消任务的归档（T26）在有 open follow-up 时不发生（task_archive 以 follow_ups_open 拒绝），条目处理完后照常归档；已归档的任务不再接受 follow-up",
       "surfaces": [
@@ -1208,7 +1208,7 @@
     },
     {
       "id": "UC-FOLLOWUP-004",
-      "title": "Dashboard 页面与单任务视图展示 follow-up（DN006 §8.10）",
+      "title": "Dashboard 页面与单任务视图展示 follow-up（DN036 §2）",
       "actor": "用户",
       "acceptance": "卡片在有 open follow-up 时显示条数（Dashboard 应用中链接到详细页的 follow-up 一节），由 follow-up 转来的任务在卡片上列出来源；筛选区的「follow-up」快捷项（有 open follow-up 的任务数）按 followups 标记筛选；单任务视图列出全部条目（open 在前）：编号、类别与严重度、标题与说明（转义）、来源（revision、记录者、时间、用户原话）、状态与去向（转成的任务链接、驳回理由、复查日期），每条有 follow-up-<编号> 锚点，并列出本任务来自哪些 follow-up；投影从账本重建后条目不变",
       "surfaces": [
@@ -1229,7 +1229,7 @@
     },
     {
       "id": "UC-SESSION-001",
-      "title": "worker 会话的标题跟上任务状态（状态写在前面），用户改过的标题不动；验收后、任务归档后按配置归档（DN002 §5.8）",
+      "title": "worker 会话的标题跟上任务状态（状态写在前面），用户改过的标题不动；验收后、任务归档后按配置归档（DN037）",
       "actor": "主会话 / 用户 / 例行会话",
       "acceptance": "attempt_start 接受 session_title（基准标题，缺省为“<任务> <任务标题>”截到 50 字），返回创建会话用的 session_title（预启动带“[待命]”前缀，sessions.title_on_standby）并记在 attempt.start_requested（title_base、session_title）；attempt_reconcile 可带回实际用的标题；attention 的 sessions 按任务状态列出标题还没跟上的会话：投递给待命会话后为“<基准>”，用户验收（任何渠道，包括 user-cli 与 status-app）后为“[已验收] <基准>”，取消后为“[已取消] <基准>”（sessions.title_on_standby / title_on_accept / title_on_cancel，空字符串不加）；session_check 读 get_session 的返回：当前标题等于 tsw 记下的标题时返回 rename，已是应有标题记 already，其他记 user_title（此后不再列出、不再改），会话不存在或已归档记 missing；session_record 记 renamed 或 failed（failed 列为 state failed、不再提醒，可以重试）；sessions.archive_on_accept 为 true 时标题处理完（含 user_title）后列出 archive，成功记 attempt.closed（disposition archived），失败记 attempt.session_updated；任务归档（T24 自动归档、T26）后，sessions.archive_on_archive 为 true 时列出它仍保留的会话的 archive（原因 archived，不再改标题），成功记 attempt.closed（via sessions.archive_on_archive），验收后归档失败过的任务归档后仍为 failed（via 改为 archive_on_archive）；归档项带 via；这些都不改变任务状态（已归档的任务照样记回执）；T302 之前以“<基准>（待命）”创建、仍用着这个标题的待命会话列为改名为“[待命] <基准>”；T272 之前创建、没有记下标题的会话不列出；主会话 Stop hook 在任何一轮对 due 的项提醒一次；例行项 session-scan 把新出现的 due 项转给主会话（转发时间记在例行会话缓存；过了失效窗口仍未处理时再转一次，没有主会话可发时不记）；session_check 返回改名时记 asked，改名成功后任务状态变化时 asked 的回执仍被接受，只是看起来像 tsw 标题的用户标题仍算 user_title；已验收或已取消任务中 closed 的 attempt 仍处理",
       "surfaces": [
@@ -1254,7 +1254,7 @@
     },
     {
       "id": "UC-CONTEXT-001",
-      "title": "任务卡片：主会话写入关键词与摘要，导入任务取旧关键词记录，其余任务生成初版并标 stale（DN007 §5.1、§8、§12）",
+      "title": "任务卡片：主会话写入关键词与摘要，导入任务取旧关键词记录，其余任务生成初版并标 stale（DN043 §2.1、§4、DN007 §7）",
       "actor": "主会话 / tsw",
       "acceptance": "task_summary（主会话、需要租约）记 task.summary_recorded（关键词 1–12 个、acceptance 阶段须有摘要），绑定当时的 revision 与产出摘要，不改变任务状态与最近活动；卡片的关键词按 主会话写入 > legacy/orchestrator-agent/metadata/task-keywords 的旧记录 > 由标题与任务书生成（stale）选取，keyword_source 标出来源；revision 或产出变化后卡片标为 stale；摘要缺失时取目标开头并标 summary_source=goal",
       "surfaces": [
@@ -1277,7 +1277,7 @@
     },
     {
       "id": "UC-CONTEXT-002",
-      "title": "context_catalog / context_search：按范围、关键词、别名与全文检索任务（DN007 §5.2–§5.3、§7）",
+      "title": "context_catalog / context_search：按范围、关键词、别名与全文检索任务（DN043 §2.2–§2.3、§3）",
       "actor": "主会话 / worker",
       "acceptance": "范围为 repo / project / global（worker 缺省为本任务仓库）；查询词经别名（配置的仓库别名、标题标签）扩展；点名任务（task_ids 或查询中的任务 ID）与其硬依赖总在 pinned 中，不受范围与分页影响；其余按 主会话写入或旧记录的关键词命中 > 标题 > 摘要与生成的关键词 > 全文命中 > 最近活动排序，worker 的推荐读取集合在前，next_offset 分页；不少于 3 个字符的词查 FTS5 trigram 全文，更短的只在卡片上匹配；context_search 返回片段与出处；global 范围的 catalog 与每次 search 记 context.read",
       "surfaces": [
@@ -1301,7 +1301,7 @@
     },
     {
       "id": "UC-CONTEXT-003",
-      "title": "检索索引 cache/context.sqlite 增量跟随账本，落后时退回投影，可完整重建（DN007 §5.4、§12.2）",
+      "title": "检索索引 cache/context.sqlite 增量跟随账本，落后时退回投影，可完整重建（DN043 §2.4、DN007 §7.2）",
       "actor": "tsw / 主会话 / 用户",
       "acceptance": "读取前处理 indexed_seq 之后的事件，只重建受影响任务的卡片与全文，推进 indexed_seq 并清理 L1 index_queue；更新失败时结果标 index_lag，落后任务按 L1 的标题、仓库与依赖参与结果，点名任务不会丢失；索引缺失、损坏、版本不符或与账本历史不符时自动全量重建；tsw context rebuild 与主会话的 context_rebuild（需要租约，记 maintenance.performed）丢弃并重建索引，不改变账本与投影；新表只由新事件写入，旧投影不需要 rebuild",
       "surfaces": [
@@ -1326,7 +1326,7 @@
     },
     {
       "id": "UC-CONTEXT-004",
-      "title": "context_read / context_task：按部分读取任务材料与本任务的完整过程（DN007 §5.3、§7.1）",
+      "title": "context_read / context_task：按部分读取任务材料与本任务的完整过程（DN043 §2.3、§3.1）",
       "actor": "主会话 / worker",
       "acceptance": "context_read 读取 spec / brief / report / reviews / decisions / outputs / follow_ups / requests，必须写理由（context.require_read_reason），按 context.max_chars 分页（next_offset），返回出处，并记 context.read（读者、任务、部分、理由、字符数）；任务不存在时拒绝；worker 可读任何任务；context_task 返回 attempt、评审轮次与意见、决定、问答、follow-up、产出与事件时间线",
       "surfaces": [
@@ -1350,7 +1350,7 @@
     },
     {
       "id": "UC-CONTEXT-005",
-      "title": "用户决定与长期偏好：preference_record 记录、context_decisions 检索并标明能否作为依据（DN007 §6、§12.2）",
+      "title": "用户决定与长期偏好：preference_record 记录、context_decisions 检索并标明能否作为依据（DN044 §1、DN007 §7.2）",
       "actor": "主会话 / worker",
       "acceptance": "preference_record（主会话、需要租约）须附 target 为 [preference, <scope>, standing] 的用户原话，scope 为 global / repo:<名> / project:<名>，替代旧偏好须同范围或更窄且旧偏好未被替代，更窄范围的偏好只在其范围内优先，项目偏好只适用于该项目的任务；context_decisions 返回长期偏好与从事件中抽取的历史用户决定（任务答复、验收、退回、需求变更、follow-up 处置、配置授权），按主题词（可不写，列出范围内全部）、类型（kind：standing / task / one_time）、范围（global / repo / task；repo 可加 project）过滤并分页，标出类型、范围、替代关系与 usable_as_basis（in_scope / this_task_only / this_object_only / false）",
       "surfaces": [
@@ -1374,7 +1374,7 @@
     },
     {
       "id": "UC-CONTEXT-006",
-      "title": "长期偏好的管理与使用：撤销、终端命令与任务书的偏好核对（DN007 §6.1、§6.2）",
+      "title": "长期偏好的管理与使用：撤销、终端命令与任务书的偏好核对（DN044 §1.1、§1.2）",
       "actor": "主会话 / 用户",
       "acceptance": "preference_revoke（主会话需要租约，或 user 调用者）须附 target 为 [preference, <编号>, revoke] 的用户原话，只能撤销现行的（未被同范围替代、未撤销），记 user.preference_revoked 并写入 preference_revocations；撤销后该偏好 usable_as_basis 为 false 并带 revoked，它对更宽范围偏好的覆盖解除，不能再被替代；主会话只能用会话渠道、user 调用者只能用 user-cli / status-app；tsw preference list（默认现行，--all 全部，--repo / --project 限定范围）、record（--supersedes 替代）、revoke 以 user 调用者运行，来源记为 user-cli，非交互须 --yes，在任何宿主会话中拒绝；tsw 每次生成任务书时核对目标中引用的 P-<n>：已被替代（写出现在有效的编号、范围与原文）、在任务仓库内被更窄范围覆盖、范围不包括该仓库、已撤销或不存在时在任务书开头加“偏好核对”一行，项目范围的引用视为适用；task_dispatch / attempt_continue 的 read_set 可补充偏好编号（须存在、现行并能到达任务仓库，否则拒绝），任务书开头写“派发时补充的适用偏好”（编号、范围、原文），授权读取集合只列任务，续用时补充偏好或已引用偏好的状态变化时立即重写任务书（只在偏好行变化时，attempt.continued 记 brief_rewritten；被拒绝的续用不改任务书），目标不改写；偏好记录后不更新产品即在下一次检索与任务书中生效",
       "surfaces": [
@@ -1401,7 +1401,7 @@
     },
     {
       "id": "UC-CONTEXT-007",
-      "title": "任务结束时搜集偏好候选：preference_sources 给出材料与子代理说明，preference_candidates_record 记录候选，用户确认后才记为偏好（DN007 §6.3，CC007）",
+      "title": "任务结束时搜集偏好候选：preference_sources 给出材料与子代理说明，preference_candidates_record 记录候选，用户确认后才记为偏好（DN045，CC045）",
       "actor": "worker / 主会话 / 用户",
       "acceptance": "preference_sources（worker 与主会话，只读）按任务从账本给出材料：hook 记录的 worker 会话用户消息 M-…、任务事件中带 VerifiedSource 的用户原话 E<序号>（由 hook 消息组成的与偏好自身的事件除外）、当前目标 goal@r<n>（verified false）；宿主注入的消息（含早先误记的子代理交回结果）不是材料，任务改号前旧编号的事件归改号后的任务；worker 只能取本任务的材料（否则 read_scope）；附上能到达任务仓库与卡片项目的现行偏好、本任务的候选与其他任务未决的候选、scanned_through、搜集状态和以 tsw/host/preference_scan.md 开头的 prompt；材料超过上限时保留目标与最新的部分并标 materials_truncated；preference_candidates_record（worker 只对自己持有、用户验收前的任务，主会话除已归档外）一次记录一次搜集：candidates 至多 5 条且可以为空，每条的 source_ref 须为本任务在 scanned_through 之前的材料、quote 去除多余空白后须原样出现在该材料中（否则 quote_not_found），scope 缺省 global，supersedes 须存在、现行且范围相容，skipped 的类别为 same_as / project_decision / product_behavior / task_requirement / not_standing；与未决候选（建议的范围）或现行偏好（记录的原文与范围，已确认的候选以其偏好为准）原话相同（忽略空白）且范围相同或已有的是全局的跳过并列入 duplicates（另一仓库范围或扩大到全局的仍记录）；scanned_through 早于当前目标（读取材料后任务改了目标或 revision）以 stale_scan 拒绝；每条候选记 user.preference_candidate（编号 PC-<n>），再记 task.preference_scanned；候选不进入 user_decisions，context_decisions 以 kind candidate 列出且 usable_as_basis 为 false，kind standing 不含候选；task_read 给出 preference_candidates 与 preference_scan（missing：本 revision 未搜集；stale：之后 hook 又记录了用户消息或事件中有新的用户原话；done）；context_decisions 的 candidate 按仓库查询时按建议范围匹配、按任务查询时列出该任务提出的，attention 的 preference_candidates 列出未决候选；preference_record 带 candidate（须未决）时 topic 与 text 可省（用候选的主题与原话），改过的 text 须原样出现在 user_source.text 中，记 user.preference_recorded 带 candidate，候选标为已记录并指向新偏好；preference_candidate_dismiss（主会话或 user 调用者）附 target 为 [preference, <候选编号>, dismiss] 的用户原话，只能处理未决候选，记 user.preference_candidate_dismissed；已处理的候选再确认或拒绝以 candidate_closed 拒绝；tsw preference list --candidates（默认未决，--all 全部）、record --candidate、dismiss 以 user 调用者在会话外运行，来源渠道 user-cli",
       "surfaces": [
@@ -1423,12 +1423,12 @@
       ],
       "omittedTiers": {
         "conformance": "不经过插件接口",
-        "live": "材料、记录、核对与确认只读写本地账本与投影，不依赖宿主；子代理（宿主 Agent 工具与模型）判断候选的质量不在自动测试中，合并后在真实任务的提交与验收中观察（CC007 §6）"
+        "live": "材料、记录、核对与确认只读写本地账本与投影，不依赖宿主；子代理（宿主 Agent 工具与模型）判断候选的质量不在自动测试中，合并后在真实任务的提交与验收中观察（CC045 §6）"
       }
     },
     {
       "id": "UC-HOST-009",
-      "title": "自我更新按改动决定步骤：update-plan、render 记录、whoami runtime、update_record、接班主会话（T283，DN006 §9.8–§9.9，CC006 §11）",
+      "title": "自我更新按改动决定步骤：update-plan、render 记录、whoami runtime、update_record、接班主会话（T283，DN030 §1–§2，CC030 §1）",
       "actor": "主会话 / 用户",
       "acceptance": "tsw host render 把产品仓库当时的 HEAD 记入 tsw-home.json 的 rendered（commit、dirty、at）；MCP server 启动时记下产品仓库的 HEAD 与 CLAUDE_PLUGIN_ROOT 的目录名，whoami 在 runtime 中返回；tsw host update-plan（只读，任何会话都可运行）以 --from 或 --running 与 render 记录中最旧的提交为起点（--running 可同时给出 MCP 的提交与会话加载的插件副本版本，不是提交的列为 unresolved；都没有时用可识别的插件副本版本，仍没有时以 from_unknown 拒绝）、--to（默认 HEAD）为终点，按文件把改动分为 docs / install / rendered / plugin / runtime / dashboard，按内容判定 projection（REDUCER_VERSION）、index（SCHEMA_VERSION）与 instructions（CLAUDE_MD 模板；claude_code.py 只有模板变化时不算 runtime），按顺序给出动作（ledger_rebuild、reinstall、render、plugin_copy、reread_skills、dashboard_restart、host_rules、reload 或 instructions），每项带 impact、who、how 与 pending；只有 MCP server 载入的运行时代码与插件包需要 reload（命令行专用模块的清单由测试核对 MCP server 不导入它们），reload 按 update.reload（restart_host 由用户、new_session 由主会话），只有 instructions 时按 update.instructions；列出提交标题中的任务及其报告、执行中的 worker attempt 与例行会话、render 记录、插件副本、Dashboard 服务与用户设置中缺少或过期的 auto 模式规则；重读 skill 与 compact / clear 是 manual（不进 pending）；render、需要重新加载的运行时与服务都是终点时 pending 为空；投影需要重建时仍输出计划、ledger_rebuild 在最前、会话列表不可用；update_record（主会话、持有租约）记 maintenance.performed（kind host_update）；主会话 start_session 的 cwd 就是数据目录本身时 CC-B9 放行（接班主会话），其他目录仍要求先 attempt_start；render 安装 tsw-update skill，orchestrate skill 引用它；ledger_rebuild 的 pending 按当前投影是否可读判定（可读即已重建），reinstall 为 manual；配置无效时按默认值计划并报告 config_problems；host_rules 由用户做时与 ledger_rebuild 都请用户在终端运行 tsw host update（不再要求手工复制 install-hint 的输出），terminal 在要重建投影、按 restart_host 重启或规则要由用户改时推荐终端，state.last_update 报告终端更新的记录（T367）；tsw-update skill 先看时机（有 worker 在跑 tools/gate.py 或 tools/live.py 时、产品仓库当天还有将要合并的任务时建议推迟），快进之前以 update-plan --to <目标提交> 预览，terminal.recommended 时不快进、由用户在终端运行 tsw host update 一步完成，否则快进后在同一轮中接着做完（T391）",
       "surfaces": [
@@ -1454,7 +1454,7 @@
     },
     {
       "id": "UC-HOST-010",
-      "title": "终端一条命令的自我更新 tsw host update（T367，DN006 §9.8.1，CC006 §11.5）",
+      "title": "终端一条命令的自我更新 tsw host update（T367，DN031，CC031）",
       "actor": "用户（会话外的终端）",
       "acceptance": "任何宿主会话中拒绝（host_session_cli）；拉取默认要求产品检出干净、在 main、目标 origin/main 的 CI（gh run list --commit，账号为 --gh-user 或与仓库 owner 同名的已登录账号，令牌只进子进程环境）至少一个运行、全部完成、结论为 success 或 skipped，只做 ff-only，任一项不满足时什么都不改、以 checkout_dirty / not_on_main / not_fast_forward / ci_not_passed 停下；--allow-ci-failure 在 CI 未通过时也拉取，--no-pull 不拉取也不检查、用检出现状（未提交的改动写入 notes）；拉取后以新进程从检出运行新版本（--no-pull、--pulled-from）；按 update-plan 只做需要的动作：ledger_rebuild（先确认需要重启 Claude app，默认是，非交互要 --yes，否则改动之前停下；新版本带 --restart-confirmed 不再问）、reinstall 与 setup 维护的 host_rules（重跑 tsw setup install）、render 与插件副本、dashboard_restart、未由安装脚本维护时 host_rules（确认后备份并只按规则名替换 TaskSteward 的 auto 模式规则，--no-rules 不改，非交互无 --yes 时列为剩余步骤）；以同一起点再算计划验证；账本记 maintenance.performed（kind host_update、via terminal、操作者 user-cli）、tsw-home.json 记 updated；结束时列出重启 Claude app、/compact、重读 skill 与回到主会话说一句；从未 render 的数据目录以检出 HEAD 为起点",
       "surfaces": [
@@ -1477,7 +1477,7 @@
     },
     {
       "id": "UC-HOST-011",
-      "title": "tsw 更新后 workdeck 拉起的 Dashboard 与插件条目跟上（T382，DN006 §9.8.2，CC006 §13）",
+      "title": "tsw 更新后 workdeck 拉起的 Dashboard 与插件条目跟上（T382，DN032，CC018 §2）",
       "actor": "主会话 / 用户（终端）/ workdeck",
       "acceptance": "tsw status serve 提供不要令牌的 /healthz（service、commit、home_key、started_at）；按 workdeck plugin list --json 找 spawn 为 -m tsw status serve … --home <本数据目录> 的条目（不论 id、不看安装记录），按条目自己的解释器与 id、当前检出与数据目录生成 manifest 比较；update-plan 的 state.workdeck 报告命令、是否支持、daemon 能力与本数据目录的条目（current、state、实例 /healthz 的 commit），条目与 manifest 不同或 daemon 运行它的提交不是终点时 dashboard_restart 出现并 pending（带 workdeck 列表），旧 workdeck（不支持 --json）的条目只在 dashboard 类别有改动时计入，且 who 为 user、how 写更新 workdeck；workdeck 支持时 install 类别不再因 workdeck_stale 要求重跑安装；tsw dashboard restart（主会话与终端；tsw host update 的 dashboard_restart 同一个函数）在常驻服务之外：条目不同时 workdeck plugin add <manifest> --replace 并同步安装记录的摘要，只是进程旧时 workdeck plugin restart <id>，然后等实例的 /healthz 报告 HEAD；daemon 缺少 plugin-reload / plugin-restart 能力或 workdeck 不支持 --json 时不结束进程、不重启 daemon，报告 not_supported 与用户步骤（终端更新把它列入剩余步骤）；没有 workdeck 命令或没有本数据目录的条目时跳过；环境中 WORKDECK_PLUGIN_RESPAWN=1 时 tsw status serve 定期检查投影，投影的归约版本大于本进程的 REDUCER_VERSION 时退出（交 workdeck 重新拉起），没有这个变量时不检查；页面的写请求因页面令牌失效被拒绝时（reason token_invalid）页面顶部提示 Dashboard 已重启并给出刷新按钮",
       "surfaces": [
@@ -1498,7 +1498,7 @@
     },
     {
       "id": "UC-HOST-012",
-      "title": "主会话中以 qq: / qq： 开头的快速提问只在会话内回答，需要任务时先征得用户同意（T397，DN006 §8.12）",
+      "title": "主会话中以 qq: / qq： 开头的快速提问只在会话内回答，需要任务时先征得用户同意（T397，DN017）",
       "actor": "用户 / 主会话",
       "acceptance": "用户发到主会话的话（在 app 中输入、经 workdeck，或 Dashboard「新建任务」标记之后的原话）去掉宿主前置的 <system-reminder> 与前导空白（含换行、全角空格）后以 qq 加半角 : 或全角 ： 开头（qq 不分大小写，与冒号之间没有空格）时，UserPromptSubmit hook 给主会话注入快速提问的提醒（在会话内回答，不 task_register、不 follow_up_convert、不为它派发，需要任务时先说明理由并征得用户同意，明确的决定与每轮结束前的义务照常），不记账、不拦截工具调用；Dashboard「新建任务」带前缀时提醒不按新建任务受理；前缀不在开头、qqq: / qq : 、其他会话的消息不触发；这一轮由用户开始时 Stop 照常提醒预启动；worker 会话不识别前缀，消息照常记为 input.session_message；tsw host render 生成的数据目录 CLAUDE.md 与 orchestrate skill 写明这条约定",
       "surfaces": [
@@ -1519,7 +1519,7 @@
     },
     {
       "id": "UC-HOST-013",
-      "title": "关闭 Claude app 时由 Dashboard 服务自动更新 tsw（T398，DN006 §9.8.3，CC006 §11.6）",
+      "title": "关闭 Claude app 时由 Dashboard 服务自动更新 tsw（T398，DN033，CC033）",
       "actor": "Dashboard 常驻服务（为用户，依 update.auto_on_app_close）",
       "acceptance": "update.auto_on_app_close（默认 true，权限类配置）为 true 且有进程表（Windows，或测试的 TSW_PROCESSES 替身）时，tsw dashboard service 在服务线程中守候 Claude app 主进程（claude.exe，命令行无 --type= 与 --output-format）；主进程全部退出后最多等 60 秒让会话的 tsw MCP 结束，git fetch origin，origin/main 与 HEAD 相同时什么都不记；有新提交时，会话进程未结束、app 已重新打开、数据目录 work/ 下或 tools/gate.py、tools/live.py 的 worker 进程仍在、产品检出有本地改动、不在 main、计划任务没有重复触发（需重新登记）或找不到时跳过，fetch 失败也跳过，都在 tsw-home.json 的 auto_update 记下 outcome skipped、起止提交与原因且不改动检出；否则写中断标记、Dashboard 写请求以 503 reason updating 拒绝，在子进程运行 tsw host update --auto --json（与终端的 tsw host update 共用更新锁，锁被占用时以 update_running 拒绝、记为跳过；CI 未通过等拉取前的拒绝也记为跳过）；ledger_rebuild、reinstall 或 render 在检出已变后失败时 git reset --keep 回到原提交并由旧代码运行 tsw host update --no-pull --auto --no-rules --rollback-from <目标>，记 rolled_back（恢复失败记 rollback_failed）；成功记 updated 与账本序号（maintenance.performed，via auto、渠道 user-auto），更新中有会话启动时附重启 app 的步骤；更新跑过之后服务退出，由计划任务登录触发的每分钟重复用新代码重新启动，不调用 schtasks /End；服务启动时有中断标记且 app 未运行时补做（HEAD 未变则删除标记）；持有调度租约的主会话在 SessionStart 时得到一次结果说明（announced_at）；tsw dashboard restart 与 update-plan 发现没有重复触发的旧任务时重新登记",
       "surfaces": [
@@ -1541,7 +1541,7 @@
     },
     {
       "id": "UC-DIRECT-006",
-      "title": "Dashboard 常驻服务：登录时启动的计划任务、固定端口、持久令牌与会话读不到令牌（T283，DN006 §8.10，CC006 §12，CC-B12）",
+      "title": "Dashboard 常驻服务：登录时启动的计划任务、固定端口、持久令牌与会话读不到令牌（T283，DN022 §1，CC022，CC-B12）",
       "actor": "用户 / 主会话",
       "acceptance": "tsw dashboard install（终端，会话中以 host_session_cli 拒绝）在数据目录之外的 tsw-dashboard-secret 目录建立只存令牌摘要的登录记录（已有则沿用），用 schtasks /Create /XML 登记登录触发（每分钟重复，T398：服务退出后由它重新启动）、当前用户、InteractiveToken、LeastPrivilege、不限时、IgnoreNew 的任务，动作为 pythonw -m tsw dashboard service --home <数据目录>，再 /Run 并等 /healthz；输出不含令牌；非 Windows 且没有替身时以 unsupported_platform 拒绝且不写任何文件；tsw dashboard service 按记录中的摘要核对令牌（每个浏览器用自己的令牌，cookie 与按钮请求头都是它）、监听 dashboard.port，/healthz 不要令牌（照常核对 Host）只返回 service、commit、home_key、started_at，cookie 带 Max-Age；tsw dashboard open（终端）生成新令牌、只保存摘要（保留最近 8 个）并打开带令牌的地址，输出不含令牌，未安装时拒绝；tsw dashboard restart 由主会话或终端运行（worker 等以 host_session_cli 拒绝，PreToolUse 同样拦下 worker），/End 后 /Run 并等服务报告产品 HEAD，未安装时报告 installed false；install、status、restart 核对 /healthz 的 home_key，端口上是另一个数据目录的服务时报告 conflict 且不算在运行；已登记的任务没有重复触发时（status 的 task_current 为 false）restart 先重新登记；tsw dashboard status 只读、任何会话可运行；tsw dashboard uninstall 删除任务与令牌；CC-B12：所有已登记会话的 Read / Edit / Write / Grep / Glob 等的路径落在令牌目录中，或 Bash / PowerShell 中有指向令牌目录的路径词时拒绝；update.reload、update.instructions 与 dashboard.port 的取值与默认值经配置校验；登录记录的读取、追加与替换在跨进程锁内进行，每次写入用独立的临时文件，同时运行的 open 都保留；任务参数中的数据目录是安装时解析出的绝对路径；配置无效时 install、restart、service 拒绝，status 用默认端口并报告 config_problems",
       "surfaces": [
@@ -1570,7 +1570,7 @@
     },
     {
       "id": "UC-DIRECT-007",
-      "title": "Dashboard 的长期偏好页：按范围与主题列出，记录、替代、撤销记为用户本人的操作（T290，DN006 §8.10，DN007 §6.2）",
+      "title": "Dashboard 的长期偏好页：按范围与主题列出，记录、替代、撤销记为用户本人的操作（T290，DN044 §2，§1.2）",
       "actor": "用户",
       "acceptance": "Dashboard 应用的 /preferences 与看板同样准入（令牌 cookie、本机 Host），使用相同的 CSP 与 meta 令牌，返回看板为 ./；看板页首（只在应用中）有「长期偏好 N」链接（N 为现行条数），静态 STATUS.html 没有该链接并提示 tsw preference list；页面从投影列出全部长期偏好，按范围分组（全局、仓库、项目），组内按主题再按编号，每条显示编号锚点、主题、照录并转义的原文、状态（现行、已被 P-n 替代、已撤销附时间与理由、在某范围被更窄范围的 P-n 覆盖）、替代关系（替代 / 在本范围内覆盖 / 被替代 / 被覆盖，页内链接）与来源（渠道、记录者、消息引用、时间、账本序号；原话与原文不同时可展开；已撤销的附撤销来源）；同范围同主题两条以上现行偏好时在该组标出；筛选为地址参数 scope 与 all=1，在服务端筛选，默认只列现行的；页首记录表单（范围下拉：全局、任务的各仓库、已有范围、其他手填）；现行条目（未被同范围替代、未撤销）有替代（预填范围、主题、原文；全局的可选更窄范围）与撤销（理由）表单，其他条目没有；POST /api/preferences/record（scope、topic、text、可选 supersedes）与 /api/preferences/<编号>/revoke（reason）须带请求头令牌与本页 Origin、JSON 请求体，以 user 调用者运行 preference_record / preference_revoke，来源渠道 status-app、message_ref 为 status-app:<实例>:<序号>、text 为页面上填写的原文或理由，target 为 [preference, <范围>, standing] 或 [preference, <编号>, revoke]；缺少字段、supersedes 不是编号数组、替代或撤销已被替代或已撤销的偏好、范围不合规时返回 409 与原因且不写账本；成功返回编号与账本序号，应用在终端输出一行；其他 /api/preferences 路径 404；请求可带 command_id（8–80 个字母、数字、-、_）：同一 command_id 的重试沿用同一 message_ref，返回第一次的结果且不重复记录，内容不同或应用重启后的重试以 command_conflict 拒绝",
       "surfaces": [
@@ -1591,7 +1591,7 @@
     },
     {
       "id": "UC-DIRECT-008",
-      "title": "Dashboard 的会话标签端点：嵌入方门户查询会话属于哪个任务、attempt 与角色（T297，DN006 §8.10，workdeck DN005 §10）",
+      "title": "Dashboard 的会话标签端点：嵌入方门户查询会话属于哪个任务、attempt 与角色（T297，DN018 §2，workdeck DN005 §10）",
       "actor": "嵌入 Dashboard 应用的门户（workdeck daemon 经插件代理）",
       "acceptance": "Dashboard 应用（tsw status serve、tsw dashboard 与常驻服务）提供 POST /workdeck/labels：与页面同样核对令牌 cookie 与本机 Host，Origin 缺省或为本应用，不要求 X-TSW-Token；请求体须为 JSON（否则 415）、至多 1 MiB（否则 400）、为带 sessions 数组的对象（否则 400）；忽略不认识的字段，id 不是 1–512 个字符的字符串或含不成对代理字符的条目跳过，重复的只算一次；回答 {labels: {<会话 ID>: [...]}}，请求中的每个会话一项（按请求顺序，没有标签为空数组）：attempts.session_ref 为 <任务> · <attempt> · worker（title 为 task、attempt、phase、role 四行，link 为 /tasks/<任务>，任务 ID 按路径段编码），leases.holder_session 为 orchestrator（title 为 role、lease 两行，link 为 /），routine_sessions.session_ref 为 routine g<代>（title 为 role、generation、phase 三行，无 link）；一个会话的多个标签按 worker、orchestrator、routine 排列；text 与 title 至多 256 个字符，每个会话至多 64 个标签；每次请求从追上账本末尾的投影读取，账本变化后下一次查询即反映（例如让出租约后主会话不再有标签）；查询不写账本；投影无法读取（SQLite 或文件错误）时返回 503 JSON，不含本机路径；GET 该路径 404",
       "surfaces": [
@@ -1612,7 +1612,7 @@
     },
     {
       "id": "UC-DIRECT-009",
-      "title": "Dashboard 的 workdeck 插件 manifest 与会话链接的标准属性 data-workdeck-session（T309，DN006 §8.10，CC006 §13，workdeck DN005 §11）",
+      "title": "Dashboard 的 workdeck 插件 manifest 与会话链接的标准属性 data-workdeck-session（T309，DN018 §3，CC018 §2，workdeck DN005 §11）",
       "actor": "用户 / workdeck plugin add / 嵌入 Dashboard 的 workdeck 门户",
       "acceptance": "tsw 按当前安装生成 workdeck 插件协议第 1 版的 manifest：workdeckPlugin 1、id（默认 tsw，须符合 [a-z0-9][a-z0-9-]{0,31}，否则以 invalid_plugin_id 拒绝）、name、description、spawn（command 为生成它的解释器，pythonw.exe 换成同目录的 python.exe；args 为 -X utf8 -m tsw status serve --no-open --home <数据目录>；cwd 为产品检出；不加 env）、auth query-token、labels /workdeck/labels 每 10 秒；senders 为一项：from 为 Dashboard 投递答复时的发送者名 tsw-dashboard，color 为 TaskSteward 主色（与设计文档 HTML 的 --accent 同一常量，T378）；不含 sessionLinks、url 与任何令牌。Dashboard（tsw status serve、tsw dashboard 与常驻服务）在 GET /.well-known/workdeck-plugin.json 不经令牌返回它（JSON，照常核对 Host，不设 cookie、不带 CORS 头），内容用该进程自己的解释器、检出与数据目录；tsw dashboard workdeck-manifest [--id] 把同一份 manifest 输出到 stdout（任何会话可运行），--out <文件> 写成不带 BOM、LF 换行的 UTF-8 文件，在宿主会话中拒绝 --out（不写文件）；宿主护栏放行会话中的 tsw dashboard workdeck-manifest。看板卡片、单任务视图与静态 STATUS.html 的会话链接（a 或没有地址时的 span）在 data-tsw-* 之外带 data-workdeck-session=<session_ref>（所有适配器，按 HTML 转义）",
       "surfaces": [
@@ -1636,7 +1636,7 @@
     },
     {
       "id": "UC-DIRECT-010",
-      "title": "Dashboard 只读提供执行目录 work/ 下已登记的产出（T341，DN006 §8.10）",
+      "title": "Dashboard 只读提供执行目录 work/ 下已登记的产出（T341，DN029）",
       "actor": "用户 / 经 workdeck gateway 访问 Dashboard 的浏览器",
       "acceptance": "产出 ref 为 work/<任务>/... 且每段非空、不是 . 或 ..、不含反斜杠、冒号与控制字符时，看板卡片、单任务视图的产出与检索卡片链接到它（应用看板上为 work/...，单任务视图与静态 STATUS.html 上为 ../work/...；看板上的报告与任务书链接同样为 runs/...，经不改写链接的前缀代理也解析到前缀之下），其他写法为文字；Dashboard 应用对 /work/<路径> 只提供与某条产出 ref 逐字相同且在该产出所属任务 work/<任务>/ 之下的文件（任何类型，含 worker 登记的草稿），以及某条已登记产出所在目录或子目录中扩展名为 .css .png .jpg .jpeg .gif .webp .svg .ico .bmp .woff .woff2 .ttf .otf 的文件；解析符号链接与 junction 后须是普通文件且在 work/<任务>/（资源还须在产出目录，且真实文件的扩展名也是资源）的真实路径之下，响应类型按请求的文件名判断；其余（未登记的文件、同目录的其他页面与脚本、别的任务执行目录中的 ref、目录、不规范的路径、越界）404 且写明“不是已登记的产出”，已登记但文件不存在时 404“文件不存在（执行目录可能已清理）”；与 runs/ 相同核对令牌 cookie 与 Host，响应带 script-src 'none' 的 CSP、nosniff、no-store，.md 直接打开为渲染页面（UC-DIRECT-014）、加 ?view=raw 为纯文本、加 ?view=html 返回渲染的片段；worker 说明「问用户」要求提问依赖执行目录中的文件时先用 output_link 登记并在问题中写明产出编号",
       "surfaces": [
@@ -1657,7 +1657,7 @@
     },
     {
       "id": "UC-DIRECT-011",
-      "title": "Dashboard 页面布局：窄屏页头、计数卡一行、筛选面板、任务流工具栏一行、随页面展开的任务流区域与拖拽平移（DN006 §8.10，T353）",
+      "title": "Dashboard 页面布局：窄屏页头、计数卡一行、筛选面板、任务流工具栏一行、随页面展开的任务流区域与拖拽平移（DN022 §9，T353）",
       "actor": "用户",
       "acceptance": "宽屏页头一行（标题、账本信息、小按钮）；窄屏（≤640px）只有标题一行与「⋯」，标题下直接是计数卡，「⋯」展开账本信息与按钮，点别处或 Esc 收起；计数卡只有状态卡，不分宽窄屏排成一行，放不下时横向滑动，鼠标可拖动；筛选区一行（搜索、「筛选」带已选个数、视图切换、宽屏计数），已选条件为带 × 的标签（两项以上有「清除全部」），其余条件与看板显示在「筛选」打开的面板中（宽屏在按钮下方、叠在看板与任务流之上，窄屏为窗口内的底部抽屉加遮罩），选择时面板不关，「完成」、点外部、遮罩或 Esc 关闭，打开期间不自动刷新；任务流工具栏一行（含已归档、折线/曲线、缩放、「图例与关系」），图例与关系勾选在弹出框中；任务流区域在一个窗口高、位于页面最后的槽中，开始时下沿与窗口下沿对齐（横向滚动条可见），页面向下滚动时变高直到占满窗口，页面不能滚过槽的上沿；区域上滚轮向下先滚页面再滚区域，向上先滚区域到顶再滚页面；鼠标拖动平移区域，拖动结束的点击不打开卡片；按状态与按时间顺序视图不受影响（页脚照常、滚轮归页面）；在真实浏览器（无界面 Edge 或 Chrome）中于宽屏与窄屏窗口核对",
       "surfaces": [
@@ -1678,7 +1678,7 @@
     },
     {
       "id": "UC-DIRECT-012",
-      "title": "Dashboard 可添加到主屏幕：Web App Manifest、apple-touch-icon 与 favicon（T355，DN006 §8.10）",
+      "title": "Dashboard 可添加到主屏幕：Web App Manifest、apple-touch-icon 与 favicon（T355，DN023）",
       "actor": "用户 / 本机或经 workdeck gateway 把 Dashboard 添加到主屏幕的浏览器（iOS Safari 等）",
       "acceptance": "Dashboard 应用的看板、长期偏好页与单任务视图（含不存在的任务）在 <head> 中用相对应用根的地址（看板与偏好页 ./，单任务视图 ../）链接 manifest.webmanifest（crossorigin=\"use-credentials\"）、icon.svg 与 icon-192.png（rel=icon）、apple-touch-icon.png（180×180），并有 apple-mobile-web-app-title「TaskSteward」与两种配色方案的 theme-color；应用的 CSP 加 manifest-src 'self' 与 img-src 'self'；静态 views/STATUS.html 不带这些链接。应用在根下不要令牌也提供 manifest.webmanifest（application/manifest+json：name「TaskSteward Dashboard」、short_name「TaskSteward」、display standalone、start_url / scope 均为 ./ 且不写 id（缺省为各自解析后的 start_url，同一 gateway 下各设备不同），图标地址都相对，所以本机与经路径前缀 /d/<设备>/plugins/tsw/ 都解析到应用根之下）、icon.svg 与 tsw.host.pwa.ICONS 中的 PNG（any 192/512、maskable 192/512、apple-touch-icon 180），照常核对 Host，不发 cookie、不带 CORS 头；其他地址仍要令牌。PNG 由 tools/icons.py render 从 icon.svg 生成并记在 icons.json，tools/icons.py check（单元测试）在来源改过未重新生成、PNG 尺寸或内容与记录不符、缺文件时失败",
       "surfaces": [
@@ -1699,7 +1699,7 @@
     },
     {
       "id": "UC-DIRECT-013",
-      "title": "在 Dashboard 中回答 worker 的提问：答复作为用户的消息投递到 worker 会话（T357，DN006 §8.10）",
+      "title": "在 Dashboard 中回答 worker 的提问：答复作为用户的消息投递到 worker 会话（T357，DN025）",
       "actor": "用户 / 本机或经 workdeck gateway 访问 Dashboard 的浏览器 / worker",
       "acceptance": "等待用户、有待答会话内问题的卡片（看板、任务流弹框、单任务视图）显示答复区：问题编号、提问时间、去向、reserved 时“只能由你回答”、问题全文（长问题可展开）、卡片上其他地方没有显示的已登记产出（不再列在「详情」），Dashboard 应用中另有 worker 给的选项按钮（ask_user 的 options：至多 6 项、每项 1–80 个字符、互不相同，记在 input.escalated 与投影 input_options）与输入框；静态 STATUS.html 没有答复控件。确认后 POST /api/tasks/<任务>/answer（与验收按钮相同的准入）把原话写进问题所在 worker 会话的收件箱（$CLAUDE_CONFIG_DIR/sessions 中按 hostSessionId 找到会话，auth 与 user 两行，from 为 tsw-dashboard，令牌不出现在响应中），应用不写账本；hook 照常记为 input.session_message，worker 用 user_answer 登记后 T12。GET 同一路径按账本给出进度 sent / received（M-…）/ registered；同一 command_id 或会话已收到同样原话时不再投递；问题已由别处答复时 409 answered 并给出生效的答复，late 为 true 时仍投递；问题不存在、已取消或过时、attempt 已变、任务不在等待时 409 changed；没有运行中的会话或缺 key 文件时 409 not_running / failed，写入中途出错时 502 unknown，重试先核对账本；Stop hook 把 origin.from 为 tsw-dashboard 的消息记为 input.session_message_via（via: dashboard），任务详情注明“经 Dashboard”",
       "surfaces": [
@@ -1722,7 +1722,7 @@
     },
     {
       "id": "UC-DIRECT-014",
-      "title": "会话消息中的文件链接经 workdeck 门户由 Dashboard 打开：manifest 声明 files、Markdown 页面与 worker 的链接规则（T368，DN006 §8.10）",
+      "title": "会话消息中的文件链接经 workdeck 门户由 Dashboard 打开：manifest 声明 files、Markdown 页面与 worker 的链接规则（T368，DN022 §10）",
       "actor": "用户 / 经 workdeck 门户（本机与 gateway）打开 worker 会话的浏览器",
       "acceptance": "Dashboard 的 workdeck 插件 manifest（/.well-known/workdeck-plugin.json 与 tsw dashboard workdeck-manifest）带 files：数据目录下 work、runs、legacy 三个目录的绝对路径，挂载下的路径分别为 /work/、/runs/、/legacy/，workdeck 门户据此把会话消息中指向这些目录的本机路径链接改写到 Dashboard 的挂载下（workdeck DN005 §11.5）；直接请求应用只读提供的 .md（runs/、legacy/ 下的文件与 work/ 下已登记的产出）不带 view 时返回渲染后的完整 HTML 页面：标题为文件名，页首「原文」链接到同一文件加 ?view=raw（纯文本），相对地址（不带协议、不以 /、\\、# 开头）的图片以 img 显示、按 md 文件自己的地址解析，其他图片仍为链接，文本一律转义、不含脚本，响应带与 runs/ 相同的 CSP（script-src 'none'）；过大的文件只给原文链接；?view=html 的弹框片段不变（图片仍为链接），Dashboard 弹框的「打开原文」指向 ?view=raw；worker 说明「问用户」要求：要用户看执行目录中的文件时只给一个相对会话目录的链接、先 output_link 登记、仓库任务先 request_directory 加入执行目录、文档给 .md、提交后的报告链接指向执行目录中的草稿",
       "surfaces": [
@@ -1743,7 +1743,7 @@
     },
     {
       "id": "UC-DIRECT-015",
-      "title": "Dashboard 的验收对话框：列出 open 的 follow-up，逐条选择转任务、驳回、暂不处理并附备注，验收后作为用户的一句话发给主会话（T376，DN006 §8.10）",
+      "title": "Dashboard 的验收对话框：列出 open 的 follow-up，逐条选择转任务、驳回、暂不处理并附备注，验收后作为用户的一句话发给主会话（T376，DN024）",
       "actor": "用户 / 本机或经 workdeck gateway 访问 Dashboard 的浏览器 / 主会话",
       "acceptance": "Dashboard 应用中「验收」（看板卡片与单任务视图）打开验收对话框（宽屏与窄屏都居中、高度随内容、不铺到底部，只有列表在框内滚动）：GET /api/tasks/<任务>/follow-ups（与页面相同的 cookie 与 Host 准入，只读；不存在的任务 404）按记录顺序、编号按数字列出全部 open 的 follow-up（编号、类别、严重度、标题、说明、复查日期、记录者与时间）；没有时只是一句确认。每条说明默认显示，超过 3 行折叠并有「展开」「收起」；三个选项「转任务」「驳回」「暂不处理」一行（窄屏也一行，至少 44px 高），默认都不选，再点一次取消；每条可写至多 300 个字符的备注。POST /api/tasks/<任务>/accept 带 command_id、revision、follow_ups_seen 与 follow_ups（与验收按钮相同的准入）：open 的 follow-up 与 follow_ups_seen 不同时 409 follow_ups_changed（附当前条目与已处理条目的去向），不验收、不发消息；否则以 user 调用者、渠道 status-app 记 task.user_accepted（T22，G-USER），再把选择与备注写成一句话（第一行 [TaskSteward Dashboard 验收 <任务> <command_id>]，每条“编号（标题）选择。备注：…”，最后“未选：…”）写进主会话的收件箱（from tsw-dashboard），应用不记录 follow-up 的处理；没有选择与备注时不发消息；话超过 4000 字符时 400 too_long。消息状态 sent / not_sent（no_orchestrator、not_running）/ unknown，没有发出时对话框显示原话与「重新发送」。同一 command_id 的重试不再记录验收（账本按 command_id 返回第一次的结果），已写入的消息不再写，未写入的再写，结果未知的只在 resend 时再写；同一 command_id 换了内容为 command_reused；应用重启后的重试以 409 拒绝并附原话，resend 时只发消息（accepted_before）。主会话的 UserPromptSubmit hook 识别标记（没有其他会话的包装时），提示按 orchestrate skill 处理（不再登记验收，同一 command_id 只处理一次）。不带 command_id 的验收请求照旧只验收",
       "surfaces": [
@@ -1792,7 +1792,7 @@
     },
     {
       "id": "UC-SETUP-002",
-      "title": "会话中运行 tsw setup：未绑定的会话与主会话可以安装，worker 与例行会话不可以（T308，DN009 §8，CC008 §5.8）",
+      "title": "会话中运行 tsw setup：未绑定的会话与主会话可以安装，worker 与例行会话不可以（T308，DN009 §8，CC008 §5.7）",
       "actor": "未绑定数据目录的会话 / 主会话 / worker / 例行会话",
       "acceptance": "tsw setup install / uninstall 在会话外的终端、角色为 none 的会话（还没有数据目录，或会话不在任何数据目录中）与主会话中运行，其中的 Dashboard 登记与 host render 随之放行；worker、例行会话、已撤销与待绑定的会话以 host_session_cli 拒绝（退出码 3，details 带 command 与 role），拒绝发生在任何写入之前；PreToolUse 对已登记会话的 Bash 命令识别 tsw setup install / uninstall（含 python -m tsw 与启动器写法），worker 拒绝、主会话放行；只读的 setup check / plan / verify 任何会话都可以运行；直接运行 tsw dashboard install / open / uninstall 与 tsw host render 的规则不变",
       "surfaces": [
@@ -1814,7 +1814,7 @@
     },
     {
       "id": "UC-SETUP-003",
-      "title": "安装后的新手导览与示例任务：tsw-demo skill（T308，DN009 §15.2–15.3）",
+      "title": "安装后的新手导览与示例任务：tsw-demo skill（T308，DN047 §2–15.3）",
       "actor": "用户 / 主会话",
       "acceptance": "tsw host render 把产品的 tsw/host/demo_skill.md 原样生成为数据目录的 .claude/skills/tsw-demo/SKILL.md 并列在 written 中；orchestrate skill 的“每次开始”在 task_list 为空（新环境）时指向它：主会话先导览（主会话与 worker、账本、当前配置、Dashboard、怎样加入仓库、以后用 /orchestrate 开主会话），再提议示例任务；用户确认后先经 config_change 以用户原话加入不写 path、交付全为 false 的 repositories.tsw-demo（G-PLAN 要求仓库在配置中），再原样登记一个研究类任务：worker 用 ask_user 提一个问题、报告解释任务状态机并列出本任务经过的状态、按 input.in_session_timeout_minutes 说明超时转交、记录写这一节之前的评审互动（之后的轮次不再写回报告）、用 follow_up_record 记一条 idea；提交后主会话技术验收、引导用户在 Dashboard 中查看并验收；install 输出 start_command（/orchestrate）与 demo_prompt；update-plan 把 demo_skill.md 的改动归为 rendered（重读 tsw-demo）；装了 Dashboard 常驻服务时（只读的 tsw dashboard status --json 的 installed），主会话直接给出看板 url 与单任务视图 <url>tasks/<任务> 的可点击链接，之后提到进展都附单任务视图链接；未运行时先 tsw dashboard restart、确认 running 后再给链接，conflict 时说明端口冲突、不给链接；页面要求登录时请用户在终端运行 tsw dashboard open；未安装时请用户运行 tsw dashboard（M-T308-10）",
       "surfaces": [
@@ -1835,7 +1835,7 @@
     },
     {
       "id": "UC-SETUP-004",
-      "title": "tsw setup 的可选步骤：把 Dashboard 接入本机的 workdeck 门户（T309，DN009 §5 第 7 步，CC006 §13）",
+      "title": "tsw setup 的可选步骤：把 Dashboard 接入本机的 workdeck 门户（T309，DN009 §5 第 7 步，CC018 §2）",
       "actor": "用户 / tsw setup / workdeck 命令行",
       "acceptance": "问题清单增加 workdeck（布尔）：PATH 中找到 workdeck 命令时默认是并在终端中询问，找不到时默认否且不询问；旧的答案文件（保存的或用 --answers 给出的）中没有这一项时按否处理（重跑不替用户接入）。install 的 workdeck 步骤在 dashboard 之后：答案为否或找不到命令时 skipped；还没有数据目录位置时 todo；按安装的解释器、检出与数据目录位置生成 manifest（UC-DIRECT-009，数据目录还没建好时 plan 也一样），install.json 中记下的摘要等于它时 ok 且不调用 workdeck；否则 plan 列出要启动的命令（starts）与 workdeck plugin list 中是否已有同 id 的插件（replaces），并写进终端在确认前显示的 actions，install 先在 install.json 记下 id 与 existed_before，把 manifest 写到临时文件运行 workdeck plugin add <文件> --replace（之后删除临时文件），成功时记下 added 与摘要；workdeck 失败时这一步为 failed，带输出末尾与手工命令，其他步骤照常完成，verify 的 workdeck 检查失败（退出码 3），修正后重跑即补上；失败前 workdeck 已写入配置（workdeck plugin list 中该 id 的启动描述等于这份 manifest）时记为已加入；此后重跑时 workdeck 回答 unchanged 而 workdeck plugin list 没有 running: <id> ready（daemon 仍没有运行它）时这一步仍为 failed。verify 在安装接入过（或失败过）时核对记下的摘要等于按当前目标重新生成的摘要。uninstall 对安装加入（或中断前已写入）的插件，在 workdeck plugin list 中该 id 仍是这份 manifest 时运行 workdeck plugin remove <id>，用户之后改过的保留，读不到列表时不移除、保留记录并报告手工命令（被替换的旧项不恢复），失败只报告；数据目录不删除",
       "surfaces": [
@@ -1856,7 +1856,7 @@
     },
     {
       "id": "UC-SETUP-005",
-      "title": "终端入口的方向键交互、颜色与回退（T326，DN009 §16，CC009 §11）",
+      "title": "终端入口的方向键交互、颜色与回退（T326，DN048，CC048）",
       "actor": "用户 / 终端入口 setup.ps1 / tsw setup install --interactive",
       "acceptance": "标准输入与标准输出都是能打开转义序列处理的控制台、TERM 不是 dumb、没有 --plain，且操作系统实现了逐键读取（目前为 Windows 的 msvcrt.getwch）时，install --interactive 用方向键界面：环境段逐项标 √ / ×；问题段按唯一的问题清单逐项提问，选择题与是否题用 ↑↓（←→、Home、End、数字键）移动、回车确认，是否题 y / n 直接选定，选择题中 Esc 回到上一问；路径、语言与端口用 input() 输入，回车采用默认值（上次的答案或默认值），必填项为空或校验失败时显示原因并重问；答完的问题收成一行“√ 名称：答案”（选项带说明 labels），入口已决定的产品检出与单一宿主、找不到命令时的 workdeck 只显示一行；答案在计划前保存；计划段按步骤显示状态与动作后，用方向键选“按计划安装 / 修改某个答案 / 取消”，修改后重新保存答案并重新生成计划，取消时不执行任何步骤、答案保留；安装段经 install 的进度回调逐步显示“正在…”并在原处改为结果；核对段逐项显示，失败的附原因；下一步段分条显示 next 并突出 /orchestrate；Ctrl+C 任何时候取消且不执行安装步骤；结束时不打印键值结果（--json 时仍输出 JSON），核对失败时退出码 3。宽字符按两列、折行按终端列数计算，擦除与重画只涉及自己写的行。设置了非空 NO_COLOR 时不用颜色（光标行反显）；标准输出编码不能表示 ► √ × – 时改用 ASCII。标准输入不是控制台（管道、重定向）或加 --plain 时回到逐行文字问答，文字与输入格式不变，只有标准输出是控制台时加颜色。setup.ps1 在控制台中把“现在用 winget 安装 … 吗”改为方向键（或 y / n）选择并着色，输入或输出被重定向时用 Read-Host；-Plain 传给 --plain。问题清单（check --questions）的选择题增加 labels 字段。",
       "surfaces": [
@@ -1877,7 +1877,7 @@
     },
     {
       "id": "UC-WORKDECK-001",
-      "title": "经 workdeck 发到会话的消息按用户本人的话处理（DN006 §8.11、CC001 §6.1，T332、T338）",
+      "title": "经 workdeck 发到会话的消息按用户本人的话处理（DN018 §4、CC018 §1，T332、T338）",
       "actor": "用户（经 workdeck 门户）/ 主会话 / worker",
       "acceptance": "worker 会话中经 workdeck 发来的消息（hook 收到的只有正文）与用户输入同样记为 input.session_message，可被 user_answer 与 requirement_change 引用；宿主的会话间通知（以 [Cross-session idle notice] 或 [Cross-session delivery notice] 开头，前面可有 <system-reminder>）不记录，也不算主会话中用户的 turn；主会话创建 worker 时写的首条提示（以 Background (from the session that started this one) 或 # TaskSteward worker 开头）在绑定之后到达 hook 时同样不记录；注入消息（包括引用了 worker 说明的首条提示）中出现的 [report] 不产生回传指令；注入标记表中没有 workdeck 标记；主会话登记的 VerifiedSource 可带 via: workdeck，只与渠道 main-session 同用，其他取值或其他渠道（包括 user-cli / status-app）以 g_user 拒绝，事件中保留 via；MCP 公布的 user_source 结构列出 via（enum workdeck）；主会话的 UserPromptSubmit 把每条提示是不是用户的话（按正文）与 prompt_id 按到达顺序追加记下，一轮中途注入的不覆盖开头那条；Stop 时按 Stop payload 的 prompt_id 从 transcript_path 末尾（至多 8 MiB）找到开始这一轮的 user 条目，取它的 origin.kind（没有 origin 时取 turnOrigin）：为 human 时这一轮是用户的 turn，按 CC-S4 提醒预启动与启动例行会话，提醒中不带 workdeck 一轮的说明；为其他来源（workdeck 的 peer、其他会话、host_synthetic、sdk、scheduled、task-notification 等）时不是用户的 turn，不提醒；一轮中途注入的消息（queued_command 附件与其 UserPromptSubmit）不改变判断：用户开始的一轮被注入会话间消息后照常提醒，其他会话开始的一轮被注入 workdeck 消息后不提醒；读不出（没有 prompt_id、文件不存在、找不到条目、条目没有来源）时取记下的这一轮第一条提示（prompt_id 与 Stop 相同，或没有 prompt_id；一轮没有走到 Stop 留下的其他 prompt_id 的提示跳过）的判断，是用户的话时照旧提醒并写明由 workdeck 消息开始的一轮宿主不允许创建会话、说明原因后结束，没有这样的提示时不提醒（T338、T343）；orchestrate skill 写明核验时被 user_answer 等引用、hook 记下的消息就是用户的话，worker 会话中显示为 Another Claude session sent a message 不作为质疑依据；worker 说明写明 hook 给了编号的经 workdeck 消息照常登记，被 auto 模式拒绝时请用户在会话中再答一次；auto 模式规则 TaskSteward Worker Answer 列在 tsw 生成的规则中（T343）；worker 会话中 hook 记录的 input.session_message 带 prompt_id，Stop 时把本轮 hook 看到的每条提示（包括运行中注入的、没有记录的）按顺序与本轮自己的条目一对一配对：第一条对应开始这一轮、promptId 相同且正文包含其原文的 user 条目，之后的各取开始条目之后第一个还没被取走、原文相同的 queued_command 附件（这一轮为 Stop 的 prompt_id；同样的话发两次按顺序分开，更早轮次的附件不算；worker 的记录在 Stop 后保留，被阻止的 Stop 之后注入的消息仍与这一轮配对，下一轮的 Stop 丢弃上一轮读过的提示，以及排在带这一轮 prompt_id 的提示之前、一轮没有走到 Stop 留下的提示）；经由 workdeck 的追加 input.session_message_via（message_id、via: workdeck、prompt_id），投影 session_message_via 记下，同一条消息只记一次，读不出时不记；这条消息照样可被 user_answer 与 requirement_change 引用，任务页的答复来源与偏好候选的消息注明经 workdeck",
       "surfaces": [
@@ -1899,7 +1899,7 @@
     },
     {
       "id": "UC-SPARE-001",
-      "title": "备用会话池：在用户的 turn 中补充，进程停了的核对后保留，按已归档或删除、年龄与目标退役（DN002 §5.9，T363、T380）",
+      "title": "备用会话池：在用户的 turn 中补充，进程停了的核对后保留，按已归档或删除、年龄与目标退役（DN038，T363、T380）",
       "actor": "主会话 / 备用会话 / tsw",
       "acceptance": "spare_start 只在用户本人的 turn（g_window）、池开启（spare_disabled）且未满 scheduling.spare.count（spare_pool_full）时记录 spare.start_requested（编号 S<n>、会话名 spare-s<n>、空目录 spares/S<n>、标题“[备用] S<n>”、prompt），返回 start_session 的 cwd、name、title、prompt、background、model、effort 与宿主权限模式；建立中的会话 whoami 为 pending（pending_role spare）；spare_reconcile 记 spare.created（会话已绑定其他角色时 session_in_use）或 spare.not_created（删除空目录）；之后 whoami 为 spare，MCP 只列 whoami，hooks 提示等待并拦下编辑、命令与建会话（CC-B10）；attention.spares 给出目标、可用的会话（running 与 host：running / checked / unverified）、待核对的会话（verify：不在会话登记中、没有核对过）、要补充的个数（needs）与要退役的会话（retire：age / surplus / disabled）；不在登记中的不退役、仍算在池中（app 重启后的情形，T380）；spare_check 记核对结果：present 为 spare.checked（host 变为 checked，不再列入 verify），archived / missing 为 spare.closed（outcome missing、reason gone、host 为核对结果，删除空目录）；只核对还在等待的备用会话（invalid_spare）；主会话 Stop hook 在用户的 turn 提醒补充、在任何一轮提醒核对（get_session 后 spare_check，不归档）与退役；spare_close 记 spare.closed（archived / missing 删除空目录，failed 为 retire_failed，不再提醒、不再认领）",
       "surfaces": [
@@ -1926,9 +1926,9 @@
     },
     {
       "id": "UC-SPARE-002",
-      "title": "不能新建会话的一轮中把任务派给备用会话：会话自己建 worktree 并移过去（DN002 §5.9，T363）",
+      "title": "不能新建会话的一轮中把任务派给备用会话：会话自己建 worktree 并移过去（DN038，T363）",
       "actor": "主会话 / 备用会话（worker）/ tsw",
-      "acceptance": "task_dispatch 带 spare（user_turn false）在池开启且有可用备用会话时不受 G-WINDOW 约束（用户的 turn 为 spare_in_user_turn，没有为 no_spare，还有待核对的时结果列出 unverified）；attempt_start 带 spare（auto 由 MCP 选在运行的优先、其次核对过仍在的，各按最新；没有核对过、不在运行的不认领，指定编号也为 no_spare 并放弃派发；结果的 running 说明它是否在运行）记录 attempt.start_requested（spare、spare_target、worktree.by_session、创建时标题为备用会话的标题）与 spare.claimed（as task、target、target_branch），不建 worktree，返回会话 ID、认领消息（git worktree add 或 mkdir、change_directory、spare_moved）与基准标题，并改写任务书（由备用会话认领）；接手原 worktree 时 spare_dir_exists；attempt_reconcile 只接受该备用会话（spare_session_mismatch），not_created 时同时记 spare.lost；绑定后 whoami 为 worker，会话目录仍在备用目录也算一致、可写路径不含它；spare_moved 核对目录（worktree 在任务分支上）后记 spare.moved，结果的 wake 把开始消息交给持租主会话；开始消息在移动生效前到达时 hook 提示结束这一轮再登记；§5.8 随后列出从“[备用] S<n>”改为基准标题",
+      "acceptance": "task_dispatch 带 spare（user_turn false）在池开启且有可用备用会话时不受 G-WINDOW 约束（用户的 turn 为 spare_in_user_turn，没有为 no_spare，还有待核对的时结果列出 unverified）；attempt_start 带 spare（auto 由 MCP 选在运行的优先、其次核对过仍在的，各按最新；没有核对过、不在运行的不认领，指定编号也为 no_spare 并放弃派发；结果的 running 说明它是否在运行）记录 attempt.start_requested（spare、spare_target、worktree.by_session、创建时标题为备用会话的标题）与 spare.claimed（as task、target、target_branch），不建 worktree，返回会话 ID、认领消息（git worktree add 或 mkdir、change_directory、spare_moved）与基准标题，并改写任务书（由备用会话认领）；接手原 worktree 时 spare_dir_exists；attempt_reconcile 只接受该备用会话（spare_session_mismatch），not_created 时同时记 spare.lost；绑定后 whoami 为 worker，会话目录仍在备用目录也算一致、可写路径不含它；spare_moved 核对目录（worktree 在任务分支上）后记 spare.moved，结果的 wake 把开始消息交给持租主会话；开始消息在移动生效前到达时 hook 提示结束这一轮再登记；DN037 随后列出从“[备用] S<n>”改为基准标题",
       "surfaces": [
         "mcp",
         "hook"
@@ -1950,7 +1950,7 @@
     },
     {
       "id": "UC-SPARE-003",
-      "title": "用户的新对话：直接给备用会话发消息（DN002 §5.9，T363）",
+      "title": "用户的新对话：直接给备用会话发消息（DN038，T363）",
       "actor": "用户（workdeck 门户或 app 侧栏）/ 备用会话",
       "acceptance": "未认领的备用会话收到不是其他会话转来、不是建立时 prompt 的消息时，UserPromptSubmit hook 记 spare.claimed（as chat，via direct）并提示先改标题；之后它是 none 角色（claimed_as chat），hooks 不再限制，主会话不再派它做任务；会话标签端点给出 spare S<n> 与 chat S<n>；spare_claim（user 调用者，T363 第一版供 Dashboard 用，按只增不删保留）只接受 user 调用者，已认领的为 spare_unavailable，同一 page_command 在认领的提交中核对（page_command_claimed）",
       "surfaces": [
@@ -1974,7 +1974,7 @@
     },
     {
       "id": "UC-SPARE-004",
-      "title": "Dashboard「新建任务」：页头的「＋ 新建任务」把任务请求作为用户的话交给主会话（DN006 §8.10、DN002 §5.9，T363、T375）",
+      "title": "Dashboard「新建任务」：页头的「＋ 新建任务」把任务请求作为用户的话交给主会话（DN026、DN038，T363、T375）",
       "actor": "用户 / 本机或经 workdeck gateway 访问 Dashboard 的浏览器 / 主会话",
       "acceptance": "Dashboard 应用的页头标题旁有「＋ 新建任务」按钮（1120px 及以下与窄屏为「＋ 新建」，窄屏与「⋯」同高；宽屏账本信息行至多两行；宽屏、1024px 与窄屏的页头高度与首张任务卡位置不因它改变；标题放不下时只显示 Dashboard），小圆标为可用的备用会话数（为 0 时琥珀色、仍可点），状态卡片一行没有「备用 N」卡片，静态 STATUS.html 没有这个按钮；点开是「新建任务」对话框（宽屏与窄屏都居中、高度随内容），列出 GET /api/spares 给出的池的状态（只读）；POST /api/tasks/new（与验收按钮相同的准入，text 1–4000 字符，command_id）不记账、不认领备用会话，把“[TaskSteward Dashboard 新建任务 <command_id>]”与原话写进主会话（持有或最后持有调度租约的会话）的收件箱（from tsw-dashboard），返回主会话链接与池的状态；没有主会话为 409 no_orchestrator，主会话不在运行为 409 not_running（不写入）；写入中途出错为 502 unknown，不重试；同一 command_id 的重试不再写入，换了话为 command_reused；以这句话为依据的用户决定以渠道 main-session、via dashboard、message_ref dashboard:<command_id> 记录（via dashboard 只用于 main-session）；主会话 Stop hook 认出这一轮由 tsw-dashboard 开始，不是用户的 turn，不提醒补充；派发需要新会话时认领备用会话",
       "surfaces": [

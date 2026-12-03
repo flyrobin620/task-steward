@@ -1,7 +1,7 @@
 # JSON payloads from the host are walked generically; unknown-type reports carry no signal.
 # pyright: reportUnknownMemberType=false, reportUnknownArgumentType=false
 # pyright: reportUnknownVariableType=false
-"""Claude Code hooks (DN001 §7.3): ``tsw guard <Event>`` reads the hook payload on stdin.
+"""Claude Code hooks (DN011 §3): ``tsw guard <Event>`` reads the hook payload on stdin.
 
 Hooks are the enforced boundary; skills and CLAUDE.md only describe the workflow. A hook never
 crashes the session: an internal failure allows the action and reports the error on stderr.
@@ -66,20 +66,20 @@ WRITE_TOOLS = {
     "NotebookEdit": "notebook_path",
 }
 START_SESSION = "mcp__ccd_session__start_session"
-SESSION_ACTIONS = {"title": "改标题", "archive": "归档"}  # DN002 §5.8
+SESSION_ACTIONS = {"title": "改标题", "archive": "归档"}  # DN037
 # The host's session-scheduling tools, and the tag every scheduled prompt of a session carries.
 SCHEDULERS = ("CronCreate", "ScheduleWakeup")
 SCHEDULED_TAG = "<scheduled-task"
 # Under the data directory's cache/: what UserPromptSubmit saw of each session's current turn, in
 # order (the orchestrator's: whether each prompt is the user's; a worker's: the message it
 # recorded), with each ``prompt_id``, so Stop can read where the turn's messages came from
-# (CC001 §6.1).
+# (CC018 §1).
 TURNS_DIR = "turns"
 # When Stop cannot read the turn's source from the transcript, a turn begun by a message the user
 # sent through workdeck looks like one the user typed in the app; only the latter may create
-# sessions (CC001 §6.1). Said only then: a turn the transcript shows the user typed needs no such
+# sessions (CC018 §1). Said only then: a turn the transcript shows the user typed needs no such
 # warning.
-# Why a spare session is to be retired (DN002 §5.9), as the Stop reminder says it. A process that
+# Why a spare session is to be retired (DN038), as the Stop reminder says it. A process that
 # is not running is no reason (T380): the session is checked instead (spares.verify).
 SPARE_REASONS = {
     "age": "建立超过 scheduling.spare.max_age_hours",
@@ -91,10 +91,10 @@ WORKDECK_TURN = (
     "宿主不允许创建会话：不要调用 start_session，说明原因后直接结束，"
     "等用户下一次在 app 中说话时再做。"
 )
-# The reminder for a quick question in the main session (DN006 §8.12, T397): only a reminder, no
+# The reminder for a quick question in the main session (DN017, T397): only a reminder, no
 # tool is refused, since the user's consent to a task comes in a later message.
 QUICK_NOTE = (
-    "用户的话以 qq: 开头，是快速提问（orchestrate skill“以 qq: 开头的快速提问”，DN006 §8.12）："
+    "用户的话以 qq: 开头，是快速提问（orchestrate skill“以 qq: 开头的快速提问”，DN017）："
     "尽量在本会话内回答（可以读账本与任务、检索历史、读文件与代码、查外部资料）；不 "
     "task_register、不 follow_up_convert、不为回答它而派发。确实需要任务时，先说明理由与打算"
     "登记的任务，问用户，用户明确同意后才登记。消息中明确的决定（验收或退回、取消、暂停与恢复、"
@@ -237,7 +237,7 @@ def is_memory_file(path: Path) -> bool:
 def is_settings_file(home: Home, path: Path) -> bool:
     """A Claude Code settings file in the data directory or an execution directory under it.
 
-    tsw writes the permission rules there (DN006 §6.3); a session that could edit them would
+    tsw writes the permission rules there (DN012 §3); a session that could edit them would
     grant itself permissions.
     """
     return (
@@ -273,7 +273,7 @@ def worker_start_text(who: Identity, home: Home) -> str:
     """What a worker is told when its session starts: only what is particular to this session.
 
     The rules every worker follows are in one place, the worker instructions at the top of the
-    session's prompt (``roles/worker.md``, DN006 §6.2); this text points there instead of
+    session's prompt (``roles/worker.md``, DN012 §2); this text points there instead of
     repeating them.
     """
     roots = "、".join(str(p) for p in who.writable_roots)
@@ -380,7 +380,7 @@ def bash_problem(
     ``orchestrator``: the main session, which may also run the commands that update the host
     (``host render``, T282); the user's confirmation is the orchestrate skill's business.
 
-    ``grants``: the worker's task's repositories, its own first (DN002 §5.10, T381); without
+    ``grants``: the worker's task's repositories, its own first (DN039 §1, T381); without
     them the single repository described by ``push_allowed`` … ``merge_host``.
     """
     if grants is None:
@@ -407,12 +407,12 @@ def bash_problem(
         cli = tsw_cli_command(program)
         if cli == "guard":
             # Hooks are run by the host, never from a session's shell: a hook records the user's
-            # own words (DN006 §8.1a), so running it by hand would let a session invent them.
+            # own words (DN016 §2), so running it by hand would let a session invent them.
             return "hook 入口只由宿主调用，会话中不能运行 tsw guard"
         if cli in SETUP_CLI_COMMANDS:
             if not orchestrator:
                 # Workers and the routine session must not install or update the host (DN009 §8,
-                # CC008 §5.8); unrelated sessions never get here (no tsw hooks).
+                # CC008 §5.7); unrelated sessions never get here (no tsw hooks).
                 return (
                     f"worker、例行会话、已撤销与待绑定的会话不能运行 tsw {cli}（安装与更新宿主）："
                     "请交给主会话，或请用户在会话外的终端运行"
@@ -427,7 +427,7 @@ def bash_problem(
             return f"宿主会话中不能运行 tsw {cli}；写操作请使用 tsw MCP 工具"
         elif cli == "review threads" and _asks_archive(tsw_cli_args(program) or []):
             # Listing only reads; archiving is the user's own, in a terminal outside any session
-            # (DN004 §3.5, T379). The command refuses itself in a host session too; the hook
+            # (DN042, T379). The command refuses itself in a host session too; the hook
             # refuses it first, whatever the session (T371).
             return (
                 "tsw review threads --archive 只由用户在会话外的终端运行，会话中都不能运行"
@@ -466,7 +466,7 @@ def bash_problem(
 
 @dataclasses.dataclass(frozen=True)
 class RepoGrant:
-    """One repository of a worker's task and what the worker may do in it (DN002 §3.5, §5.10).
+    """One repository of a worker's task and what the worker may do in it (DN002 §3.6, DN039 §1).
 
     ``repo_id`` is empty for a task described the old way (one repository, no ID at hand);
     ``worktree`` is ``<execution directory>/<id>`` for an extra repository, where its commands
@@ -495,7 +495,7 @@ def _key(grant: RepoGrant, name: str) -> str:
 
 def _grant_at(grants: Sequence[RepoGrant], here: Path) -> RepoGrant:
     """The repository a command running in ``here`` works in: an extra repository when ``here``
-    is inside its worktree, the task's own otherwise (DN002 §5.10)."""
+    is inside its worktree, the task's own otherwise (DN039 §1)."""
     for grant in grants[1:]:
         if grant.worktree is not None and within(here, grant.worktree):
             return grant
@@ -614,7 +614,7 @@ def merge_problem(
 def merge_targets_problem(
     args: Sequence[str], command: str, grants: Sequence[RepoGrant]
 ) -> str | None:
-    """Why a worker's ``gh`` merge is refused (decision 0003, DN002 §3.5, §5.10): no repository
+    """Why a worker's ``gh`` merge is refused (decision 0003, DN002 §3.6, DN039 §1): no repository
     of the task lets the worker merge, or the target is not, or cannot be shown to be, one of
     the task's repositories that does.
 
@@ -823,7 +823,7 @@ class Guard:
         return None if handler is None else handler(who)
 
     def _spare(self, event: str, who: Identity) -> dict[str, Any] | None:
-        """A session of the spare pool before it is claimed (DN002 §5.9, CC001 §3.1)."""
+        """A session of the spare pool before it is claimed (DN038, CC038)."""
         if event == "SessionStart":
             return context(
                 "SessionStart",
@@ -867,7 +867,7 @@ class Guard:
         return None
 
     def _moved_notice(self, who: Identity) -> str | None:
-        """A claimed spare session's message that came before its move took effect (§5.9)."""
+        """A claimed spare session's message that came before its move took effect (DN038)."""
         if not who.spare_id or not who.task_id or not who.attempt:
             return None
         try:
@@ -926,7 +926,7 @@ class Guard:
             stood = lease.stood_down(conn, who.session_id)
             holder = lease.orchestrator_session(conn)
         if stood is not None:
-            # A session that gave the lease up does not take it back by itself (DN001 §6.4).
+            # A session that gave the lease up does not take it back by itself (DN010 §4).
             via = "被接管" if stood.get("via") == "takeover" else "让出"
             now_held = f"现在由 {holder} 持有" if holder else "现在没有主会话持有"
             lines.append(
@@ -968,8 +968,8 @@ class Guard:
                 f"{k} {len(v) if k != 'inbox' else v[0]['count']}" for k, v in items.items()
             )
             lines.append(f"attention：{summary}。按 orchestrate skill 处理。")
-        # The update on closing Claude app, told once to the session holding the lease (DN006
-        # §9.8.3, T398).
+        # The update on closing Claude app, told once to the session holding the lease (DN033,
+        # T398).
         told = auto_update.notice(self.home) if held else None
         if told:
             lines.append(told)
@@ -1043,7 +1043,7 @@ class Guard:
         if tool in SCHEDULERS and who.role in ("worker", "orchestrator", "routine"):
             # A scheduled prompt reaches the session like a user's message. Untagged, a worker's
             # would be recorded as the user's answer (found by the live host-e2e scenario,
-            # DN006 §8.1a), and the orchestrator's would count as the user's turn, where the Stop
+            # DN016 §2), and the orchestrator's would count as the user's turn, where the Stop
             # hook asks for prestarts that cannot be made (CC008 CC-S6).
             prompt = str(tool_input.get("prompt") or "")
             if not prompt.lstrip().startswith(SCHEDULED_TAG):
@@ -1055,7 +1055,7 @@ class Guard:
             return None
         if tool == START_SESSION and who.role == "orchestrator":
             if same_dir(str(tool_input.get("cwd") or ""), self.home.root):
-                # A successor main session (CC006 §11.4, T283): opened in the data directory it
+                # A successor main session (CC030 §1.4, T283): opened in the data directory it
                 # resolves as the orchestrator, and the scheduling lease keeps one writer.
                 return None
             name = str(tool_input.get("name") or "")
@@ -1066,7 +1066,7 @@ class Guard:
                     (name,),
                 ).fetchone()
                 newest = routine_mod.latest(conn)
-                # A spare session spare_start recorded and not made yet (DN002 §5.9).
+                # A spare session spare_start recorded and not made yet (DN038).
                 spare = conn.execute(
                     "SELECT 1 FROM spares WHERE status = 'starting' AND session_ref IS NULL "
                     "AND session_name = ?",
@@ -1088,7 +1088,7 @@ class Guard:
 
     def on_PostToolUse(self, who: Identity) -> dict[str, Any] | None:
         """The routine session fetched data for a routine job: tsw keeps the tool result for
-        ``routine_run``, so the session does not copy it (CC006 §6.2, T286)."""
+        ``routine_run``, so the session does not copy it (CC019 §2, T286)."""
         tool = str(self.payload.get("tool_name") or "")
         if who.role != "routine" or tool not in routine_mod.capture_tools():
             return None
@@ -1116,7 +1116,7 @@ class Guard:
             command_id = None if automated else dashboard_task(words)
             accepted = None if automated else dashboard_accept(words)
             if accepted is not None:
-                # The follow-up picks from the Dashboard's 验收对话框 (DN006 §8.10, T376).
+                # The follow-up picks from the Dashboard's 验收对话框 (DN024, T376).
                 task_id, command_id = accepted
                 return context(
                     "UserPromptSubmit",
@@ -1129,14 +1129,14 @@ class Guard:
             if command_id is None:
                 return context("UserPromptSubmit", QUICK_NOTE) if quick_question(words) else None
             if quick_question(dashboard_task_words(words) or ""):
-                # A quick question sent through 「新建任务」: answered, not taken in (DN006 §8.12).
+                # A quick question sent through 「新建任务」: answered, not taken in (DN017).
                 return context(
                     "UserPromptSubmit",
                     f"这是用户在 Dashboard「新建任务」中写下的话（command_id {command_id}），"
                     "标记之后的原话以 qq: 开头：不按“Dashboard 发来的新建任务”受理为任务（同一 "
                     f"command_id 已回答过的不再回答）。{QUICK_NOTE}",
                 )
-            # A task request from the Dashboard's 「新建任务」 (DN002 §5.9, T363).
+            # A task request from the Dashboard's 「新建任务」 (DN038, T363).
             return context(
                 "UserPromptSubmit",
                 f"这是用户在 Dashboard「新建任务」中写下的任务请求（command_id {command_id}）："
@@ -1150,7 +1150,7 @@ class Guard:
             return None
         notes: list[str] = []
         recorded = self._record_answer(who, prompt) if self.config.valid else None
-        # Where the message came from can be read only at Stop (CC001 §6.1). Every prompt of
+        # Where the message came from can be read only at Stop (CC018 §1). Every prompt of
         # the turn is noted, recorded or not, so Stop can pair them with the turn's entries in
         # order; a message injected while the turn runs (T334) joins the earlier ones.
         self._note_prompt(who, prompt, recorded)
@@ -1184,7 +1184,7 @@ class Guard:
         return context("UserPromptSubmit", "".join(notes)) if notes else None
 
     def _instructions_notice(self, who: Identity) -> str | None:
-        """Once per newer version: read the worker instructions again (DN006 §6.2)."""
+        """Once per newer version: read the worker instructions again (DN012 §2)."""
         try:
             with self.ledger.view() as conn:
                 found = conn.execute(
@@ -1196,7 +1196,7 @@ class Guard:
             return None
 
     def _wake_hint(self) -> str:
-        """Where a worker's message to the orchestrator goes: the lease holder (DN001 §6.3)."""
+        """Where a worker's message to the orchestrator goes: the lease holder (DN010 §3)."""
         if self.config.valid and not self.config.get("scheduling.wake.worker_message_parent"):
             return "配置关闭了 worker 的唤醒消息，不发送（记录已在账本中）。"
         try:
@@ -1216,7 +1216,7 @@ class Guard:
         )
 
     def _record_answer(self, who: Identity, prompt: str) -> dict[str, Any] | None:
-        """Record the user's words in the worker's session (DN006 §8.1a, DN002 §5.1a): an
+        """Record the user's words in the worker's session (DN016 §2, DN034 §2): an
         answer to its open question or the source of a requirement change."""
         if who.phase != "live" or not who.task_id or not who.session_id:
             return None
@@ -1268,7 +1268,7 @@ class Guard:
                 )
                 # Renaming and archiving create no session: any turn of the lease holder can.
                 sessions = session_titles_mod.pending(conn, self.config) if may_dispatch else []
-                # The spare pool (DN002 §5.9): retiring archives (any turn); adding creates
+                # The spare pool (DN038): retiring archives (any turn); adding creates
                 # sessions (the user's turn only).
                 pool = inbox_mod.spare_attention(conn, self.config) if may_dispatch else []
                 in_use = inbox_mod.working(conn) or spares_mod.ever(conn)
@@ -1296,7 +1296,7 @@ class Guard:
                     "发消息“运行 routine_board”，让它重新设定定时任务。"
                 )
             if state == "attached":
-                # Not limited to the user's turn: detaching creates no session (CC006 §6.1).
+                # Not limited to the user's turn: detaching creates no session (CC019 §1).
                 reasons.append(
                     f"例行会话 routine-g{routine[0].get('generation')}"
                     f"（{routine[0].get('session_id')}）还挂在本会话名下（attention 的 routine 为 "
@@ -1490,7 +1490,7 @@ class Guard:
 
     def _start_origin(self, turn: Mapping[str, Any]) -> dict[str, Any] | None:
         """Where the message that began the turn ending now came from, as the host recorded it:
-        read from the transcript at Stop, once the entry is written (CC001 §6.1). Messages
+        read from the transcript at Stop, once the entry is written (CC018 §1). Messages
         injected later in the turn are attachments, not the turn's start, so they never change
         it. None when it cannot be read."""
         try:
@@ -1526,7 +1526,7 @@ class Guard:
 
     def _record_via(self, who: Identity) -> None:
         """Messages recorded in the turn ending now that came through workdeck: say so
-        (``input.session_message_via``, DN006 §8.11).
+        (``input.session_message_via``, DN018 §4).
 
         The turn is Stop's ``prompt_id``. The mark keeps the prompts the hook saw, in order, and
         stays after Stop: a Stop that is blocked continues the same turn, and messages injected
@@ -1617,7 +1617,7 @@ class Guard:
 
     def _grants(self, task_id: str, attempt_id: str | None) -> tuple[RepoGrant, ...]:
         """Push, PR and merge authorization in each of the task's repositories, its own first,
-        then its extra repositories (DN002 §5.10, T381) with their worktrees in the attempt's
+        then its extra repositories (DN039 §1, T381) with their worktrees in the attempt's
         execution directory."""
         with self.ledger.view() as conn:
             row = row_dict(

@@ -1,4 +1,4 @@
-"""``tsw.host.codex_threads`` against a stand-in ``codex app-server`` (T369 prototype, CX001 §4).
+"""``tsw.host.codex_threads`` against a stand-in ``codex app-server`` (T369 prototype, CX013 §1).
 
 The stand-in answers the JSON-RPC requests the way codex-cli 0.163.0 did in the T369 probes and
 logs each request, so the test reads what a real app-server would have been asked: the thread's
@@ -91,7 +91,7 @@ def test_the_tsw_server_entry_can_leave_approval_to_the_user(tmp_path: Path) -> 
 def test_a_thread_that_could_not_be_named_is_reported_with_its_id(
     fake: tuple[Path, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Before its first turn an unnamed thread cannot be found again (CX001 §9 G5): the id must
+    """Before its first turn an unnamed thread cannot be found again (CX001 §6 G5): the id must
     reach the caller so it can be recorded or archived."""
     wrapper, _ = fake
     monkeypatch.setenv("FAKE_CODEX_FAIL_NAME", "1")

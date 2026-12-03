@@ -80,14 +80,14 @@ DEFAULTS: dict[str, Any] = {
     "input": {
         "triage": "orchestrator_judgment",
         # A worker asks the user in its own session first; with no reply for this long the
-        # question is handed to the orchestrator (DN006 §8.3).
+        # question is handed to the orchestrator (DN016 §6).
         "in_session_timeout_minutes": 10,
         "decision_digest": {
             "enabled": True,
             "schedule": "daily_and_on_task_done",
             "channel": "local",
         },
-        # Where Teams question cards go: "self" is the user's own chat (DN006 §8.7).
+        # Where Teams question cards go: "self" is the user's own chat (DN014 §3).
         "teams": {"chat": "self"},
     },
     "roles": {
@@ -112,7 +112,7 @@ DEFAULTS: dict[str, Any] = {
             "effort": "medium",
             "timeout_seconds": 1800,
         },
-        # The routine session runs the routine board (DN006 §8.9); it only runs scripts.
+        # The routine session runs the routine board (DN019); it only runs scripts.
         "routine": {
             "session": "claude-app",
             "model": "claude-sonnet-5-5",
@@ -126,9 +126,9 @@ DEFAULTS: dict[str, Any] = {
         "renew_after_days": 6,
         "context_reset_hours": 24,
         "stale_after_intervals": 3,
-        # Characters of a Teams message body passed on (DN006 §8.9.5, T286).
+        # Characters of a Teams message body passed on (DN019 §6, T286).
         "teams_message_chars": 400,
-        "teams_lookback_hours": 24,  # deprecated: no longer read (DN006 §8.9.5)
+        "teams_lookback_hours": 24,  # deprecated: no longer read (DN019 §6)
     },
     "review": {
         "max_rounds": 3,
@@ -151,7 +151,7 @@ DEFAULTS: dict[str, Any] = {
         "max_workers": 5,
         "lease_minutes": 120,
         "prestart": {"enabled": True, "max_standby": 10},
-        # The spare-session pool (DN002 §5.9, T363): sessions bound to no task, made in the
+        # The spare-session pool (DN038, T363): sessions bound to no task, made in the
         # user's turns and claimed where no session can be created.
         "spare": {"enabled": True, "count": 2, "max_age_hours": 24},
         "wake": {
@@ -172,9 +172,9 @@ DEFAULTS: dict[str, Any] = {
         "archive_on_accept": False,
         "archive_on_archive": True,
         # Prefixes of a worker session's title while it is on standby and once its task is
-        # accepted / cancelled (DN002 §5.8); an empty string adds none.
+        # accepted / cancelled (DN037); an empty string adds none.
         "title_on_standby": "[待命]",
-        # A spare session's title is "<prefix> S<n>" (DN002 §5.9).
+        # A spare session's title is "<prefix> S<n>" (DN038).
         "title_on_spare": "[备用]",
         "title_on_accept": "[已验收]",
         "title_on_cancel": "[已取消]",
@@ -186,9 +186,9 @@ DEFAULTS: dict[str, Any] = {
     },
     "reports": {"formats": ["md", "html"], "html_from_md": True, "print_styles": True},
     # How a self-update's impactful steps are applied, and the hosted Dashboard's port
-    # (DN003 §3.6, DN006 §9.8 and §8.10; T283).
-    # ``auto_on_app_close``: the hosted Dashboard updates tsw when the host app closes (DN006
-    # §9.8.3, T398).
+    # (DN003 §3.6, DN030 §1 and DN022 §1; T283).
+    # ``auto_on_app_close``: the hosted Dashboard updates tsw when the host app closes (DN033,
+    # T398).
     "update": {"reload": "restart_host", "instructions": "compact", "auto_on_app_close": True},
     "dashboard": {"port": 47800},
     "repositories": {},
@@ -826,7 +826,7 @@ def _validate_repositories(values: dict[str, Any], problems: list[str], home: Ho
             slug = repo.get("repository")
             if not (isinstance(slug, str) and REPOSITORY_SLUG.match(slug)):
                 # Merge commands are checked against it: a worker may merge only into the
-                # repository its task belongs to (DN002 §3.5).
+                # repository its task belongs to (DN002 §3.6).
                 problems.append(
                     f"repositories.{name}.repository: delivery.merge 需要写明仓库（owner/name）"
                 )
@@ -866,7 +866,7 @@ def self_review_mode(config: EffectiveConfig, repo: str | None) -> tuple[str, st
     return (str(mode) if mode in SELF_REVIEW else "required"), "review.self_review"
 
 
-# The cap on a repository's concurrently running code tasks when it sets none (DN002 §5.11,
+# The cap on a repository's concurrently running code tasks when it sets none (DN040,
 # T392): the user's "默认是2". A deliberate change from before, when nothing was capped.
 DEFAULT_MAX_CODE_TASKS = 2
 

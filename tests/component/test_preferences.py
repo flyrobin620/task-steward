@@ -1,4 +1,4 @@
-"""The user's standing preferences as data (DN007 §6.1, §6.2): listed in full without a topic,
+"""The user's standing preferences as data (DN044 §1.1, §1.2): listed in full without a topic,
 managed by record / replace / revoke, and checked in every brief tsw writes, all read from the
 ledger at the time, on a real data directory, ledger and SQLite."""
 
@@ -377,7 +377,7 @@ def test_preferences_found_after_intake_are_added_through_the_read_set(home: Hom
     first = brief(h, "T001")
     assert "- 授权读取集合：T001, T002\n" in first
     assert (
-        "- 派发时补充的适用偏好（主会话选定，DN007 §6.1）："
+        "- 派发时补充的适用偏好（主会话选定，DN044 §1.1）："
         f"{p_new}（global）：“画图前先列关系并写读者”" in first
     )
     assert h.task("T001")["goal"] == "实现功能"  # the goal is the user's record: not rewritten

@@ -25,7 +25,7 @@ PLUGIN_ID = "task-steward@task-steward"
 args = sys.argv[1:]
 if "--input-format" in args:
     # The install lists the claude-headless reviewer's models with the claude it found
-    # (DN004 §3.4): the model-list stand-in answers.
+    # (DN041): the model-list stand-in answers.
     import runpy
 
     runpy.run_path(str(Path(__file__).with_name("fake_model_lists.py")), run_name="__main__")

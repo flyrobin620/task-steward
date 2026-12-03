@@ -5,7 +5,7 @@ description: "按仓库选用 gh 账号（Claude Code）：确定仓库应使用
 
 # 按仓库选用 gh 账号
 
-本机的 gh 可能在同一主机上登录了多个账号（例如 github.com 上的企业托管账号与个人账号）。活动账号只有一个，而且对所有会话生效；gh 没有按单条命令指定账号的参数。仓库账号不是活动账号时，命令会被拒（例如“As an Enterprise Managed User, you cannot access this content”或“Permission … denied to <账号>”）。设计见 CC006 §10.1。
+本机的 gh 可能在同一主机上登录了多个账号（例如 github.com 上的企业托管账号与个人账号）。活动账号只有一个，而且对所有会话生效；gh 没有按单条命令指定账号的参数。仓库账号不是活动账号时，命令会被拒（例如“As an Enterprise Managed User, you cannot access this content”或“Permission … denied to <账号>”）。设计见 CC006 §4.1。
 
 ## 1. 确定仓库的账号
 
@@ -77,5 +77,5 @@ GH_TOKEN="$(gh auth token --hostname github.com --user <账号> || echo none)" g
 - `gh auth switch`、`gh auth login` / `logout`、`gh config set`：改的是全局状态，并行的其他会话会在不知情时换了账号。
 - `git config --global` 改凭据设置；把用户名或令牌写进远端 URL（`git remote set-url`）。
 - 输出、记录或保存令牌：单独运行 `gh auth token`、`--show-token`、`echo $GH_TOKEN`、`export GH_TOKEN`、把令牌写进文件、命令行参数（如 `-H "Authorization: …"`）、URL、日志、报告或提交。
-- 在执行目录或 worktree 写 `.claude/settings*.json`、`.env` 一类设置或环境文件来固定账号：app 会对每个新任务再要求信任（CC001 §3、CC008 §6），hooks 也会拒绝编辑设置文件。
+- 在执行目录或 worktree 写 `.claude/settings*.json`、`.env` 一类设置或环境文件来固定账号：app 会对每个新任务再要求信任（CC010 §2、CC008 §6），hooks 也会拒绝编辑设置文件。
 - 修改 tsw 配置中的账号：给仓库写 `auth_profile` 是权限类配置，由主会话按用户原话 `config_change`；worker 在报告中给出建议。

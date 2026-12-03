@@ -1,11 +1,11 @@
 # L1 and L2 rows are untyped JSON; unknown-type reports carry no signal.
 # pyright: reportUnknownMemberType=false, reportUnknownArgumentType=false
 # pyright: reportUnknownVariableType=false
-"""The read tools on top of the context index (DN007 §5.3, §6, §7): ``context_catalog``,
+"""The read tools on top of the context index (DN043 §2.3, DN044 §1, DN043 §3): ``context_catalog``,
 ``context_read``, ``context_search``, ``context_decisions`` and ``context_task``.
 
 All of them only read; ``context_read``, ``context_search`` and a global ``context_catalog``
-append a ``context.read`` audit event (DN007 §7.1) that belongs to no task. Results carry their
+append a ``context.read`` audit event (DN043 §3.1) that belongs to no task. Results carry their
 sources (task, file, event sequence) so that a decision can cite them.
 """
 
@@ -85,7 +85,7 @@ class ContextService:
     # ------------------------------------------------------------------ freshness
 
     def freshness(self) -> Freshness:
-        """Catch the index up; when that fails, say which tasks are behind (DN007 §5.4)."""
+        """Catch the index up; when that fails, say which tasks are behind (DN043 §2.4)."""
         try:
             return self.index.refresh()
         except Exception as exc:  # the index is a cache: fall back to L1, never fail the read
@@ -303,7 +303,7 @@ class ContextService:
                     (_match(longs),),
                 ):
                     # Rows come lazily in rank order: filter by scope before counting, and
-                    # leave out a lagging task's old text (DN007 §5.4).
+                    # leave out a lagging task's old text (DN043 §2.4).
                     card = cards.get(row["task_id"])
                     if (
                         card is None
@@ -350,9 +350,9 @@ class ContextService:
         if shorts:
             out["short_terms"] = shorts
             out["card_matches"] = card_matches
-            out["note"] = "少于 3 个字符的词不进全文索引，只在卡片与别名上做子串匹配（DN007 §5.2）"
+            out["note"] = "少于 3 个字符的词不进全文索引，只在卡片与别名上做子串匹配（DN043 §2.2）"
         if not fts:
-            out["note"] = "本机 SQLite 不支持全文索引，只能在卡片上匹配（DN007 §11 C1）"
+            out["note"] = "本机 SQLite 不支持全文索引，只能在卡片上匹配（DN007 §6 C1）"
         return out
 
     # ------------------------------------------------------------------ decisions
@@ -409,7 +409,7 @@ class ContextService:
                 items += [_historic(r) for r in c2.execute("SELECT * FROM decisions")]
             if kind in (None, "candidate"):
                 # Candidates are not preferences: never a basis until the user records one
-                # (DN007 §6.3).
+                # (DN045).
                 items += [_candidate(c) for c in candidates_mod.every(l1)]
         chosen: list[tuple[dict[str, Any], int]] = []
         for item in items:
@@ -456,7 +456,7 @@ class ContextService:
             "note": "usable_as_basis：in_scope 为范围内的长期偏好；"
             "this_task_only 只在该任务内作为依据，其他任务只能作为先例参考；"
             "this_object_only 为一次性授权；false（已被替代、被更窄范围覆盖、已撤销、候选约定）"
-            "不能作为依据（DN007 §6、§6.2）",
+            "不能作为依据（DN044 §1、§1.2）",
         }
 
     # ------------------------------------------------------------------ read
@@ -473,7 +473,7 @@ class ContextService:
         reason = " ".join(_opt(args, "reason").split())
         if self.require_reason and len(reason) < MIN_REASON_CHARS:
             raise rejected(
-                "context_read 必须写明读取理由（DN007 §7.1）",
+                "context_read 必须写明读取理由（DN043 §3.1）",
                 reason="invalid_input",
                 field="reason",
             )
@@ -481,7 +481,7 @@ class ContextService:
         sections: list[str] = []
         sources: list[dict[str, Any]] = []
         # The users' decisions in this part come from the index: catch it up first, outside the
-        # commit lock, and say when it could not be (DN007 §5.4).
+        # commit lock, and say when it could not be (DN043 §2.4).
         fresh = self.freshness() if part == "decisions" else None
         with self.ledger.view() as l1:
             gathered = {}
@@ -721,7 +721,7 @@ class ContextService:
     # ------------------------------------------------------------------ audit
 
     def _record(self, reader: Reader, data: dict[str, Any]) -> int | None:
-        """``context.read``: what a session read and why (DN007 §7.1); belongs to no task."""
+        """``context.read``: what a session read and why (DN043 §3.1); belongs to no task."""
         payload = {**data, "reader": reader.describe()}
 
         def build(ctx: CommitContext) -> list[EventDraft]:
@@ -741,7 +741,7 @@ def fts_ok(conn: sqlite3.Connection, index: ContextIndex) -> bool:
 
 
 def fallback_card(facts: Facts, old: Mapping[str, Any] | None) -> dict[str, Any]:
-    """A card from L1 alone for a task the index has not caught up with (DN007 §5.4)."""
+    """A card from L1 alone for a task the index has not caught up with (DN043 §2.4)."""
     row = facts.task
     card = dict(old or {})
     card.update(
@@ -771,7 +771,7 @@ def fallback_card(facts: Facts, old: Mapping[str, Any] | None) -> dict[str, Any]
 
 
 def _compact(card: Mapping[str, Any]) -> dict[str, Any]:
-    """A card as the catalog returns it: a few hundred characters (DN007 §5.1)."""
+    """A card as the catalog returns it: a few hundred characters (DN043 §2.1)."""
     out: dict[str, Any] = {
         k: card[k]
         for k in ("task_id", "title", "repo", "status", "revision", "keywords", "keyword_source")

@@ -1,7 +1,7 @@
 # Ledger data and L1 rows are untyped JSON; unknown-type reports carry no signal.
 # pyright: reportUnknownMemberType=false, reportUnknownArgumentType=false
 # pyright: reportUnknownVariableType=false
-"""L2 retrieval index ``cache/context.sqlite`` (DN007 §5, §12.2).
+"""L2 retrieval index ``cache/context.sqlite`` (DN043 §2, DN007 §7.2).
 
 The index is a cache: it is derived from the ledger (L0), the projection (L1) and the source
 material in the data directory, and is rebuilt whenever it is missing, damaged, of another
@@ -98,7 +98,7 @@ CREATE INDEX IF NOT EXISTS timeline_task ON timeline(task_id, sequence);
 
 @dataclass
 class Freshness:
-    """How current the index is for a query (DN007 §5.4)."""
+    """How current the index is for a query (DN043 §2.4)."""
 
     indexed_seq: int
     projected_seq: int
@@ -227,8 +227,8 @@ def _detail(data: Mapping[str, Any]) -> str:
 
 
 def decision_docs(event: Event) -> list[dict[str, Any]]:
-    """User decisions an event carries (DN007 §12.2). Standing preferences, their revocations and
-    preference candidates (DN007 §6.3) are read from L1."""
+    """User decisions an event carries (DN007 §7.2). Standing preferences, their revocations and
+    preference candidates (DN045) are read from L1."""
     if event.type in (
         "user.preference_recorded",
         "user.preference_revoked",
@@ -304,7 +304,7 @@ def index_path(home: Home) -> Path:
 
 @dataclass(frozen=True)
 class IndexedCard:
-    """A task's card as the index holds it, read without changing the index (DN006 §8.10).
+    """A task's card as the index holds it, read without changing the index (DN028 §2).
 
     ``problem`` says why there is no usable index: ``missing`` (no file, or nothing indexed yet),
     ``version`` (another schema version) or ``unreadable`` (damaged, or locked for too long).
@@ -403,7 +403,7 @@ class ContextIndex:
         return conn
 
     def _create_fts(self, conn: sqlite3.Connection) -> bool:
-        """FTS5 with the configured tokenizer (DN007 §5.2, C1); without it, no full text."""
+        """FTS5 with the configured tokenizer (DN043 §2.2, C1); without it, no full text."""
         try:
             conn.execute(
                 f"CREATE VIRTUAL TABLE fts_docs USING fts5(body, tokenize='{self.tokenizer}')"
@@ -508,7 +508,7 @@ class ContextIndex:
         return scan
 
     def _prune_queue(self, upto: int) -> None:
-        """The L1 queue entries the index has consumed (DN007 §5.4)."""
+        """The L1 queue entries the index has consumed (DN043 §2.4)."""
         with contextlib.suppress(Exception), self.ledger.view() as l1:
             l1.execute("DELETE FROM index_queue WHERE sequence <= ?", (upto,))
 
@@ -602,7 +602,7 @@ class ContextIndex:
 
     def _write_aliases(self, conn: sqlite3.Connection, titles: list[dict[str, Any]]) -> None:
         """Configured repository aliases and title tags that mostly name one repository
-        (``[tsw]`` → ``task-steward``), DN007 §12.2. Projects are matched on the cards."""
+        (``[tsw]`` → ``task-steward``), DN007 §7.2. Projects are matched on the cards."""
         conn.execute("DELETE FROM aliases")
         pairs: set[tuple[str, str, str]] = set()
         for repo, names in self.repo_aliases.items():
@@ -624,7 +624,7 @@ class ContextIndex:
     # ------------------------------------------------------------------ cards
 
     def legacy_records(self) -> dict[str, Any]:
-        """Imported tasks' keyword records, by task (DN007 §8): only data directory files."""
+        """Imported tasks' keyword records, by task (DN043 §4): only data directory files."""
         if self._legacy is None:
             self._legacy = {}
             index = self.home.root / KEYWORD_INDEX

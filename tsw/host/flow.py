@@ -1,4 +1,4 @@
-"""The task flow view of the Dashboard: tasks laid out by their relations (DN006 §8.10).
+"""The task flow view of the Dashboard: tasks laid out by their relations (DN027).
 
 Every task is a card; the arrows run in the order the work is done (T304): from the task
 depended on to the task depending on it, from the source of a follow-up to the task made from
@@ -361,7 +361,7 @@ def lay_out(
     references: Mapping[str, Iterable[str]] | None = None,
     capacity: int = LANE_CAPACITY,
 ) -> Layout:
-    """The layout of ``tasks`` (DN006 §8.10 task flow, items 2 and 3).
+    """The layout of ``tasks`` (DN027 task flow, items 2 and 3).
 
     ``depends_on`` maps a task to the tasks it depends on, ``follow_ups`` a task to the tasks
     it was made from (only when the follow-ups are shown) and ``references`` a task to the tasks

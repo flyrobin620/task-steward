@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="tsw-source-sha256" content="4794df689ca36b3a310e847014ba98e8a63541e39983ded79292b300d7319ab6">
+<title>CX012 Codex 宿主集成</title>
+<style>
+:root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.7 "Segoe UI","Microsoft YaHei",sans-serif;color:var(--fg);background:#fff}
+.layout{display:grid;grid-template-columns:260px minmax(0,1fr);max-width:1400px;margin:0 auto}
+nav.toc{position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;padding:28px 18px;border-right:1px solid var(--line);font-size:13px}
+nav.toc h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 8px}
+nav.toc a{display:block;color:var(--fg);text-decoration:none;padding:2px 0}
+nav.toc a.l3{padding-left:14px;color:var(--muted)}
+nav.toc a:hover{color:var(--accent)}
+main{padding:32px 48px 64px;min-width:0}
+h1{font-size:28px;margin:0 0 16px;border-bottom:3px solid var(--accent);padding-bottom:10px}
+h2{font-size:21px;margin:36px 0 12px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+h3{font-size:17px;margin:26px 0 10px}
+h4{font-size:15px;margin:20px 0 8px}
+a{color:var(--accent)}
+code{font-family:Consolas,"Cascadia Mono",monospace;font-size:13px;background:var(--code);padding:1px 5px;border-radius:4px}
+pre{background:#1e2230;color:#e8eaf2;padding:14px 16px;border-radius:8px;overflow:auto;line-height:1.5}
+pre code{background:none;padding:0;color:inherit}
+table{border-collapse:collapse;width:100%;margin:12px 0 18px;font-size:13.5px;display:block;overflow-x:auto}
+th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+th{background:var(--bg-soft);white-space:nowrap}
+tr:nth-child(even) td{background:#fbfcfe}
+blockquote{margin:12px 0;padding:8px 16px;border-left:4px solid var(--accent);background:var(--bg-soft)}
+figure{margin:18px 0 8px;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fff}
+figure svg{display:block;width:100%;height:auto;max-height:none}
+figcaption{font-size:13px;color:var(--muted);margin-top:6px;display:flex;justify-content:space-between;gap:12px}
+.meta{color:var(--muted);font-size:13px}
+footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid var(--line);padding-top:10px}
+@media (max-width:900px){.layout{grid-template-columns:1fr}nav.toc{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line)}main{padding:20px}}
+@media print{nav.toc{display:none}.layout{display:block}main{padding:0}a{color:inherit;text-decoration:none}
+ pre{white-space:pre-wrap;background:#f3f4f8;color:#111}figure,table,pre{break-inside:avoid}h2,h3{break-after:avoid}
+ body{font-size:11pt}@page{margin:16mm 14mm}}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc"><h2>目录</h2><a class="l2" href="#1-插件与-render">1. 插件与 render</a><a class="l3" href="#11-codex-插件">1.1 Codex 插件</a><a class="l3" href="#12-render-生成的说明">1.2 render 生成的说明</a><a class="l3" href="#13-能力缺失时的提示">1.3 能力缺失时的提示</a><a class="l2" href="#2-hooks-与护栏">2. hooks 与护栏</a><a class="l3" href="#21-事件">2.1 事件</a><a class="l3" href="#22-身份">2.2 身份</a><a class="l3" href="#23-信任与规则强度">2.3 信任与规则强度</a><a class="l3" href="#24-block-list-与沙箱">2.4 block list 与沙箱</a><a class="l2" href="#3-能力声明与配置校验">3. 能力声明与配置校验</a></nav>
+<main>
+<h1>CX012 Codex 宿主集成</h1>
+<h2 id="1-插件与-render">1. 插件与 render</h2>
+<h3 id="11-codex-插件">1.1 Codex 插件</h3>
+<p>Codex 插件从本地 marketplace 安装（<code>codex plugin marketplace add &lt;目录&gt;</code>、<code>codex plugin add &lt;插件&gt;@&lt;marketplace&gt;</code>），安装时复制进 Codex 的插件缓存 [实测 M1]。实测：hooks 命令中的 <code>${PLUGIN_ROOT}</code> 与 <code>${CLAUDE_PLUGIN_ROOT}</code> 在加载时展开为缓存中的插件目录，<strong>MCP 条目的参数不展开任何变量、也不按插件目录解析相对路径</strong>（Codex 自带插件的 <code>.mcp.json</code> 同样写绝对路径）；MCP 条目的 <code>env</code> 生效 [实测 M1]。所以 Codex 插件由 <code>tsw host render</code> <strong>生成</strong>，写绝对路径：</p>
+<table><thead><tr><th>数据目录中的生成文件</th><th>内容</th></tr></thead><tbody><tr><td><code>codex/marketplace/.agents/plugins/marketplace.json</code></td><td>本地 marketplace <code>task-steward-local</code>，列出插件 <code>task-steward</code></td></tr><tr><td><code>codex/marketplace/plugins/task-steward/.codex-plugin/plugin.json</code></td><td><code>mcpServers: ./.mcp.json</code>、<code>hooks: ./hooks/hooks.json</code>，版本为产品版本</td></tr><tr><td><code>…/task-steward/.mcp.json</code></td><td><code>tsw</code> 服务器：运行 render 的 Python 的绝对路径 + 产品检出中 <code>plugin/bin/tsw_launch.py</code> 的绝对路径 + <code>mcp</code>；环境 <code>TSW_HOST=codex</code>、<code>TSW_REPO=&lt;检出&gt;</code>；**不带 <code>--home</code>**：MCP 进程的目录就是线程目录 [实测 T369]，<code>tsw</code> 按目录认领数据目录；不在任何数据目录中的线程得到 <code>~/.tsw</code> 或 <code>TSW_HOME</code>，在那里是未知会话，只开放 <code>whoami</code>（CX011）</td></tr><tr><td><code>…/task-steward/hooks/hooks.json</code></td><td>§2 的 hooks，同样写绝对路径</td></tr></tbody></table>
+<p>路径含空格时 render 拒绝并说明（§2.1：hook 命令经 PowerShell 运行，不能加引号）。产品更新后 <code>tsw host render</code> 重写这些文件，<code>update_plugin</code> 运行 <code>codex plugin add</code> 让缓存跟上；hook 命令不变时 Codex 不要求重新信任（信任按命令的哈希记录 [静态：<code>hooks/list</code> 的 <code>currentHash</code>]）。</p>
+<p>插件 MCP（或用户配置中的 MCP）对用户所有 Codex 线程生效：这正是线程在 Codex app、<code>codex exec resume</code>、workdeck 中续用时都有 tsw 工具的前提（T369 实测：按线程注册的 MCP 在别的客户端续用时不带上）。</p>
+<h3 id="12-render-生成的说明">1.2 render 生成的说明</h3>
+<p><code>tsw host render</code> 在 <code>host_integration: codex</code> 时生成：</p>
+<table><thead><tr><th>数据目录中的文件</th><th>来源</th><th>对应 Claude 的</th></tr></thead><tbody><tr><td><code>AGENTS.md</code></td><td>与 <code>CLAUDE.md</code> 同一份来源，宿主块取 Codex 的</td><td><code>CLAUDE.md</code></td></tr><tr><td><code>.agents/skills/orchestrate/SKILL.md</code></td><td><code>tsw/host/orchestrate_skill.md</code></td><td><code>.claude/skills/orchestrate/SKILL.md</code></td></tr><tr><td><code>.agents/skills/handle-input</code>、<code>task-intake</code>、<code>gh-account</code>、<code>tsw-update</code></td><td>同名来源</td><td>同名 skill</td></tr><tr><td><code>roles/worker.md</code></td><td><code>plugin/roles/worker.md</code>（两个宿主同一份）</td><td>同</td></tr></tbody></table>
+<p><strong>单一来源加宿主块</strong>：skill 与说明中只有少数步骤依赖宿主（建会话、发消息、结束一轮的提问框、定时）。来源文件里这些段落写成宿主块：</p>
+<pre><code class="lang-text">&lt;!-- host: claude-code --&gt;
+……Claude 的做法（start_session、send_message、wrap_up）……
+&lt;!-- host: codex --&gt;
+……Codex 的做法（session_launch、session_send、直接在回复中提问）……
+&lt;!-- /host --&gt;</code></pre>
+<p>render 只保留当前宿主的块，其余原样输出。没有宿主块的文件两个宿主相同。Claude 的产物与本改动之前逐字节相同（单元测试比较），这样已有数据目录 render 后无变化。</p>
+<p>worker 说明 <code>roles/worker.md</code> 也按宿主块写，但它是会话 prompt 的开头、要在建会话时整体传入：render 把它展开成每个宿主一份（<code>roles/worker.md</code> 为当前主宿主的版本），<code>attempt_start</code> 的副本一致性检查（DN012 §2）比较展开后的内容。改 worker 说明前按任务书先告诉主会话。</p>
+<p>Codex 中没有的 Claude 能力在说明中的替代：</p>
+<table><thead><tr><th>Claude</th><th>Codex</th></tr></thead><tbody><tr><td><code>start_session</code> + <code>attempt_reconcile</code></td><td><code>session_launch</code>（CX013 §2.1）</td></tr><tr><td><code>send_message</code>（唤醒、投递、认领）</td><td><code>session_send</code>（CX013 §2.4）</td></tr><tr><td><code>wrap_up</code> 的提问框与 <code>blocked</code></td><td>直接在回复中写问题与选项；Codex 没有等待用户的标记，账本中的待答问题即状态</td></tr><tr><td><code>update_plan</code> 任务列表</td><td>不用</td></tr><tr><td><code>CronCreate</code>（例行会话）</td><td>不用（CX006 §1）</td></tr></tbody></table>
+<h3 id="13-能力缺失时的提示">1.3 能力缺失时的提示</h3>
+<ul><li><code>whoami</code> 增加 <code>host</code>（<code>claude-code</code> / <code>codex</code>）与 <code>hooks</code>（<code>active</code>：本会话的 hooks 运行过；<code>unseen</code>：没有运行记录）。hooks 运行时 SessionStart 记一个缓存标记（数据目录 <code>cache/hooks-seen/&lt;会话&gt;</code>，可重建，不是账本事实）。</li><li><code>unseen</code> 时主会话 skill 要求在一轮开头提醒用户信任 tsw 插件的 hooks（§2.3），并把规则强度视为 advisory。</li></ul>
+<h2 id="2-hooks-与护栏">2. hooks 与护栏</h2>
+<h3 id="21-事件">2.1 事件</h3>
+<p>Codex 接受 Claude 格式的 <code>hooks.json</code>，输入与输出也与 Claude 相同 [实测 M2]。生成的 <code>hooks/hooks.json</code> 注册与 Claude 相同的五个事件，命令为 <code>&lt;python&gt; -X utf8 &lt;检出&gt;/plugin/bin/tsw_launch.py guard &lt;事件&gt; --host codex</code>（不加引号：Codex 在 Windows 上经 PowerShell 运行 hook 命令，带引号的路径后接参数在 PowerShell 中是语法错误，实测带引号的写法一个 hook 都没有运行 [实测 M2]）：</p>
+<table><thead><tr><th>事件</th><th>用途（同 CC012 §2、CC008）</th><th>Codex 上的差异</th></tr></thead><tbody><tr><td>SessionStart</td><td>注入本会话的角色、任务、可写路径；记 hooks 运行标记</td><td>与 Claude 相同：<code>hookSpecificOutput.additionalContext</code> 进入模型上下文 [实测 M2]</td></tr><tr><td>UserPromptSubmit</td><td>记录用户消息（<code>M-…</code>），识别 tsw 投递的消息（CX013 §2.4）</td><td>同上；输入带 <code>prompt</code>、<code>turn_id</code> [实测 M2]</td></tr><tr><td>PreToolUse</td><td>写入范围、危险命令、block list</td><td>shell 工具名就是 <code>Bash</code>、<code>tool_input.command</code> 为命令文本；编辑工具为 <code>apply_patch</code>，<code>tool_input.command</code> 为整个补丁，路径从补丁头解析；<code>permissionDecision: deny</code> 时不执行、理由回到模型 [实测 M2]</td></tr><tr><td>PostToolUse</td><td>与 Claude 相同的少量用途</td><td>—</td></tr><tr><td>Stop</td><td>结束前检查（问题未登记、提交未完成等）</td><td><code>decision: block</code> 让模型再答一次，第二次的输入带 <code>stop_hook_active: true</code> [实测 M2]</td></tr></tbody></table>
+<h3 id="22-身份">2.2 身份</h3>
+<p><code>tsw guard --host codex</code> 从 hook 输入的 <code>session_id</code> 取会话：它就是线程 ID（<code>codex exec --json</code> 的 <code>thread.started</code>），与 MCP <code>_meta.threadId</code> 相同 [实测 M2、T369]。hook 进程继承 Codex 进程的环境 [实测 M2]：从 Claude 会话里启动的 Codex 会带着 <code>CLAUDE_CODE_HOST_SESSION_ID</code>，所以 <code>--host codex</code> 时<strong>忽略</strong>该变量。Claude 路径（没有 <code>--host</code>）不变。</p>
+<h3 id="23-信任与规则强度">2.3 信任与规则强度</h3>
+<ul><li>Codex 不运行未被信任的 hooks [实测 T369]。安装（CX009）的最后一步提示用户在 Codex 中信任 tsw 插件的 hooks 一次；tsw 不替用户信任，也不在任何正式路径中用 <code>--dangerously-bypass-hook-trust</code>。</li><li>规则强度：M2 证明了 hooks 被信任后能确定性地拦截 <code>Bash</code> 与 <code>apply_patch</code>，<code>codex</code> 宿主集成声明 <code>enforced</code>（DN012 §3），前提是 hooks 已被信任：会话的 <code>whoami.hooks</code> 为 <code>unseen</code> 时按 advisory 对待（下一条）。hook 出错、超时时 Codex <strong>放行</strong>：PreToolUse 的 hook 抛出异常（退出码 1）、以退出码 2 结束（Claude 中这表示拒绝），或超过配置的 <code>timeout</code>（4 秒对 25 秒），工具都照常执行；只有 JSON 的 <code>permissionDecision: deny</code> 拦截 [实测 M2b，证据 <code>evidence/M2b-hook-failures.json</code>]。tsw guard 只用 JSON 拒绝，自身出错时也放行并在 stderr 报告，与 Claude 上的做法相同（CC008），所以 <code>enforced</code> 的含义与 Claude 一致：护栏是确定性的拦截，但 guard 自身故障时不兜底。</li><li><code>whoami.hooks</code> 为 <code>unseen</code> 的会话按 advisory 对待，与宿主声明无关。</li></ul>
+<h3 id="24-block-list-与沙箱">2.4 block list 与沙箱</h3>
+<ul><li>worker 线程按用户的决定使用 <code>danger-full-access</code>（F-T369-3 驳回：本机 Windows 的 <code>workspace-write</code> 沙箱跑不了 shell 命令，CX001 §6 G1）。所以写入范围与危险命令只靠 tsw hooks 与 tsw 工具自己的检查（<code>mcp-gate</code>），没有宿主沙箱兜底。护栏：<ol><li>CC008 的 block list（CC-B*）按 Codex 的工具映射：<code>apply_patch</code> 的 <code>*** Add File:</code>、<code>*** Update File:</code>、<code>*** Delete File:</code>、<code>*** Move to:</code> 路径都必须在可写路径内且不在账本等受保护目录；shell 命令按与 Claude <code>Bash</code> 相同的解析（受保护目录的写入、<code>git push</code> 授权、合并命令形状、<code>gh auth switch</code> 等）；</li><li><code>approval_policy: never</code>：worker 不会弹出批准框等用户；</li><li>hooks 不生效（<code>unseen</code>）时，主会话在 G-ACCEPT 中核对 <code>git status</code> 与 diff 范围（同 advisory），报告写明；</li><li>主会话线程不使用 <code>danger-full-access</code>：它在用户的 Codex app 中运行，权限由用户在 app 中选择（推荐 <code>workspace-write</code> 加按需批准；本机沙箱失败时 app 会请求批准）。</li></ol></li><li>合并命令的放行（Claude 的 auto 模式规则，CC008 §6）在 Codex 上不需要：<code>danger-full-access</code> + <code>never</code> 不询问；把关全部在 PreToolUse 的 block list 中，规则与 Claude 相同。</li></ul>
+<h2 id="3-能力声明与配置校验">3. 能力声明与配置校验</h2>
+<table><thead><tr><th>项</th><th>改动</th></tr></thead><tbody><tr><td><code>HOST_INTEGRATIONS</code></td><td>加 <code>codex</code>；<code>capabilities</code> 的规则强度见 §2.3</td></tr><tr><td><code>SESSIONS[&quot;codex-app-server&quot;]</code></td><td><code>interactive=True</code>、<code>prestart=True</code>（先建线程以待命说明跑一轮，派发时 <code>session_send</code> 投递任务书）、<code>wake=&quot;push&quot;</code>（<code>session_send</code>）、<code>dispatch_window=False</code>、<code>user_direct_chat=True</code>、<code>timer=False</code>、<code>detach=False</code></td></tr><tr><td><code>PERMISSION_NAMES[&quot;codex&quot;]</code></td><td><code>ask</code> → <code>read-only</code> + <code>on-request</code>；<code>edits</code> → <code>workspace-write</code> + <code>never</code>；<code>auto</code>、<code>full</code> → <code>danger-full-access</code> + <code>never</code>（§2.4）。worker 默认 <code>auto</code></td></tr><tr><td>配置校验（DN003 §4）</td><td><code>host_integration: codex</code> 时：<code>roles.orchestrator.session</code> 与 <code>roles.worker.session</code> 须为 <code>codex-app-server</code>；<code>routine.enabled</code> 须为 <code>false</code>（CX006 §1）；评审器与 worker 同为 GPT 时沿用“同一模型”警告。<code>host_integration: claude-code</code> 时 worker 不能用 <code>codex-app-server</code>（混合组合，CX006 §1）</td></tr><tr><td>账本与契约</td><td>不新增事件类型：绑定、预启动、标题与归档沿用现有事件；新增三个 MCP 工具（<code>session_launch</code>、<code>session_send</code>、<code>session_apply</code>）与 <code>whoami</code> 的两个字段，都是只增（compatibility.md）</td></tr><tr><td>Dashboard</td><td>Codex 会话的链接显示线程 ID 与 <code>codex resume &lt;ID&gt;</code>（没有桌面 app 的深链接，CX018）；改 Dashboard 前按任务书先告诉主会话</td></tr></tbody></table>
+<footer>本页由同目录的 <a href="CX012-host-integration.md">CX012-host-integration.md</a> 生成，内容与 Markdown 版本一致。</footer>
+</main>
+</div>
+</body>
+</html>

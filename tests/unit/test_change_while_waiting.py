@@ -1,4 +1,4 @@
-"""A requirement change keeps the questions the user is waiting on (DN002 §5.1, T292): the
+"""A requirement change keeps the questions the user is waiting on (DN034 §1, T292): the
 ``task.requirement_changed`` reducer against an in-memory projection."""
 
 from __future__ import annotations

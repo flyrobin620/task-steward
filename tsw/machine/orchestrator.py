@@ -2,7 +2,7 @@
 # pyright: reportUnknownMemberType=false, reportUnknownArgumentType=false
 # pyright: reportUnknownVariableType=false
 """Orchestrator tools: planning, dispatch, attempts, pause and resume, judgment, verification,
-acceptance and cancellation (DN002 §3.2, §5; DN006 §8.3)."""
+acceptance and cancellation (DN002 §3.2, §5; DN016 §6)."""
 
 from __future__ import annotations
 
@@ -92,7 +92,7 @@ def task_register(inp: Mapping[str, Any], env: ToolEnv) -> Command:
         kind=text(inp, "kind"),
         goal=text(inp, "goal"),
         acceptance=strings(items(inp, "acceptance"), "acceptance"),
-        # DN002 §5.10 (T381): checked against the configuration and recorded by ID.
+        # DN039 §1 (T381): checked against the configuration and recorded by ID.
         extra_repos=guards.check_extra_repos(env.config, repo, extra) if extra else (),
     )
     return register(spec, actor=env.caller.actor(), command_id=opt_text(inp, "command_id"))
@@ -244,7 +244,7 @@ def input_resolve(inp: Mapping[str, Any], env: ToolEnv) -> Command:
             )
         if request["kind"] == "in_session" and source["channel"] == "in-session":
             # Answers in the worker's session are recorded by the worker with user_answer,
-            # citing the message the hook recorded (DN006 §8.1a), whatever the request's state.
+            # citing the message the hook recorded (DN016 §2), whatever the request's state.
             raise rejected("worker 会话中的答复由 worker 用 user_answer 登记", reason="g_user")
         if request["status"] != "pending":
             return [
@@ -269,8 +269,8 @@ def input_resolve(inp: Mapping[str, Any], env: ToolEnv) -> Command:
         elif request["kind"] in ("escalation", "in_session"):
             require_status(row, "waiting_user")
             attempt_row = current_attempt(ctx.conn, task_id)
-            # A pending question outlives a requirement change made while it waits (DN002
-            # §5.1, T292): only another attempt or session makes the answer late.
+            # A pending question outlives a requirement change made while it waits (DN034
+            # §1, T292): only another attempt or session makes the answer late.
             if (
                 attempt_row is None
                 or binding.get("attempt") != attempt_row["attempt"]
@@ -338,12 +338,12 @@ def requirement_change_event(
     tell_session: bool = True,
     extra_repos: list[str] | None = None,
 ) -> EventDraft:
-    """``task.requirement_changed`` at revision+1 (DN002 §5.1): the task card and the brief of
+    """``task.requirement_changed`` at revision+1 (DN034 §1): the task card and the brief of
     the task's current session are rewritten in the same event. Used by the orchestrator's
-    ``task_update`` and by the worker's ``requirement_change`` (§5.1a).
+    ``task_update`` and by the worker's ``requirement_change`` (DN034 §2).
 
     ``extra_repos``, given only by the orchestrator, is the task's new list of extra
-    repositories (DN002 §5.10): a worktree is made for each one added while the task's session
+    repositories (DN039 §1): a worktree is made for each one added while the task's session
     has a brief, before anything is recorded."""
     task_id = str(row["task_id"])
     revision = int(row["revision"]) + 1
@@ -364,7 +364,7 @@ def requirement_change_event(
         "goal": goal,
         "acceptance": acceptance,
         "user_source": dict(source),
-        # The requests the change makes void (DN002 §5.1, T292): a question the user is
+        # The requests the change makes void (DN034 §1, T292): a question the user is
         # waiting on stays open, whatever changed; an intake question or a stale request does
         # not. Events before T292 have no such list and closed every pending request.
         "superseded_requests": []
@@ -393,7 +393,7 @@ def requirement_change_event(
     if current is not None and (
         unwritten or (current["brief_path"] and current["phase"] not in ("replaced", "closed"))
     ):
-        # DN002 §5.1: the brief of the task's session (prestarted, being dispatched or at
+        # DN034 §1: the brief of the task's session (prestarted, being dispatched or at
         # work) is brought to the new revision; the orchestrator tells a session that has
         # one, and dispatch rewrites it again from the latest revision.
         attempt_id = str(current["attempt"])
@@ -424,7 +424,7 @@ def requirement_change_event(
             "path": path,
             **({"read_set": read_set} if unwritten else {}),
             # The session the orchestrator tells about the new brief, if it has one; a worker
-            # recording the change itself is that session (§5.1a).
+            # recording the change itself is that session (DN034 §2).
             **(
                 {"session_ref": current["session_ref"]}
                 if tell_session
@@ -549,7 +549,7 @@ def stale_keep(inp: Mapping[str, Any], env: ToolEnv) -> Command:
 
 
 def _delivery_line(config: EffectiveConfig, row: Mapping[str, Any]) -> str:
-    """How the work leaves the worker (DN002 §3.5, G-SUBMIT; decision 0003)."""
+    """How the work leaves the worker (DN002 §3.6, G-SUBMIT; decision 0003)."""
     repo = resolve_repository(config, str(row["repo"]))
     delivery = guards.repo_delivery(config, repo)
     yes = {True: "是", False: "否"}
@@ -567,7 +567,7 @@ def _delivery_line(config: EffectiveConfig, row: Mapping[str, Any]) -> str:
         f"开 PR {yes[bool(delivery.get('create_pr'))]}；合并：{merge}\n"
     )
     for extra in extras:
-        # Each extra repository by its own authorization (DN002 §5.10, T381).
+        # Each extra repository by its own authorization (DN039 §1, T381).
         own = guards.repo_delivery(config, extra)
         extra_merge = (
             "worker 在该仓库的门禁、评审与意见都解决后自行合并（自评审同时评审该仓库，"
@@ -636,7 +636,7 @@ def _brief(  # noqa: PLR0917 - the brief is rendered from exactly these inputs
     )
     if spare is not None and not ws:
         repository = _spare_section(spare)
-    # The task's extra repositories (DN002 §5.10, T381), each under its own authorization.
+    # The task's extra repositories (DN039 §1, T381), each under its own authorization.
     extras = _extra_plans(ctx, config, row, attempt_id, workdir)
     if extras and not repository:
         repository = "## 仓库与 worktree\n\n"
@@ -656,7 +656,7 @@ def _brief(  # noqa: PLR0917 - the brief is rendered from exactly these inputs
         + _delivery_line(config, row)
         + _self_review_line(config, row)
         # Read from the ledger each time a brief is written, so a preference recorded, replaced
-        # or revoked since the goal was written shows here at once (DN007 §6.1).
+        # or revoked since the goal was written shows here at once (DN044 §1.1).
         + brief_lines(ctx.conn, str(row["repo"]), str(row["goal"]), preferences)
         + "\n"
         + repository
@@ -674,8 +674,8 @@ def _plan(
     repo: str | None = None,
 ) -> Workspace | None:
     """The task's workspace, keeping the worktree of an attempt whose directory this one takes
-    over (DN002 §5.5): the brief and attempt_start decide the branch the same way. ``repo``
-    names one of the task's extra repositories (§5.10) instead of its own."""
+    over (DN002 §5.4): the brief and attempt_start decide the branch the same way. ``repo``
+    names one of the task's extra repositories (DN039 §1) instead of its own."""
     takeover = _taken_over(ctx, str(row["task_id"]), attempt_id, workdir)
     return plan(ctx.home, config, row, attempt_id, workdir, takeover=takeover, extra_repo=repo)
 
@@ -687,7 +687,7 @@ def _extra_plans(
     attempt_id: str,
     workdir: str,
 ) -> list[Workspace]:
-    """The workspaces of the task's extra repositories (DN002 §5.10), in the task's order."""
+    """The workspaces of the task's extra repositories (DN039 §1), in the task's order."""
     found: list[Workspace] = []
     for repo in guards.extra_repo_ids(row):
         ws = _plan(ctx, config, row, attempt_id, workdir, repo=repo)
@@ -704,7 +704,7 @@ def _ensure_extras(
     workdir: str,
 ) -> list[dict[str, Any]]:
     """Make the worktrees of the task's extra repositories that have a local checkout
-    (DN002 §5.10); a failure refuses the command before anything is recorded."""
+    (DN039 §1); a failure refuses the command before anything is recorded."""
     return [ensure(ws) for ws in _extra_plans(ctx, config, row, attempt_id, workdir) if ws.worktree]
 
 
@@ -715,7 +715,7 @@ def _attempt_number(attempt_id: str) -> int:
 
 def _taken_over(ctx: CommitContext, task_id: str, attempt_id: str, workdir: str) -> str | None:
     """The earlier attempt of the task whose execution directory ``attempt_id`` takes over
-    (DN002 §5.5): the latest replaced or closed one that recorded ``workdir``. None when no
+    (DN002 §5.4): the latest replaced or closed one that recorded ``workdir``. None when no
     such attempt did, or when any other attempt (another task's, or one of this task still
     in use) recorded it too."""
     number = _attempt_number(attempt_id)
@@ -752,7 +752,7 @@ def _same_place(home: Home, a: str, b: str) -> bool:
 
 
 def _inherited_workdir(conn: sqlite3.Connection, task_id: str, attempt_id: str) -> str | None:
-    """The directory ``attempt_id`` takes over by default (DN002 §5.5): that of the task's
+    """The directory ``attempt_id`` takes over by default (DN002 §5.4): that of the task's
     attempt before it, when that one is replaced or closed. Every generation of the new attempt
     gets the same answer, so a prestart retried after a generation that was not created stays in
     the directory taken over."""
@@ -779,7 +779,7 @@ def _brief_path(task_id: str, attempt_id: str) -> str:
 def _check_preference_reads(
     conn: sqlite3.Connection, row: Mapping[str, Any], extra: Sequence[str]
 ) -> None:
-    """Preference numbers in the read set (DN007 §6.1) must exist and be in force for the task's
+    """Preference numbers in the read set (DN044 §1.1) must exist and be in force for the task's
     repository: the brief names them as applying to the task."""
     problems = supplied_problems(conn, str(row["repo"]), [n for n in extra if is_ref(n)])
     if problems:
@@ -793,7 +793,7 @@ def _check_preference_reads(
 
 def _read_set(conn: sqlite3.Connection, task_id: str, extra: Sequence[str] = ()) -> list[str]:
     """The task itself, its dependencies and any extra tasks or preferences the orchestrator
-    adds (DN007 §6.1, §7.2)."""
+    adds (DN044 §1.1, DN043 §3.2)."""
     deps = [
         str(r["dep_id"])
         for r in conn.execute("SELECT dep_id FROM dependencies WHERE task_id = ?", (task_id,))
@@ -827,7 +827,7 @@ def task_dispatch(inp: Mapping[str, Any], env: ToolEnv) -> Command:
     given_workdir = workdir_input(inp)
     branch = opt_text(inp, "branch")
     user_turn = flag(inp, "user_turn")
-    # The session will be a spare one claimed by attempt_start (DN002 §5.9): no session is
+    # The session will be a spare one claimed by attempt_start (DN038): no session is
     # created, so a turn that is not the user's may dispatch.
     spare = flag(inp, "spare")
     extra_reads = strings(items(inp, "read_set", required=False), "read_set")
@@ -877,7 +877,7 @@ def task_dispatch(inp: Mapping[str, Any], env: ToolEnv) -> Command:
                 guards.g_window(env.config, user_turn)
         # Not given: the same attempt keeps the directory it recorded (standby, continued, a
         # planned one reused); a new attempt takes over the directory of the replaced or closed
-        # one, with its worktree and branch as they are (DN002 §5.5, CC006 §8.3); the default
+        # one, with its worktree and branch as they are (DN002 §5.4, CC006 §3.3); the default
         # otherwise.
         same = previous is not None and mode != "new"
         kept_dir = (
@@ -927,7 +927,7 @@ def task_dispatch(inp: Mapping[str, Any], env: ToolEnv) -> Command:
 def _spare_dispatch(
     conn: sqlite3.Connection, config: EffectiveConfig, user_turn: bool, now: str
 ) -> None:
-    """A dispatch to be given to a spare session (DN002 §5.9): only where no session can be
+    """A dispatch to be given to a spare session (DN038): only where no session can be
     created, with the pool on and a spare session waiting."""
     if user_turn:
         raise rejected("用户本人的 turn 中直接新建会话，不用备用会话", reason="spare_in_user_turn")
@@ -939,7 +939,7 @@ def _spare_dispatch(
 
 def _no_spare(**details: Any) -> TswError:
     """No spare session a claim may take; names those waiting for the main session's check
-    (DN002 §5.9, T380): checked, they may be claimed."""
+    (DN038, T380): checked, they may be claimed."""
     waiting = _spares.unverified()
     if waiting:
         return rejected(
@@ -983,12 +983,12 @@ def _ensure_dir(home: Home, recorded: str) -> None:
 
 
 def _spare_section(spare: tuple[str, str]) -> str:
-    """The brief's line on where a claimed spare session works (DN002 §5.9), no repository."""
+    """The brief's line on where a claimed spare session works (DN038), no repository."""
     sid, target = spare
     return (
         "## 会话目录\n\n"
         f"- 会话目录：`{target}`：本任务由备用会话 {sid} 认领，会话自己建好这个目录后移到这里"
-        "（DN002 §5.9）。报告草稿与其他产物写在执行目录（会话目录的上级）。\n\n"
+        "（DN038）。报告草稿与其他产物写在执行目录（会话目录的上级）。\n\n"
     )
 
 
@@ -1001,7 +1001,7 @@ def _sync_dispatched_brief(
 ) -> None:
     """Bring the brief task_dispatch wrote up to the worktree the session is about to start in.
 
-    Which branch a taken-over worktree keeps is read from the worktree (CC006 §8.3); it can
+    Which branch a taken-over worktree keeps is read from the worktree (CC006 §3.3); it can
     differ from what the brief says when the worktree changed between dispatch and this start
     (a start refused for a detached HEAD, retried after the branch was checked out again). The
     brief is rewritten, at its own revision, only when it differs.
@@ -1034,8 +1034,8 @@ def attempt_start(inp: Mapping[str, Any], env: ToolEnv) -> Command:
     purpose = text(inp, "purpose")
     user_turn = flag(inp, "user_turn")
     given_workdir = workdir_input(inp)  # where the session is created
-    given_title = opt_text(inp, "session_title")  # the main session's short title (DN002 §5.8)
-    spare = opt_text(inp, "spare")  # claim this spare session instead of creating one (§5.9)
+    given_title = opt_text(inp, "session_title")  # the main session's short title (DN037)
+    spare = opt_text(inp, "spare")  # claim this spare session instead of creating one (DN038)
     if purpose not in ("dispatch", "prestart"):
         raise rejected(
             "purpose 必须是 dispatch 或 prestart", reason="invalid_input", field="purpose"
@@ -1083,13 +1083,13 @@ def attempt_start(inp: Mapping[str, Any], env: ToolEnv) -> Command:
                 )
         guards.g_one_attempt(ctx.conn, task_id, allowed=None)
         # The session is created with the worker instructions at the top of its prompt
-        # (DN006 §6.2): refuse before the directory and the worktree are made when the data
+        # (DN012 §2): refuse before the directory and the worktree are made when the data
         # directory's copy is missing or not the current one.
         instructions, digest = worker_instructions(ctx.home.root)
         previous = attempt(ctx.conn, task_id, attempt_id)
         # Every prestart generation records its directory, the default included, so a retry
         # never inherits the directory of a generation that was not created. A new attempt
-        # takes over the replaced or closed one's directory by default (DN002 §5.5).
+        # takes over the replaced or closed one's directory by default (DN002 §5.4).
         inherited = (
             _inherited_workdir(ctx.conn, task_id, attempt_id) if purpose == "prestart" else None
         )
@@ -1098,17 +1098,17 @@ def attempt_start(inp: Mapping[str, Any], env: ToolEnv) -> Command:
         recorded = current["workdir"] if purpose == "dispatch" and current is not None else None
         _ensure_dir(ctx.home, str(recorded or workdir))
         # A repository task works in a worktree of the repository inside that directory: the
-        # session is created there (CC006 §8). It is made before anything is recorded; a
+        # session is created there (CC006 §3). It is made before anything is recorded; a
         # failure refuses the start like a directory that cannot be created.
         ws = _plan(ctx, env.config, row, attempt_id, str(recorded or workdir))
         made = ensure(ws) if ws is not None and ws.worktree is not None else None
-        # The task's extra repositories get worktrees beside it (DN002 §5.10, T381).
+        # The task's extra repositories get worktrees beside it (DN039 §1, T381).
         extra_made = _ensure_extras(ctx, env.config, row, attempt_id, str(recorded or workdir))
         if purpose == "dispatch" and made is not None and current is not None:
             _sync_dispatched_brief(ctx, env.config, row, current)
         generation = (int(previous["generation"]) if previous else 0) + 1
         # The title the session is created with, and the base the later titles are made of
-        # (DN002 §5.8): tsw renames a session only while it still has the title tsw gave it.
+        # (DN037): tsw renames a session only while it still has the title tsw gave it.
         base = _titles.base_title(task_id, str(row["title"]), given_title)
         session_title = _titles.creation_title(base, purpose, env.config)
         data: dict[str, Any] = {
@@ -1132,7 +1132,7 @@ def attempt_start(inp: Mapping[str, Any], env: ToolEnv) -> Command:
         if purpose == "prestart":
             # The brief is written now, at the current revision, so what was decided for the
             # task is on disk before the context that decided it is gone; dispatch and every
-            # requirement change rewrite it (DN002 §5.6).
+            # requirement change rewrite it (DN035).
             read_set = _read_set(ctx.conn, task_id)
             brief_path = _brief_path(task_id, attempt_id)
             ctx.storage.put_artifact(
@@ -1162,7 +1162,7 @@ def attempt_start(inp: Mapping[str, Any], env: ToolEnv) -> Command:
 
 
 # Why a claim cannot go ahead once the task is dispatching: the dispatch is abandoned (T09) so
-# the task is ready again, its slot and resources free, and listed to start (DN002 §5.9).
+# the task is ready again, its slot and resources free, and listed to start (DN038).
 SPARE_ABANDON = frozenset(
     {"no_spare", "spare_unavailable", "spare_expired", "spare_dir_exists", "spare_dir_mismatch"}
 )
@@ -1177,7 +1177,7 @@ def _claim_spare(  # noqa: PLR0917 - a claim is made of exactly these
     given_title: str | None,
     output: dict[str, Any],
 ) -> list[EventDraft]:
-    """``attempt_start`` with ``spare``: a dispatch that claims a spare session (DN002 §5.9).
+    """``attempt_start`` with ``spare``: a dispatch that claims a spare session (DN038).
 
     No session is created, so the turn need not be the user's (G-WINDOW does not apply); in the
     user's own turn the orchestrator creates the session instead and a spare is refused. The
@@ -1238,7 +1238,7 @@ def _claim(  # noqa: PLR0917 - a claim is made of exactly these
     attempt_id = str(current["attempt"])
     guards.g_one_attempt(ctx.conn, task_id, allowed=None)
     # The claimed session gets the worker instructions from the copy (its prompt has none): the
-    # copy must be there and current, as for a created session (DN006 §6.2).
+    # copy must be there and current, as for a created session (DN012 §2).
     _, digest = worker_instructions(ctx.home.root)
     sid = spare
     host = _spares.HOST_POOL.get()
@@ -1284,7 +1284,7 @@ def _claim(  # noqa: PLR0917 - a claim is made of exactly these
             )
         command = "mkdir -p " + shlex.quote(str(target).replace("\\", "/"))
     # The extra repositories' worktrees are no folder the session moves into: tsw makes them
-    # (DN002 §5.10).
+    # (DN039 §1).
     extra_made = _ensure_extras(ctx, env.config, row, attempt_id, workdir)
     spare_row, claim = _spares.task_claim(
         ctx.conn, sid, task_id, attempt_id, target, branch, env.config, ctx.now
@@ -1310,7 +1310,7 @@ def _claim(  # noqa: PLR0917 - a claim is made of exactly these
         **({"extra_worktrees": extra_made} if extra_made else {}),
         "worker_instructions_sha256": digest,
         "title_base": base,
-        # The session keeps the spare's title until the main session renames it (§5.8).
+        # The session keeps the spare's title until the main session renames it (DN037).
         "session_title": spare_row["title"],
     }
     output.update(
@@ -1351,7 +1351,7 @@ def attempt_reconcile(inp: Mapping[str, Any], env: ToolEnv) -> Command:
     session_ref = opt_text(inp, "session_ref")
     receipt = mapping(inp, "receipt", required=False)
     # The title the session was actually created with, when it is not the one attempt_start
-    # returned (DN002 §5.8).
+    # returned (DN037).
     used_title = opt_text(inp, "session_title")
     titled = {"session_title": used_title} if used_title else {}
     if outcome not in ("created", "not_created"):
@@ -1384,7 +1384,7 @@ def attempt_reconcile(inp: Mapping[str, Any], env: ToolEnv) -> Command:
             ]
         if found["phase"] != "starting" or not current_gen:
             raise rejected("只能对当前有效代次的 starting 阶段对账", reason="invalid_attempt")
-        # An attempt claiming a spare session binds that session and no other (DN002 §5.9).
+        # An attempt claiming a spare session binds that session and no other (DN038).
         claimed = _spares.claimed_for(ctx.conn, task_id, attempt_id)
         if claimed is not None and outcome == "created" and session_ref != claimed["session_ref"]:
             raise rejected(
@@ -1395,7 +1395,7 @@ def attempt_reconcile(inp: Mapping[str, Any], env: ToolEnv) -> Command:
         if outcome == "not_created":
             drafts = []
             if claimed is not None and claimed["status"] == "claimed":
-                # The spare session could not be reached: it leaves the pool (§5.9 step 6).
+                # The spare session could not be reached: it leaves the pool (DN038 step 6).
                 drafts.append(
                     EventDraft(
                         type="spare.lost",
@@ -1516,8 +1516,8 @@ def _refresh_preferences(
     *,
     added: Sequence[str],
 ) -> str | None:
-    """On continuation, bring the session's brief up to the preferences' state now (DN007
-    §6.1): preferences just added, or cited ones replaced or revoked since the brief was written
+    """On continuation, bring the session's brief up to the preferences' state now (DN044
+    §1.1): preferences just added, or cited ones replaced or revoked since the brief was written
     (review r2 F3). The brief is rewritten at its own revision only when its preference lines
     change; returns its path then."""
     path = current["brief_path"]
@@ -1703,7 +1703,7 @@ def _submission_valid(conn: sqlite3.Connection, row: Mapping[str, Any]) -> bool:
     return bindings == submission.get("dependencies", {})
 
 
-@tool("task_resume", "orchestrator", description="恢复（T20 / T21 / T27，按 §5.3 选择）")
+@tool("task_resume", "orchestrator", description="恢复（T20 / T21 / T27，按 DN002 §5.2 选择）")
 def task_resume(inp: Mapping[str, Any], env: ToolEnv) -> Command:
     task_id = text(inp, "task_id")
     if not flag(inp, "condition_met"):
@@ -1752,7 +1752,7 @@ def task_resume(inp: Mapping[str, Any], env: ToolEnv) -> Command:
     return _cmd(env, "task_resume", inp, build)
 
 
-# ---------------------------------------------------------------------- judgment (DN006 §8.3)
+# ---------------------------------------------------------------------- judgment (DN016 §6)
 
 
 @tool(
@@ -1778,7 +1778,7 @@ def judge(inp: Mapping[str, Any], env: ToolEnv) -> Command:
         row = task(ctx.conn, task_id)
         reask = row["status"] == "waiting_user"
         if reask:
-            # DN002 §5.1: requests superseded by a requirement change are asked again for the
+            # DN034 §1: requests superseded by a requirement change are asked again for the
             # new revision; the task stays waiting for the user.
             pending = ctx.conn.execute(
                 "SELECT 1 FROM input_requests WHERE task_id = ? AND status = 'pending'", (task_id,)
@@ -2046,7 +2046,7 @@ def task_accept(inp: Mapping[str, Any], env: ToolEnv) -> Command:
         if not verified:
             raise rejected("没有已核验登记的 PR 或产出", reason="g_accept", check="outputs")
         merge = submission.get("merge")
-        # The merges in the task's extra repositories are checked the same way (DN002 §5.10).
+        # The merges in the task's extra repositories are checked the same way (DN039 §1).
         extra_merges: list[dict[str, Any]] = list(submission.get("extra_merges") or [])
         merges = ([merge] if merge else []) + extra_merges
         if merges:
@@ -2290,7 +2290,7 @@ def task_archive(inp: Mapping[str, Any], env: ToolEnv) -> Command:
         ).fetchone():
             # An archived task does not change (DN002 §8): its follow-ups are decided first.
             raise rejected(
-                "任务还有 open 的 follow-up：先转为任务或驳回，再归档（DN002 §5.7）",
+                "任务还有 open 的 follow-up：先转为任务或驳回，再归档（DN036 §1）",
                 reason="follow_ups_open",
             )
         source = guards.g_user(

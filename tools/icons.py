@@ -1,4 +1,4 @@
-"""The Dashboard's icons: PNGs rasterized from ``tsw/host/icons/icon.svg`` (T355, DN006 §8.10).
+"""The Dashboard's icons: PNGs rasterized from ``tsw/host/icons/icon.svg`` (T355, DN023).
 
     python tools/icons.py render     draw every PNG of tsw.host.pwa.ICONS and write icons.json
     python tools/icons.py check      the PNGs and icons.json match icon.svg (also a unit test)

@@ -1,5 +1,5 @@
 """The Dashboard's workdeck manifest through the command line, the served app and the hook
-(UC-DIRECT-009, DN006 §8.10, CC006 §13; T309): separate processes, real serialization."""
+(UC-DIRECT-009, DN018 §3, CC018 §2; T309): separate processes, real serialization."""
 
 from __future__ import annotations
 

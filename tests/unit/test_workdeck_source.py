@@ -1,4 +1,4 @@
-"""Messages the user sends through workdeck are the user's own words (DN006 §8.11, CC001 §6.1)."""
+"""Messages the user sends through workdeck are the user's own words (DN018 §4, CC018 §1)."""
 
 from __future__ import annotations
 
@@ -121,7 +121,7 @@ def test_no_marker_names_workdeck() -> None:
     assert not any("workdeck" in prefix.lower() for prefix in AUTOMATED_PREFIXES)
 
 
-# --- T338: the turn's source in the host's transcript (CC001 §6.1) ---------------------------
+# --- T338: the turn's source in the host's transcript (CC018 §1) ---------------------------
 
 
 def _line(prompt_id: str, origin: dict[str, Any] | None, content: Any = "words") -> bytes:
@@ -240,7 +240,7 @@ def test_the_turns_prompts_are_paired_with_its_entries_in_order(tmp_path: Path) 
     assert transcript.turn_origins(str(path), "p-1", ["继续"], limit=size) == [human]
 
 
-# --- T343: who began the turn, from its start entry (CC001 §6.1, CC008 CC-S6) ---------------
+# --- T343: who began the turn, from its start entry (CC018 §1, CC008 CC-S6) ---------------
 
 
 def _turn_origin_only(prompt_id: str, turn_origin: str, content: Any = "words") -> bytes:

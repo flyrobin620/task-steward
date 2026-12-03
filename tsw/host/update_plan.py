@@ -1,6 +1,6 @@
 """Which steps a self-update takes, from what changed between two product commits (T283).
 
-DN006 §9.8 sets the principles, CC006 §11 the Claude Code specifics. ``tsw host update-plan`` is
+DN030 §1 sets the principles, CC030 §1 the Claude Code specifics. ``tsw host update-plan`` is
 read-only: it compares the product repository's files between the oldest version actually running
 (the commit ``host render`` recorded, the commits the main session's MCP server reports) and the
 target, puts every changed file into categories, turns the categories into ordered actions, and
@@ -31,7 +31,7 @@ from tsw.host.plugin_copy import installed_copies
 from tsw.host.version import REPO_ROOT, commit_of, git
 from tsw.machine import routine as routine_mod
 
-# Categories in the order their actions run (DN006 §9.8).
+# Categories in the order their actions run (DN030 §1).
 CATEGORIES = (
     "projection",
     "install",
@@ -71,7 +71,7 @@ INSTALL_PREFIXES = ("tsw/setup/",)
 PROJECTION = "tsw/projection.py"
 INDEX = "tsw/context/index.py"
 DOC_SUFFIXES = (".md", ".html")
-# Skill sources and the data-directory skill each one renders to (CC006 §2, §11.3).
+# Skill sources and the data-directory skill each one renders to (CC012 §1, CC030 §1.3).
 SKILLS = {
     "tsw/host/orchestrate_skill.md": "orchestrate",
     "tsw/host/handle_input_skill.md": "handle-input",
@@ -82,7 +82,7 @@ SKILLS = {
     "tsw/host/demo_skill.md": "tsw-demo",
 }
 ACTIVE_PHASES = ("starting", "standby", "live")
-# The user's one-command update in a terminal (DN006 §9.8.1, T367).
+# The user's one-command update in a terminal (DN031, T367).
 TERMINAL_COMMAND = "tsw host update"
 TASK_ID = re.compile(r"(?<![A-Za-z0-9_])T\d{3,6}(?![A-Za-z0-9_])")
 
@@ -263,7 +263,7 @@ def actions(
     state: Mapping[str, Any],
     to: str,
 ) -> list[dict[str, Any]]:
-    """The ordered actions for these categories and this state (DN006 §9.8, CC006 §11.2).
+    """The ordered actions for these categories and this state (DN030 §1, CC030 §1.2).
 
     Each action says its impact (``none``, ``session``, ``user``, ``blocking``), who runs it and
     how, and whether it is still ``pending`` given the state. Actions no state can show as done
@@ -286,7 +286,7 @@ def actions(
                 "how": "投影版本变了：新的命令行与 hooks 拒绝旧投影，旧的 MCP 拒绝重建后的投影，"
                 "重建之后必须重启 Claude app。请用户在会话外的终端运行 "
                 f"{TERMINAL_COMMAND}（它确认重启后重建投影并做完终端能做的其余步骤），"
-                "重启 app 后由新的 MCP 验证（DN006 §9.8.1）",
+                "重启 app 后由新的 MCP 验证（DN031）",
                 # Done once this (new) code reads the projection; unknown counts as not done.
                 "pending": projection != "readable",
             }
@@ -304,7 +304,7 @@ def actions(
     # The Dashboard plugin the install script added to workdeck is an older manifest: the
     # portal does not get what it declares now (``files``, T368) until the install re-adds it.
     # A workdeck that reports its entries has them brought up to date by ``dashboard_restart``
-    # instead (DN006 §9.8.2 T3); only an older one still needs the install to re-add it.
+    # instead (DN032 T3); only an older one still needs the install to re-add it.
     deck_state = cast("Mapping[str, Any]", state.get("workdeck") or {})
     stale_plugin = bool(setup.get("workdeck_stale")) and not deck_state.get("supported")
     if "install" in categories or retry_install or stale_plugin:
@@ -371,7 +371,7 @@ def actions(
             }
         )
     dashboard = cast("Mapping[str, Any]", state.get("dashboard") or {})
-    # The Dashboard workdeck starts and its entry there (DN006 §9.8.2, T382): an older workdeck
+    # The Dashboard workdeck starts and its entry there (DN032, T382): an older workdeck
     # cannot say which commit runs, so its entries count when the Dashboard's code changed.
     deck = cast("Mapping[str, Any]", state.get("workdeck") or {})
     late = [
@@ -380,7 +380,7 @@ def actions(
         # a failed query is never filtered: the state cannot be checked (self-review r2 F5)
         if item["why"] != "unknown" or "dashboard" in categories
     ]
-    # A task registered before T398 is registered again by the restart (CC006 §11.6).
+    # A task registered before T398 is registered again by the restart (CC033).
     stale_task = dashboard.get("task_current") is False
     hosted = bool(dashboard.get("installed")) and (
         "dashboard" in categories or dashboard.get("commit") != to or stale_task
@@ -430,7 +430,7 @@ def actions(
                     "旧文本（先备份，DN009 §7）"
                     if setup.get("user_settings")
                     else f"请用户在会话外的终端运行 {TERMINAL_COMMAND}：它确认后先备份用户设置，"
-                    "只按规则名替换 TaskSteward 的 auto 模式规则（DN006 §9.8.1）"
+                    "只按规则名替换 TaskSteward 的 auto 模式规则（DN031）"
                 ),
                 "who": "orchestrator" if setup.get("user_settings") else "user",
                 "rules": rules,
@@ -448,7 +448,7 @@ def actions(
                 "how": (
                     "请用户重启 Claude app（会打断各会话正在进行的一轮；先报告执行中的会话）"
                     if reload_mode == "restart_host"
-                    else "创建接班主会话并让出调度租约（CC006 §11.4）"
+                    else "创建接班主会话并让出调度租约（CC030 §1.4）"
                 ),
                 "files": reload_files,
                 "pending": not running or any(c != to for c in running),
@@ -460,7 +460,7 @@ def actions(
             "compact": "更新的最后一步，请用户在主会话输入 /compact",
             "clear": "记账后调用 clear_session(self)，本轮结束后清空",
             "restart_host": "请用户重启 Claude app",
-            "new_session": "创建接班主会话并让出调度租约（CC006 §11.4）",
+            "new_session": "创建接班主会话并让出调度租约（CC030 §1.4）",
         }[mode]
         out.append(
             {
@@ -487,7 +487,7 @@ def needs_app_restart(planned: Sequence[Mapping[str, Any]]) -> list[str]:
 
 
 def terminal_advice(planned: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    """Whether the main session sends the user to ``tsw host update`` (DN006 §9.8.1, M-T367-1):
+    """Whether the main session sends the user to ``tsw host update`` (DN031, M-T367-1):
     when the update ends with restarting the app, or the user's auto mode rules must change and
     the install script does not maintain the user settings. Otherwise the main session does it."""
     reasons = needs_app_restart(planned)
@@ -638,7 +638,7 @@ def build(
         "running": [s["commit"] for s in sources if s["source"] == "running"],
         "projection": "readable" if conn is not None else "rebuild_required",
         "setup": setup_state,
-        # The last update ``tsw host update`` made in a terminal (DN006 §9.8.1): the main
+        # The last update ``tsw host update`` made in a terminal (DN031): the main
         # session continues from it.
         "last_update": marker.get("updated") if isinstance(marker.get("updated"), dict) else None,
     }
@@ -692,7 +692,7 @@ def current(
             return {**build(home, conn=conn, **plan), **problems}
     except TswError as exc:
         # After pulling a new projection version the ledger cannot be read until it is rebuilt;
-        # the plan says so first (DN006 §9.8, ``projection``).
+        # the plan says so first (DN030 §1, ``projection``).
         if exc.details.get("reason") != "rebuild_required":
             raise
     return {**build(home, conn=None, **plan), **problems}

@@ -1,4 +1,4 @@
-/* Drives the 验收对话框 of the Dashboard app's page in a real browser (DN006 §8.10, T376) and
+/* Drives the 验收对话框 of the Dashboard app's page in a real browser (DN024, T376) and
    writes what it saw into #check-result. The page is opened from a file: the replies of the
    server come from the real app, made by the test and put in the page as inert JSON
    (#check-replies); the server itself is tested in tests/component/test_accept_dialog.py. */

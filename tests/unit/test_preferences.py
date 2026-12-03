@@ -1,4 +1,4 @@
-"""Pure rules of standing preferences (DN007 §6, §6.1, §6.2): which reach a scope, which are in
+"""Pure rules of standing preferences (DN044 §1, §1.1, §1.2): which reach a scope, which are in
 force there once replaced, overridden or revoked, and the numbers a goal cites."""
 
 from __future__ import annotations

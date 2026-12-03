@@ -1,4 +1,4 @@
-"""Answering in the Dashboard through its HTTP interface, as a separate process (DN006 §8.10,
+"""Answering in the Dashboard through its HTTP interface, as a separate process (DN025,
 T357). The server is ``tsw status serve``; the worker's session inbox is a fake one in the test's
 own ``CLAUDE_CONFIG_DIR`` (tests/fixtures/fake_inbox.py)."""
 

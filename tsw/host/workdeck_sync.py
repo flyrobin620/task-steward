@@ -1,6 +1,6 @@
-"""The Dashboard workdeck starts, and its plugin entry, follow a tsw update (DN006 §9.8.2, T382).
+"""The Dashboard workdeck starts, and its plugin entry, follow a tsw update (DN032, T382).
 
-workdeck starts its own Dashboard from the manifest's ``spawn`` (DN006 §8.10) and keeps a copy of
+workdeck starts its own Dashboard from the manifest's ``spawn`` (DN018 §3) and keeps a copy of
 the manifest it was given. After an update both can be old: the process runs the code it loaded,
 and the entry lacks what the manifest declares now. This module finds this data directory's entry
 from what workdeck reports (``workdeck plugin list --json``, workdeck DN005 §11.4, W4), not from
@@ -33,7 +33,7 @@ from tsw.home import Home
 from tsw.host import dashboard_service, workdeck
 from tsw.host.version import REPO_ROOT, head
 
-# What a workdeck daemon says it can do (workdeck DN005 §11.4, DN006 §9.8.2 W1–W3).
+# What a workdeck daemon says it can do (workdeck DN005 §11.4, DN032 W1–W3).
 RESTART = "plugin-restart"
 RELOAD = "plugin-reload"
 RESPAWN = "plugin-respawn"
@@ -44,7 +44,7 @@ UPDATE_WORKDECK = (
     "再运行 tsw dashboard restart（或在主会话中说一句，由主会话运行）"
 )
 # workdeck applies a changed entry in place unless its label endpoint changed, which restarts the
-# whole daemon (workdeck DN005 §11.4): that is the user's to do (DN006 §9.8.2 T5).
+# whole daemon (workdeck DN005 §11.4): that is the user's to do (DN032 T5).
 REWIRE = (
     "workdeck 中本数据目录的 Dashboard 条目的标签端点与当前 manifest 不同，替换它会重启 workdeck "
     "daemon（断开门户中的所有会话）：运行 tsw dashboard restart，它为每个这样的条目写出 manifest "
@@ -304,7 +304,7 @@ def needs_user(found: Mapping[str, Any], late: list[dict[str, Any]]) -> bool:
 
 def _sync_record(env: Mapping[str, str], plugin_id: str, value: Mapping[str, Any]) -> None:
     """An entry ``tsw setup`` added and this command replaced: record the new digest, so the
-    install's own check sees it current (DN006 §9.8.2 T2)."""
+    install's own check sees it current (DN032 T2)."""
     from tsw.setup.record import InstallRecord  # noqa: PLC0415  (command line only)
 
     record = InstallRecord.load(env)
@@ -486,9 +486,9 @@ def _wait(
 
 
 def restart_deck(home: Home, env: Mapping[str, str]) -> dict[str, Any]:
-    """``dashboard_restart`` of the update on closing Claude app (DN006 §9.8.3): only the
+    """``dashboard_restart`` of the update on closing Claude app (DN033): only the
     Dashboard workdeck starts and its entry; the hosted service that runs the update restarts
-    itself by ending afterwards (CC006 §11.6)."""
+    itself by ending afterwards (CC033)."""
     deck = restart(home, env)
     failed = bool(deck.get("failed")) or (deck.get("done") is False and not deck.get("user_step"))
     return {
@@ -499,7 +499,7 @@ def restart_deck(home: Home, env: Mapping[str, str]) -> dict[str, Any]:
 
 
 def restart_all(home: Home, env: Mapping[str, str], port: int) -> dict[str, Any]:
-    """``tsw dashboard restart`` (DN006 §9.8.2 T4): the hosted service as before (its fields stay
+    """``tsw dashboard restart`` (DN032 T4): the hosted service as before (its fields stay
     at the top), then the Dashboard workdeck starts and its entry under ``workdeck``."""
     hosted = dashboard_service.restart(home, env, port)
     deck = restart(home, env)

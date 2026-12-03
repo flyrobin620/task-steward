@@ -1,4 +1,5 @@
-"""Task context retrieval through the real surfaces (DN007 §5.3, §7, §12): the orchestrator's and
+"""Task context retrieval through the real surfaces (DN043 §2.3, §3, DN007 §7): the orchestrator's
+and
 a worker's MCP servers over stdio, and ``tsw context rebuild`` as a separate process."""
 
 from __future__ import annotations

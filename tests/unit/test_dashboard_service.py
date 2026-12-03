@@ -1,4 +1,4 @@
-"""The hosted Dashboard's pure parts and the token guardrail (DN006 §8.10, CC006 §12, CC-B12)."""
+"""The hosted Dashboard's pure parts and the token guardrail (DN022 §1, CC022, CC-B12)."""
 
 from __future__ import annotations
 

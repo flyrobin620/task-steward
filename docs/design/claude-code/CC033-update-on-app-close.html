@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="tsw-source-sha256" content="fc58845a237eef6c255771ce5f896cd4f9150ce7c3742a6285b323ec0290eee8">
+<title>CC033 关闭 Claude app 时自动更新</title>
+<style>
+:root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.7 "Segoe UI","Microsoft YaHei",sans-serif;color:var(--fg);background:#fff}
+.layout{display:grid;grid-template-columns:260px minmax(0,1fr);max-width:1400px;margin:0 auto}
+nav.toc{position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;padding:28px 18px;border-right:1px solid var(--line);font-size:13px}
+nav.toc h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 8px}
+nav.toc a{display:block;color:var(--fg);text-decoration:none;padding:2px 0}
+nav.toc a.l3{padding-left:14px;color:var(--muted)}
+nav.toc a:hover{color:var(--accent)}
+main{padding:32px 48px 64px;min-width:0}
+h1{font-size:28px;margin:0 0 16px;border-bottom:3px solid var(--accent);padding-bottom:10px}
+h2{font-size:21px;margin:36px 0 12px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+h3{font-size:17px;margin:26px 0 10px}
+h4{font-size:15px;margin:20px 0 8px}
+a{color:var(--accent)}
+code{font-family:Consolas,"Cascadia Mono",monospace;font-size:13px;background:var(--code);padding:1px 5px;border-radius:4px}
+pre{background:#1e2230;color:#e8eaf2;padding:14px 16px;border-radius:8px;overflow:auto;line-height:1.5}
+pre code{background:none;padding:0;color:inherit}
+table{border-collapse:collapse;width:100%;margin:12px 0 18px;font-size:13.5px;display:block;overflow-x:auto}
+th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+th{background:var(--bg-soft);white-space:nowrap}
+tr:nth-child(even) td{background:#fbfcfe}
+blockquote{margin:12px 0;padding:8px 16px;border-left:4px solid var(--accent);background:var(--bg-soft)}
+figure{margin:18px 0 8px;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fff}
+figure svg{display:block;width:100%;height:auto;max-height:none}
+figcaption{font-size:13px;color:var(--muted);margin-top:6px;display:flex;justify-content:space-between;gap:12px}
+.meta{color:var(--muted);font-size:13px}
+footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid var(--line);padding-top:10px}
+@media (max-width:900px){.layout{grid-template-columns:1fr}nav.toc{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line)}main{padding:20px}}
+@media print{nav.toc{display:none}.layout{display:block}main{padding:0}a{color:inherit;text-decoration:none}
+ pre{white-space:pre-wrap;background:#f3f4f8;color:#111}figure,table,pre{break-inside:avoid}h2,h3{break-after:avoid}
+ body{font-size:11pt}@page{margin:16mm 14mm}}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc"><h2>目录</h2></nav>
+<main>
+<h1>CC033 关闭 Claude app 时自动更新</h1>
+<p>DN033 在 Claude Code（Windows 上的 Claude app）中的做法。只在 Windows 上实现：其他系统上 Dashboard 常驻服务本来就不能安装（CC022），配置不起作用。</p>
+<p><strong>实测</strong>（T398，2026-12-02，本机）：</p>
+<ul><li>app 是一个 Electron 主进程（<code>claude.exe</code>，命令行没有 <code>--type=</code>），下面是带 <code>--type=</code> 的辅助进程，以及每个已打开的会话一个 Claude Code CLI 子进程（另一份 <code>claude.exe</code>，带 <code>--output-format stream-json</code>）；tsw MCP server 是 CLI 的子进程。</li><li>关闭约 9 秒：日志 <code>main.log</code> 中 <code>beforeQuit</code> → 58 个清理步骤，其中停止各会话（“Stopping N active session(s) on quit”）与结束终端进程树 → <code>willQuit</code>。关闭后各会话的 tsw MCP 都已结束。</li><li>会话的子进程不在 Windows Job 对象中，app 退出时系统不会连带结束它们，只靠 app 自己停止：会话中 Bash 启动的进程（例如门禁）可能留下。</li><li>重新打开后各会话不自动恢复（日志“Relaunch auto-resume: switched_off … the rest resume when opened”），会话的 CLI 进程要到用户打开会话或它收到消息时才启动（这次 22 分钟后）。最近 4 次关闭到重新打开分别隔 42 秒、73 秒、6 分 17 秒、1 秒。</li><li>启动第二个 app 实例时，它拿不到单实例锁就立即退出；所以要盯住已经在运行的主进程，不能把任意 <code>claude.exe</code> 的退出当作关闭。</li><li>普通用户可以以 <code>SYNCHRONIZE</code> 权限打开 app 主进程并等待它退出（<code>WaitForSingleObject</code>），不需要管理员，不用轮询。</li><li>计划任务启动的进程（Dashboard 常驻服务、workdeck daemon 及其拉起的进程）在计划任务的 Job 对象中，不受 app 关闭影响。</li><li>没有实测：SessionEnd hook 在 app 关闭时是否触发（不用它：它是会话级的，平时 <code>/clear</code>、停止会话也触发，hook 进程又是正被停止的 CLI 的子进程）。</li></ul>
+<p><strong>找 app 主进程</strong>：用 Windows API（ctypes，标准库）列出进程，读每个进程的映像路径与命令行（<code>NtQueryInformationProcess</code> 的 <code>ProcessCommandLineInformation</code>，同一用户的进程不需要管理员）。主进程是映像名为 <code>claude.exe</code>、命令行没有 <code>--type=</code> 也没有 <code>--output-format</code> 的进程；可能有多个安装，全部等它们退出。找不到时每 15 秒再找一次。判断规则是纯函数，有单元测试。</p>
+<p><strong>会话进程与 worker 进程</strong>：app 退出后，等命令行含 <code>tsw_launch.py</code> 与 <code> mcp</code>、且插件副本属于本机 Claude Code 的进程全部退出（至多 60 秒，超过时跳过，原因“会话进程没有结束”）。worker 进程：可执行文件或命令行在 <code>&lt;数据目录&gt;\work\</code> 下（不区分大小写，统一分隔符），或命令行含 <code>tools/gate.py</code>、<code>tools\gate.py</code>、<code>tools/live.py</code>、<code>tools\live.py</code>；有这样的进程时跳过，原因中列出进程编号与命令行开头。</p>
+<p><strong>计划任务</strong>：Dashboard 常驻服务的任务 XML（CC022）在登录触发器上加 <code>&lt;Repetition&gt;&lt;Interval&gt;PT1M&lt;/Interval&gt;&lt;/Repetition&gt;</code>（之后每分钟重复、不限期）。多实例策略本来就是 <code>IgnoreNew</code>：服务在运行时这些重复触发被忽略；服务退出后至多 1 分钟由计划任务用产品检出的当前代码重新启动。这也让服务崩溃后自己恢复。服务需要重启自己时（自动更新的最后一步，等更新子进程结束之后）直接正常退出，不调用 <code>schtasks</code>：现有的重启是 <code>schtasks /End</code> 再 <code>/Run</code>，由谁运行都不行。服务自己运行时，<code>/End</code> 先结束了服务，没有机会再 <code>/Run</code>；放在更新子进程里运行（终端 <code>tsw host update</code> 的做法）时，子进程是服务启动的、在同一个任务中，<code>/End</code> 同样会结束它自己。所以重启交给计划任务的重复触发。</p>
+<ul><li>旧版本登记的任务没有重复触发：守候查询任务 XML（<code>schtasks /Query /XML</code>），没有重复触发时不自动更新，<code>auto_update</code> 记跳过，原因“Dashboard 服务的计划任务需要重新登记”，并提示在终端运行 <code>tsw dashboard install</code> 或 <code>tsw host update</code>。<code>tsw dashboard status</code> 报告 <code>task_current</code>（任务 XML 的登录触发器有每分钟重复为 true，没有为 false，未登记为 null）；<code>update-plan</code> 在它为 false 时列出 <code>dashboard_restart</code>，<code>tsw dashboard restart</code>（终端 <code>tsw host update</code> 的 <code>dashboard_restart</code> 也是它）先按当前定义重新登记（<code>schtasks /Create /XML … /F</code>，<code>tsw dashboard install</code> 的做法，令牌记录沿用），结果带 <code>reregistered: true</code>，再 <code>/End</code>、<code>/Run</code>。</li><li><code>tsw host update --auto</code> 的 <code>dashboard_restart</code> 不 <code>schtasks /End</code> / <code>/Run</code> 常驻服务，只做 workdeck 部分（CC018 §2）；服务在子进程结束后自己退出。</li></ul>
+<p><strong>更新子进程</strong>：<code>&lt;python.exe&gt; -X utf8 -m tsw --home &lt;数据目录&gt; host update --auto --json</code>，工作目录为产品检出（<code>python.exe</code> 取服务解释器同目录的，与 CC018 §2 相同）；子进程的 stdout 与 stderr 写到同目录的 <code>&lt;键&gt;.auto-update.out</code> / <code>.err</code> 文件而不是管道（快进后由它再启动的新版本进程也继承输出，管道会让超时之后仍等它们结束），结果读 stdout 的最后一个 JSON 对象（某一步失败时退出码为 3，结果仍在 stdout），错误读 stderr 的；子进程 30 分钟没有结束时以 <code>taskkill /T /F</code> 结束它和它启动的进程，按失败处理；守候的每一行同时追加到 <code>%LOCALAPPDATA%\TaskSteward\dashboard\&lt;键&gt;.auto-update.log</code>（带时间，不随服务重启覆盖：服务自己的日志每次启动覆盖，而自动更新的经过要在重启之后还能看到）。CI 用的 gh 账号按 CC031 的规则选定（服务以用户身份运行，gh 的登录可用）。锁：<code>%LOCALAPPDATA%\TaskSteward\update-&lt;键&gt;.lock</code>，终端的 <code>tsw host update</code> 也取这把锁（拿不到时报告“另一个更新正在进行”）。中断标记：同目录 <code>auto-update-&lt;键&gt;.json</code>，记起止提交与阶段：更新开始时为 <code>update</code>，退回在 <code>git reset --keep</code> 之前改为 <code>rollback</code>。服务启动时 app 没有运行而标记在：阶段为 <code>rollback</code> 时不论 HEAD 在哪都再做一次退回（HEAD 已回到起点也可能还没恢复 render 与插件副本）；阶段为 <code>update</code> 时 HEAD 未变就删除标记，变了就以 <code>--no-pull</code> 补做。退回在 <code>git reset --keep</code> 之前取一下更新锁（不等待）：拿不到时（终端的更新正在进行）不动检出，记 <code>rollback_failed</code> 并删除标记（与 DN033 一致，退回失败后不再自动尝试，提示用户在终端运行 <code>tsw host update</code>）。退回运行的 <code>--rollback-from</code> 总是重新 render（新版本的 render 可能写到一半、还没移动 render 记录）。</p>
+<p><strong>app 被重新打开</strong>：更新开始前再看一次 app 主进程；更新结束后，若有 tsw MCP 进程的启动时间晚于更新开始（会话在更新完成前启动、载入了旧的或一半的插件副本），记录中写明“请再完全退出并重新打开一次 Claude app”。</p>
+<p><strong>提示</strong>：主会话的 SessionStart hook（<code>tsw guard SessionStart</code>，角色为主会话时）读 <code>tsw-home.json</code> 的 <code>updated</code>（<code>via: auto</code>）与 <code>auto_update</code>，在 <code>additionalContext</code> 中附一段：自动更新的起点与终点、结果、失败或跳过的原因、下一步（验证并 <code>update_record</code>，或请用户在终端运行 <code>tsw host update</code>）。提示过的结果记下 <code>announced_at</code>，不再重复。</p>
+<p><strong>live 验证</strong>：本任务合并、本机先按现有方式更新到包含本功能的版本并重新登记 Dashboard 任务后，主分支再有一个新提交时：用户完全退出 Claude app → 看服务日志与账本中 <code>via: auto</code> 的记录 → 重新打开 app → 主会话的 SessionStart 提示、<code>whoami</code> 的 <code>runtime.commit</code> 为新提交、<code>update-plan</code> 的 <code>pending</code> 为空。</p>
+<footer>本页由同目录的 <a href="CC033-update-on-app-close.md">CC033-update-on-app-close.md</a> 生成，内容与 Markdown 版本一致。</footer>
+</main>
+</div>
+</body>
+</html>

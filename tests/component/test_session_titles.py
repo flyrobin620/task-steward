@@ -1,4 +1,4 @@
-"""Worker session titles and their archive (DN002 §5.8, T272, T302), through the real
+"""Worker session titles and their archive (DN037, T272, T302), through the real
 tools, the projection, the routine job and the orchestrator's Stop hook."""
 
 from __future__ import annotations
@@ -238,7 +238,7 @@ def test_a_title_the_user_changed_is_left_alone(home: Home) -> None:
 
 @mark.use_case("UC-SESSION-001")
 def test_already_missing_and_failed(home: Home) -> None:
-    # Four code tasks of one repository run at once here (DN002 §5.11: the default cap is 2).
+    # Four code tasks of one repository run at once here (DN040: the default cap is 2).
     h = Harness(
         home,
         {"repositories": {"demo": {"path": "~/src/demo", "scheduling": {"max_code_tasks": 4}}}},

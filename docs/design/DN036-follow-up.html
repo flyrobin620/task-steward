@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="tsw-source-sha256" content="3eb3f9ef681a8ba31f03ea288039e9dc5e9534aef74c4efbfc14c44d6caa228d">
+<title>DN036 follow-up</title>
+<style>
+:root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.7 "Segoe UI","Microsoft YaHei",sans-serif;color:var(--fg);background:#fff}
+.layout{display:grid;grid-template-columns:260px minmax(0,1fr);max-width:1400px;margin:0 auto}
+nav.toc{position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;padding:28px 18px;border-right:1px solid var(--line);font-size:13px}
+nav.toc h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 8px}
+nav.toc a{display:block;color:var(--fg);text-decoration:none;padding:2px 0}
+nav.toc a.l3{padding-left:14px;color:var(--muted)}
+nav.toc a:hover{color:var(--accent)}
+main{padding:32px 48px 64px;min-width:0}
+h1{font-size:28px;margin:0 0 16px;border-bottom:3px solid var(--accent);padding-bottom:10px}
+h2{font-size:21px;margin:36px 0 12px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+h3{font-size:17px;margin:26px 0 10px}
+h4{font-size:15px;margin:20px 0 8px}
+a{color:var(--accent)}
+code{font-family:Consolas,"Cascadia Mono",monospace;font-size:13px;background:var(--code);padding:1px 5px;border-radius:4px}
+pre{background:#1e2230;color:#e8eaf2;padding:14px 16px;border-radius:8px;overflow:auto;line-height:1.5}
+pre code{background:none;padding:0;color:inherit}
+table{border-collapse:collapse;width:100%;margin:12px 0 18px;font-size:13.5px;display:block;overflow-x:auto}
+th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+th{background:var(--bg-soft);white-space:nowrap}
+tr:nth-child(even) td{background:#fbfcfe}
+blockquote{margin:12px 0;padding:8px 16px;border-left:4px solid var(--accent);background:var(--bg-soft)}
+figure{margin:18px 0 8px;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fff}
+figure svg{display:block;width:100%;height:auto;max-height:none}
+figcaption{font-size:13px;color:var(--muted);margin-top:6px;display:flex;justify-content:space-between;gap:12px}
+.meta{color:var(--muted);font-size:13px}
+footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid var(--line);padding-top:10px}
+@media (max-width:900px){.layout{grid-template-columns:1fr}nav.toc{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line)}main{padding:20px}}
+@media print{nav.toc{display:none}.layout{display:block}main{padding:0}a{color:inherit;text-decoration:none}
+ pre{white-space:pre-wrap;background:#f3f4f8;color:#111}figure,table,pre{break-inside:avoid}h2,h3{break-after:avoid}
+ body{font-size:11pt}@page{margin:16mm 14mm}}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc"><h2>目录</h2><a class="l2" href="#1-follow-up任务之后要做的事">1. follow-up：任务之后要做的事</a><a class="l2" href="#2-follow-up">2. follow-up</a></nav>
+<main>
+<h1>DN036 follow-up</h1>
+<h2 id="1-follow-up任务之后要做的事">1. follow-up：任务之后要做的事</h2>
+<p>用户 2026-11-11 要求（T270）：每个任务可以带零到多条 follow-up，记录本任务不做、但之后可能要做的事，方便之后一键转成任务。起因是 T260：交付时还有 8 项没做，用户在 worker 会话里要求“记录在这个 task 的 follow up 里面”，但 worker 和主会话都没有对应的工具，最后只能把整份清单登记成一个关联任务（T269），8 项挤在一起，也没有和 T260 结构化关联。</p>
+<p><strong>定义</strong>（用户 2026-11-12，T276）：follow-up 是将来可能变成一个任务去执行的事。一般是执行任务时发现了需要解决的事，但它和本任务关系不大或受限于 context，适合以后开一个新任务来做，暂时优先级又不高，所以先停放；记录主要是为了防止忘记。请用户验收或检查本任务、本任务自身的待办步骤、等待评审或反馈的状态、没有发现具体问题的假设性想法都不是 follow-up（见下文“与其他记录的边界”）。</p>
+<p>follow-up 不是任务状态：记录、修改、转为任务或驳回都不改变任务的状态、revision、提交或验收，也不进入状态图。</p>
+<p><strong>字段</strong></p>
+<table><thead><tr><th>字段</th><th>含义</th></tr></thead><tbody><tr><td><code>follow_up_id</code></td><td><code>F-&lt;任务&gt;-&lt;n&gt;</code>，在任务内递增，不复用</td></tr><tr><td><code>title</code> / <code>detail</code></td><td>标题（一行）与说明（可多行：背景、已知信息、建议做法、外部反馈的位置）</td></tr><tr><td><code>kind</code></td><td><code>remaining</code>（本任务未完成或延后的部分，包括批准延后的评审阻断项）、<code>out_of_scope</code>（执行中发现的、本任务范围之外的问题，T264 复盘 A12）或 <code>idea</code>（改进建议）；缺省为 <code>remaining</code></td></tr><tr><td><code>severity</code></td><td>可选：<code>high</code> / <code>medium</code> / <code>low</code>。范围外发现（尤其安全问题）必须给出</td></tr><tr><td><code>recheck_after</code></td><td>可选的复查日期：用户决定“暂不处理”时记下，条目保持 <code>open</code>，到期前不在 <code>attention</code> 中列出；决定附用户来源</td></tr><tr><td>来源</td><td>记录在哪个任务、哪个 revision，谁（<code>worker</code> 附 attempt 与会话、<code>orchestrator</code>）在何时（事件时间与账本序号）记录；出于用户原话时附来源：worker 引用 hook 在本会话记录的用户消息编号（<code>message_ids</code>），主会话引用 hook 为该任务记录的消息编号，或附用户在主会话中原话的 <code>user_source</code>（<code>target</code> 为 <code>[任务, revision, &quot;follow_up&quot;]</code>）。tsw 只用记录的原文构造来源，不采信转述</td></tr><tr><td><code>status</code></td><td><code>open</code>（待处理）、<code>converted</code>（已转为任务）、<code>dismissed</code>（已驳回）。后两者是终态：要重新考虑一条已驳回的事项时记一条新的 follow-up</td></tr><tr><td><code>converted_to</code></td><td>转成的任务 ID（<code>converted</code> 时）</td></tr><tr><td>处理记录</td><td>转为任务或驳回的时间、操作者与理由；用户决定的附用户原话</td></tr></tbody></table>
+<p><strong>事件</strong>（不改变任务状态；递增源任务的 <code>version</code>，更新最近记录时间，但不算业务变化）：</p>
+<table><thead><tr><th>事件</th><th>记录者</th><th>内容</th></tr></thead><tbody><tr><td><code>follow_up.recorded</code></td><td>W / O</td><td>一条或多条新的 follow-up（字段如上），同一事件中分配编号</td></tr><tr><td><code>follow_up.updated</code></td><td>W / O</td><td>修改 <code>open</code> 的 follow-up 的标题、说明、类别或严重度，或（主会话）记下用户“暂不处理”的决定与复查日期，附修改理由；用户决定的附用户来源</td></tr><tr><td><code>follow_up.converted</code></td><td>O</td><td>一条或多条 <code>open</code> 的 follow-up 转为任务：<code>converted_to</code>、方式（<code>new</code>：同一命令中登记的新任务；<code>existing</code>：并入已登记的任务）；可附用户来源</td></tr><tr><td><code>follow_up.dismissed</code></td><td>O</td><td>驳回一条或多条 <code>open</code> 的 follow-up，附理由；用户决定的附用户来源</td></tr></tbody></table>
+<p><strong>谁在什么时候可以记录与处理</strong></p>
+<table><thead><tr><th>操作</th><th>worker</th><th>主会话</th></tr></thead><tbody><tr><td>记录（<code>follow_up_record</code>）</td><td>自己是任务当前 attempt 绑定的 live 会话时（<code>in_progress</code>、<code>waiting_user</code>、<code>verifying</code>、<code>done</code>）：执行中随时、提交前、提交后到用户验收前都可以；用户在本会话中要求记录时引用 hook 记录的消息编号</td><td>除 <code>archived</code> 以外的任何状态，包括 <code>accepted</code> 与 <code>cancelled</code>（例如用户验收时说“这个记成 follow-up”）；需要用户原话时附来源</td></tr><tr><td>修改（<code>follow_up_update</code>）</td><td>只改自己（同一任务的 worker）记录的、仍为 <code>open</code> 的条目，时机同上；不能设复查日期</td><td>任何 <code>open</code> 的条目，任务不是 <code>archived</code>；用户决定暂不处理时设复查日期并附用户来源</td></tr><tr><td>转为任务（<code>follow_up_convert</code>）</td><td>—</td><td>持租时；先问用户（§“验收时”）</td></tr><tr><td>驳回（<code>follow_up_dismiss</code>）</td><td>—</td><td>持租时，附理由；用户决定的附用户原话</td></tr></tbody></table>
+<p>worker 在任务被用户验收之后不能再记录：hook 在 <code>accepted</code> / <code>cancelled</code> / <code>archived</code> 时不记录 worker 会话中的用户消息（DN034 §2），此时由用户在主会话中提出，主会话记录。</p>
+<p><strong>转为任务</strong>：主会话用 <code>follow_up_convert</code> 把一条或多条 <code>open</code> 的 follow-up（可以来自不同任务）转成一个任务，二选一：</p>
+<ul><li>新任务：同一命令中登记新任务（T01，<code>task.registered</code> 记录 <code>follow_up_of</code>：来源任务与 follow-up 编号），然后每个来源任务一条 <code>follow_up.converted</code>。新任务的标题、仓库、类型、目标与验收可以给出；不给目标时由 follow-up 生成（“来自 Txxx 的 follow-up”加每条的编号、标题与说明），不给验收时每条 follow-up 生成一项“完成 F-…：标题”；只有一条时标题默认取它的标题。仓库与类型缺省取来源任务的（来源跨仓库时必须给出）。新任务照常 <code>intake</code>，由主会话规划；是否依赖来源任务由 <code>task_plan</code> 决定，不自动添加。</li><li>并入已有任务：目标任务须已登记且不是 <code>accepted</code> / <code>cancelled</code> / <code>archived</code>。只建立关联（目标任务的 <code>follow_up_of</code> 增加这些条目），不改目标任务的目标与验收；需要改时主会话另用 <code>task_update</code>（附用户来源）。</li></ul>
+<p>一条 follow-up 只能转一次；转成的任务之后被退回、取消或改号，follow-up 仍指向它（改号时跟随新编号）。</p>
+<p><strong>驳回</strong>：用户决定不做，或事项已在别处完成、被需求变更并入当前任务时，主会话 <code>follow_up_dismiss</code>，理由写明去向（例如“已并入 T270 revision 2”）。</p>
+<p><strong>暂不处理</strong>：用户决定先放着、以后再看时（例如 T258 发现的安全问题，T264 §2.9），主会话用 <code>follow_up_update</code> 记下用户原话与复查日期 <code>recheck_after</code>。条目保持 <code>open</code>，到期后重新出现在 <code>attention</code> 中，再问用户。</p>
+<p><strong>防止变成垃圾桶</strong>：只记录确实可能要做、并且能说清楚的事：每条都要有标题与说明，说明写到别人不读原报告也能接手的程度；不记录已经做完的事、本任务验收要求内的事（那些要在本任务完成）和泛泛的想法。主会话验收时逐条交给用户决定，<code>attention</code> 持续列出未决定或已到复查日期的条目，归档前必须处理完（见下）。</p>
+<p><strong>与归档</strong>：已验收任务的自动归档（T24）与已取消任务的归档（T26）要求没有 <code>open</code> 的 follow-up：归档的任务不可变（DN002 §8 第 5 条），所以 follow-up 先转为任务或驳回。等待用户决定期间任务留在看板上，<code>attention</code> 持续列出这些条目。</p>
+<p><strong>与其他记录的边界</strong></p>
+<table><thead><tr><th>记录</th><th>与 follow-up 的区别</th></tr></thead><tbody><tr><td>需求变更（DN034 §1、§2）</td><td>用户要求在<strong>本任务</strong>里做的事是需求变更（revision+1）；明确放到以后、或另起任务的才是 follow-up。之后若用户决定把某条 follow-up 并入本任务，登记需求变更并驳回该条（理由写明并入的 revision）</td></tr><tr><td>未决事项（输入请求、主会话判断）</td><td>阻断当前任务、需要现在回答的问题。follow-up 不阻断任务，也不需要现在回答；它不影响 G-SUBMIT、G-ACCEPT 与 G-USER</td></tr><tr><td>评审中批准延后的阻断项（<code>review.defer_approved</code>）</td><td>延后本身由主会话判断记录；被延后的修复工作由 worker 另记一条 <code>remaining</code> 的 follow-up，说明中引用评审轮次与意见</td></tr><tr><td>范围外发现</td><td>执行中发现的、不属于本任务范围的问题（例如别的模块的缺陷、文档错误），worker 不在本任务中修复，记为 <code>out_of_scope</code> 的 follow-up；需要主会话现在决定的跨任务事项（资源冲突、改动其他任务的范围）仍用 <code>question</code></td></tr><tr><td>产出（<code>output.registered</code>、<code>pr.registered</code>）</td><td>已交付的成果。follow-up 是还没做的事，不是产出</td></tr><tr><td><code>task.note</code> 与进展记录（<code>worker.progress</code>）</td><td>自由文本，没有编号与状态，不能转为任务；follow-up 是有编号、有状态、能转为任务的结构化记录</td></tr><tr><td>worker 报告中的后续事项</td><td>报告给人读，follow-up 是权威清单：报告中符合上面定义的后续事项都要记成 follow-up，报告引用其编号（<code>F-…</code>），不再另外维护一份清单文件。没有验证或不能运行的项目与已知限制写进报告的“验证与限制”，不是 follow-up</td></tr><tr><td>本任务自己的事</td><td>请用户验收或检查本任务、本任务自身的待办步骤（验收要求内的事、合并后等 CI 与 live 验证）、等待评审或反馈的状态，都在本任务内完成或等待，不记成 follow-up；没有发现具体问题的假设性想法也不记</td></tr></tbody></table>
+<p><strong>验收时</strong>：主会话核验提交时读取任务的 follow-up（<code>task_read</code>），技术验收（T18）后告诉用户任务完成，同时列出 <code>open</code> 的 follow-up，问用户哪些转成任务、哪些驳回、哪些先保留；用户的决定按上文登记。用户暂不决定的条目保持 <code>open</code>。用户也可以在 Dashboard 中验收：「验收」打开的对话框列出全部 <code>open</code> 的 follow-up，用户逐条选转任务、驳回或暂不处理（可以都不选），每条可附备注；验收由 Dashboard 直接记下，选择与备注随后作为用户的一句话发给主会话（<code>via: dashboard</code>），主会话照上文登记，转任务按用户的长期偏好直接派发（DN024）。Dashboard 自己不记录 follow-up 的处理。</p>
+<p><strong>展示</strong>：<code>task_read</code> 返回任务的 <code>follow_ups</code>（全部条目）与 <code>follow_up_of</code>（本任务由哪些 follow-up 转来）；<code>attention</code> 的 <code>follow_ups</code> 列出 <code>open</code> 且没有复查日期或已到复查日期的条目（编号、任务、类别、严重度、标题）；Dashboard 页面的卡片显示 <code>open</code> 条目数，单任务视图列出全部条目、状态与转成的任务（DN036 §2）。</p>
+<h2 id="2-follow-up">2. follow-up</h2>
+<p>follow-up（T270）：卡片（STATUS.html 与 Dashboard 应用都是）在有 <code>open</code> 的 follow-up 时显示“follow-up N”，Dashboard 应用中它链接到详细页的 follow-up 一节；由 follow-up 转来的任务在卡片上列出来源任务。筛选区的「follow-up」快捷项（见下方“顶部计数卡”）点击后只看有 <code>open</code> 条目的任务（包括已验收、已取消的卡片）。</p>
+<footer>本页由同目录的 <a href="DN036-follow-up.md">DN036-follow-up.md</a> 生成，内容与 Markdown 版本一致。</footer>
+</main>
+</div>
+</body>
+</html>

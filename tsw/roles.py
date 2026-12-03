@@ -1,4 +1,4 @@
-"""Role instructions: one source for every host (DN006 §6.2).
+"""Role instructions: one source for every host (DN012 §2).
 
 ``plugin/roles/worker.md`` in the product repository is the only source of what a worker is
 told about its work. ``tsw host render`` (and ``tsw init`` for a data directory that has none)
@@ -23,9 +23,9 @@ from tsw.errors import rejected
 from tsw.storage.fs import atomic_write
 
 # The product's own copy of the role instructions; not in the Python package, like ``plugin/``
-# (an editable install from a checkout, DN006 §9.1).
+# (an editable install from a checkout, DN015 §1).
 SOURCE_DIR = Path(__file__).resolve().parent.parent / "plugin" / "roles"
-# Where tsw puts them in the data directory (DN006 §9.2): written only by tsw.
+# Where tsw puts them in the data directory (DN015 §2): written only by tsw.
 RENDERED_DIR = "roles"
 WORKER = "worker.md"
 RENDER_HINT = (
@@ -91,7 +91,7 @@ def worker_instructions(root: Path) -> tuple[str, str]:
 
 
 def session_line(task_id: str, attempt: str, purpose: str) -> str:
-    """What follows the instructions in a worker session's prompt (CC001 §3)."""
+    """What follows the instructions in a worker session's prompt (CC010 §2)."""
     brief = f"runs/{task_id}/{attempt}/brief.md"
     if purpose == "prestart":
         return (

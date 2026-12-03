@@ -1,4 +1,4 @@
-"""A Codex thread reaches the tsw MCP server (T369 prototype, CX001 §5).
+"""A Codex thread reaches the tsw MCP server (T369 prototype, CX011).
 
 The MCP server runs as its own process over stdio, registered as Codex registers it: no
 ``CLAUDE_CODE_HOST_SESSION_ID`` and ``TSW_HOST=codex``. Each ``tools/call`` names the thread in

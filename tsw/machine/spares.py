@@ -1,7 +1,7 @@
 # Tool inputs are untyped JSON checked field by field; unknown-type reports carry no signal.
 # pyright: reportUnknownMemberType=false, reportUnknownArgumentType=false
 # pyright: reportUnknownVariableType=false
-"""The spare-session pool (DN002 §5.9, T363).
+"""The spare-session pool (DN038, T363).
 
 A spare session is made in the user's own turn, bound to no task, and waits in an empty folder of
 its own (``spares/S<n>`` in the data directory). Where no session can be created (a turn begun by
@@ -9,7 +9,7 @@ a workdeck message, another session or the app) the orchestrator claims one for 
 session makes the task's worktree (or folder) itself and moves there with the host's
 ``change_directory``, which the host allows for a folder the session made (T363 probes), and then
 works like a worker created there; that includes a task taken in during such a turn, such as a
-request from the Dashboard's 「新建任务」 (DN006 §8.10). A message the user sends straight to a
+request from the Dashboard's 「新建任务」 (DN026). A message the user sends straight to a
 spare session claims it as a conversation of the user's.
 
 The pool is not a task: its events belong to no task and change no task's state.
@@ -104,7 +104,7 @@ def available(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     return [r for r in pool(conn) if r["status"] == "available"]
 
 
-# How the host holds each spare session the pool keeps (DN002 §5.9, T380): ``running`` (its
+# How the host holds each spare session the pool keeps (DN038, T380): ``running`` (its
 # session registry names it), ``checked`` (not in the registry, the main session found it still
 # there with get_session: woken by the claim message) or ``unverified`` (not in the registry, not
 # checked yet). The MCP server reads the registry and sets this around the call; it is read inside
@@ -177,7 +177,7 @@ def claimed_for(conn: sqlite3.Connection, task_id: str, attempt_id: str) -> dict
 
 
 def expired(row: Mapping[str, Any], config: EffectiveConfig, now: str) -> bool:
-    """Older than ``scheduling.spare.max_age_hours`` (DN002 §5.9)."""
+    """Older than ``scheduling.spare.max_age_hours`` (DN038)."""
     since = row.get("created_at") or row.get("requested_at")
     if not since:
         return False
@@ -221,7 +221,7 @@ def remove_folder(home: Home, recorded: str) -> bool:
     "spare_start",
     "orchestrator",
     description=(
-        "补充一个备用会话（spare.start_requested，DN002 §5.9）：只在用户本人的 turn；返回 "
+        "补充一个备用会话（spare.start_requested，DN038）：只在用户本人的 turn；返回 "
         "start_session 用的 cwd、name、title、prompt 与 background，原样传入"
     ),
 )
@@ -372,7 +372,7 @@ def spare_close(inp: Mapping[str, Any], env: ToolEnv) -> Command:
     "spare_check",
     "orchestrator",
     description=(
-        "记录对进程不在的备用会话的核对（attention.spares.verify，DN002 §5.9）：get_session "
+        "记录对进程不在的备用会话的核对（attention.spares.verify，DN038）：get_session "
         "返回它且未归档为 present（spare.checked，保留，仍可认领）；isArchived 为 true 为 "
         "archived、找不到为 missing（spare.closed，退役）"
     ),
@@ -419,7 +419,7 @@ def spare_check(inp: Mapping[str, Any], env: ToolEnv) -> Command:
 )
 def spare_claim(inp: Mapping[str, Any], env: ToolEnv) -> Command:
     """A spare session claimed for a conversation of the user's by a ``user`` caller (T363's first
-    Dashboard 「新建会话」; kept as a contract, no page calls it since 「新建任务」, DN002 §5.9).
+    Dashboard 「新建会话」; kept as a contract, no page calls it since 「新建任务」, DN038).
     ``page_command`` is the page's own command_id for this submission: kept with the claim so a
     retry, even after the Dashboard restarted, finds it instead of claiming another (PR #95)."""
     sid = text(inp, "spare_id")
@@ -514,7 +514,7 @@ def task_claim(  # noqa: PLR0917 - a claim is made of exactly these
 
 
 def claim_message(task_id: str, attempt_id: str, sid: str, command: str, target: Path) -> str:
-    """What the orchestrator sends the claimed session, unchanged (DN002 §5.9 step 3)."""
+    """What the orchestrator sends the claimed session, unchanged (DN038 step 3)."""
     return (
         f"{CLAIM_TAG} 你是 TaskSteward 任务 {task_id} 的 worker（attempt {attempt_id}），"
         f"由备用会话 {sid} 认领。这一轮只做三步，不做别的：\n"
@@ -530,7 +530,7 @@ def claim_message(task_id: str, attempt_id: str, sid: str, command: str, target:
 
 
 def start_message(home: Home, task_id: str, attempt_id: str) -> str:
-    """The orchestrator's message once the session moved (DN002 §5.9 step 5)."""
+    """The orchestrator's message once the session moved (DN038 step 5)."""
     worker_md = home.root / "roles" / "worker.md"
     return (
         f"{START_TAG} 先完整阅读 {worker_md}（TaskSteward worker 说明，本会话的提示语里没有它），"
@@ -542,7 +542,7 @@ def start_message(home: Home, task_id: str, attempt_id: str) -> str:
     "spare_moved",
     "worker",
     description=(
-        "由备用会话认领的 worker 登记已建好任务目录并请求移动（spare.moved，DN002 §5.9）；"
+        "由备用会话认领的 worker 登记已建好任务目录并请求移动（spare.moved，DN038）；"
         "按返回的 wake 唤醒主会话"
     ),
 )

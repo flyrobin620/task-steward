@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="tsw-source-sha256" content="c2473e990f26fb7f4caa91c7a5a78c6df53e0a64fb64e783fae6e04fba665015">
+<title>CC037 Claude Code 上 worker 会话的标题与归档</title>
+<style>
+:root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.7 "Segoe UI","Microsoft YaHei",sans-serif;color:var(--fg);background:#fff}
+.layout{display:grid;grid-template-columns:260px minmax(0,1fr);max-width:1400px;margin:0 auto}
+nav.toc{position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;padding:28px 18px;border-right:1px solid var(--line);font-size:13px}
+nav.toc h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 8px}
+nav.toc a{display:block;color:var(--fg);text-decoration:none;padding:2px 0}
+nav.toc a.l3{padding-left:14px;color:var(--muted)}
+nav.toc a:hover{color:var(--accent)}
+main{padding:32px 48px 64px;min-width:0}
+h1{font-size:28px;margin:0 0 16px;border-bottom:3px solid var(--accent);padding-bottom:10px}
+h2{font-size:21px;margin:36px 0 12px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+h3{font-size:17px;margin:26px 0 10px}
+h4{font-size:15px;margin:20px 0 8px}
+a{color:var(--accent)}
+code{font-family:Consolas,"Cascadia Mono",monospace;font-size:13px;background:var(--code);padding:1px 5px;border-radius:4px}
+pre{background:#1e2230;color:#e8eaf2;padding:14px 16px;border-radius:8px;overflow:auto;line-height:1.5}
+pre code{background:none;padding:0;color:inherit}
+table{border-collapse:collapse;width:100%;margin:12px 0 18px;font-size:13.5px;display:block;overflow-x:auto}
+th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+th{background:var(--bg-soft);white-space:nowrap}
+tr:nth-child(even) td{background:#fbfcfe}
+blockquote{margin:12px 0;padding:8px 16px;border-left:4px solid var(--accent);background:var(--bg-soft)}
+figure{margin:18px 0 8px;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fff}
+figure svg{display:block;width:100%;height:auto;max-height:none}
+figcaption{font-size:13px;color:var(--muted);margin-top:6px;display:flex;justify-content:space-between;gap:12px}
+.meta{color:var(--muted);font-size:13px}
+footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid var(--line);padding-top:10px}
+@media (max-width:900px){.layout{grid-template-columns:1fr}nav.toc{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line)}main{padding:20px}}
+@media print{nav.toc{display:none}.layout{display:block}main{padding:0}a{color:inherit;text-decoration:none}
+ pre{white-space:pre-wrap;background:#f3f4f8;color:#111}figure,table,pre{break-inside:avoid}h2,h3{break-after:avoid}
+ body{font-size:11pt}@page{margin:16mm 14mm}}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc"><h2>目录</h2><a class="l2" href="#1-实测t2722026-11-11auto-模式">1. 实测（T272，2026-11-11，auto 模式）</a><a class="l2" href="#2-主会话的做法">2. 主会话的做法</a><a class="l2" href="#3-待验证">3. 待验证</a></nav>
+<main>
+<h1>CC037 Claude Code 上 worker 会话的标题与归档</h1>
+<p>DN037 在 Claude app 上的做法（T272）。</p>
+<h2 id="1-实测t2722026-11-11auto-模式">1. 实测（T272，2026-11-11，auto 模式）</h2>
+<p>在 worker 自建的两个临时会话上测 <code>mcp__ccd_session_mgmt__set_session_title</code>（记录在 T272 报告）：</p>
+<table><thead><tr><th>情形</th><th>结果</th></tr></thead><tbody><tr><td>标题由 Claude 设定（<code>start_session</code> 的 <code>title</code>，或之后 Claude 改过），启动者在用户 turn 中改</td><td>直接改名，没有确认，auto 分类器没有拦</td></tr><tr><td>同上，非启动者的会话在由其他会话的消息触发的一轮中改</td><td>同上</td></tr><tr><td>同上，定时提示（<code>&lt;scheduled-task&gt;</code>）触发的一轮中改</td><td>同上</td></tr><tr><td>标题由用户在侧栏手动设定，用户 turn 中改</td><td>弹出确认卡片：“This replaces the name you gave it yourself.”，用户拒绝后工具返回 “The user doesn't want to proceed with this tool use”</td></tr><tr><td>同上，定时提示触发的一轮中改（会话在 app 中打开着）</td><td>同样弹出确认，这一轮被中断，没有改名；不是工具说明所说的“无人值守时直接拒绝”</td></tr></tbody></table>
+<p><code>get_session</code> / <code>list_sessions</code> 只返回标题文字，不返回标题是不是用户设定的。所以 tsw 记下自己让会话使用的标题，改名前比较（DN037）。</p>
+<h2 id="2-主会话的做法">2. 主会话的做法</h2>
+<ul><li>创建会话：<code>start_session</code> 的 <code>title</code> 用 <code>attempt_start</code> 返回的 <code>session_title</code>（预启动带“[待命]”前缀）。</li><li>逐项处理 <code>attention</code> 的 <code>sessions</code>：<ol><li><code>mcp__ccd_session_mgmt__get_session(session_id)</code>，原样交给 <code>session_check</code>（任务、attempt、<code>observed</code>）。不存在或已归档时 tsw 记 <code>missing</code>；当前标题已是应有标题时记 <code>already</code>；与 tsw 记下的标题不同时记 <code>user_title</code>。这三种都不再调用改名工具。</li><li><code>session_check</code> 返回 <code>rename</code> 时，<code>mcp__ccd_session_mgmt__set_session_title(session_id, title)</code>，再 <code>session_record</code>（<code>action: title</code>，<code>ok</code> 与工具结果原文）。</li><li>返回 <code>archive</code> 时（任务已验收且 <code>sessions.archive_on_accept</code>，或任务已归档且 <code>sessions.archive_on_archive</code>），<code>mcp__ccd_session_mgmt__archive_session(session_id, reason)</code>，<code>reason</code> 按清单项的原因写“任务已验收（sessions.archive_on_accept）”或“任务已归档（sessions.archive_on_archive）”，再 <code>session_record</code>（<code>action: archive</code>）；成功记 <code>attempt.closed</code>。</li></ol></li><li>数据目录的允许规则（CC008 §6）加入 <code>set_session_title</code>。会话工具由 app 的分类器把关，实测中改 Claude 设定的标题没有被拦，所以不新增 auto 模式规则。</li></ul>
+<h2 id="3-待验证">3. 待验证</h2>
+<table><thead><tr><th>编号</th><th>假设</th><th>不成立时</th></tr></thead><tbody><tr><td>R6</td><td>auto 模式下主会话按 <code>sessions.archive_on_accept</code> / <code>archive_on_archive</code> 归档它启动的、已验收或已归档任务的会话不被分类器拦下（工具说明：auto 模式“may approve without asking”；会话正在工作或显示在屏幕上时 app 拒绝）</td><td>拒绝记为 <code>failed</code>，<code>attention</code> 中标明，由用户决定；必要时在 install hint 的 “TaskSteward Worker Dispatch” 规则中加入按配置归档已验收任务的会话</td></tr></tbody></table>
+<footer>本页由同目录的 <a href="CC037-worker-session-titles.md">CC037-worker-session-titles.md</a> 生成，内容与 Markdown 版本一致。</footer>
+</main>
+</div>
+</body>
+</html>

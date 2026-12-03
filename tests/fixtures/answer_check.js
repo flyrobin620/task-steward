@@ -1,4 +1,4 @@
-/* Drives the answer panel of the Dashboard app's page in a real browser (DN006 §8.10, T357) and
+/* Drives the answer panel of the Dashboard app's page in a real browser (DN025, T357) and
    writes what it saw into #check-result. The page is opened from a file, so sending fails like a
    lost connection: the panel must then say the result is unknown and offer a retry. */
 (() => {

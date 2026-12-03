@@ -26,10 +26,10 @@ REDUCER_VERSION = 9
 # renumbering only moves the task to a new id.
 IMPORTS = frozenset({"import.task_imported", "task.renumbered"})
 # Events that describe a task without anything happening in it: the card's keywords and
-# summary (DN007 §5.1) do not count as activity.
+# summary (DN043 §2.1) do not count as activity.
 QUIET = frozenset({"task.summary_recorded"})
 # Bookkeeping around a task rather than a change in it: they never move the time the task flow
-# orders by (``last_record``, DN006 §8.10, T352). The imports and the card, its sessions' titles
+# orders by (``last_record``, DN027, T352). The imports and the card, its sessions' titles
 # and archiving, the archive itself, the preference scan, the triage of its follow-ups and the
 # notices sent about it.
 BOOKKEEPING = (
@@ -48,7 +48,7 @@ BOOKKEEPING = (
             "follow_up.dismissed",
             "channel.message_sent",
             "channel.reply_seen",
-            # A worker's chat watch (DN006 §8.9.5a): bookkeeping around the task.
+            # A worker's chat watch (DN020): bookkeeping around the task.
             "routine.watch_added",
             "routine.watch_removed",
             "routine.watch_notified",
@@ -198,8 +198,8 @@ CREATE TABLE IF NOT EXISTS input_requests(
     binding TEXT NOT NULL,
     resolution TEXT
 );
--- Questions a worker asks the user in its own session (DN006 §8.2). Only the in-session events
--- of DN006 §8.2–§8.3 write these two tables, so a projection made before them stays valid.
+-- Questions a worker asks the user in its own session (DN016 §5). Only the in-session events
+-- of DN016 §5–§6 write these two tables, so a projection made before them stays valid.
 CREATE TABLE IF NOT EXISTS in_session_requests(
     request_id TEXT PRIMARY KEY,
     task_id TEXT NOT NULL,
@@ -212,7 +212,7 @@ CREATE TABLE IF NOT EXISTS in_session_requests(
     handed_off_at TEXT,
     relayed_to TEXT
 );
--- The options a question offers (DN006 §8.10, T357). Only input.escalated with options writes it,
+-- The options a question offers (DN025, T357). Only input.escalated with options writes it,
 -- so a projection made before it stays valid.
 CREATE TABLE IF NOT EXISTS input_options(
     request_id TEXT PRIMARY KEY,
@@ -226,14 +226,14 @@ CREATE TABLE IF NOT EXISTS session_messages(
     text TEXT NOT NULL,
     sequence INTEGER NOT NULL
 );
--- How a message in a worker's session reached it, when the host said so (DN006 §8.11, T338).
+-- How a message in a worker's session reached it, when the host said so (DN018 §4, T338).
 -- Only input.session_message_via writes it, so a projection made before it stays valid.
 CREATE TABLE IF NOT EXISTS session_message_via(
     message_id TEXT PRIMARY KEY,
     via TEXT NOT NULL,
     sequence INTEGER NOT NULL
 );
--- The routine session and its routine board (DN006 §8.9). Only routine.* and channel.* events
+-- The routine session and its routine board (DN019). Only routine.* and channel.* events
 -- write these tables, so a projection made before them stays valid.
 CREATE TABLE IF NOT EXISTS routine_sessions(
     generation INTEGER PRIMARY KEY,
@@ -247,14 +247,14 @@ CREATE TABLE IF NOT EXISTS routine_sessions(
     armed_cron TEXT,
     armed_at TEXT
 );
--- Generations detached from the orchestrator that started them (DN006 §8.9.7, T250). Only
+-- Generations detached from the orchestrator that started them (DN019 §8, T250). Only
 -- routine.detached writes it, so a projection made before it stays valid.
 CREATE TABLE IF NOT EXISTS routine_detached(
     generation INTEGER PRIMARY KEY,
     detached_at TEXT NOT NULL,
     note TEXT
 );
--- The spare-session pool (DN002 §5.9, T363). Only spare.* events write it, so a projection made
+-- The spare-session pool (DN038, T363). Only spare.* events write it, so a projection made
 -- before it stays valid.
 CREATE TABLE IF NOT EXISTS spares(
     spare_id TEXT PRIMARY KEY,
@@ -284,7 +284,7 @@ CREATE TABLE IF NOT EXISTS spares(
     close_reason TEXT,
     close_outcome TEXT
 );
--- Spare sessions the host still has although their process stopped (DN002 §5.9, T380). Only
+-- Spare sessions the host still has although their process stopped (DN038, T380). Only
 -- spare.checked writes it, so a projection made before it stays valid.
 CREATE TABLE IF NOT EXISTS spare_checks(
     spare_id TEXT PRIMARY KEY,
@@ -297,7 +297,7 @@ CREATE TABLE IF NOT EXISTS routine_jobs(
     input TEXT NOT NULL,
     added_seq INTEGER NOT NULL
 );
--- Workers' Teams chat watches (DN006 §8.9.5a, T395). Only routine.watch_* events write it, so a
+-- Workers' Teams chat watches (DN020, T395). Only routine.watch_* events write it, so a
 -- projection made before it stays valid.
 CREATE TABLE IF NOT EXISTS chat_watches(
     watch_id TEXT PRIMARY KEY,
@@ -370,7 +370,7 @@ CREATE TABLE IF NOT EXISTS task_notes(
     text TEXT NOT NULL,
     PRIMARY KEY(task_id, sequence)
 );
--- Follow-ups of a task (DN002 §5.7). Only follow_up.* events write this table, so a projection
+-- Follow-ups of a task (DN036 §1). Only follow_up.* events write this table, so a projection
 -- made before it stays valid.
 CREATE TABLE IF NOT EXISTS follow_ups(
     follow_up_id TEXT PRIMARY KEY,
@@ -390,7 +390,7 @@ CREATE TABLE IF NOT EXISTS follow_ups(
     resolution TEXT,
     updated_at TEXT
 );
--- The titles tsw gave worker sessions and what became of them (DN002 §5.8). Only events that
+-- The titles tsw gave worker sessions and what became of them (DN037). Only events that
 -- carry a title (attempt.start_requested since T272) and attempt.session_updated write this
 -- table, so a projection made before it stays valid: older attempts have no row.
 CREATE TABLE IF NOT EXISTS session_titles(
@@ -414,7 +414,7 @@ CREATE TABLE IF NOT EXISTS leases(
     source_seq INTEGER NOT NULL
 );
 -- Sessions that gave the scheduling lease up and do not take it back at session start
--- (DN001 §6.4, T254). Only controller.lease_stood_down adds rows, so a projection made before it
+-- (DN010 §4, T254). Only controller.lease_stood_down adds rows, so a projection made before it
 -- stays valid.
 CREATE TABLE IF NOT EXISTS lease_stood_down(
     session_id TEXT PRIMARY KEY,
@@ -436,8 +436,8 @@ CREATE TABLE IF NOT EXISTS imported_tasks(
     runs TEXT,
     legacy TEXT NOT NULL
 );
--- Task cards' keywords and summaries and the user's standing preferences (DN007 §5.1, §6,
--- §12). Only task.summary_recorded and user.preference_recorded write these tables, so a
+-- Task cards' keywords and summaries and the user's standing preferences (DN043 §2.1, DN044 §1,
+-- DN007 §7). Only task.summary_recorded and user.preference_recorded write these tables, so a
 -- projection made before them stays valid.
 CREATE TABLE IF NOT EXISTS task_summaries(
     task_id TEXT PRIMARY KEY,
@@ -461,7 +461,7 @@ CREATE TABLE IF NOT EXISTS user_decisions(
     recorded_at TEXT NOT NULL,
     source_seq INTEGER NOT NULL
 );
--- Revoked standing preferences (DN007 §6.2): only user.preference_revoked writes it.
+-- Revoked standing preferences (DN044 §1.2): only user.preference_revoked writes it.
 CREATE TABLE IF NOT EXISTS preference_revocations(
     ref TEXT PRIMARY KEY,
     reason TEXT NOT NULL,
@@ -469,7 +469,7 @@ CREATE TABLE IF NOT EXISTS preference_revocations(
     revoked_at TEXT NOT NULL,
     source_seq INTEGER NOT NULL
 );
--- Preference candidates collected when a task ends, and the scans that found them (DN007 §6.3):
+-- Preference candidates collected when a task ends, and the scans that found them (DN045):
 -- only user.preference_candidate(_dismissed), task.preference_scanned and the candidate field of
 -- user.preference_recorded write them, so a projection made before them stays valid.
 CREATE TABLE IF NOT EXISTS preference_candidates(
@@ -527,7 +527,7 @@ def get_meta(conn: sqlite3.Connection, key: str) -> str | None:
 
 def stored_version(path: Path) -> int | None:
     """The reducer version the projection at ``path`` was built with, read without creating or
-    changing anything; None when there is no readable projection (DN006 §9.8.2 T7)."""
+    changing anything; None when there is no readable projection (DN032 T7)."""
     if not path.is_file():
         return None
     try:
@@ -694,7 +694,7 @@ class Projection:
             # An imported task keeps the business time it had in its source system (DN005 §4.3);
             # a renumbered task keeps its own.
             # ``last_record`` is the time of the task's latest change of business: the task flow
-            # orders by it (DN006 §8.10, T352). Bookkeeping keeps it, and so does a record on an
+            # orders by it (DN027, T352). Bookkeeping keeps it, and so does a record on an
             # ended task that leaves its status as it was; until a task has one (an imported
             # task), it is the task's business time.
             moves = event.type not in BOOKKEEPING

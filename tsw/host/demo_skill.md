@@ -5,7 +5,7 @@ description: "TaskSteward 新手导览与示例任务：主会话发现账本中
 
 # TaskSteward 新手导览与示例任务
 
-本 skill 只适用于主会话（`whoami` 的角色为 orchestrator）。设计见产品仓库 DN009 §15。示例任务是一个普通的真实任务：登记、规划、派发、验收都按 `orchestrate` 与 `task-intake` skill 做，本 skill 只规定导览的内容、任务的规格和每一步要告诉用户的话。任务规格照下文原样登记，不自己改写或增删。
+本 skill 只适用于主会话（`whoami` 的角色为 orchestrator）。设计见产品仓库 DN047。示例任务是一个普通的真实任务：登记、规划、派发、验收都按 `orchestrate` 与 `task-intake` skill 做，本 skill 只规定导览的内容、任务的规格和每一步要告诉用户的话。任务规格照下文原样登记，不自己改写或增删。
 
 ## 1. 导览（新环境，或用户要求）
 

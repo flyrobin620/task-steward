@@ -1,5 +1,5 @@
 """The words the 验收对话框 sends the orchestrator and the checks on what the page sends
-(DN006 §8.10, T376)."""
+(DN024, T376)."""
 
 from __future__ import annotations
 

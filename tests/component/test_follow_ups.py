@@ -1,4 +1,4 @@
-"""Follow-ups of a task (DN002 §5.7): recorded by the worker or the orchestrator, turned into a
+"""Follow-ups of a task (DN036 §1): recorded by the worker or the orchestrator, turned into a
 task or dismissed, put off until a recheck date, and kept out of the archive while open.
 
 The user's words come from the real ``UserPromptSubmit`` hook; the worker only cites them.

@@ -1,4 +1,4 @@
-"""A worker's chat watch, its deterministic pieces (DN006 §8.9.5a): when a watch is due, how a
+"""A worker's chat watch, its deterministic pieces (DN020): when a watch is due, how a
 listed page is read against the watermark, and what the worker is told."""
 
 from __future__ import annotations

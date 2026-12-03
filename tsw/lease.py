@@ -1,4 +1,4 @@
-"""The scheduling lease (DN001 §6.4, DN006 §9.6) and the G-LEASE guard (DN002 §4).
+"""The scheduling lease (DN010 §4, DN015 §6) and the G-LEASE guard (DN002 §4).
 
 One orchestrator session at a time holds the lease. It is acquired when free or expired on the
 same machine, renewed by its holder, released on purpose (handing over to another orchestrator,
@@ -97,7 +97,7 @@ def orchestrator_session(conn: sqlite3.Connection) -> str | None:
 
     A lease that expired while the orchestrator sat idle still names it, and waking it is the
     point: it takes the lease again before it writes. A released lease names nobody; what was
-    reported stays in the ledger for the next orchestrator (DN001 §6.3, DN006 §8.9.3)."""
+    reported stays in the ledger for the next orchestrator (DN010 §3, DN019 §3)."""
     held = lease_row(conn)
     if held is None or not held["holder_session"]:
         return None
@@ -164,8 +164,8 @@ def acquire(
 
 
 def stand_down(session_id: str, *, machine: str, via: str, actor: Mapping[str, Any]) -> Command:
-    """Record that ``session_id`` does not take the lease at session start (DN001 §6.4), without
-    any lease change: the session that ran the first install (``via: setup``, DN009 §15.1)."""
+    """Record that ``session_id`` does not take the lease at session start (DN010 §4), without
+    any lease change: the session that ran the first install (``via: setup``, DN047 §1)."""
 
     def build(ctx: CommitContext) -> list[EventDraft]:
         lease = lease_row(ctx.conn)
@@ -273,7 +273,7 @@ def takeover(
 
 
 def refuse_foreign_machine(conn: sqlite3.Connection, machine: str) -> None:
-    """DN006 §9.6: writes stop while another machine holds an unreleased lease."""
+    """DN015 §6: writes stop while another machine holds an unreleased lease."""
     lease = lease_row(conn)
     if lease is not None and lease["machine"] != machine:
         raise rejected(

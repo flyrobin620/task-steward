@@ -1,4 +1,4 @@
-"""The terminal layer of ``tsw setup install --interactive`` (DN009 §16, CC009 §11).
+"""The terminal layer of ``tsw setup install --interactive`` (DN048, CC048).
 
 Colours and cursor movement are ANSI escape sequences; keys are read one at a time from the
 console (Windows: ``msvcrt.getwch``). Free text is still read with ``input()``, so the console's
@@ -45,7 +45,7 @@ class Console(Protocol):
 
 def decode_windows(read: Callable[[], str]) -> str:
     """One key from ``msvcrt.getwch``: function keys arrive as a ``\\x00`` / ``\\xe0`` prefix
-    and a code (CC009 §11)."""
+    and a code (CC048)."""
     char = read()
     if char in ("\x00", "\xe0"):
         return _WINDOWS_FUNCTION_KEYS.get(read(), "")
@@ -61,7 +61,7 @@ def decode_windows(read: Callable[[], str]) -> str:
 @dataclass(frozen=True)
 class Mode:
     """How this run talks to the user: the arrow-key interface or the line questions, with or
-    without colour, with the usual symbols or their ASCII stand-ins (DN009 §16.4)."""
+    without colour, with the usual symbols or their ASCII stand-ins (DN048 §4)."""
 
     keys: bool
     color: bool
@@ -82,7 +82,7 @@ def decide(
     keys_supported: bool,
     encoding: str | None,
 ) -> Mode:
-    """DN009 §16.4: the arrow keys need both streams on a console that handles escape sequences
+    """DN048 §4: the arrow keys need both streams on a console that handles escape sequences
     and a way to read single keys; colour needs stdout on such a console and no ``NO_COLOR``.
     ``--plain`` and ``TERM=dumb`` turn both off."""
     dumb = env.get("TERM", "").lower() == "dumb"
@@ -99,7 +99,7 @@ def decide(
 
 class Style:
     """Colours and symbols; with colour off every method returns the text unchanged (the cursor
-    line is shown in reverse video instead, DN009 §16.4)."""
+    line is shown in reverse video instead, DN048 §4)."""
 
     def __init__(self, mode: Mode) -> None:
         self.color = mode.color
@@ -208,7 +208,7 @@ def choose(
     back: bool = False,
     shortcuts: Mapping[str, int] | None = None,
 ) -> int | None:
-    """Arrow-key selection (DN009 §16.3): ↑/↓ (and ←/→) move round the list, a digit jumps to
+    """Arrow-key selection (DN048 §3): ↑/↓ (and ←/→) move round the list, a digit jumps to
     that option, a shortcut key chooses at once, Enter confirms. Returns the index, or None for
     Esc when ``back`` is allowed. The block is erased before returning."""
     index = start if 0 <= start < len(options) else 0
@@ -263,7 +263,7 @@ def choose(
 
 
 class WindowsConsole:
-    """The Windows console: ``msvcrt.getwch`` for keys, ``input()`` for lines (CC009 §11)."""
+    """The Windows console: ``msvcrt.getwch`` for keys, ``input()`` for lines (CC048)."""
 
     def __init__(self, out: TextIO) -> None:
         self.out = out
@@ -292,7 +292,7 @@ class WindowsConsole:
 
 def enable_escapes(stream: TextIO) -> Callable[[], None] | None:
     """Turn on escape-sequence processing for the console behind ``stream``; returns how to put
-    the console back, or None when the stream is not a console that can do it (CC009 §11)."""
+    the console back, or None when the stream is not a console that can do it (CC048)."""
     try:
         if not stream.isatty():
             return None

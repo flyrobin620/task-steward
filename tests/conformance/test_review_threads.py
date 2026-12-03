@@ -1,7 +1,7 @@
-"""Archiving and listing review threads against a stand-in ``codex app-server`` (DN004 §3.5).
+"""Archiving and listing review threads against a stand-in ``codex app-server`` (DN042).
 
 The stand-in keeps threads across processes the way codex-cli 0.163.0 did in the T372 probes
-(CX004 §6): archiving a thread with no unarchived record fails with ``no rollout found``, an
+(CX042): archiving a thread with no unarchived record fails with ``no rollout found``, an
 archived thread cannot be resumed until it is unarchived, and ``thread/list`` comes in pages.
 """
 

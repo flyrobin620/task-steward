@@ -1,4 +1,4 @@
-"""Write commands and their results (DN001 §7.2: ``command_id`` and ``expected_version``)."""
+"""Write commands and their results (DN011 §2: ``command_id`` and ``expected_version``)."""
 
 from __future__ import annotations
 

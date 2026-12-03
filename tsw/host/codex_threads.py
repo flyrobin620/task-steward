@@ -11,11 +11,11 @@ What it relies on, measured on codex-cli 0.163.0 (CX001 §2):
 - ``thread/start`` takes ``cwd``, ``model``, ``sandbox``, ``approvalPolicy`` and a per-thread
   ``config`` overlay, so the tsw MCP server is registered for this thread only, with
   ``TSW_HOST=codex``; the server's tool approval is ``approve`` (tsw checks every call's role
-  itself, DN001 §7.1);
+  itself, DN011 §1);
 - every ``tools/call`` carries the thread in ``_meta.threadId``: that is how the MCP server knows
   the caller (:func:`tsw.host.identity.session_from_meta`);
 - ``thread/name/set`` names the thread; once it has run a turn, ``thread/list`` finds it by that
-  name (``searchTerm``) and by its directory (DN006 §13 B7);
+  name (``searchTerm``) and by its directory (DN006 §9 B7);
 - the thread outlives this process: it is kept in the user's Codex home, any Codex client
   (the desktop app, ``codex resume``) can continue it, and ``codex queue --thread <name>`` leaves
   it a message that runs when a client next loads it.
@@ -150,7 +150,7 @@ class CodexThreads:
         """Start a thread in ``cwd`` named ``name``; returns its id (known before any turn).
 
         Record the id at once: until the thread has run a turn, ``thread/list`` cannot find it,
-        by name or by directory (CX001 §9 G5). A failed naming raises ``UNKNOWN`` with the id.
+        by name or by directory (CX001 §6 G5). A failed naming raises ``UNKNOWN`` with the id.
         """
         config: dict[str, Any] = {}
         if mcp is not None:
@@ -170,7 +170,7 @@ class CodexThreads:
             self.server.call("thread/name/set", {"threadId": thread_id, "name": name})
         except (TswError, TimeoutError) as exc:
             # The thread exists but has no name, and before its first turn it cannot be listed
-            # (CX001 §9 G5): hand the id back so the caller can record or archive it.
+            # (CX001 §6 G5): hand the id back so the caller can record or archive it.
             raise TswError(
                 ErrorCode.UNKNOWN,
                 "Codex 线程已创建但命名失败",

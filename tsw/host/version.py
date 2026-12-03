@@ -1,4 +1,4 @@
-"""Which product commit is running, and which one ``host render`` rendered (DN006 §9.9, T283).
+"""Which product commit is running, and which one ``host render`` rendered (DN030 §2, T283).
 
 The MCP server records :func:`runtime` when it starts; ``host render`` records
 :func:`render_record` in ``tsw-home.json``. A self-update starts from the oldest of them
@@ -50,7 +50,7 @@ def head(repo: Path = REPO_ROOT) -> dict[str, Any] | None:
 
 
 def runtime(env: Mapping[str, str], repo: Path = REPO_ROOT) -> dict[str, Any]:
-    """What this process loaded (the MCP server records it at start, DN006 §9.9)."""
+    """What this process loaded (the MCP server records it at start, DN030 §2)."""
     found = head(repo) or {}
     plugin_root = env.get("CLAUDE_PLUGIN_ROOT")
     return {

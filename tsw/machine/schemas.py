@@ -14,7 +14,7 @@ OBJ: dict[str, Any] = {"type": "object"}
 STRS: dict[str, Any] = {"type": "array", "items": S}
 SOURCE: dict[str, Any] = {
     "type": "object",
-    "description": "VerifiedSource：用户本人的来源（DN006 §8.5）",
+    "description": "VerifiedSource：用户本人的来源（DN014 §1）",
     "properties": {
         "channel": S,
         "principal": S,
@@ -34,13 +34,13 @@ WORKDIR_DISPATCH: dict[str, Any] = {
     **S,
     "description": "执行目录（相对数据目录或绝对路径）。通常不给：同一 attempt 续用（待命、续用、"
     "复用 planned）时沿用它记录的目录；原 attempt 为 replaced / closed 时新 attempt 接手它的目录"
-    "（DN002 §5.5，仓库 worktree 与当前分支原样沿用）；其余为 work/<任务>/<attempt>。不接手时给出"
+    "（DN002 §5.4，仓库 worktree 与当前分支原样沿用）；其余为 work/<任务>/<attempt>。不接手时给出"
     "新目录；给出时必须是实际路径，含 { } < > 的占位符被拒绝",
 }
 WORKDIR_START: dict[str, Any] = {
     **S,
     "description": "执行目录（相对数据目录或绝对路径）。通常不给：派发时会话建在派发记录的目录；"
-    "预启动时接手 replaced / closed 的原 attempt 的目录（DN002 §5.5），没有时为 "
+    "预启动时接手 replaced / closed 的原 attempt 的目录（DN002 §5.4），没有时为 "
     "work/<任务>/<attempt>。给出时必须是实际路径，含 { } < > 的占位符被拒绝",
 }
 FINDINGS: dict[str, Any] = {
@@ -81,7 +81,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         acceptance=STRS,
         extra_repos={
             **STRS,
-            "description": "附加仓库（DN002 §5.10）：任务还要改的其他已配置仓库，每个按自己的 "
+            "description": "附加仓库（DN039 §1）：任务还要改的其他已配置仓库，每个按自己的 "
             "delivery 授权",
         },
     ),
@@ -112,8 +112,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         user_source=SOURCE,
         extra_repos={
             **STRS,
-            "description": "附加仓库的新的完整列表（DN002 §5.10，可增可减；不给时不变），"
-            "须经用户确认",
+            "description": "附加仓库的新的完整列表（DN039 §1，可增可减；不给时不变），须经用户确认",
         },
     ),
     "dependency_rebind": schema(
@@ -129,11 +128,11 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         read_set={
             **STRS,
             "description": "推荐读取集合：任务 ID；也可以是受理后才出现的适用偏好编号 P-…"
-            "（DN007 §6.1，须现行并能到达本任务，写进任务书）",
+            "（DN044 §1.1，须现行并能到达本任务，写进任务书）",
         },
         spare={
             **B,
-            "description": "不能新建会话的一轮（user_turn: false）中派发给备用会话（DN002 §5.9）："
+            "description": "不能新建会话的一轮（user_turn: false）中派发给备用会话（DN038）："
             "随后 attempt_start 带 spare",
         },
     ),
@@ -146,12 +145,12 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         session_title={
             **S,
             "description": "会话的简短基准标题（不给时为“<任务> <任务标题>”）；结果中的 "
-            "session_title 原样作为 start_session 的 title（DN002 §5.8）",
+            "session_title 原样作为 start_session 的 title（DN037）",
         },
         spare={
             **S,
             "description": "只用于不能新建会话的一轮（user_turn: false，purpose: dispatch）："
-            "认领一个备用会话代替新建（DN002 §5.9）；auto 或 attention.spares 中的编号（S<n>）。"
+            "认领一个备用会话代替新建（DN038）；auto 或 attention.spares 中的编号（S<n>）。"
             "结果给出会话 ID 与认领消息：先 attempt_reconcile 绑定，再把认领消息原样发给它",
         },
     ),
@@ -195,7 +194,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         read_set={
             **STRS,
             "description": "扩大推荐读取集合：任务 ID 或适用偏好编号 P-…；补充偏好时立即重写"
-            "任务书（DN007 §6.1）",
+            "任务书（DN044 §1.1）",
         },
     ),
     "attempt_update": schema(
@@ -296,7 +295,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         reviewer={"type": "object", "properties": {"session": S, "model": S}},
         repos={
             "type": "object",
-            "description": "本轮评审的附加仓库（DN004 §3.6）：{仓库 id: {head, base}}",
+            "description": "本轮评审的附加仓库（DN039 §2）：{仓库 id: {head, base}}",
             "additionalProperties": {
                 "type": "object",
                 "properties": {"head": S, "base": S},
@@ -377,7 +376,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         merge_skipped={**S, "description": "授权合并但没有合并时的原因（任务书或仓库规则）"},
         extra_merges={
             "type": "array",
-            "description": "附加仓库中已合并的 PR（DN002 §5.10）：每个仓库一条，字段同 merge，"
+            "description": "附加仓库中已合并的 PR（DN039 §1）：每个仓库一条，字段同 merge，"
             "另加 repo",
             "items": {
                 "type": "object",
@@ -406,7 +405,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
             **STRS,
             "description": "可选：问题的选项（至多 6 项，每项 1–80 个字符、互不相同），"
             "与 app 提问框（wrap_up 的 actions）中的按钮相同；Dashboard 据此显示选项按钮"
-            "（DN006 §8.10）",
+            "（DN025）",
         },
     ),
     "user_answer": schema(
@@ -713,10 +712,10 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         scope={
             **S,
             "description": "global（默认）；只有用户的习惯本身只限于某个仓库或项目时才用 "
-            "repo:<仓库> 或 project:<项目>（DN007 §6）",
+            "repo:<仓库> 或 project:<项目>（DN044 §1）",
         },
         supersedes={**STRS, "description": "被替代的偏好编号（P-…），须同范围或更宽"},
-        candidate={**S, "description": "用户确认的偏好候选编号（PC-…，须未决，DN007 §6.3）"},
+        candidate={**S, "description": "用户确认的偏好候选编号（PC-…，须未决，DN045）"},
         user_source={
             **SOURCE,
             "description": "用户明确表示长期适用（或确认候选）的原话；target 为 "

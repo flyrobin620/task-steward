@@ -1,4 +1,4 @@
-"""DN002 §3.4 / DN005 §3: the import rules, in order, first match wins."""
+"""DN002 §3.5 / DN005 §3: the import rules, in order, first match wins."""
 
 from __future__ import annotations
 

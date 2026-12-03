@@ -42,7 +42,7 @@ CSP = (
     f"script-src '{SCRIPT_HASH}'; "
     "style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"
 )
-# The STATUS app (DN006 §8.10) adds its action script and may call its own server, nothing else;
+# The STATUS app (DN022) adds its action script and may call its own server, nothing else;
 # its manifest and icons come from its own origin (T355, tsw.host.pwa).
 APP_SCRIPT = (_HERE / "status_app.js").read_text(encoding="utf-8")
 APP_SCRIPT_HASH = (

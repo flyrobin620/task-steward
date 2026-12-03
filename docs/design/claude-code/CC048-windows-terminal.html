@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="tsw-source-sha256" content="91d24aef3766fc286679d9b9dcf612d506cccce91df8ad15d51dce88e0ea2d25">
+<title>CC048 Windows 终端中的交互</title>
+<style>
+:root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.7 "Segoe UI","Microsoft YaHei",sans-serif;color:var(--fg);background:#fff}
+.layout{display:grid;grid-template-columns:260px minmax(0,1fr);max-width:1400px;margin:0 auto}
+nav.toc{position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;padding:28px 18px;border-right:1px solid var(--line);font-size:13px}
+nav.toc h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 8px}
+nav.toc a{display:block;color:var(--fg);text-decoration:none;padding:2px 0}
+nav.toc a.l3{padding-left:14px;color:var(--muted)}
+nav.toc a:hover{color:var(--accent)}
+main{padding:32px 48px 64px;min-width:0}
+h1{font-size:28px;margin:0 0 16px;border-bottom:3px solid var(--accent);padding-bottom:10px}
+h2{font-size:21px;margin:36px 0 12px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+h3{font-size:17px;margin:26px 0 10px}
+h4{font-size:15px;margin:20px 0 8px}
+a{color:var(--accent)}
+code{font-family:Consolas,"Cascadia Mono",monospace;font-size:13px;background:var(--code);padding:1px 5px;border-radius:4px}
+pre{background:#1e2230;color:#e8eaf2;padding:14px 16px;border-radius:8px;overflow:auto;line-height:1.5}
+pre code{background:none;padding:0;color:inherit}
+table{border-collapse:collapse;width:100%;margin:12px 0 18px;font-size:13.5px;display:block;overflow-x:auto}
+th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+th{background:var(--bg-soft);white-space:nowrap}
+tr:nth-child(even) td{background:#fbfcfe}
+blockquote{margin:12px 0;padding:8px 16px;border-left:4px solid var(--accent);background:var(--bg-soft)}
+figure{margin:18px 0 8px;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fff}
+figure svg{display:block;width:100%;height:auto;max-height:none}
+figcaption{font-size:13px;color:var(--muted);margin-top:6px;display:flex;justify-content:space-between;gap:12px}
+.meta{color:var(--muted);font-size:13px}
+footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid var(--line);padding-top:10px}
+@media (max-width:900px){.layout{grid-template-columns:1fr}nav.toc{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line)}main{padding:20px}}
+@media print{nav.toc{display:none}.layout{display:block}main{padding:0}a{color:inherit;text-decoration:none}
+ pre{white-space:pre-wrap;background:#f3f4f8;color:#111}figure,table,pre{break-inside:avoid}h2,h3{break-after:avoid}
+ body{font-size:11pt}@page{margin:16mm 14mm}}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc"><h2>目录</h2></nav>
+<main>
+<h1>CC048 Windows 终端中的交互</h1>
+<p>DN048 在 Windows 上的做法。<code>setup.ps1</code> 由 Windows PowerShell 5.1 运行，可能在 Windows Terminal 中，也可能在旧的控制台窗口（conhost）中；Python 子进程继承同一个控制台。</p>
+<ul><li><strong>转义序列</strong>：Windows 10 1511 起控制台支持 ANSI 转义序列，但旧控制台默认不处理。交互层启动时用标准库 <code>ctypes</code> 对标准输出句柄 <code>GetConsoleMode</code> / <code>SetConsoleMode</code> 加上 <code>ENABLE_VIRTUAL_TERMINAL_PROCESSING</code>（<code>0x0004</code>），退出时（含 Ctrl+C 与异常）恢复原来的模式；设置失败（不是控制台、或系统太旧）时按 DN048 §4 回退。Windows Terminal 本来就处理，设置照样成功。</li><li><strong>按键</strong>：<code>msvcrt.getwch()</code> 逐键读取，不回显。方向键等功能键先返回前缀 <code>\x00</code> 或 <code>\xe0</code>，再返回键码：<code>H</code> 上、<code>P</code> 下、<code>K</code> 左、<code>M</code> 右；回车为 <code>\r</code>，Esc 为 <code>\x1b</code>。Ctrl+C 在控制台的处理输入模式下以 <code>KeyboardInterrupt</code> 到达，读到 <code>\x03</code> 时同样当作取消。</li><li><strong>文字输入</strong>：仍用 <code>input()</code>，保留控制台的行编辑、历史、粘贴与中文输入法。</li><li><strong>宽度</strong>：收起已回答的问题时，按 <code>shutil.get_terminal_size()</code> 的列数与 <code>unicodedata.east_asian_width</code>（中文占两列）逐字符模拟折行（行末只剩一列时宽字符整个移到下一行），算出每行实际占了几行，再上移清除。</li><li><strong>字形</strong>：符号用 WGL4 字符集中的 <code>►</code> <code>√</code> <code>×</code> <code>–</code>（旧控制台的默认字体 Consolas 等都有）；入口用 <code>-X utf8</code> 运行 Python，控制台输出走宽字符接口，中文与符号都能显示。</li><li><strong>入口自己的提问</strong>：<code>setup.ps1</code> 中“现在用 winget 安装 … 吗”改为方向键选择（“是 / 否”）：用 <code>[Console]::ReadKey($true)</code> 读键、<code>[Console]::SetCursorPosition</code> 重画两行、<code>Write-Host -ForegroundColor</code> 着色（不依赖转义序列，旧控制台也能显示）；<code>[Console]::IsInputRedirected</code> 或 <code>IsOutputRedirected</code> 为真、宿主不是控制台（<code>$Host.Name</code> 不是 <code>ConsoleHost</code>）、<code>TERM=dumb</code>、控制台窗口窄于 80 列（重画按固定行数上移，窄窗口中会折行）或加了 <code>-Plain</code> 时回退到现在的 <code>Read-Host</code>，设置了非空的 <code>NO_COLOR</code> 时照常选择、不着色（与 DN048 §4 相同）；<code>-Plain</code> 同时传给 <code>--plain</code>。环境探测的结果行同样着色。会话入口（setup skill）运行的探测脚本 <code>prereq.ps1</code> 不提问，不变。</li><li><strong>测试</strong>：Windows 上的 CI 中标准输入是管道，现有的 <code>setup.ps1</code> 表层测试走回退路径；方向键界面由 component 测试注入按键覆盖；真实控制台（Windows Terminal 与 conhost 各一次）由本机实测并截图。</li></ul>
+<footer>本页由同目录的 <a href="CC048-windows-terminal.md">CC048-windows-terminal.md</a> 生成，内容与 Markdown 版本一致。</footer>
+</main>
+</div>
+</body>
+</html>

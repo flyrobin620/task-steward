@@ -1,5 +1,5 @@
 """Finding this data directory's workdeck entry and planning to bring it up to date after an
-update (DN006 §9.8.2 T2–T5, T382): pure logic."""
+update (DN032 T2–T5, T382): pure logic."""
 
 from __future__ import annotations
 

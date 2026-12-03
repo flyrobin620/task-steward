@@ -1,4 +1,4 @@
-"""The Dashboard workdeck starts, and its entry there, follow a tsw update (DN006 §9.8.2, T382).
+"""The Dashboard workdeck starts, and its entry there, follow a tsw update (DN032, T382).
 
 On real files, sockets and subprocesses. workdeck is the stand-in
 ``tests/fixtures/fake_workdeck.py`` (simulated: ``FAKE_WORKDECK_JSON`` for a workdeck with

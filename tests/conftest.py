@@ -54,7 +54,7 @@ def without_workdeck(path: str) -> str:
 
 @pytest.fixture(scope="session")
 def reviewer_bin(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """``codex`` and ``copilot`` stand-ins that answer the model lists (DN004 §3.4,
+    """``codex`` and ``copilot`` stand-ins that answer the model lists (DN041,
     ``tests/fixtures/fake_model_lists.py``): first on every test's ``PATH``, so listing a
     reviewer's models never starts the real command lines (or reads the user's own login)."""
     folder = tmp_path_factory.mktemp("reviewer-bin")

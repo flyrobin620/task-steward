@@ -460,7 +460,7 @@ def test_attempt_from_another_orchestrator_is_not_continued(h: Harness) -> None:
         evidence="旧会话已停止",
     )
     # A new attempt takes over the replaced one's directory unless another is given (DN002
-    # §5.5); its repository worktree is kept as it is (CC006 §8.3, T344).
+    # §5.4); its repository worktree is kept as it is (CC006 §3.3, T344).
     taken = h.run("task_dispatch", orch2, task_id="T001", user_turn=True)
     assert h.task("T001")["current_attempt"] == "a2"
     assert taken["events"][0]["data"]["workdir"] == "~/wt/T001"

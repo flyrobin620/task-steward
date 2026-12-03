@@ -30,6 +30,6 @@
 ## 后果
 
 - `AGENTS.md` 第 4 节、[workflow.md](../development/workflow.md) 与 [review.md](../development/review.md) 按本决定修改，并记入 [instructions-log.md](../development/instructions-log.md)。
-- TaskSteward 的状态机（DN002 §3.5、G-SUBMIT、G-ACCEPT）随之修改：合并授权只看仓库；worker 合并的任务提交时须附 `main` 上合并提交的 CI 结果（通过）与 live 说明，CI 未完成或失败时 `submit` 被拒并写明下一步；主会话的 G-ACCEPT 只核对这些证据。
+- TaskSteward 的状态机（DN002 §3.6、G-SUBMIT、G-ACCEPT）随之修改：合并授权只看仓库；worker 合并的任务提交时须附 `main` 上合并提交的 CI 结果（通过）与 live 说明，CI 未完成或失败时 `submit` 被拒并写明下一步；主会话的 G-ACCEPT 只核对这些证据。
 - worker 的执行目录不再带权限规则（带规则的目录即使在已信任的数据目录之下也会再次要求信任）；worker 需要的放行由用户设置中的 auto 模式规则承担（`tsw host install-hint`，[CC008](../design/claude-code/CC008-guardrails.md) §6）。
 - 合并后发现的问题以新的 PR 修复或 revert，不改写已合并的历史。

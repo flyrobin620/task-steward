@@ -1,5 +1,5 @@
 """``tsw setup``, ``setup.ps1`` and the session entry's scripts as separate processes (DN009 §4,
-§8; CC009 §4, §6, §8; CC008 §5.8).
+§8; CC009 §4, §6, §8; CC008 §5.7).
 
 Claude Code's plugin commands, winget, the user ``Path`` (HKCU) and Task Scheduler are stand-ins
 (simulated); PowerShell, Python, git and the files are real.
@@ -78,7 +78,7 @@ def test_the_terminal_flow_asks_shows_the_plan_and_installs(tmp_path: Path) -> N
         str(home),
         "",  # language
         "",  # reviewer: the default (Codex)
-        "",  # its model: offered first from the reviewer's list (DN004 §3.4)
+        "",  # its model: offered first from the reviewer's list (DN041)
         "",  # its effort
         "",  # human channels
         "否",  # no Dashboard service
@@ -102,7 +102,7 @@ def test_the_terminal_flow_asks_shows_the_plan_and_installs(tmp_path: Path) -> N
     assert out["installed"] is True and out["verify"]["ok"] is True
     saved = json.loads(Path(env["TSW_STATE_DIR"], "setup-answers.json").read_text("utf-8"))
     assert saved["home"] == str(home) and saved["dashboard"] is False
-    # The model was picked from the list the codex stand-in gave (DN004 §3.4).
+    # The model was picked from the list the codex stand-in gave (DN041).
     assert "正在取得 codex-app-server 的模型列表" in text and "gpt-5.6-terra" in text
     assert (saved["reviewer_model"], saved["reviewer_effort"]) == ("gpt-6-astra", "medium")
     written = json.loads((home / "config" / "task-steward.json").read_text("utf-8"))
@@ -130,7 +130,7 @@ def test_a_session_bound_to_no_data_directory_may_install(tmp_path: Path) -> Non
     assert code == 0, text
     assert record(env)["status"] == "installed"
     # The install session does not take the lease when it is later opened as the main
-    # session: it stands down (DN009 §15.1, the user's decision of 2026-11-20).
+    # session: it stands down (DN047 §1, the user's decision of 2026-11-20).
     assert out["install_session"]["session_id"] == "first-install"
     assert stood_down(tmp_path / "data", "first-install") == "setup"
     assert "/orchestrate" in out["next"] and out["start_command"] == "/orchestrate"
@@ -285,7 +285,7 @@ def test_setup_ps1_runs_the_interactive_install(tmp_path: Path) -> None:
     replies = [str(home), "", "", "", "", "", "否", "", "", "是"]  # reviewer, model, effort
     proc = powershell(product / "setup.ps1", "-NoBrowser", env=env, stdin="\n".join(replies) + "\n")
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    # Piped input and output: the line questions without colour or cursor movement (DN009 §16.4).
+    # Piped input and output: the line questions without colour or cursor movement (DN048 §4).
     assert "\x1b" not in proc.stdout and "请回答下面的问题" in proc.stdout
     assert (home / "tsw-home.json").is_file()
     installed = record(env)

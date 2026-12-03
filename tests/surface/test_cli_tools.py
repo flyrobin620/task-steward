@@ -1,4 +1,4 @@
-"""The state machine through ``tsw tool run`` as a separate process (the CLI side of DN001 §7.2)."""
+"""The state machine through ``tsw tool run`` as a separate process (the CLI side of DN011 §2)."""
 
 from __future__ import annotations
 

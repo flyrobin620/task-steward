@@ -11,8 +11,8 @@
     "R2 每种评审器：iterate 后的第 2 轮完成：续用第 1 轮的线程或会话、只审上一轮 HEAD..新 HEAD",
     "R3 只读：每轮评审前后，执行目录（含 .git）的文件清单与内容摘要不变",
     "R4 清理：本次创建的 Codex 评审线程全部已归档并读回确认（R6 已由 tsw 归档的不再归档）（Copilot CLI 与 claude -p 的会话记录留在用户的 Copilot / Claude Code 目录，CP004 §6、CC004 §6）",
-    "R5 每种评审器：评审之前用 tsw reviewer models 从真实命令行取得模型列表（不调用模型，DN004 §3.4），列表非空且含本场景评审所用的模型",
-    "R7 每种评审器：任务登记附加仓库 live-deck（DN002 §5.10），两轮都同时评审它自己的 base..HEAD，评审器回显 reviewed_repos，轮次记录该仓库的 HEAD，评审后它的 worktree 不变（DN004 §3.6，T387）",
-    "R6 每种评审器：第 2 轮之后定稿并 submit；codex-app-server 的线程由 tsw 在提交后归档（submit 返回 review_threads 为 archived，并在运行自己的清理之前从 Codex 的已归档列表读回确认），没有归档概念的评审器记为 none（DN004 §3.5）"
+    "R5 每种评审器：评审之前用 tsw reviewer models 从真实命令行取得模型列表（不调用模型，DN041），列表非空且含本场景评审所用的模型",
+    "R7 每种评审器：任务登记附加仓库 live-deck（DN039 §1），两轮都同时评审它自己的 base..HEAD，评审器回显 reviewed_repos，轮次记录该仓库的 HEAD，评审后它的 worktree 不变（DN039 §2，T387）",
+    "R6 每种评审器：第 2 轮之后定稿并 submit；codex-app-server 的线程由 tsw 在提交后归档（submit 返回 review_threads 为 archived，并在运行自己的清理之前从 Codex 的已归档列表读回确认），没有归档概念的评审器记为 none（DN042）"
   ]
 }

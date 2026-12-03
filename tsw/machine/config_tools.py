@@ -22,8 +22,8 @@ CONFIG_TOOLS = ("config_change", "config_revert")
 # The user authorizes a configuration change in the orchestrator's session or a human channel;
 # a worker session (``in-session``) cannot authorize the orchestrator's configuration.
 CONFIG_CHANNELS = ("main-session", "teams-chat", "hub-portal")
-# The user's own command in a terminal outside any session (``tsw reviewer set``, DN004 §3.4):
-# its source is recorded by tsw itself, never taken from a tool's input (DN006 §8.10).
+# The user's own command in a terminal outside any session (``tsw reviewer set``, DN041):
+# its source is recorded by tsw itself, never taken from a tool's input (DN021).
 USER_CLI = "user-cli"
 
 
@@ -201,9 +201,9 @@ def user_change(
     expected_sha256: str | None = None,
 ) -> Command:
     """A change the user makes with their own command outside any session (``tsw reviewer
-    set``, DN004 §3.4): the same validation, event and file write as ``config_change``; the
+    set``, DN041): the same validation, event and file write as ``config_change``; the
     source is the command itself on the ``user-cli`` channel, bound to the file it starts from.
-    The caller makes sure it does not run inside a host session (DN006 §8.10);
+    The caller makes sure it does not run inside a host session (DN021);
     ``expected_sha256`` is the file the user's choice was made against: a change made meanwhile
     is refused, not overwritten."""
 

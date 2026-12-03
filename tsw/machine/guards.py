@@ -22,13 +22,13 @@ from tsw.machine.model import (
 from tsw.plugins.catalog import SESSIONS
 
 USER_CHANNELS = ("main-session", "in-session", "teams-chat", "hub-portal")
-# The user's own operations outside any session (DN006 §8.10): only the ``user`` caller, which
+# The user's own operations outside any session (DN021): only the ``user`` caller, which
 # only the terminal commands and the STATUS app take, records them; sessions cannot use them.
 DIRECT_CHANNELS = ("user-cli", "status-app")
 SOURCE_FIELDS = ("channel", "principal", "message_ref", "text")
-# Where the user's words came in, when not typed in the session itself (DN006 §8.11): a message
+# Where the user's words came in, when not typed in the session itself (DN018 §4): a message
 # the user sent through the workdeck portal to the main session, or a task request from the
-# Dashboard's 「新建任务」 (DN006 §8.10, T363). Only the orchestrator's own
+# Dashboard's 「新建任务」 (DN026, T363). Only the orchestrator's own
 # channel carries it; in a worker the host records such a message as typed in the session.
 SOURCE_VIA = {"workdeck": ("main-session",), "dashboard": ("main-session",)}
 
@@ -56,7 +56,7 @@ def g_plan(row: Mapping[str, Any], config: EffectiveConfig) -> str:
 
 
 def extra_repo_ids(task_row: Mapping[str, Any]) -> list[str]:
-    """The task's extra repositories (DN002 §5.10, T381), as recorded; none before T381."""
+    """The task's extra repositories (DN039 §1, T381), as recorded; none before T381."""
     try:
         raw = task_row["extra_repos"]
     except (KeyError, IndexError):
@@ -65,7 +65,7 @@ def extra_repo_ids(task_row: Mapping[str, Any]) -> list[str]:
 
 
 def check_extra_repos(config: EffectiveConfig, primary: str, given: Iterable[str]) -> list[str]:
-    """The extra repositories a task is given (DN002 §5.10): each a configured repository,
+    """The extra repositories a task is given (DN039 §1): each a configured repository,
     recorded by its ID (an alias resolved), neither the task's own repository nor repeated."""
     own = resolve_repository(config, primary) or primary
     found: list[str] = []
@@ -94,7 +94,7 @@ def dependency_problems(
 
     ``pending_invalid`` maps upstream tasks whose results no longer hold to the root changes
     that caused it (see :func:`invalidated`), so a single pass reaches every transitive dependent
-    (DN002 §5.2) and an acknowledgement only covers the root changes it actually saw.
+    (DN002 §5.1) and an acknowledgement only covers the root changes it actually saw.
     """
     pending = pending_invalid or {}
     problems: list[dict[str, Any]] = []
@@ -171,7 +171,7 @@ def invalidated(conn: sqlite3.Connection) -> dict[str, list[dict[str, Any]]]:
 
     A ready or occupying task with an unsatisfied dependency is invalid; a done task is invalid
     when it is marked stale or has a dependency problem the user has not acknowledged. A kept
-    (acknowledged) result stops the propagation (DN002 §5.2). Guards use this instead of the
+    (acknowledged) result stops the propagation (DN002 §5.1). Guards use this instead of the
     direct dependencies only, so nothing downstream can be accepted between an upstream change
     and the ``sync`` that records it.
     """
@@ -204,14 +204,14 @@ def g_slot(conn: sqlite3.Connection, config: EffectiveConfig) -> None:
         raise rejected("没有空闲名额", reason="g_slot", used=used, max_workers=limit)
 
 
-# Statuses in which a code task holds a place under its repositories' cap (DN002 §5.11): sent
+# Statuses in which a code task holds a place under its repositories' cap (DN040): sent
 # out and not yet submitted. ``verifying`` does not: a worker that merges has merged by then.
 CODE_CAP_STATUSES = ("dispatching", "in_progress", "waiting_user")
 
 
 def task_repos(config: EffectiveConfig, task_row: Mapping[str, Any]) -> list[str]:
     """The repositories a task is registered in, by ID: the primary one (recorded as given,
-    perhaps an alias) and its extra ones (DN002 §5.10)."""
+    perhaps an alias) and its extra ones (DN039 §1)."""
     repos: list[str] = []
     for name in (str(task_row["repo"]), *extra_repo_ids(task_row)):
         resolved = resolve_repository(config, name) or name
@@ -221,7 +221,7 @@ def task_repos(config: EffectiveConfig, task_row: Mapping[str, Any]) -> list[str
 
 
 def code_cap_holders(conn: sqlite3.Connection, config: EffectiveConfig) -> dict[str, list[str]]:
-    """The code tasks holding a place in each repository (DN002 §5.11), in registration order;
+    """The code tasks holding a place in each repository (DN040), in registration order;
     read once and shared by every task checked against it."""
     placeholders = ", ".join("?" for _ in CODE_CAP_STATUSES)
     holders: dict[str, list[str]] = {}
@@ -341,7 +341,7 @@ def g_user(
 ) -> dict[str, Any]:
     """G-USER: a verified source naming the user, the message, the words and the target.
 
-    The ``user`` caller (the user's own terminal command or STATUS app, DN006 §8.10) records the
+    The ``user`` caller (the user's own terminal command or STATUS app, DN021) records the
     direct channels and only those; every other caller records a session or channel source.
     """
     return verified_source(
@@ -361,7 +361,7 @@ def g_change(
     session_ref: str | None,
     message_ids: list[str],
 ) -> dict[str, Any]:
-    """G-CHANGE (DN002 §5.1a): the source of a requirement change the worker records is what the
+    """G-CHANGE (DN034 §2): the source of a requirement change the worker records is what the
     user typed in that worker's own session, as the host recorded it (``input.session_message``)
     under the task's current revision. Injected messages are never recorded, so neither the
     orchestrator's relaying nor the worker's own reading of the conversation can be cited.
@@ -415,7 +415,7 @@ def verified_source(
     channels: tuple[str, ...] = USER_CHANNELS,
     mismatch: str = "用户来源的决定对象与本次操作不一致",
 ) -> dict[str, Any]:
-    """A ``VerifiedSource`` (DN006 §8.5) whose target is exactly ``expected``."""
+    """A ``VerifiedSource`` (DN014 §1) whose target is exactly ``expected``."""
     if not isinstance(source, Mapping):
         raise rejected("需要用户的真实来源（VerifiedSource）", reason="g_user")
     missing = [
@@ -541,7 +541,7 @@ def g_submit(
         "cycle": cycle_no,
         "rounds": [int(r["round"]) for r in completed],
         "last_reviewed_head": last["reviewed_head"],
-        # The HEAD the last round recorded for each extra repository it reviewed (DN004 §3.6);
+        # The HEAD the last round recorded for each extra repository it reviewed (DN039 §2);
         # None when the round recorded none: a task without extra repositories, or a round
         # started before T387.
         "last_reviewed_repos": (
@@ -590,13 +590,13 @@ def repo_delivery(config: EffectiveConfig, repo: str | None) -> dict[str, Any]:
 
 
 def merge_authorized(config: EffectiveConfig, task_row: Mapping[str, Any]) -> bool:
-    """A task whose repository lets the worker merge, whatever its kind (DN002 §3.5, 0003)."""
+    """A task whose repository lets the worker merge, whatever its kind (DN002 §3.6, 0003)."""
     repo = resolve_repository(config, str(task_row["repo"]))
     return bool(repo and config.get(f"repositories.{repo}.delivery.merge"))
 
 
 # GitHub Actions run conclusions and statuses: a run that has not finished yet is waited for,
-# anything else that is not ``success`` failed (DN002 §3.5).
+# anything else that is not ``success`` failed (DN002 §3.6).
 CI_PENDING = frozenset(
     {"", "queued", "in_progress", "pending", "requested", "waiting", "expected", "running"}
 )
@@ -711,13 +711,13 @@ def g_extra_merges(
     merges: Iterable[Any],
     reviewed: Mapping[str, str] | None = None,
 ) -> list[dict[str, Any]]:
-    """The merges in the task's extra repositories a submission reports (DN002 §5.10, T381):
+    """The merges in the task's extra repositories a submission reports (DN039 §1, T381):
     each in an extra repository of the task that lets the worker merge, at most one per
     repository, complete, with the merge commit's passing CI.
 
     ``merged_head`` belongs to another repository and is not compared with the submitted HEAD;
     ``reviewed`` is the HEAD the last review round recorded for each extra repository it covered
-    (DN004 §3.6, T387), and the merged head must be that one. None compares nothing: self-review
+    (DN039 §2, T387), and the merged head must be that one. None compares nothing: self-review
     is off, or the last round was started before T387 and recorded no repository."""
     extras = extra_repo_ids(task_row)
     found: list[dict[str, Any]] = []
@@ -781,9 +781,9 @@ def controls(
     conn: sqlite3.Connection | None, attempt_row: Mapping[str, Any], caller_session: str | None
 ) -> bool:
     """The caller controls the attempt's session: it started it, or the orchestrator that did
-    handed the lease over (released it, DN001 §6.4) and the caller, holding the lease now (every
+    handed the lease over (released it, DN010 §4) and the caller, holding the lease now (every
     orchestrator write needs it, G-LEASE), took over its sessions. A session whose lease was taken
-    over hands nothing on: its sessions are verified stopped and replaced (DN002 §5.5)."""
+    over hands nothing on: its sessions are verified stopped and replaced (DN002 §5.4)."""
     controller = attempt_row["controller"]
     if controller is None or caller_session is None:
         return False

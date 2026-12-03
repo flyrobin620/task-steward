@@ -1,4 +1,4 @@
-"""The routine session and its routine board (DN006 §8.7, §8.9), through the real tools, the
+"""The routine session and its routine board (DN014 §3, DN019), through the real tools, the
 projection and the hooks."""
 
 from __future__ import annotations
@@ -93,7 +93,7 @@ def test_start_bind_and_role(home: Home) -> None:
     assert data["session_name"] == "routine-g1" and data["model"] == "claude-sonnet-5-5"
     assert data["effort"] == "low" and data["permission_mode"] == "auto"
     assert data["host_permission_mode"] == "auto"  # the Claude app's name for it
-    assert data["detach"] is True  # detach it from the orchestrator once bound (CC006 §6.1)
+    assert data["detach"] is True  # detach it from the orchestrator once bound (CC019 §1)
     # Between creation and binding the session is listed as the routine session it will be.
     with h.ledger.view() as conn:
         pending = resolve(conn, home, {"CLAUDE_CODE_HOST_SESSION_ID": "r1"}, home.root / "routine")
@@ -236,7 +236,7 @@ def test_handoff_scan_hands_off_and_forwards(home: Home) -> None:
 
 @pytest.mark.use_case("UC-CHANNEL-001")
 def test_teams_round_trip(home: Home) -> None:
-    # Three code tasks of one repository run at once here (DN002 §5.11: the default cap is 2).
+    # Three code tasks of one repository run at once here (DN040: the default cap is 2).
     h = Harness(
         home,
         {

@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="tsw-source-sha256" content="1ba61de2e96de873c58852bba66b4f22586025935f6d73aa5c84c555ce96e153">
+<title>CC012 Claude Code 宿主集成与 hooks</title>
+<style>
+:root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.7 "Segoe UI","Microsoft YaHei",sans-serif;color:var(--fg);background:#fff}
+.layout{display:grid;grid-template-columns:260px minmax(0,1fr);max-width:1400px;margin:0 auto}
+nav.toc{position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;padding:28px 18px;border-right:1px solid var(--line);font-size:13px}
+nav.toc h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 8px}
+nav.toc a{display:block;color:var(--fg);text-decoration:none;padding:2px 0}
+nav.toc a.l3{padding-left:14px;color:var(--muted)}
+nav.toc a:hover{color:var(--accent)}
+main{padding:32px 48px 64px;min-width:0}
+h1{font-size:28px;margin:0 0 16px;border-bottom:3px solid var(--accent);padding-bottom:10px}
+h2{font-size:21px;margin:36px 0 12px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+h3{font-size:17px;margin:26px 0 10px}
+h4{font-size:15px;margin:20px 0 8px}
+a{color:var(--accent)}
+code{font-family:Consolas,"Cascadia Mono",monospace;font-size:13px;background:var(--code);padding:1px 5px;border-radius:4px}
+pre{background:#1e2230;color:#e8eaf2;padding:14px 16px;border-radius:8px;overflow:auto;line-height:1.5}
+pre code{background:none;padding:0;color:inherit}
+table{border-collapse:collapse;width:100%;margin:12px 0 18px;font-size:13.5px;display:block;overflow-x:auto}
+th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+th{background:var(--bg-soft);white-space:nowrap}
+tr:nth-child(even) td{background:#fbfcfe}
+blockquote{margin:12px 0;padding:8px 16px;border-left:4px solid var(--accent);background:var(--bg-soft)}
+figure{margin:18px 0 8px;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fff}
+figure svg{display:block;width:100%;height:auto;max-height:none}
+figcaption{font-size:13px;color:var(--muted);margin-top:6px;display:flex;justify-content:space-between;gap:12px}
+.meta{color:var(--muted);font-size:13px}
+footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid var(--line);padding-top:10px}
+@media (max-width:900px){.layout{grid-template-columns:1fr}nav.toc{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line)}main{padding:20px}}
+@media print{nav.toc{display:none}.layout{display:block}main{padding:0}a{color:inherit;text-decoration:none}
+ pre{white-space:pre-wrap;background:#f3f4f8;color:#111}figure,table,pre{break-inside:avoid}h2,h3{break-after:avoid}
+ body{font-size:11pt}@page{margin:16mm 14mm}}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc"><h2>目录</h2><a class="l2" href="#1-宿主集成-claude-code">1. 宿主集成 claude-code</a><a class="l2" href="#2-hooks">2. hooks</a></nav>
+<main>
+<h1>CC012 Claude Code 宿主集成与 hooks</h1>
+<h2 id="1-宿主集成-claude-code">1. 宿主集成 <code>claude-code</code></h2>
+<p><code>claude-code</code> 的插件按用户级启用，任何目录的会话（主会话、<code>work/&lt;任务&gt;/&lt;attempt&gt;</code> 或其中仓库 worktree 中的 worker、无关会话）都会加载它，所以插件只携带每个会话都需要的 MCP 注册与 hooks。主会话的流程说明不放进插件：<code>render_instructions</code> 把 <code>CLAUDE.md</code> 和 <code>orchestrate</code> skill 写进数据目录，后者是 Claude Code 的项目 skill（<code>&lt;cwd&gt;/.claude/skills/</code>）。Claude Code 也从上级目录加载 <code>CLAUDE.md</code> 与项目 skill（skill 的查找在 git 仓库根停下，CC006 §3），执行目录在数据目录之下的例行会话与 worker 同样会看到二者（仓库 worktree 中的 worker 只看到 <code>CLAUDE.md</code>），所以二者都写明：<code>whoami</code> 的角色不是 orchestrator 时忽略。skill 的来源在产品代码中（<code>tsw/host/orchestrate_skill.md</code>），产品更新后重新运行 <code>tsw host render</code>。同样生成的还有主会话的 <code>handle-input</code>（CC016）、<code>task-intake</code>（受理与写任务书，CC006 §4.2）、渠道 skill（CC014 §2），以及主会话与 worker 都用的 <code>gh-account</code>（CC006 §4.1）。</p>
+<p>worker 的说明不是 skill，也不在插件里加载（Claude Code 不加载插件的 <code>roles/</code> 目录）：<code>render_instructions</code> 把 <code>plugin/roles/worker.md</code> 复制到数据目录的 <code>roles/worker.md</code>，<code>attempt_start</code> 生成的 worker 会话 prompt 以它的全文开头（DN012 §2，CC010 §2）。这样仓库 worktree 中看不到数据目录 skill 的 worker 也能拿到同一份说明；SessionStart hook 只指向提示语开头的说明与副本路径（CC012 §2）。<code>host render</code> 的输出 <code>written</code> 列出这份文件；产品更新后没有重新 render 时，副本与 <code>plugin/roles/worker.md</code> 不一致，<code>attempt_start</code> 被拒绝并提示运行 <code>tsw host render</code>；render 改变了说明时，已有 worker 会话由 hook 在下一轮提示重读副本。</p>
+<p>插件由 Claude Code 复制到插件缓存运行，缓存里没有 <code>tsw</code> 运行时。启动器按顺序查找：<code>TSW_REPO</code> 环境变量、插件所在的产品仓库（源码树或原地使用的本地市场）、<code>tsw init</code> 写入数据目录标记文件的 <code>product_repo</code>；都找不到时 MCP server 报错退出，hooks 静默放行。</p>
+<p>缓存副本只在插件的版本变化时才被替换（Claude Code 按 <code>plugin.json</code> 的 <code>version</code>、市场条目的 <code>version</code>、来源的提交 SHA 的顺序计算版本）。开发期 <code>plugin.json</code> 不写版本，版本取提交，产品仓库更新后 <code>claude plugin update task-steward@task-steward</code> 就会换上新副本；固定的版本字符串会让副本一直停在第一次安装时（T247 实测：app 运行的副本停在 2026-11-06 的 hooks 与启动器）。</p>
+<ul><li><code>tsw host render</code>（DN012 §2 的 <code>update_plugin</code>）在写完数据目录的文件后运行 <code>claude plugin update task-steward@task-steward</code>，幂等：副本已是最新时不变。它按 Claude Code 的安装记录（<code>installed_plugins.json</code>）比较更新前后每个 task-steward 安装与 <code>plugin/</code> 的文件，输出带 <code>plugin</code>：更新前（<code>before</code>）与更新后（<code>installed</code>）每个安装是否一致、不一致的文件、更新命令的输出，以及之后要做的事（重启会话；更新后仍不一致时先卸载再安装）。没有安装记录时不运行（安装由用户按 install-hint 做），找不到 <code>claude</code> 命令时只报告。</li><li>主会话的 SessionStart 比较 Claude Code 给 hooks 的 <code>CLAUDE_PLUGIN_ROOT</code> 与产品仓库的 <code>plugin/</code>，内容不一致时在注入的上下文中写明不一致的文件，并让主会话向用户说明、请用户确认运行 <code>tsw host render</code>：用户确认后由主会话运行（CC030 §2，T282；此前让用户在终端运行），之后请用户重启 Claude 会话（会话不能重启自己）；原地加载（二者是同一目录）或一致时不提示。只读。</li></ul>
+<p>已在运行的会话重启后才用上新副本与新的 tsw 运行时（MCP server 在会话开始时载入）。</p>
+<p>用户的安装（终端或会话中的 <code>/task-steward:setup</code>）、把插件市场改指本机检出、写用户设置与 auto 模式规则见 <a href="CC009-install.html">CC009</a>（DN009）。</p>
+<p>规则执行：hooks 调用 <code>tsw guard</code>，按 <a href="CC008-guardrails.html">CC008</a> 的 block list 拦截已知的错误动作；tsw 已把关的动作在主会话由数据目录中生成的允许规则放行，在 worker 由用户设置中的 auto 模式规则放行（执行目录不带权限规则，CC008 §6）。</p>
+<h2 id="2-hooks">2. hooks</h2>
+<table><thead><tr><th>hook</th><th>角色</th><th>行为</th></tr></thead><tbody><tr><td>SessionStart</td><td>全部</td><td>按会话 ID 与目录识别角色；主会话尝试领取租约（让出过租约的会话不领取，只注入只读说明，DN010 §4），并注入未读 inbox 数与 attention 摘要；worker 只注入本会话特有的信息：任务 ID、attempt、brief 路径、可写路径，并指向会话提示语开头的 worker 说明与数据目录副本 <code>roles/worker.md</code>（DN012 §2），不重复其中的规则（T276 前这里另有一份精简规则，与 <code>plugin/roles/worker.md</code> 各自漂移）；会话得到的说明版本与当前副本不同（或会话创建时还没有附上说明）时，提示完整重读副本，每个版本一次（UserPromptSubmit 同样检查）；待命会话还提示可以先读任务书、等派发后再开始，任务书更新时重读；还没有任务书时只提示等待投递；待绑定会话提示等待绑定，绑定后 <code>phase</code> 为 <code>standby</code> 时只读任务书、等派发，为 <code>live</code> 时开始</td></tr><tr><td>PreToolUse</td><td>已登记会话</td><td>block list 护栏，见 <a href="CC008-guardrails.html">CC008 §3</a></td></tr><tr><td>UserPromptSubmit</td><td>worker</td><td>检测用户消息中的 <code>[report]</code>（注入消息中出现的不算，CC018 §1；T332），注入回传协议提示；live worker 的任务不是 <code>accepted</code> / <code>cancelled</code> / <code>archived</code> 时，把用户消息原文记为 <code>input.session_message</code>（带 payload 的 <code>prompt_id</code>）并告诉 worker 消息编号：回答了待答问题时用 <code>user_answer</code> 登记，修改了任务需求时用 <code>requirement_change</code> 登记（注入的其他会话消息不记，DN016 §2、DN034 §2；T262 前只在有未获用户答复的会话内问题时记录）</td></tr><tr><td>SessionStart</td><td>routine</td><td>注入例行会话的指令：调用 <code>routine_board</code>，逐行执行例行项并原样转发结果，不作判断，不做其他事（CC019）</td></tr><tr><td>PostToolUse</td><td>routine</td><td><code>mcp__workiq__fetch</code> 之后把工具结果按取数参数记进 <code>cache/routine-fetch.json</code>，<code>routine_run</code> 从那里取，例行会话不转抄取到的内容（CC019 §2，T286）；其他角色不记</td></tr><tr><td>UserPromptSubmit</td><td>orchestrator</td><td>记下 hook 看到的每条提示是不是用户的话与它的 <code>prompt_id</code>（<a href="CC008-guardrails.html">CC008</a> CC-S6），供 Stop 读不到宿主记录时使用：去掉宿主前置的 <code>&lt;system-reminder&gt;</code> 后还有内容，且不以注入消息的标记（CC018 §1）开头时是用户的话；一轮中途注入的消息追加在后面，不覆盖开头那条。用户的话以 <code>qq:</code> / <code>qq：</code> 开头（Dashboard「新建任务」为标记之后的原话；识别规则见 DN017，T397）时注入快速提问的提醒：在会话内回答，不登记任务、不转任务、不为它派发，需要任务时先说明理由并征得用户同意，明确的决定与每轮结束前的义务照常；不拦截工具调用</td></tr><tr><td>Stop</td><td>orchestrator</td><td>按开始这一轮的条目的来源判断这一轮是不是用户的 turn（CC018 §1，T343）：来源为 <code>human</code> 时是，其他来源（workdeck、其他会话、app 唤醒、定时任务等）都不是；读不到时用 UserPromptSubmit 记下的这一轮开头那条提示。运行只读 <code>attention</code>；有未处理 reportable 事件，有已超时未转交的会话内问题（提示运行 <code>sync</code>），例行会话失效（提示给它发消息重新设定），有 worker 会话的标题或归档待处置（<code>attention</code> 的 <code>sessions</code>，DN037，任何一轮），或这一轮是用户的 turn 且 <code>needs_prestart</code> 非空或例行会话需要启动（提示预启动、启动例行会话）时阻止一次结束（<code>stop_hook_active</code> 防循环），几条原因合在一条提示里</td></tr><tr><td>Stop</td><td>worker</td><td>记录 <code>worker.turn_ended</code> 观察事件（不改状态）；这一轮记下的用户消息（包括运行中注入的）经由 workdeck 时追加 <code>input.session_message_via</code>（CC018 §1）；若处于 <code>reviewing</code>，提示完成这一轮再结束</td></tr></tbody></table>
+<p>hooks 是防错护栏，不是安全边界（DN008）；skill 和 CLAUDE.md 只写流程与判断准则。</p>
+<footer>本页由同目录的 <a href="CC012-host-integration-and-hooks.md">CC012-host-integration-and-hooks.md</a> 生成，内容与 Markdown 版本一致。</footer>
+</main>
+</div>
+</body>
+</html>

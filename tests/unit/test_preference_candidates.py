@@ -1,4 +1,4 @@
-"""Preference candidates (DN007 §6.3): the pure rules, in process."""
+"""Preference candidates (DN045): the pure rules, in process."""
 
 from __future__ import annotations
 
@@ -84,7 +84,7 @@ def test_a_candidate_defaults_to_global_and_is_checked_field_by_field() -> None:
 @pytest.mark.use_case("UC-CONTEXT-007")
 def test_the_subagent_instructions_say_what_is_not_a_preference() -> None:
     text = candidates.prompt_text()
-    # The rule and its counterexamples (DN007 §6): the user's own way of working only.
+    # The rule and its counterexamples (DN044 §1): the user's own way of working only.
     for words in (
         "换一个仓库、换一个项目",
         "不确定时宁可不提",

@@ -1,8 +1,8 @@
 # CC004 Claude Code 评审器
 
-- 状态：设计草案（T242 r2 自 DN004 拆出；T325 改为子代理评审器；T331 改回由 tsw 启动的 `claude -p`，删除子代理评审器；T330 §8 列出可用模型；T372 §6 归档，待用户确认）
+- 状态：设计草案（T242 r2 自 DN004 拆出；T325 改为子代理评审器；T331 改回由 tsw 启动的 `claude -p`，删除子代理评审器；T330 CC041 列出可用模型；T372 §6 归档，待用户确认）
 - 日期：2026-11-21
-- 实现：[DN004 worker 自评审](../DN004-worker-self-review.md) · 能力声明：[DN006 §7.3](../DN006-plugin-layer.md)
+- 实现：[DN004 worker 自评审](../DN004-worker-self-review.md) · 能力声明：[DN013 §3](../DN013-session-adapters.md)
 
 ## 1. 范围
 
@@ -67,14 +67,14 @@ claude -p <提示> --output-format stream-json --verbose
 | `read_only_enforced` | 是 | `--tools`、`--disallowedTools`、`dontAsk` |
 | `incremental` | 是 | `--resume` |
 | `oneshot_archive` | 否 | `claude -p` 没有归档会话的选项（§6） |
-| `interactive` | 否 | 不承载 worker（待验证，DN006 §7.3） |
+| `interactive` | 否 | 不承载 worker（待验证，DN013 §3） |
 | 其他 | 用户不能直接对话，无唤醒 | — |
 
 与 worker 在同一宿主、可能同一账号；配置校验在评审模型与 worker 模型相同（含别名对应的家族）时警告。
 
 ## 6. 已知限制
 
-- 会话记录写在用户的 Claude Code 目录（`~/.claude/projects/` 下按工作目录命名的子目录）。`claude -p` 没有归档会话的选项，所以没有 DN004 §3.5 的提交时归档（能力声明 `oneshot_archive` 为否）；tsw 不删除这些记录。
+- 会话记录写在用户的 Claude Code 目录（`~/.claude/projects/` 下按工作目录命名的子目录）。`claude -p` 没有归档会话的选项，所以没有 DN042 的提交时归档（能力声明 `oneshot_archive` 为否）；tsw 不删除这些记录。
 - 评审器不能运行命令：不跑测试，不运行 `git`，靠 `rK-diff.patch` 与读文件评审（DN004 §3.1）。
 - 认证只来自用户自己的 Claude Code 登录或用户设置：只在宿主（桌面 app）里登录、命令行从未登录的机器上每轮失败，错误信息提示在终端运行一次 `claude` 登录。用户在系统环境中设置的 `ANTHROPIC_*`、`CLAUDE_*` 变量同样被清除，要写进用户设置的 `env`。
 - 管理策略（managed settings）仍然生效：它固定了别的模型时，每轮按模型不一致失败，用户把 `roles.reviewer.model` 改为策略允许的模型。
@@ -84,25 +84,7 @@ claude -p <提示> --output-format stream-json --verbose
 - conformance / surface：以录制的 stream-json（来自 §2 的实测，去掉正文与本机路径）回放，覆盖完成、续用、模型不一致（含别名与家族）、`is_error`、非 JSON、会话 ID 不一致、超时，以及命令行参数（只读工具、隔离选项、清除的环境变量）。
 - live（`python tools/live.py reviewer --reviewer claude-headless`）：真实 `claude -p` 在固定样例上做一次全量与一次增量评审，核对只读（执行目录与 `.git` 不变）、续用与输出契约。
 
-## 8. 列出可用模型（T330）
-
-DN004 §3.4 的模型列表在 Claude Code 上用 `claude -p` 的控制协议：Agent SDK 的 `supportedModels()` 就是向命令行发控制请求 `initialize`，从回应中取 `models`。
-
-```text
-claude -p --input-format stream-json --output-format stream-json --verbose
-       --tools Read --permission-mode dontAsk --strict-mcp-config --safe-mode --setting-sources user
-```
-
-1. 环境变量与工作目录按 §3 清理与选择（`CLAUDE*`、`ANTHROPIC*`、`TSW*` 删除，用户设置中的认证与网关照常），所以列表就是评审进程能用的模型。
-2. 向 stdin 写一行 `{"type": "control_request", "request_id": <ID>, "request": {"subtype": "initialize"}}`，等 `type` 为 `control_response`、`request_id` 相同的一行。
-3. `response.response.models` 是模型数组：`value`（`--model` 接受的值）、`resolvedModel`、`displayName`、`description`、`supportedEffortLevels`。写进配置的 ID 是 `value` 去掉 `[1m]` 之类的上下文后缀（配置中的模型 ID 不带后缀，DN003 §1）。
-4. 不发送任何用户消息，关闭输入，结束进程树。
-
-列表处理：去掉 `value` 为 `default` 的项（随用户的默认模型变化，§3 总是显式传模型）；别名（`sonnet`、`opus`、`haiku`、`fable`）照列表原样给出，名称旁附 `resolvedModel`，选别名时写别名，结果判定按 §4 的家族规则。
-
-实测（T330，Claude Code 2.1.302，Windows，用户设置中配置了网关）：回应在启动后几秒内到达，`models` 有 8 项：`default`、四个别名（`resolvedModel` 分别为 `claude-opus-5-5[1m]`、`claude-fable-5-1`、`claude-sonnet-5-5[1m]`、`claude-haiku-5-5[1m]`）与三个网关提供的完整 ID；每项都有 `supportedEffortLevels`（`low` 到 `max`）。没有发送消息，不调用模型，也没有在用户的 Claude Code 目录留下会话记录。回应中还有账号信息（`account`），tsw 不读取、不记录。
-
-取不到列表的情形：找不到 `claude`、60 秒内没有回应、回应中没有 `models`。未登录的命令行是否仍返回列表未验证；即使返回，评审时也会按 §6 失败。按 DN004 §3.4 的退路处理。
+此处原有的内容已移到独立文档：[CC041 Claude Code 评审器的模型列表](CC041-reviewer-models.md)。
 
 ## 附录 A：`claude-subagent` 存档（T325 实现，T331 删除）
 

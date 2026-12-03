@@ -1,4 +1,4 @@
-"""Answering in the Dashboard: the pieces without a ledger (DN006 §8.10, CC001 §6.1, T357)."""
+"""Answering in the Dashboard: the pieces without a ledger (DN025, CC018 §1, T357)."""
 
 from __future__ import annotations
 

@@ -1,5 +1,5 @@
-"""The update on closing Claude app: the watcher on real git, files and the Dashboard app (DN006
-§9.8.3, CC006 §11.6; T398).
+"""The update on closing Claude app: the watcher on real git, files and the Dashboard app (DN033,
+CC033; T398).
 
 The process table is the ``TSW_PROCESSES`` stand-in and Task Scheduler the ``TSW_SCHTASKS``
 stand-in (simulated); git (a bare ``origin`` and a checkout), ``tsw-home.json`` and the Dashboard
@@ -425,5 +425,5 @@ def test_a_rollback_does_not_move_the_checkout_under_another_update(
     assert remote.head() == target
     marker = json.loads(au.marker_path(env, ds.home_key(home)).read_text(encoding="utf-8"))
     # The phase is written before the reset is tried; update() and resume(), which call this,
-    # drop the marker afterwards: a failed rollback is not tried again (DN006 §9.8.3).
+    # drop the marker afterwards: a failed rollback is not tried again (DN033).
     assert marker["phase"] == "rollback"

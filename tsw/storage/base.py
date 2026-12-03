@@ -1,7 +1,7 @@
-"""The storage backend interface (DN006 §9.3).
+"""The storage backend interface (DN015 §3).
 
 The design lists ``append``, ``read``, ``put_artifact``, ``lock`` and ``snapshot``. Backends also
-expose the write admission and quiescing used by every tsw write entry point (DN006 §9.4) and a
+expose the write admission and quiescing used by every tsw write entry point (DN015 §4) and a
 few read helpers. Failures raise :class:`tsw.errors.TswError` with a unified error code.
 """
 
@@ -59,7 +59,7 @@ class StorageBackend(Protocol):
     def lock(self, name: str, ttl: float) -> AbstractContextManager[Lease]: ...
 
     def writer(self) -> AbstractContextManager[None]:
-        """Write admission: shared write gate, then the quiesce check (DN006 §9.4)."""
+        """Write admission: shared write gate, then the quiesce check (DN015 §4)."""
         ...
 
     def quiesce(self) -> BackupManifest: ...

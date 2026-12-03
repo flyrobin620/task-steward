@@ -9,7 +9,7 @@
   "checks": [
     "K1 tsw 经 codex app-server 在 attempt 的 worktree 中建线程、按代次命名，并用 attempt_reconcile 把线程 ID 绑定为会话",
     "K2 worker 线程中的 GPT 模型经 tsw MCP 调用 whoami 与 progress_note：MCP 从调用的 _meta.threadId 认出它是 T001 a1 的 worker，账本记下 worker.progress，actor 为该线程",
-    "K3 线程跑过一轮后，按会话名（thread/list searchTerm）找回的正是该线程（DN006 §13 B7）",
+    "K3 线程跑过一轮后，按会话名（thread/list searchTerm）找回的正是该线程（DN006 §9 B7）",
     "K4 数据目录中的 Codex 线程按同一机制解析为主会话角色（whoami 返回 orchestrator），progress_note 的 actor 为该线程",
     "K5 清理：本次创建的 Codex 线程全部已归档并读回确认"
   ]

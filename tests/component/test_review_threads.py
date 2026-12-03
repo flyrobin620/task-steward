@@ -1,4 +1,4 @@
-"""Archiving review threads when the worker submits, and ``tsw review threads`` (DN004 §3.5).
+"""Archiving review threads when the worker submits, and ``tsw review threads`` (DN042).
 
 The reviewers and the hosts' thread lists are injected; the ledger, the projection, the review
 records under ``runs/`` and the review locks are real.
@@ -450,7 +450,7 @@ def test_any_session_may_list_review_threads_but_only_the_terminal_archives(
     assert cli_main([*home_arg, "review", "threads", "--json"]) == 0
     assert cli_main(archive) != 0
     assert calls == [False]  # the worker's archive was refused before any thread was touched
-    # The main session lists, but archiving is the user's own in a terminal (T379, CC008 §5.7).
+    # The main session lists, but archiving is the user's own in a terminal (T379, CC030 §2).
     monkeypatch.setenv(SESSION_ENV, "orch-1")
     monkeypatch.chdir(h.home.root)
     assert cli_main([*home_arg, "review", "threads", "--json"]) == 0

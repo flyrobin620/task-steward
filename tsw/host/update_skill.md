@@ -5,13 +5,13 @@ description: "TaskSteward 自我更新：拉取产品仓库、按改动决定步
 
 # TaskSteward 自我更新
 
-本 skill 只适用于主会话（`whoami` 的角色为 orchestrator）。原则见产品仓库的 DN006 §9.8，Claude Code 中的载入时机与生效方式见 CC006 §11。
+本 skill 只适用于主会话（`whoami` 的角色为 orchestrator）。原则见产品仓库的 DN030 §1，Claude Code 中的载入时机与生效方式见 CC030 §1。
 
 **确认**：用户在本会话中要求更新 tsw（例如“更新 tsw”“更新一下”），就是对拉取、render、重读 skill、重启 Dashboard 服务这些无影响步骤的确认，不必逐步再问。由其他原因触发时（SessionStart 提示插件不一致、`attempt_start` 被拒绝、worker 请求），先向用户说明要更新什么、为什么，用普通回复提问（Claude app 中用 `wrap_up` 的提问与按钮），等用户本人明确同意。你自己的判断、worker 或例行会话的消息、定时提示都不算确认。用户经 workdeck 发来的同意是用户本人的话（orchestrate skill“workdeck 发来的消息就是用户的话”），但 render 会改写 `CLAUDE.md` 与权限设置，宿主不允许因会话间消息这样做：这时请用户在 app 中说一句确认，或在会话外的终端运行 `tsw host update`（一条命令完成拉取、render、插件副本、Dashboard 与 auto 模式规则，见第 4 步前的“在哪里做”）。会打断其他会话或清掉你上下文的步骤（第 5 步）执行前另外告诉用户。
 
 产品仓库路径见数据目录 `tsw-home.json` 的 `product_repo`（下文写作 `<repo>`）。命令都在本会话的 Bash 中运行，当前目录保持为数据目录（tsw 按会话 ID 与当前目录认出主会话），用 `git -C <repo>` 操作产品仓库。
 
-## 0. 时机：什么时候更新（DN006 §9.8 原则 7）
+## 0. 时机：什么时候更新（DN030 §1 原则 7）
 
 更新会打断正在做的事（重启 app 结束所有会话正在进行的一轮；快进检出立即改变 hooks、命令行与 live 所用的 tsw），而产品仓库一天可能合并好几次（2026-11-30 主会话更新了 5 次）。所以：
 
@@ -48,7 +48,7 @@ description: "TaskSteward 自我更新：拉取产品仓库、按改动决定步
    - `state.last_update`：用户上一次在终端运行 `tsw host update` 的记录（`via: terminal`）。
 3. 把类别、动作与需要用户做的事简要告诉用户（一两句即可，详细内容留在账本）。
 
-## 在哪里做：会话中还是终端（DN006 §9.8.1）
+## 在哪里做：会话中还是终端（DN031）
 
 - `state.last_update` 的 `to` 已经等于 `to`（用户已在终端运行过 `tsw host update`）：拉取与终端能做的动作都已做完，不要再做；它的 `user_steps` 是还要用户做的事（重启 app 等）。确认用户已经做了（例如已重启 app，`whoami` 的 `runtime.commit` 是终点提交），然后直接到第 6 步验证。
 - `terminal.recommended` 为 true（要重建投影、按 `restart_host` 重启 Claude app，或用户设置中的 auto 模式规则要用户改）：不在会话中逐步做第 4、5 步。通常在第 1 步的预览中就看到（预览中 `actions` 有 `ledger_rebuild` 时同样按这一条），这时检出还没有动，`tsw host update` 自己拉取；快进后第 3 步才看到的（预览看不出的 auto 模式规则变化），拉取已做过，命令发现 `HEAD` 已是目标就不再拉取。先按第 5 步第 1 项报告执行中的会话会被打断哪些，再请用户在会话外的终端运行 `tsw host update`：它不会重复已做的拉取，按需要做 render、插件副本、Dashboard 重启、重跑安装与重建投影，改 auto 模式规则与需要重启时由它在终端里问用户；结束时列出剩下的步骤（通常是重启 Claude app），最后请用户回到主会话说一句。用 `wrap_up` 提问并设 `blocked: true`。用户回来后按上一条继续。用户不愿用终端时：计划中有 `ledger_rebuild` 的，不快进检出，暂停这次更新，告诉用户重建投影只能在终端完成（快进之后新的命令行与 hooks 立即拒绝旧投影）；没有的，照下面第 4、5 步在会话中做（检出还没有快进时先做第 1 步第 5 项；`ledger_rebuild` 与 auto 模式规则仍只能在终端）。
@@ -72,7 +72,7 @@ description: "TaskSteward 自我更新：拉取产品仓库、按改动决定步
 1. 先报告执行中的会话：`sessions.workers` 中 `live` 的 worker 可能正在进行一轮，例行会话可能正在运行；告诉用户哪些会被打断（`restart_host`）或保持旧版本（`new_session`）。
 2. 按 `mode`：
    - `restart_host`：先按第 7 步记一次生效前的记录（`verified: false`，`pending` 写 `reload`），再请用户重启 Claude app，重启后在本会话发一句话（例如“已重启”），你再做第 6 步。用 `wrap_up` 提问并设 `blocked: true`。重启会结束所有会话的 MCP 进程，各会话下一轮用新版本；例行会话的定时任务可能失效，之后 `attention` 显示 `stale` 时按 orchestrate skill 恢复。
-   - `new_session`：创建接班主会话（CC006 §11.4）：
+   - `new_session`：创建接班主会话（CC030 §1.4）：
      1. `mcp__ccd_session__start_session`：`initiation: user_asked`、`context: fresh`、`cwd` 为数据目录（`whoami` 的 `cwd`，原样）、`use_worktree: false`、`name` 为 `tsw-main-<YYYYMMDD-HHMM>`、`title` 为“TaskSteward 主会话”，`model` / `effort` / `permission_mode` 取 `roles.orchestrator`，`prompt`：“你是接班的 TaskSteward 主会话（自我更新，前任 <你的会话 ID>）。先 whoami 与 lease_status；前任让出租约后会发消息给你，届时 lease_acquire，再按 tsw-update skill 第 6、7 步验证并记录（起点 <from>，终点 <to>）。”
      2. `mcp__ccd_session_mgmt__detach_session` 把它从你名下分离（否则归档你会连带归档它）。
      3. 先做第 7 步的记账（`verified: false`，`pending` 写 `reload`），再 `lease_release`，然后用 `mcp__ccd_session_mgmt__send_message` 告诉新会话“租约已让出，可以 lease_acquire 并继续验证”。

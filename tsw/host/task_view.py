@@ -1,12 +1,12 @@
-"""The Dashboard app's view of one task: ``/tasks/<task>`` (DN006 §8.10).
+"""The Dashboard app's view of one task: ``/tasks/<task>`` (DN022 §4).
 
-A read-only page with more than a card holds: the task's card in the retrieval index (DN007
-§5.1, read without touching the index), the requirement and its revisions, every attempt with its
+A read-only page with more than a card holds: the task's card in the retrieval index (DN043
+§2.1, read without touching the index), the requirement and its revisions, every attempt with its
 session, the submission and the review rounds, the outputs, dependencies, references
-(:mod:`tsw.host.relations`) and resources, the questions and judgments, the follow-ups (DN002
-§5.7), the progress notes and the task's ledger events. Its links are
+(:mod:`tsw.host.relations`) and resources, the questions and judgments, the follow-ups (DN036
+§1), the progress notes and the task's ledger events. Its links are
 relative (``../`` back to the board, ``<task>`` to a dependency, ``../runs/...`` to a report), so
-the page keeps working under a path prefix (DN006 §8.10). It shares the board's head: the same
+the page keeps working under a path prefix (DN022 §5). It shares the board's head: the same
 Content-Security-Policy, token and scripts, so the accept, reject and cancel buttons behave as on
 the card.
 """
@@ -429,7 +429,7 @@ def _relations(conn: sqlite3.Connection, row: Mapping[str, Any]) -> str:
 
 @dataclass(frozen=True)
 class CardState:
-    """The task's index card as the view shows it, and how current it is (DN006 §8.10, T278)."""
+    """The task's index card as the view shows it, and how current it is (DN028 §2, T278)."""
 
     card: dict[str, Any]
     problem: str | None  # why the index cannot be used (INDEX_PROBLEMS); None when it can
@@ -450,7 +450,7 @@ def card_state(
     The index is used when it belongs to this ledger: the event at its position has the checksum
     it recorded (so the position is not past the ledger either). When the task has events after
     that position, or no card yet, the structured fields come from the projection and the
-    keywords and summary stay as indexed, as the retrieval tools do (DN007 §5.4); the card is
+    keywords and summary stay as indexed, as the retrieval tools do (DN043 §2.4); the card is
     then stale when the revision or the outputs it was bound to are no longer the task's.
     """
     facts = task_facts(conn, task_id)
@@ -593,7 +593,7 @@ def _follow_up_state(item: Mapping[str, Any]) -> str:
 
 
 def _follow_ups(conn: sqlite3.Connection, task_id: str) -> tuple[str, int, int]:
-    """The task's follow-ups, open ones first, and the follow-ups it was made from (DN002 §5.7)."""
+    """The task's follow-ups, open ones first, and the follow-ups it was made from (DN036 §1)."""
     found = follow_ups_of(conn, task_id)
     found.sort(key=lambda f: (f["status"] != "open", f["recorded_seq"]))
     rows = "".join(
@@ -632,13 +632,13 @@ def _follow_ups(conn: sqlite3.Connection, task_id: str) -> tuple[str, int, int]:
     return origin + table, len(found), pending
 
 
-# How the source of a message is named on the page (DN006 §8.10, §8.11).
+# How the source of a message is named on the page (DN025, DN018 §4).
 VIA_LABELS = {"workdeck": "workdeck", "dashboard": "Dashboard"}
 
 
 def _answer(resolution: str | None, vias: Mapping[str, str] | None = None) -> str:
     """The answer and where it came from: a verified source, or the system it was imported from.
-    Words that reached a session through workdeck say so (DN006 §8.11): the source's own ``via``
+    Words that reached a session through workdeck say so (DN018 §4): the source's own ``via``
     (main session) or the host's note on the cited message (``vias``, worker session)."""
     found = _mapping(loads(resolution, None))
     if not found:
@@ -823,7 +823,7 @@ def render_task(
         for cls, head, text in card.notes
     )
     if card.ask is not None:
-        # The same answer panel as the board's card (DN006 §8.10, T357).
+        # The same answer panel as the board's card (DN025, T357).
         mine = [o for o in outputs_by_task(conn).get(task_id, []) if o.kind not in PR_TYPES]
         notes += ask_panel(task_id, card.ask, mine, "../", app=app, attempt=current)
     imported = conn.execute("SELECT * FROM imported_tasks WHERE task_id = ?", (task_id,)).fetchone()

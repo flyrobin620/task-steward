@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="tsw-source-sha256" content="12fa04d62777ac7da0a57f38a403093db406a8667818845bc63642f3766ad4dc">
+<title>DN039 一个任务的多个仓库</title>
+<style>
+:root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.7 "Segoe UI","Microsoft YaHei",sans-serif;color:var(--fg);background:#fff}
+.layout{display:grid;grid-template-columns:260px minmax(0,1fr);max-width:1400px;margin:0 auto}
+nav.toc{position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;padding:28px 18px;border-right:1px solid var(--line);font-size:13px}
+nav.toc h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 8px}
+nav.toc a{display:block;color:var(--fg);text-decoration:none;padding:2px 0}
+nav.toc a.l3{padding-left:14px;color:var(--muted)}
+nav.toc a:hover{color:var(--accent)}
+main{padding:32px 48px 64px;min-width:0}
+h1{font-size:28px;margin:0 0 16px;border-bottom:3px solid var(--accent);padding-bottom:10px}
+h2{font-size:21px;margin:36px 0 12px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+h3{font-size:17px;margin:26px 0 10px}
+h4{font-size:15px;margin:20px 0 8px}
+a{color:var(--accent)}
+code{font-family:Consolas,"Cascadia Mono",monospace;font-size:13px;background:var(--code);padding:1px 5px;border-radius:4px}
+pre{background:#1e2230;color:#e8eaf2;padding:14px 16px;border-radius:8px;overflow:auto;line-height:1.5}
+pre code{background:none;padding:0;color:inherit}
+table{border-collapse:collapse;width:100%;margin:12px 0 18px;font-size:13.5px;display:block;overflow-x:auto}
+th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+th{background:var(--bg-soft);white-space:nowrap}
+tr:nth-child(even) td{background:#fbfcfe}
+blockquote{margin:12px 0;padding:8px 16px;border-left:4px solid var(--accent);background:var(--bg-soft)}
+figure{margin:18px 0 8px;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fff}
+figure svg{display:block;width:100%;height:auto;max-height:none}
+figcaption{font-size:13px;color:var(--muted);margin-top:6px;display:flex;justify-content:space-between;gap:12px}
+.meta{color:var(--muted);font-size:13px}
+footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid var(--line);padding-top:10px}
+@media (max-width:900px){.layout{grid-template-columns:1fr}nav.toc{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line)}main{padding:20px}}
+@media print{nav.toc{display:none}.layout{display:block}main{padding:0}a{color:inherit;text-decoration:none}
+ pre{white-space:pre-wrap;background:#f3f4f8;color:#111}figure,table,pre{break-inside:avoid}h2,h3{break-after:avoid}
+ body{font-size:11pt}@page{margin:16mm 14mm}}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc"><h2>目录</h2><a class="l2" href="#1-一个任务的多个仓库t381">1. 一个任务的多个仓库（T381）</a><a class="l2" href="#2-多仓库任务t387">2. 多仓库任务（T387）</a><a class="l2" href="#附录-a一个任务的多个仓库的备选方案t381存档">附录 A：一个任务的多个仓库的备选方案（T381，存档）</a><a class="l2" href="#附录-b备选方案存档">附录 B：备选方案存档</a></nav>
+<main>
+<h1>DN039 一个任务的多个仓库</h1>
+<h2 id="1-一个任务的多个仓库t381">1. 一个任务的多个仓库（T381）</h2>
+<p>用户 2026-11-30 接受 F-T368-5 转任务：一个任务可能要同时改两个仓库（T368 revision 2 同时改 task-steward 与 workdeck，T382 同样）。此前任务只绑定一个仓库，需求变更只改目标与验收，worker 合并第二个仓库的 PR 被护栏拦下（“只能合并本任务仓库的 PR”），只能由用户手动合并或由主会话在用户授权后代为合并（T371 中有一次还被 auto 模式拦下）。本节让一个任务登记多个仓库，worker 按各仓库自己的授权交付。</p>
+<p><strong>主仓库与附加仓库</strong></p>
+<table><thead><tr><th>项目</th><th>规则</th></tr></thead><tbody><tr><td>主仓库</td><td>任务的 <code>repo</code>，与此前相同：会话目录（它的 worktree）、自评审的启动目录（<code>review_run</code> 在会话目录中启动评审器，CC006 §3.3；附加仓库同样评审，见下文“交付”）、提交 HEAD 与 <code>submit</code> 的合并记录（G-SUBMIT、DN002 §3.6）、检索的缺省仓库（DN007）与 Dashboard 显示的仓库都按它</td></tr><tr><td>附加仓库</td><td>任务的 <code>extra_repos</code>：配置中登记的其他仓库的列表（别名按 DN003 §3.4 解析为 ID 后记录；不能含主仓库，不重复）。缺省为空，此时一切与此前相同</td></tr><tr><td>授权</td><td>每个仓库按自己配置的 <code>repositories.&lt;id&gt;.delivery</code>（<code>push</code>、<code>create_pr</code>、<code>merge</code>）授权，不互相继承，也不看任务类型（0003）。登记附加仓库只是让 worker 在那个仓库中得到它本来配置的授权，不扩大授权。G-PLAN 检查每个附加仓库都在配置中登记</td></tr></tbody></table>
+<p><strong>登记与修改的入口</strong></p>
+<table><thead><tr><th>入口</th><th>规则</th></tr></thead><tbody><tr><td>受理（T01）</td><td><code>task_register</code> 可带 <code>extra_repos</code>，<code>task.registered</code> 记录它（为空时不写）。主会话按用户的请求确定：请求明确涉及几个仓库就登记几个，拿不准时在受理中问用户（T02）</td></tr><tr><td>需求变更（DN034 §1）</td><td>只有主会话能改：<code>task_update</code> 可带 <code>extra_repos</code>（给出时是新的完整列表，可增可减；不给时不变），照常要求用户来源（G-USER）、<code>revision+1</code>、重写任务书，DN034 §1 中各状态的处理不变。<code>task.requirement_changed</code> 在给出时记录新列表与原列表。增加仓库扩大了 worker 能推送与合并的范围，所以由主会话向用户确认后登记，不由 worker 自己决定</td></tr><tr><td>worker 会话中的变更（DN034 §2）</td><td><code>requirement_change</code> 不能改仓库（G-CHANGE 不变）。用户在 worker 会话中要求改另一个仓库时，worker 照常登记目标与验收的变更，再用 <code>question</code> 请主会话登记附加仓库（写明仓库与用户原话的消息编号）；主会话向用户确认（用户在主会话的话，或经 workdeck、Dashboard 的答复，G-USER）后 <code>task_update</code>（目标与验收照抄当前的，<code>extra_repos</code> 为新列表），再告诉 worker 任务书已更新。在此之前 worker 不推送、不合并那个仓库</td></tr><tr><td>去掉仓库</td><td>从列表中去掉的仓库，tsw 不删它的 worktree 与分支（可能有未推送的提交），只是任务书不再列出、护栏不再放行；已开的 PR 由 worker 在报告中说明</td></tr><tr><td>其他入口</td><td><code>follow_up_convert</code> 新建的任务、Dashboard「新建任务」与导入的任务没有附加仓库，需要时由主会话用 <code>task_update</code> 加上</td></tr></tbody></table>
+<p><strong>任务书与 worktree</strong></p>
+<ul><li>任务书开头的“仓库”一行写主仓库，有附加仓库时另起一行“附加仓库”；“交付”一行按仓库分别写推送、开 PR 与合并方式（只有主仓库时写法不变）。</li><li>“仓库与 worktree”一节先写主仓库（与此前相同），再为每个附加仓库写一小节：worktree 路径与分支（或没有 worktree 的原因）、仓库指令文件、gh 账号（CC006 §4.1）、交付授权，以及下文附加仓库的交付规则。</li><li><code>attempt_start</code>（预启动与派发）为每个有本机检出的附加仓库同样创建 <code>&lt;执行目录&gt;/&lt;仓库 id&gt;</code> 的 worktree：分支按 <code>worktrees.branch_pattern</code>（与主仓库的分支同名，各在自己的仓库中），基线按该仓库的 <code>base_ref</code> 或远端默认分支；任何一个创建失败都拒绝，不记录事件（与主仓库相同，CC006 §3.3）。接手原执行目录（DN002 §5.4）时各仓库分别沿用已有的 worktree 与分支。<code>attempt.start_requested</code> 的 <code>extra_worktrees</code> 逐个记录（字段与 <code>worktree</code> 相同）。会话目录仍是主仓库的 worktree；附加仓库的 worktree 在执行目录之下，本来就在 worker 的可写路径中。</li><li>认领备用会话（DN038）：会话自己建主仓库的 worktree 并移过去（不变）；附加仓库的 worktree 不是移动的目标，由 <code>attempt_start</code> 直接创建。</li><li>需求变更增加了附加仓库、而任务当前的 attempt 已有任务书（<code>standby</code> / <code>live</code> / <code>stopped</code>）时，<code>task_update</code> 在同一命令中为新增的仓库创建 worktree（失败则拒绝，不记录事件），再按新 revision 重写任务书。</li><li>没有本机检出的附加仓库不建 worktree，任务书写明原因，worker 需要时在执行目录下自己建（与主仓库相同）。</li></ul>
+<p><strong>交付</strong></p>
+<ul><li>worker 在附加仓库中推送、开 PR、合并，各按该仓库的授权。合并的条件与主仓库相同（DN002 §3.6：仓库门禁与 CI 通过、仓库要求的评审完成且意见都已回复并解决、仓库规定须用户确认的改动已取得确认），合并后同样等该仓库主分支上合并提交的 CI 通过（失败时在本任务内修复或 revert）。仓库没有 <code>delivery.merge</code> 时 worker 不合并，在报告中写明 PR 由谁合并。</li><li>自评审覆盖任务的全部仓库（T387，<a href="DN039-multiple-repositories.html">DN039 §2</a>）：一轮 <code>review_run</code> 评审主仓库与每个有 worktree 的附加仓库各自的 <code>base..head</code>，评审轮次按仓库记录 HEAD；没有 worktree 或没有本任务提交的附加仓库不评审，请求写明原因。附加仓库的 PR 同样在自评审定稿之后合并，合并的 PR head 等于最后一轮评审记录的该仓库 HEAD；仓库自己要求的评审照常执行。T381 时自评审只覆盖主仓库（F-T381-1）。</li><li><code>submit</code> 可带 <code>extra_merges</code>：每个已合并的附加仓库一条，字段与 <code>merge</code> 相同（<code>pr</code>、<code>merge_commit</code>、<code>merged_head</code>、<code>ci</code>、<code>live</code>），另加 <code>repo</code>。tsw 检查 <code>repo</code> 是本任务的附加仓库且有 <code>delivery.merge</code>、不重复、字段完整，<code>ci</code> 与主仓库的规则相同（运行的提交等于合并提交、结论为 <code>success</code>、带链接）；<code>merged_head</code> 不与提交 HEAD 比较（它属于另一个仓库），而是必须等于本周期最后一轮评审记录的该仓库 HEAD，最后一轮没有评审这个仓库时拒绝（DN039 §2）；本版本之前开始的轮次没有按仓库的记录，自评审关闭时也没有评审，这两种情形不比较。附加仓库不要求都有合并记录：没有改动或没有授权的不写。主仓库没有改动、但授权 worker 合并时，照常用 <code>merge_skipped</code> 写明原因。主会话在 <code>verifying</code> 中按 DN002 §3.6 一并核对 <code>extra_merges</code> 的证据（G-ACCEPT）。</li></ul>
+<p><strong>护栏</strong>（Claude Code 见 <a href="claude-code/CC008-guardrails.html">CC008</a> CC-B3–CC-B7）：按任务的全部仓库（主仓库与附加仓库）判断。合并必须连同 host 明确指向其中一个仓库，且该仓库有 <code>delivery.merge</code> 并写明 <code>repository</code>；指向未登记的仓库、没有合并授权的仓库，或一条命令指向不同的仓库（含多个 <code>--hostname</code>），都拒绝。推送与开 PR 按命令所在的仓库判断：在某个附加仓库的 worktree 中运行（含 <code>cd</code>、<code>git -C</code>）用该仓库的授权，<code>gh pr create -R</code> 指向某个登记的仓库时用该仓库的授权，多个 <code>-R</code> 中至少一个指向登记的仓库、且它们指向不同的目标（含登记与未登记的混用）时拒绝，其余按主仓库判断（与此前相同）。写进任何一个登记仓库的主检出都按 CC-B3 拦下。用户设置中的 auto 模式规则“TaskSteward Worker Merge”的说明随之写明覆盖附加仓库中的 PR（CC008 §6），用户按 <code>tsw host install-hint</code> 更新。</p>
+<p>考虑过的其他做法见附录 A。</p>
+<h2 id="2-多仓库任务t387">2. 多仓库任务（T387）</h2>
+<p>T381 让一个任务登记附加仓库（DN039 §1），当时的取舍是自评审只覆盖主仓库，附加仓库的改动只靠该仓库自己的评审规则把关（F-T381-1）。用户 2026-12-02 验收 T381 时问 F-T381-1 是否只是改评审器的 prompt，得知要改评审流程后在主会话中决定“转任务”（T387）。本节让一轮评审覆盖任务的全部仓库：主仓库与每个附加仓库各自的 <code>base..head</code>，评审轮次按仓库记录 HEAD。<strong>只有主仓库的任务一切照旧</strong>：请求、事件、输出契约与提交检查都不变。</p>
+<p><strong>范围</strong></p>
+<table><thead><tr><th>项目</th><th>规则</th></tr></thead><tbody><tr><td>评审的仓库</td><td>主仓库（会话目录中的 worktree，与此前相同），以及任务当前 <code>extra_repos</code> 中每个在 <code>&lt;执行目录&gt;/&lt;仓库 id&gt;</code> 有 git worktree 的附加仓库（tsw 建的，或任务书写明没有 worktree 时 worker 自己在这个位置建的）</td></tr><tr><td>每个仓库的范围</td><td><code>head</code> 缺省取该 worktree 的 HEAD。<code>base</code> 缺省时：本周期较早的轮次评审过这个仓库的，沿用最近一轮落账的 <code>base</code>（已合并、同步过主分支之后分叉点会变成 HEAD，沿用才不会把它误判为没有改动）；否则与建 worktree 时同样按该仓库的配置确定：<code>repositories.&lt;id&gt;.base_ref</code>，或该仓库的 <code>remote</code>（缺省 <code>origin</code>）的 <code>HEAD</code>、<code>main</code>、<code>master</code> 与本地的 <code>main</code>、<code>master</code>，与 HEAD 的分叉点（按此顺序，第一个求得分叉点的为准）。都必须是该 worktree 中的真实提交，选项形式的输入直接拒绝（DN004 §3.2）</td></tr><tr><td>不评审的附加仓库</td><td>没有 worktree（<code>no_worktree</code>），或没有本任务的提交（分叉点就是 HEAD，<code>no_changes</code>）：本轮不评审，请求与 <code>rK-run.json</code> 写明原因。求不出分叉点（没有共同祖先、浅历史、git 出错）不是没有改动，按下一行定不出起点处理</td></tr><tr><td>指定范围</td><td><code>review_run</code> 增加可选的 <code>repos</code>：<code>{&lt;仓库 id&gt;: {&quot;head&quot;: …, &quot;base&quot;: …}}</code>，只能是本任务的附加仓库（别名按 DN003 §3.4 解析为 ID），给了就必须有 worktree；命令行为可重复的 <code>--repo-head &lt;仓库 id&gt;=&lt;提交&gt;</code>、<code>--repo-base &lt;仓库 id&gt;=&lt;提交&gt;</code>。主仓库仍用 <code>head</code>、<code>base</code>。附加仓库有改动而定不出起点时，与主仓库相同，开轮之前拒绝（<code>base_missing</code>，写明仓库）</td></tr><tr><td>重试（E02）</td><td>按 <code>review.started</code> 落账的各仓库范围重试，与主仓库相同：给出的范围与落账的不一致时拒绝，落账的提交在 worktree 中已不存在时记录失败</td></tr></tbody></table>
+<p><strong>评审请求与评审器</strong></p>
+<ul><li>请求的“评审范围”按仓库分节：主仓库在前（写法不变），每个附加仓库写仓库 ID、worktree 的绝对路径、范围（<code>git -C &lt;worktree&gt; diff &lt;base&gt;..&lt;head&gt;</code>，路径按评审器的 shell 引用：Windows 上 Codex 用 PowerShell，其他平台为 POSIX shell）与变更统计，并列出本轮不评审的附加仓库与原因。</li><li>评审器仍在主仓库的 worktree 中启动，单仓库任务的评审环境不变。附加仓库的 worktree 在执行目录之下，本来就在评审器能读的范围中（<code>claude-headless</code>、<code>copilot-cli</code> 加入的目录包括执行目录）。不能运行命令的评审器：tsw 为每个附加仓库另写 <code>rK-repos/&lt;仓库 id&gt;/diff.patch</code>（续用线程的增量轮次只写增量；不续用时另有同目录的 <code>diff-since.patch</code>），每个仓库一个目录，仓库 ID 不会让文件名与其他范围的重名；主仓库的文件名不变。</li><li>增量轮次（<code>iterate</code> 或 <code>self_check_failed</code> 之后）按仓库计算：上一轮评审过的仓库审“上一轮该仓库的 HEAD..现在的 HEAD”，HEAD 没变的写明上一轮以来没有改动；上一轮没有评审的仓库（当时没有改动或没有 worktree）审完整的 <code>base..head</code>。</li><li>输出契约（DN004 §4）：本轮评审了附加仓库时，结果另须有 <code>reviewed_repos</code>（<code>{&lt;仓库 id&gt;: &lt;HEAD&gt;}</code>），原样填写请求给出的各仓库 HEAD。缺少或不一致时判本轮失败（Git 缩写在该仓库的 worktree 中解析为同一提交即可），与 <code>reviewed_head</code> 的规则相同。</li></ul>
+<p><strong>账本与投影</strong></p>
+<ul><li><code>review.started</code> 在任务有附加仓库时增加 <code>repos</code>（本轮评审的附加仓库：<code>{&lt;仓库 id&gt;: {&quot;head&quot;: …, &quot;base&quot;: …}}</code>，可以为空对象）与 <code>repos_skipped</code>（<code>{&lt;仓库 id&gt;: &quot;no_worktree&quot; | &quot;no_changes&quot;}</code>）；没有附加仓库的任务不写这两个字段。<code>review_start</code> 增加可选输入 <code>repos</code>（<code>review_run</code> 据此落账）：只接受本任务的附加仓库，每项的 <code>head</code> 与 <code>base</code> 都必填（落账的是完整范围；重试时缺少或不是完整提交的范围记录失败）。</li><li><code>review.completed</code> 在本轮有 <code>repos</code> 时增加 <code>reviewed_repos</code>；<code>review_complete</code> 检查它包含本轮的每个附加仓库，HEAD 与落账的一致。</li><li>投影的评审轮次按仓库记录 HEAD（<code>review_rounds.repos</code>）。表结构变化，投影版本随之提升，升级后需要 <code>tsw ledger rebuild</code>（更新流程按版本变化安排，DN009）。</li></ul>
+<p><strong>决定与提交</strong></p>
+<ul><li>轮次计数、预算、<code>iterate</code>、<code>self_check_failed</code> 与 <code>escalate</code> 不变：一轮评审覆盖全部仓库，不按仓库分别计数。</li><li><code>finalize</code> 的 <code>head</code> 仍是主仓库的 HEAD；附加仓库的终版一致性在提交时检查。定稿后在附加仓库中又有提交（例如同步主分支）时，与主仓库相同，先经 <code>self_check_failed</code>（E06）再评审一轮。</li><li>G-SUBMIT（DN002 §4、DN039 §1）：<code>extra_merges</code> 中每个仓库的 <code>merged_head</code> 必须等于本周期最后一轮（定稿的那一轮）记录的该仓库 HEAD；最后一轮没有评审这个仓库（当时没有改动或没有 worktree）时同样拒绝。本版本之前开始的轮次（<code>review.started</code> 没有 <code>repos</code>）没有按仓库的记录，按原规则不比较；自评审关闭时（DN004 §9）不比较，与主仓库相同。</li><li>没有合并授权的附加仓库没有合并记录，tsw 不检查它的 PR head：worker 在报告中写明该仓库的 PR 与最后一轮评审的 HEAD，由合并它的人按该仓库的规则处理。</li><li>仓库自己要求的评审（例如 PR 须经独立评审）照常执行，与主仓库相同（DN004 §9 最后一条）。</li></ul>
+<p>考虑过的其他做法见附录 B。</p>
+<h2 id="附录-a一个任务的多个仓库的备选方案t381存档">附录 A：一个任务的多个仓库的备选方案（T381，存档）</h2>
+<p>§1 采用“主仓库加附加仓库，每个仓库按自己的授权，附加仓库只由主会话经用户确认登记”。</p>
+<table><thead><tr><th>方案</th><th>内容</th><th>未采用的原因</th></tr></thead><tbody><tr><td>A（采用）</td><td>保留 <code>repo</code> 为主仓库，另登记 <code>extra_repos</code>；受理时与主会话的 <code>task_update</code> 才能改</td><td>—</td></tr><tr><td>B</td><td>需求变更涉及其他仓库时，改为登记一个关联任务</td><td>一件事拆成两个任务、两个 worker、两份报告，还要互相等；T368、T371 的改动本来就要一起设计与验证</td></tr><tr><td>C</td><td>任务只有一个不分主次的“仓库列表”</td><td>会话目录、自评审、提交 HEAD 与检索都需要一个确定的仓库；保留 <code>repo</code> 也让已有的事件、工具与 Dashboard 不变（只增不删）</td></tr><tr><td>D</td><td>worker 的 <code>requirement_change</code> 直接带新仓库</td><td>增加仓库扩大了 worker 的远端动作范围，与配置授权一样由用户确认，经主会话登记</td></tr></tbody></table>
+<h2 id="附录-b备选方案存档">附录 B：备选方案存档</h2>
+<table><thead><tr><th>事项</th><th>采用</th><th>备选与不采用的原因</th></tr></thead><tbody><tr><td>多仓库任务的评审（§2，T387）</td><td>一轮评审覆盖主仓库与每个有 worktree 的附加仓库，各自 <code>base..head</code>，按仓库记录 HEAD；提交时附加仓库的 <code>merged_head</code> 须等于最后一轮记录的该仓库 HEAD</td><td>每个仓库各自一轮评审（各自的轮次、预算与定稿）：E01–E06、预算与 G-SUBMIT 都要按仓库拆开，跨仓库的改动（例如 T368 同时改两个仓库的接口）分开评审时看不到两边是否一致；只在提交时比较 <code>merged_head</code>、不扩大评审范围：附加仓库的改动仍没有经过配置的评审器；评审器改在执行目录中启动：改变单仓库任务的评审环境（评审器读到的仓库约定与相对路径）；不要求评审器回显各仓库的 HEAD：无法确认它评审的是本轮的范围；对升级前开始的轮次也比较：在途的多仓库任务要多评一轮，而那些轮次本来就按原规则只覆盖主仓库</td></tr></tbody></table>
+<footer>本页由同目录的 <a href="DN039-multiple-repositories.md">DN039-multiple-repositories.md</a> 生成，内容与 Markdown 版本一致。</footer>
+</main>
+</div>
+</body>
+</html>

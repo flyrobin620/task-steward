@@ -1,6 +1,6 @@
-"""Delivering the user's answer from the Dashboard to a worker's session (DN006 §8.10, T357).
+"""Delivering the user's answer from the Dashboard to a worker's session (DN025, T357).
 
-Claude Code (CC001 §6.1): every running session publishes ``~/.claude/sessions/<pid>.json`` with
+Claude Code (CC018 §1): every running session publishes ``~/.claude/sessions/<pid>.json`` with
 its host session id (``hostSessionId``, the ``local_…`` id tsw keeps for an attempt) and its inbox
 pipe (``messagingSocketPath``), and next to it ``<pid>.<sha256 of the lower-cased pipe path>.key``
 with the peer token. A local process writes two JSON lines to the pipe, an ``auth`` line with the
@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any, cast
 
 SENDER = "tsw-dashboard"
-MAX_CHARS = 4000  # what the Dashboard accepts as one answer (DN006 §8.10 item 4)
+MAX_CHARS = 4000  # what the Dashboard accepts as one answer (DN025 item 4)
 # A Windows pipe whose instances are all taken answers ERROR_PIPE_BUSY; it frees up quickly.
 PIPE_BUSY = 231
 BUSY_WAIT = 2.0

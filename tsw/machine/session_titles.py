@@ -1,7 +1,7 @@
 # Tool inputs and host tool results are untyped JSON walked field by field.
 # pyright: reportUnknownMemberType=false, reportUnknownArgumentType=false
 # pyright: reportUnknownVariableType=false
-"""Worker session titles and their archive (DN002 §5.8, T272, T302).
+"""Worker session titles and their archive (DN037, T272, T302).
 
 A session's title can only be changed by a session in the host, never by tsw itself, and the
 host does not tell whether the user set a title by hand: the Claude app only asks the user to
@@ -60,7 +60,7 @@ def creation_title(base: str, purpose: str, config: EffectiveConfig) -> str:
 
 
 def wanted(status: str, phase: str, base: str, config: EffectiveConfig) -> tuple[str, str]:
-    """The title the task's state calls for, and why (DN002 §5.8)."""
+    """The title the task's state calls for, and why (DN037)."""
     if phase == "standby":
         return creation_title(base, "prestart", config), "standby"
     if status == "accepted":
@@ -97,7 +97,7 @@ def _rows(conn: sqlite3.Connection, where: str = "", args: tuple[Any, ...] = ())
 
 
 def archive_via(row: Mapping[str, Any], config: EffectiveConfig) -> str | None:
-    """The setting that has this session archived now, if any (DN002 §5.8): an accepted task's
+    """The setting that has this session archived now, if any (DN037): an accepted task's
     with ``sessions.archive_on_accept``, an archived task's with ``sessions.archive_on_archive``
     (T302). A closed attempt's session was disposed of already."""
     if row["phase"] == "closed":
@@ -140,7 +140,7 @@ def _next(row: Mapping[str, Any], config: EffectiveConfig) -> dict[str, Any] | N
 
 
 def due(conn: sqlite3.Connection, config: EffectiveConfig) -> list[dict[str, Any]]:
-    """The sessions whose title or archive has not caught up with their task (DN002 §5.8).
+    """The sessions whose title or archive has not caught up with their task (DN037).
 
     Items a host tool already failed on are listed with ``state: failed``: nothing reminds of
     them again, and the main session may try once more. Sessions created before T272 have no
@@ -226,7 +226,7 @@ def _cmd(env: ToolEnv, op: str, inp: Mapping[str, Any], build: Any) -> Command:
     "session_check",
     "orchestrator",
     description=(
-        "worker 会话的标题与归档（DN002 §5.8）：交上 get_session 的返回原样，tsw 比较当前"
+        "worker 会话的标题与归档（DN037）：交上 get_session 的返回原样，tsw 比较当前"
         "标题与它记下的标题，返回下一步（rename / archive / none）；用户改过的标题、会话不存在、"
         "已是应有标题时直接记录，不再调用宿主工具"
     ),
@@ -256,7 +256,7 @@ def session_check(inp: Mapping[str, Any], env: ToolEnv) -> Command:
             via = archive_via(row, env.config)
             gone_note = f"会话已不存在或已归档：{_evidence(raw)}"
             if item["action"] == "archive" and via is not None:
-                # Nothing left to archive: the receipt says why (DN002 §5.8).
+                # Nothing left to archive: the receipt says why (DN037).
                 return [_closed(row, gone_note, "missing", via)]
             missing = _event(
                 row,
@@ -320,7 +320,7 @@ def session_check(inp: Mapping[str, Any], env: ToolEnv) -> Command:
     "session_record",
     "orchestrator",
     description=(
-        "记录 set_session_title / archive_session 的结果（DN002 §5.8）：改名成功或失败、归档成功"
+        "记录 set_session_title / archive_session 的结果（DN037）：改名成功或失败、归档成功"
         "（attempt.closed）或失败；不改变任务状态"
     ),
 )
@@ -385,7 +385,7 @@ def session_record(inp: Mapping[str, Any], env: ToolEnv) -> Command:
                 due=item and item["action"],
             )
         if ok:
-            # The tool receipt of the configured disposition (DN002 §5.8, §6).
+            # The tool receipt of the configured disposition (DN037, DN002 §6).
             return [_closed(row, result[:EVIDENCE_CHARS], "archived", str(item["via"]))]
         return [
             _event(

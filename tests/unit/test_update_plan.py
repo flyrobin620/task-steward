@@ -1,4 +1,4 @@
-"""The self-update's category rules and actions (DN006 §9.8, CC006 §11.3; T283)."""
+"""The self-update's category rules and actions (DN030 §1, CC030 §1.3; T283)."""
 
 from __future__ import annotations
 
@@ -366,7 +366,7 @@ def test_the_saved_answer_and_the_workdeck_command_decide_whether_to_connect(
 
 @pytest.mark.use_case("UC-HOST-013")
 def test_a_task_registered_before_the_repeating_trigger_asks_for_the_restart() -> None:
-    # The restart registers it again (CC006 §11.6, T398), even when the service runs the target.
+    # The restart registers it again (CC033, T398), even when the service runs the target.
     state = _state(
         dashboard={"installed": True, "commit": "new", "task_current": False},
         render={"commit": "new"},

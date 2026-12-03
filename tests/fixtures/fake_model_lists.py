@@ -1,4 +1,4 @@
-"""A stand-in for the three reviewer command lines' model lists (DN004 §3.4), for tests of
+"""A stand-in for the three reviewer command lines' model lists (DN041), for tests of
 ``tsw.review.models``: the hosts are outside this repository.
 
 The mode comes from the command line, as tsw starts each host:

@@ -1,6 +1,6 @@
 """A task that registers extra repositories: each gets a worktree and its own delivery
 authorization; the hook lets the worker push, open PRs and merge per repository; the submission
-records the merges in them (DN002 §5.10, T381)."""
+records the merges in them (DN039 §1, T381)."""
 
 from __future__ import annotations
 
@@ -274,7 +274,7 @@ def test_the_submission_records_the_merges_in_extra_repositories(home: Home) -> 
     assert submission["merge_skipped"] == "主仓库没有改动"
     assert h.status("T001") == "verifying"
     # The orchestrator checks the evidence of every merge, an extra repository's included
-    # (DN002 §5.10, G-ACCEPT; T381 r1 F3).
+    # (DN039 §1, G-ACCEPT; T381 r1 F3).
     accept: dict[str, Any] = {
         "task_id": "T001",
         "verified_head": "h1",

@@ -1,5 +1,5 @@
 """The Dashboard serves its home-screen manifest and icons on a real socket (UC-DIRECT-012,
-DN006 §8.10, T355): without the token, under the ``Host`` check, and the pages link them."""
+DN023, T355): without the token, under the ``Host`` check, and the pages link them."""
 
 from __future__ import annotations
 

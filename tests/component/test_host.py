@@ -31,7 +31,7 @@ from tsw.machine.base import Caller
 mark = pytest.mark
 
 
-# The spare pool off (DN002 §5.9): these tests are about prestarting only.
+# The spare pool off (DN038): these tests are about prestarting only.
 NO_SPARES = {"spare": {"enabled": False, "count": 2, "max_age_hours": 24}}
 
 
