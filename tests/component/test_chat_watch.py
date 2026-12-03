@@ -305,15 +305,16 @@ def test_a_retried_step_gives_back_its_first_result(home: Home) -> None:
     fetched(h, step["arguments"], page(msg("2026-11-05T05:00:00.000Z"), msg(SINCE)))
     done = server.call("routine_run", {**step["run"], "command_id": "c-2"})
     assert done["events"][0]["data"]["count"] == top + 1
+    forwards: list[dict[str, Any]] = []
     for n in range(routine_mod.TEAMS_FETCH_ALERT_AFTER):
         forget_checks(h)
         (row,) = watch_rows(server)
         failed = {**row["run"], "fetched": "Error: HTTP 429", "command_id": f"f-{n}"}
-        once = server.call("routine_run", failed)
-        assert server.call("routine_run", failed)["forward"] == once["forward"]
+        forwards.append(server.call("routine_run", failed)["forward"])
+        assert server.call("routine_run", failed)["forward"] == forwards[-1]
     (failing,) = routine_mod.failing_fetches(routine_mod.load_cache(h.home))
     assert failing["count"] == routine_mod.TEAMS_FETCH_ALERT_AFTER
-    assert once["forward"]["send"] is True  # the one alert, given back again on its retry
+    assert forwards[-1]["send"] is True  # the one alert, given back again on its retry
 
 
 @pytest.mark.use_case("UC-ROUTINE-003")
