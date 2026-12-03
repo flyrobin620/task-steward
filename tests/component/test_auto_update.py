@@ -235,6 +235,32 @@ def test_turned_off_it_does_not_watch(
 
 
 @pytest.mark.use_case(UC)
+def test_turned_off_while_the_app_runs_it_does_not_update_on_that_close(
+    watcher: au.Watcher, home: Home, env: dict[str, str], remote: Remote
+) -> None:
+    """Review r1 F3: the switch is read again when the app exits."""
+    remote.push({"tsw/ledger.py": "x = 2\n"}, "T900 change")
+    (remote.checkout / "tsw" / "ledger.py").write_text("local\n", encoding="utf-8")
+    table(env, app_main())
+    thread = threading.Thread(target=watcher.run, daemon=True)
+    thread.start()
+    try:
+        deadline = time.monotonic() + slack(10)
+        while not any("守候 Claude app" in line for line in watcher.lines):  # type: ignore[attr-defined]
+            assert time.monotonic() < deadline, watcher.lines  # type: ignore[attr-defined]
+            time.sleep(0.05)
+        config(home, auto_on_app_close=False)
+        table(env)  # the app exits
+        while not any("自动更新已关闭" in line for line in watcher.lines):  # type: ignore[attr-defined]
+            assert time.monotonic() < deadline, watcher.lines  # type: ignore[attr-defined]
+            time.sleep(0.05)
+        assert last(home) is None
+    finally:
+        watcher.stop.set()
+        thread.join(slack(10))
+
+
+@pytest.mark.use_case(UC)
 def test_a_marker_for_a_run_that_changed_nothing_is_dropped(
     watcher: au.Watcher, home: Home, env: dict[str, str], remote: Remote
 ) -> None:
@@ -249,7 +275,7 @@ def test_a_marker_for_a_run_that_changed_nothing_is_dropped(
 @pytest.mark.parametrize(
     ("outcome", "words"),
     [
-        ("updated", ["已自动更新 tsw", "账本序号 7", "update_record"]),
+        ("updated", ["已自动更新 tsw", "账本序号 7", "render 失败", "update_record"]),
         ("rolled_back", ["失败：render 失败", "已退回原来的版本", "tsw host update"]),
         ("rollback_failed", ["没有能退回", "tsw host update"]),
         ("skipped", ["自动更新跳过了：render 失败", "再关闭一次 Claude app"]),

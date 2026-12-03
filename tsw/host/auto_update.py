@@ -149,8 +149,9 @@ def notice(home: Home) -> str | None:
     if outcome == "updated":
         text = (
             f"上次关闭 Claude app 时，Dashboard 服务已自动更新 tsw（{span}，账本序号 "
-            f"{last.get('sequence')}）{notes}。{told}按 tsw-update skill 运行 update-plan 验证，"
-            "并以 update_record 记录（拉取与终端能做的动作已做）。"
+            f"{last.get('sequence')}）{notes}{reason}。{told}"
+            "按 tsw-update skill 运行 update-plan 验证，并以 update_record 记录（拉取与终端能做的"
+            "动作已做）。"
         )
     elif outcome == "rolled_back":
         text = (
@@ -215,6 +216,10 @@ class Watcher:
                 pass
             if self.stop.is_set():
                 return False
+            if not enabled(self.home):
+                # Turned off while the app ran (DN006 §9.8.3): nothing on this close.
+                self.log(f"Claude app 已退出；自动更新已关闭（{CONFIG_KEY}），不更新")
+                continue
             self.log("Claude app 已退出")
             if self.after_close():
                 return True
@@ -349,8 +354,10 @@ class Watcher:
         after = commit_of(self.repo, "HEAD")
         if result is None:
             message = str((error or {}).get("message") or "tsw host update 没有给出结果")
-            if after == head:
-                # Stopped before changing anything: the pull's gate (CI, a dirty checkout).
+            details = cast("dict[str, Any]", (error or {}).get("details") or {})
+            if after == head or details.get("reason") == "update_running":
+                # Stopped before changing anything (the pull's gate: CI, a dirty checkout), or
+                # another update holds the lock and finishes the job: the checkout is its.
                 self.skip(head, target, message)
                 return
             self.rollback(head, target, message, notes)

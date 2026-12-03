@@ -3,15 +3,21 @@ definition and the configuration (DN006 §9.8.3, CC006 §11.6; T398)."""
 
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
+import time
 from pathlib import Path
 
 import pytest
 
+from tests.support import slack
 from tsw import confedit
 from tsw.config import DEFAULTS
 from tsw.home import Home
 from tsw.host import auto_update as au
 from tsw.host import dashboard_service as ds
+from tsw.host import processes
 from tsw.host.processes import Proc
 
 UC = "UC-HOST-013"
@@ -96,6 +102,9 @@ def test_the_task_repeats_its_logon_trigger_every_minute() -> None:
     xml = ds.task_xml(user="D\\u", command="pythonw.exe", arguments="-m tsw", workdir="C:\\p")
     trigger = xml[xml.index("<LogonTrigger>") : xml.index("</LogonTrigger>")]
     assert "<Repetition>" in trigger and "<Interval>PT1M</Interval>" in trigger
+    # Task Scheduler's schema puts Repetition first in a trigger (triggerBaseType), then Enabled;
+    # a logon trigger's UserId comes last (review r1 F2).
+    assert trigger.index("<Repetition>") < trigger.index("<Enabled>") < trigger.index("<UserId>")
     assert "<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>" in xml
 
 
@@ -106,3 +115,28 @@ def test_the_update_on_closing_the_app_is_on_by_default_and_a_permission_key() -
     assert confedit.permission_keys({}, {}, [key]) == [key]
     assert confedit.permission_keys({}, {}, [("update", "reload")]) == []
     assert confedit.permission_keys({}, {}, [("update",)]) == [("update",)]  # the whole object
+
+
+@pytest.mark.use_case(UC)
+def test_the_real_process_table_lists_and_waits_for_this_users_processes() -> None:
+    """The Win32 calls themselves (review r1 F1): without the stand-in, this test's own process
+    and a child it starts. Elsewhere than Windows there is no table."""
+    real: dict[str, str] = {}
+    if sys.platform != "win32":
+        assert processes.snapshot(real) == [] and not processes.supported(real)
+        return
+    me = os.getpid()
+    name = Path(sys.executable).name
+    found = {p.pid: p for p in processes.snapshot(real, names=[name])}
+    assert me in found, sorted(found)
+    own = found[me]
+    assert own.image is not None and Path(own.image).name.lower() == name.lower()
+    assert own.command and "pytest" in own.command
+    assert own.started is not None and own.started <= time.time()
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(0.5)"])
+    try:
+        assert processes.alive(real, [child.pid, me]) == [child.pid, me]
+        assert processes.wait_exit(real, [child.pid], slack(10)) is True
+        assert processes.alive(real, [child.pid]) == []
+    finally:
+        child.wait(slack(10))

@@ -189,11 +189,11 @@ def task_xml(*, user: str, command: str, arguments: str, workdir: str) -> str:
   </RegistrationInfo>
   <Triggers>
     <LogonTrigger>
-      <Enabled>true</Enabled>
-      <UserId>{escape(user)}</UserId>
       <Repetition>
         <Interval>{REPEAT_INTERVAL}</Interval>
       </Repetition>
+      <Enabled>true</Enabled>
+      <UserId>{escape(user)}</UserId>
     </LogonTrigger>
   </Triggers>
   <Principals>

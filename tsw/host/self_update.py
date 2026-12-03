@@ -697,6 +697,18 @@ def _finish(
             if a["action"] in SESSION_ACTIONS and (a.get("pending") or a.get("manual"))
         }
     )
+    if options.auto and "dashboard_restart" in left and "dashboard_restart" not in failed:
+        # The hosted Dashboard service runs this update and still serves the old code: it ends
+        # itself after this process and Task Scheduler starts it on the new one (CC006 §11.6;
+        # review r1 F4). Only a workdeck entry still behind is left to do.
+        behind = [
+            a
+            for a in cast("list[dict[str, Any]]", after["actions"])
+            if a["action"] == "dashboard_restart" and a.get("workdeck")
+        ]
+        if not behind:
+            left.remove("dashboard_restart")
+            notes.append("Dashboard 服务在本次更新结束后自己重启，由计划任务用新代码启动")
     unexpected = [p for p in left if p not in ("reload", "instructions")]
     if unexpected and not failed:
         notes.append(f"更新后仍待做：{'、'.join(unexpected)}（见 tsw host update-plan）")

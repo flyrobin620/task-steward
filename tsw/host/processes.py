@@ -211,12 +211,14 @@ if sys.platform == "win32":
 
     def _command(handle: int) -> str | None:
         needed = wintypes.ULONG(0)
-        _NtQueryInformationProcess(handle, _ProcessCommandLineInformation, None, 0, needed)
+        _NtQueryInformationProcess(
+            handle, _ProcessCommandLineInformation, None, 0, ctypes.byref(needed)
+        )
         if not needed.value:
             return None
         buffer = ctypes.create_string_buffer(needed.value)
         status = _NtQueryInformationProcess(
-            handle, _ProcessCommandLineInformation, buffer, needed, ctypes.byref(needed)
+            handle, _ProcessCommandLineInformation, buffer, needed.value, ctypes.byref(needed)
         )
         if status < 0:
             return None

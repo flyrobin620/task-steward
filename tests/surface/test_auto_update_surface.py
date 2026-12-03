@@ -27,6 +27,7 @@ from tsw.home import Home, read_marker
 from tsw.host import auto_update as au
 from tsw.host import dashboard_service as ds
 from tsw.locks import FileLock
+from tsw.storage.fs import FsStorage
 
 UC = "UC-HOST-013"
 SLUG = "https://github.com/acme/task-steward.git"
@@ -57,6 +58,10 @@ class Installed:
 
     def last(self) -> dict[str, Any]:
         return read_marker(self.home)["auto_update"]
+
+    def event(self, sequence: int) -> dict[str, Any]:
+        found = next(e for e in FsStorage(Home(root=self.home)).read() if e.sequence == sequence)
+        return dict(found.data)
 
     def tsw(self, *args: str, **extra: str) -> tuple[int, list[dict[str, Any]], str]:
         proc = subprocess.run(
@@ -150,6 +155,12 @@ def test_closing_the_app_updates_tsw_and_the_main_session_is_told(installed: Ins
     assert code == 0, text
     last = out[-1]["state"]["last_update"]
     assert last["sequence"] == found["sequence"] and last["via"] == "auto"
+    # The service still serving the old code is not a step left over (review r1 F4).
+    performed = installed.event(found["sequence"])
+    assert "dashboard_restart" not in performed.get("pending", []), performed
+    assert "更新后仍待做" not in performed.get("notes", "")
+    assert "Dashboard 服务在本次更新结束后自己重启" in performed.get("notes", "")
+    assert installed.event(found["sequence"]).get("failed") is None
     # The main session holding the lease is told once, at its start.
     code, out, text = installed.tsw(
         "guard",
@@ -227,3 +238,29 @@ def test_an_update_already_running_holds_off_the_automatic_one(installed: Instal
     found = installed.last()
     assert found["outcome"] == "skipped" and "另一个 tsw 更新正在进行" in found["reason"], found
     assert git(installed.product, "rev-parse", "HEAD") == installed.before
+
+
+@pytest.mark.use_case(UC)
+def test_finishing_a_cut_short_run_leaves_the_checkout_to_an_update_holding_the_lock(
+    installed: Installed,
+) -> None:
+    """Review r1 F6: the run cut short had pulled; the terminal's update now holds the lock and
+    finishes the job, so the resumed run neither updates nor puts the old commit back."""
+    target = installed.push(_skill_change)
+    git(installed.product, "fetch", "-q", "origin")
+    git(installed.product, "merge", "-q", "--ff-only", "origin/main")
+    key = ds.home_key(Home(root=installed.home))
+    marker = au.marker_path(installed.env, key)
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(json.dumps({"from": installed.before, "to": target}), encoding="utf-8")
+    lock = FileLock(ds.state_dir(installed.env) / f"update-{key}.lock", timeout=0)
+    lock.acquire()
+    try:
+        watcher = installed.watcher()
+        assert watcher.resume() is True
+    finally:
+        lock.release()
+    found = installed.last()
+    assert found["outcome"] == "skipped" and "另一个 tsw 更新正在进行" in found["reason"], found
+    assert git(installed.product, "rev-parse", "HEAD") == target  # not reset
+    assert not marker.exists()
