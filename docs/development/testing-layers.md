@@ -25,7 +25,10 @@
 live 层级调用真实 app 与模型，有费用，并且需要用户在场：信任新文件夹、在 deeplink 打开的新会话中点发送
 只能由用户本人做（新目录的信任确认只能在用户看着时弹出）。其余步骤由脚本与运行 live 的会话完成，清点见
 [test-environments.md](test-environments.md) 的“操作者步骤”。
-以下改动必须在最终 head 上运行对应场景，并在 PR 中附证据：
+以下改动必须在合并前、在最终 head 上用分支构建在真实宿主上运行对应场景，并在 PR 中附证据。分支构建由
+`prepare` 完成：它把检出的 HEAD 克隆到运行目录的 `build/`，运行的数据目录把它记为产品仓库，运行中的所有
+会话（主会话、worker、例行会话）的 hooks 与 MCP 经已安装插件的启动器载入它；用户的数据目录、已安装的
+检出与插件不变。`verify` 的检查 B1–B4 核对这几点（[test-environments.md](test-environments.md)）。
 
 | 改动范围 | 场景 |
 | --- | --- |
@@ -36,9 +39,19 @@ live 层级调用真实 app 与模型，有费用，并且需要用户在场：�
 | worker 会话的标题与归档（DN037：`session_check` / `session_record`、例行项 `session-scan`、主会话 Stop hook 的提醒） | `title-e2e`：预启动带“[待命]”前缀的会话派发后去掉它；用户在终端验收后例行会话转告主会话加“[已验收]”前缀；用户改过名的会话取消后不改名、不弹确认；用户归档已取消的任务后主会话按 `sessions.archive_on_archive` 归档其会话 |
 | P2 `claude-app` 适配器（会话创建、对账、投递、唤醒） | `host-e2e` |
 | P2 评审器适配器（`codex-app-server`、`claude-headless`、`copilot-cli`）或评审协议（DN004） | `reviewer`：每种已实现的评审器在固定样例上各做一次全量评审与一次增量评审，核对只读（目标目录无写入）与输出 schema；未实现的评审器报告为“未验证” |
+| live 的分支构建与隔离（`tools/live.py` 的 `prepare`、检查 B1–B4） | `build-e2e`：主会话与一个 worker 各自报告 MCP 的运行时提交，与构建的提交相同 |
 | 发布前 | 全部场景 |
 
-不能运行时（例如用户不在场），PR 中把对应层级写为“未验证”并说明原因；需要用户确认的合并不能以此跳过。
+合并前用分支构建验证不了的部分，以及做不到时的处理：
+
+- 插件包本身（`plugin/` 中的 hooks 注册、`.mcp.json`、插件清单、启动器与插件 skill）在会话中是已安装
+  的副本，分支构建不改变它：检查 B3 把与已安装副本不同的文件列为未验证。auto 模式规则写在用户设置中，
+  同样只在更新已安装的 tsw 之后生效。
+- 新增宿主、会话适配器或评审器，或改变现有流程默认路径的较大改动，有部分只能在合并后验证，或因其他
+  原因（例如用户不在场）合并前跑不了 live 时，先以默认关闭的开关合并：开关关闭时行为与合并前相同。
+  合并后更新已安装的 tsw，在 `main` 上跑通对应场景，再用另一个 PR 打开开关。
+- 其他改动跑不了时，PR 中把对应层级写为“未验证”并说明原因，在合并后的 `main` 上运行
+  （[workflow.md](workflow.md)“合并后 live”）；需要用户确认的合并不能以此跳过。
 
 运行方式：
 
@@ -50,6 +63,7 @@ live 层级调用真实 app 与模型，有费用，并且需要用户在场：�
 | `handoff-e2e` | `python tools/live.py handoff-e2e prepare`，按 `OPERATOR.md`：`open` 打开链接、后台运行 `drive`，再 `python tools/live.py handoff-e2e verify <runId>` | 需要：在链接打开的两个主会话（B 由 `drive` 在 A 让出后打开）中点发送；其余消息由 `drive` 发送 |
 | `change-e2e` | `python tools/live.py change-e2e prepare`，按 `OPERATOR.md`：`open` 打开链接、后台运行 `drive`，再 `python tools/live.py change-e2e verify <runId>` | 需要：在 `repo/` 与 `home/` 两个由链接打开的会话中点发送并信任；追加要求与验收由 `drive` 发送 |
 | `title-e2e` | `python tools/live.py title-e2e prepare`，按 `OPERATOR.md`：`open` 打开链接、后台运行 `drive`，再 `python tools/live.py title-e2e verify <runId>`（在场观察时加 `--observed`） | 需要：在链接打开的会话中点发送并信任、在侧栏手动改一个会话的标题、在 Claude 之外的终端运行 `tsw task accept`；取消与归档 T002 由 `drive` 发送 |
+| `build-e2e` | `python tools/live.py build-e2e prepare`，按 `OPERATOR.md`：`open` 打开链接、后台运行 `drive`，再 `python tools/live.py build-e2e verify <runId>` | 需要：在 `home/` 由链接打开的主会话中点发送并信任；取消 T001 由 `drive` 发送 |
 | 收尾 | 启动了例行会话的场景先 `python tools/live.py <场景> retire-routine <runId>`（给例行会话发消息后加 `--wait`）；`python tools/live.py <场景> sessions <runId>`，运行 live 的会话归档列出的会话，再 `python tools/live.py cleanup <runId> --archived <会话 ID>…`，`python tools/live.py discard <runId>` | 不需要：用户设置中加入 `python tools/live.py auto-mode-rule` 打印的规则之后（一次）；没有加时，在收尾前于运行 live 的会话中明确同意归档本运行的会话 |
 
 `verify` 逐项核对隔离账本中的事件（场景定义的 `checks`），把结果写进运行目录的 `result.json` 与可附在
