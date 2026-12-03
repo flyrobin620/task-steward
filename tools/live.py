@@ -1991,6 +1991,7 @@ def routine_verify(args: argparse.Namespace) -> int:
         routine_handoff(evs),
         teams_round_trip(evs),
         teams_card(run, evs, args.card_multiline),
+        chat_watch_round(evs),
         routine_wakes(run, evs),
         (
             unwatched("O", "操作者观察：例行会话没有信任确认、没有被拦", None, "no")
@@ -3122,6 +3123,59 @@ def teams_round_trip(evs: list[dict[str, Any]]) -> dict[str, Any]:
             "resolved": resolved
             and {"seq": resolved["sequence"], "channel": source.get("channel")},
             "worker_progress": note and note["sequence"],
+            "problems": problems,
+        },
+    )
+
+
+def chat_watch_round(evs: list[dict[str, Any]]) -> dict[str, Any]:
+    """Check CW (T395, DN006 §8.9.5a): T003's worker added a watch, the routine session told
+    that worker once someone (here the user, ignored as nobody) wrote in the chat, and the worker
+    read it, noted its progress and took the watch down; no second notice for the same news."""
+    added = first(evs, "routine.watch_added", "T003")
+    watch_id = (added or {}).get("data", {}).get("watch_id")
+    notified = [
+        e
+        for e in evs
+        if e["type"] == "routine.watch_notified" and e["data"].get("watch_id") == watch_id
+    ]
+    removed = first(evs, "routine.watch_removed", "T003", watch_id=watch_id)
+    session = (added or {}).get("data", {}).get("session_ref")
+    problems: list[str] = []
+    if added is None:
+        problems.append("T003 没有加入监视项")
+    if not notified:
+        problems.append("例行会话没有记录 routine.watch_notified")
+    notice = notified[0] if notified else None
+    if notice is not None and (
+        notice["data"].get("to") != "worker" or notice["data"].get("session_id") != session
+    ):
+        problems.append(f"通知没有发给 T003 的 worker 会话：{notice['data'].get('session_id')}")
+    if notice is not None and notice["actor"].get("role") != "routine":
+        problems.append("通知不是例行会话记录的")
+    note = notice and _after(evs, "worker.progress", "T003", notice["sequence"])
+    if notice is not None and note is None:
+        problems.append("worker 没有在通知之后记录进展")
+    if removed is None:
+        problems.append("worker 没有撤下监视项")
+    elif notice is not None and removed["sequence"] < notice["sequence"]:
+        problems.append("监视项在通知之前就撤下了")
+    elif removed["data"].get("by") != "worker":
+        problems.append("监视项不是 worker 撤下的")
+    if len(notified) > 1:
+        problems.append(f"同一监视项通知了 {len(notified)} 次")
+    return check(
+        "CW",
+        "worker 的 chat 监视项：通知该 worker，worker 读取后撤下（T003）",
+        not problems,
+        {
+            "watch_added": added and added["sequence"],
+            "notified": [
+                {"seq": e["sequence"], "count": e["data"].get("count"), "to": e["data"].get("to")}
+                for e in notified
+            ],
+            "worker_progress": note and note["sequence"],
+            "removed": removed and removed["sequence"],
             "problems": problems,
         },
     )

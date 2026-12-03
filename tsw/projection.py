@@ -48,6 +48,10 @@ BOOKKEEPING = (
             "follow_up.dismissed",
             "channel.message_sent",
             "channel.reply_seen",
+            # A worker's chat watch (DN006 §8.9.5a): bookkeeping around the task.
+            "routine.watch_added",
+            "routine.watch_removed",
+            "routine.watch_notified",
         }
     )
 )
@@ -292,6 +296,29 @@ CREATE TABLE IF NOT EXISTS routine_jobs(
     script TEXT NOT NULL,
     input TEXT NOT NULL,
     added_seq INTEGER NOT NULL
+);
+-- Workers' Teams chat watches (DN006 §8.9.5a, T395). Only routine.watch_* events write it, so a
+-- projection made before it stays valid.
+CREATE TABLE IF NOT EXISTS chat_watches(
+    watch_id TEXT PRIMARY KEY,
+    task_id TEXT NOT NULL,
+    attempt TEXT NOT NULL,
+    chat_id TEXT NOT NULL,
+    label TEXT NOT NULL,
+    since TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    ignore_senders TEXT NOT NULL,
+    every_minutes INTEGER NOT NULL,
+    session_ref TEXT,
+    added_at TEXT NOT NULL,
+    added_seq INTEGER NOT NULL,
+    watermark_at TEXT NOT NULL,
+    watermark_id TEXT,
+    notified_at TEXT,
+    notified_count INTEGER NOT NULL DEFAULT 0,
+    notices INTEGER NOT NULL DEFAULT 0,
+    removed_at TEXT,
+    removed_reason TEXT
 );
 CREATE TABLE IF NOT EXISTS channel_messages(
     message_id TEXT NOT NULL,

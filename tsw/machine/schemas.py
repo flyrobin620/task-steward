@@ -610,10 +610,41 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         ["job_id"],
         job_id={**S, "description": "routine_board 列出的例行项"},
         chat_id={**S, "description": "Teams 例行项：取自该行 run 中的 chat_id"},
+        watch_id={**S, "description": "chat 监视项（chat-watch）：取自该行 run 中的 watch_id"},
         fetched={
             "description": "这一行 fetch 或上次 routine_run 的 next 取到的一页原始数据"
             "（宿主工具的返回值，原样）；宿主集成已用 hook 记下取数结果时不用传（T286）"
         },
+    ),
+    "chat_watch_add": schema(
+        ["task_id", "chat_id"],
+        task_id=S,
+        chat_id={
+            **S,
+            "description": "要监视的 Teams chat ID（发送结果或 chat 链接中 19: 开头的那一段）",
+        },
+        since={
+            **S,
+            "description": "可选：只看此后创建的消息（ISO 8601，UTC）；缺省为加入的时间",
+        },
+        user_id={
+            **S,
+            "description": "可选：用户本人在 Teams 中的 ID（他的消息不算新消息）；缺省取账本中"
+            "最近一张 Teams 卡片的发送者，没有时必须给出（例如 WorkIQ fetch /me?$select=id）",
+        },
+        ignore_senders={**STRS, "description": "可选：另外要忽略的发送者 ID"},
+        every_minutes={
+            **INT,
+            "description": "可选：检查间隔（分钟），缺省 60，不小于 routine.interval_minutes、"
+            "不大于 1440",
+        },
+        label={**S, "description": "可选：一行说明，如“等 InfinityDB setup 群的回复”"},
+    ),
+    "chat_watch_remove": schema(
+        ["task_id", "watch_id"],
+        task_id=S,
+        watch_id={**S, "description": "要撤下的监视项编号（W-<任务>-<n>）"},
+        reason={**S, "description": "可选：撤下的原因"},
     ),
     "channel_sent": schema(
         ["task_id", "request_id", "chat_id", "message_id"],

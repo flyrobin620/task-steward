@@ -42,6 +42,7 @@ from tsw.host.maintenance import Maintenance
 from tsw.host.version import runtime as runtime_info
 from tsw.ledger import Ledger
 from tsw.machine import candidates as candidates_mod
+from tsw.machine import chat_watch as watch_mod
 from tsw.machine import routine as routine_mod
 from tsw.machine import spares as spares_mod
 from tsw.machine.ask_user import user_channels
@@ -539,6 +540,13 @@ class Server:
             and args.get("job_id") == routine_mod.TEAMS_REPLIES
         ):
             args, teams_read = self._teams_read(args, ledger)
+        watch_read: dict[str, Any] | None = None
+        if (
+            name == "routine_run"
+            and who.role == "routine"
+            and args.get("job_id") == watch_mod.CHAT_WATCH
+        ):
+            args, watch_read = self._watch_read(args, ledger)
         # Which spare sessions the host runs (DN002 §5.9): read here, where the host's session
         # registry is, and handed to the state machine without changing the request, so a retry
         # of the same command_id is answered from the ledger first (review r2 F5).
@@ -586,6 +594,15 @@ class Server:
                     out["forward"] = alert
                 following = routine_mod.run_next(
                     teams_read["chat_id"], step, str(config.get("plugins.host_integration"))
+                )
+                if following is not None:
+                    out["next"] = following
+            if watch_read is not None:
+                alert, step = self._watch_after(watch_read, ledger)
+                if alert is not None and not out["forward"].get("send"):
+                    out["forward"] = alert
+                following = routine_mod.watch_next(
+                    str(watch_read["watch_id"]), step, str(config.get("plugins.host_integration"))
                 )
                 if following is not None:
                     out["next"] = following
@@ -722,6 +739,85 @@ class Server:
             "request": routine_mod.request_key(args),
         }
 
+    def _watch_read(
+        self, args: Mapping[str, Any], ledger: Ledger
+    ) -> tuple[dict[str, Any], dict[str, Any] | None]:
+        """A ``chat-watch`` step before its script runs (DN006 §8.9.5a): the page tsw kept for the
+        watch, as the routine session's PostToolUse hook kept it (what the session passed only
+        when the hook kept nothing), checked, and the new messages so far. Once the read is
+        through, the script gets them (``_watch``) and records the notice; a retry of a step
+        already in the ledger reads nothing again."""
+        watch_id = str(args.get("watch_id") or "")
+        command_id = args.get("command_id")
+        with ledger.view() as conn:
+            row = watch_mod.watch(conn, watch_id)
+            done = command_id is not None and (
+                conn.execute(
+                    "SELECT 1 FROM commands WHERE command_id = ?", (str(command_id),)
+                ).fetchone()
+                is not None
+            )
+            active = row is not None and watch_mod.inactive_reason(conn, row) is None
+        if row is None or done:
+            return dict(args), None  # routine_run refuses the unknown row, or answers the retry
+        kept = routine_mod.load_cache(self.home)
+        steps = kept.get("watch_steps")
+        step = steps.get(watch_id) if isinstance(steps, dict) else None
+        if not isinstance(step, dict):
+            step = watch_mod.first_step(str(row["chat_id"]))
+        found, fetched = routine_mod.take_fetch(self.home, step.get("arguments"))
+        if not active:
+            progress: dict[str, Any] = {"failure": None, "next": None, "found": [], "ended": True}
+        elif not found and "fetched" not in args:
+            progress = {
+                "failure": "没有取到这一步的结果：hook 没有记下工具结果，也没有 fetched",
+                "next": None,
+                "found": [],
+            }
+        else:
+            progress = watch_mod.progress(row, step, fetched if found else args.get("fetched"))
+        run_args = dict(args)
+        if progress["failure"] is None and progress["next"] is None and not progress.get("ended"):
+            run_args["_watch"] = {
+                "found": progress["found"],
+                "at_least": bool(progress.get("at_least")),
+            }
+        return run_args, {"watch_id": watch_id, "row": row, "progress": progress}
+
+    def _watch_after(
+        self, watch_read: Mapping[str, Any], ledger: Ledger
+    ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+        """Keep where the watch's read is and count a failed read; the forward once a watched
+        chat could not be read several times in a row, and the page to fetch next."""
+        watch_id = str(watch_read["watch_id"])
+        progress = watch_read["progress"]
+        row = watch_read["row"]
+        kept = routine_mod.load_cache(self.home)
+        now = utc_now()
+        entry = routine_mod.note_watch_fetch(
+            kept, row, progress["failure"], now, done=progress["next"] is None
+        )
+        steps = kept.get("watch_steps")
+        steps = dict(steps) if isinstance(steps, dict) else {}
+        step = progress["next"]
+        if step is None:
+            steps.pop(watch_id, None)
+        else:
+            steps[watch_id] = step
+        kept["watch_steps"] = steps
+        alert: dict[str, Any] | None = None
+        if entry is not None:
+            with ledger.view() as conn:
+                alert = watch_mod.alert_forward(
+                    conn, row, entry, routine_mod.orchestrator_session(conn, now)
+                )
+        try:
+            self.home.cache_dir.mkdir(parents=True, exist_ok=True)
+            atomic_write(self.home.cache_dir / "routine.json", json.dumps(kept).encode("utf-8"))
+        except OSError:  # a lost step only reads the watch again from its first page next time
+            pass
+        return alert, step
+
     def _teams_after(
         self, teams_read: Mapping[str, Any], ledger: Ledger, out: Mapping[str, Any]
     ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
@@ -793,6 +889,9 @@ class Server:
         channels = user_channels(config)
         with ledger.view() as conn:
             target = routine_mod.orchestrator_session(conn, utc_now())
+            if job_id == watch_mod.CHAT_WATCH:
+                # To the worker that added the watch, the orchestrator as fallback (§8.9.5a).
+                return watch_mod.forward_for(conn, out.get("events") or [], target)
             if job_id == routine_mod.SESSION_SCAN:
                 message = self._session_scan(conn, config, sending=target is not None)
             else:

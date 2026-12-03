@@ -13,6 +13,7 @@ from tsw.lease import parse_time
 from tsw.ledger import Ledger
 from tsw.machine import ask_user as _ask_user
 from tsw.machine import candidates as _candidates
+from tsw.machine import chat_watch as _chat_watch
 from tsw.machine import config_tools as _config_tools
 from tsw.machine import context_tools as _context_tools
 from tsw.machine import follow_up as _follow_up
@@ -33,6 +34,7 @@ TOOL_MODULES = (
     _config_tools,
     _ask_user,
     _routine,
+    _chat_watch,
     _follow_up,
     _context_tools,
     _candidates,
