@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="tsw-source-sha256" content="bb29745800c48f14a6ce8913149ecfb62e75eaf36d9fa9898d8cf03790092bee">
+<meta name="tsw-source-sha256" content="8d6eda5ea64ddcbeb57726fcedcbc8d67af93dd417c8cb84d74bc628ff16d3bb">
 <title>CC014 Claude Code 上的人类渠道</title>
 <style>
 :root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
@@ -46,7 +46,7 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 <main>
 <h1>CC014 Claude Code 上的人类渠道</h1>
 <h2 id="1-in-session-渠道">1. <code>in-session</code> 渠道</h2>
-<p><code>UserPromptSubmit</code> hook 把用户在 worker 会话中输入的消息记为 <code>input.session_message</code>（DN016 §2；T262 前只在 worker 有待答问题时记录），worker 引用它登记答复或需求变更（DN034 §2）。这是 worker 层的会话内提问，账本中记为渠道 <code>in-session</code>；它不受 <code>plugins.human_channels</code> 控制。配置中的 <code>in-session</code> 人类渠道是另一回事：主会话在自己的会话中直接问用户（DN014 §2 的层次与命名）。哪些消息记录、哪些作为注入消息跳过，见 <a href="CC008-guardrails.html">§4</a> 的 CC-S2。</p>
+<p><code>UserPromptSubmit</code> hook 把用户在 worker 会话中输入的消息记为 <code>input.session_message</code>（DN016 §2；T262 前只在 worker 有待答问题时记录），worker 引用它登记答复或需求变更（DN034 §2）。这是 worker 层的会话内提问，账本中记为渠道 <code>in-session</code>；它不受 <code>plugins.human_channels</code> 控制。配置中的 <code>in-session</code> 人类渠道是另一回事：主会话在自己的会话中直接问用户（DN014 §2 的层次与命名）。哪些消息记录、哪些作为注入消息跳过，见 <a href="CC008-guardrails.html">CC008 §4</a> 的 CC-S2。</p>
 <h2 id="2-teams-chat-渠道">2. <code>teams-chat</code> 渠道</h2>
 <p>DN014 §2–§3 在 Claude Code 上的做法。发送与读取都用 WorkIQ MCP（<code>mcp__workiq__*</code>，由用户连接，主会话与例行会话都能调用）；tsw 进程不能调用，所以发送与取数都由会话执行。不用 Teams MCP（<code>mcp__teams__*</code>）：T253 时它在主会话中一律返回“Session not found”，同一会话里 WorkIQ 正常；发送与读取用同一套工具，例行会话的 auto 模式规则也只需放行一个读取工具。</p>
 <table><thead><tr><th>步骤</th><th>谁</th><th>工具</th></tr></thead><tbody><tr><td>发送问题卡片</td><td>主会话</td><td><code>input_relay</code>（<code>channel: teams-chat</code>）返回富文本卡片 <code>card_html</code>、同一内容的纯文本 <code>card</code>（不发送）与目标 chat；主会话用 <code>get_session</code> 取 worker 会话的 <code>link</code>，替换卡片中所有 <code>{worker_link}</code>；调用 <code>mcp__workiq__create_entity</code>，<code>parentUrl</code> 在目标为 <code>self</code> 时为 <code>/me/chats/48:notes/messages</code>（用户本人的自聊），否则为 <code>/me/chats/&lt;chat&gt;/messages</code>，<code>jsonBody</code> 为 <code>{&quot;body&quot;: {&quot;contentType&quot;: &quot;html&quot;, &quot;content&quot;: &lt;card_html&gt;}}</code>；再用 <code>channel_sent</code> 登记返回的消息：<code>chat_id</code> 取 <code>chatId</code>（没有时取路径中的 chat），<code>message_id</code> 取 <code>id</code>，<code>sender_id</code> 取 <code>from.user.id</code></td></tr><tr><td>取出答复</td><td>例行会话</td><td>Teams 例行项：<code>mcp__workiq__fetch</code> 逐页先列出、再取候选消息的正文（CC019 §2），<code>routine_run</code> 运行脚本，结果转给主会话</td></tr><tr><td>读取全文</td><td>主会话</td><td>转来的回复标明“正文已截断”时，<code>mcp__workiq__fetch</code> 读这一条：<code>/me/chats/&lt;chat&gt;/messages/&lt;消息 ID&gt;?$select=id,from,body</code>，按全文判断，登记的原文用全文（T286）</td></tr><tr><td>登记答复、告诉 worker</td><td>主会话</td><td><code>input_resolve</code>、<code>send_message</code></td></tr></tbody></table>

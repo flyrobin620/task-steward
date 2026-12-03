@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="tsw-source-sha256" content="28ef118f65e04fbd721971d89c62f0039661e0d2ad8cfe675b23f187dbed45cd">
+<meta name="tsw-source-sha256" content="50f89c7fb0c8cdbc0f35df91e63add28804ae6711b58ec9736859543578ad89f">
 <title>DN042 评审线程的归档</title>
 <style>
 :root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
@@ -53,7 +53,7 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 <p>不采用的时机（附录 A）：每轮结束时归档、续用前取消归档：同一周期内的后续轮次多数都要续用（本机 589 轮评审中 398 轮续用），每次都要先取消归档，多一个依赖宿主行为的失败点；验收时归档：要像 worker 会话的归档（DN037）那样新增待处置清单、工具与回执，等待验收期间线程仍留在列表中。</p>
 <p><strong>触发方</strong>：tsw，在 <code>submit</code> 记账之后（MCP 的 <code>submit</code> 与命令行 <code>tsw tool run submit</code> 相同），不经过 worker 的模型，也不经过状态迁移：状态迁移只写账本，归档在账本提交之后执行，失败不影响提交。worker 不需要、也不能自己归档评审线程。</p>
 <p><strong>各评审器的做法</strong>：</p>
-<table><thead><tr><th>评审器</th><th>归档</th><th>实现文档</th></tr></thead><tbody><tr><td><code>codex-app-server</code></td><td>启动 App Server，对每个线程 <code>thread/archive</code></td><td><a href="codex/CX042-reviewer-thread-archive.html">CX042</a></td></tr><tr><td><code>codex-exec</code>（尚未实现）</td><td>实现时决定；<code>codex exec</code> 的线程同样留在 Codex 记录中</td><td><a href="codex/CX004-reviewer.html">§3</a></td></tr><tr><td><code>claude-headless</code></td><td>没有归档概念：<code>claude -p</code> 没有归档会话的选项，会话记录在用户的 Claude Code 目录中；tsw 不删除</td><td><a href="claude-code/CC004-reviewer.html">§6</a></td></tr><tr><td><code>copilot-cli</code></td><td>没有归档概念：Copilot CLI（1.0.117）没有归档或删除会话的命令（<code>copilot sessions</code> 只有 <code>import</code>），记录在用户的 Copilot 目录中；tsw 不删除</td><td><a href="copilot/CP004-reviewer.html">§6</a></td></tr></tbody></table>
+<table><thead><tr><th>评审器</th><th>归档</th><th>实现文档</th></tr></thead><tbody><tr><td><code>codex-app-server</code></td><td>启动 App Server，对每个线程 <code>thread/archive</code></td><td><a href="codex/CX042-reviewer-thread-archive.html">CX042</a></td></tr><tr><td><code>codex-exec</code>（尚未实现）</td><td>实现时决定；<code>codex exec</code> 的线程同样留在 Codex 记录中</td><td><a href="codex/CX004-reviewer.html">CX004 §3</a></td></tr><tr><td><code>claude-headless</code></td><td>没有归档概念：<code>claude -p</code> 没有归档会话的选项，会话记录在用户的 Claude Code 目录中；tsw 不删除</td><td><a href="claude-code/CC004-reviewer.html">CC004 §6</a></td></tr><tr><td><code>copilot-cli</code></td><td>没有归档概念：Copilot CLI（1.0.117）没有归档或删除会话的命令（<code>copilot sessions</code> 只有 <code>import</code>），记录在用户的 Copilot 目录中；tsw 不删除</td><td><a href="copilot/CP004-reviewer.html">CP004 §6</a></td></tr></tbody></table>
 <p>能力声明（DN013 §1）增加 <code>oneshot_archive</code>：一次性线程能否由 tsw 归档。只有它为真的评审器的线程会被归档；新的评审器支持归档时声明它并实现归档。线程按记下它的评审器归档（<code>rK-run.json</code> 的 <code>session</code> 与 <code>executable</code>），换过评审器的 attempt 也一样。续用一个已归档的线程时（例如清理命令先归档了它），<code>codex-app-server</code> 先取消归档再续用（CX004 §4）。</p>
 <p><strong>失败与重试</strong>：</p>
 <ul><li>归档失败不影响提交：提交已经记账，归档只是收尾。结果写进 <code>submit</code> 的返回（<code>review_threads</code>）与该 attempt 的 <code>review/threads.json</code>。</li><li>不立即重试。同一 attempt 再次提交时，之前失败的线程会再归档一次；其余的由清理命令处理。</li><li>同一 attempt 的归档一次只进行一个（数据目录 <code>locks/</code> 中的文件锁），读取、归档与写回 <code>threads.json</code> 都在锁内，重放的提交不会覆盖另一次的结果。App Server 在一批归档中途退出时，已归档的照样记下，其余记为 <code>failed</code>。</li><li>线程在宿主中已经不在未归档的记录中（已归档或已删除；Codex 对两者返回同样的错误）时记为 <code>not_found</code>，不算失败。</li></ul>

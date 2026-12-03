@@ -10,7 +10,7 @@
 | 动作 | `claude-app` |
 | --- | --- |
 | create | `start_session`（fresh、cwd 为 `attempt_start` 返回的执行目录或其中的仓库 worktree（CC006 §3）、use_worktree=false；prompt 为 `attempt_start` 返回的 `prompt`：worker 说明加待命说明（预启动）或启动指令（派发）） |
-| deliver_brief | `SendMessage`（任何 turn 都可以；直接启动时由 `start_session` 的短指令 prompt 指向任务书路径，两阶段合一；正文不放进 prompt，见 [§6](CC008-guardrails.md)） |
+| deliver_brief | `SendMessage`（任何 turn 都可以；直接启动时由 `start_session` 的短指令 prompt 指向任务书路径，两阶段合一；正文不放进 prompt，见 [CC008 §6](CC008-guardrails.md)） |
 | send | `SendMessage` |
 | stop | `stop_session` |
 | observe | `get_session` |

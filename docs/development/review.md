@@ -6,7 +6,7 @@
 
 - PR 一开就启动独立评审，与 CI 并行；串行会让等待时间翻倍。
 - 评审者使用与作者不同的模型：同一模型有相同的盲点。评审器与 TaskSteward 的 worker 自评审相同
-  （[§3](../design/DN004-worker-self-review.md)）：由 tsw 启动、只读，结果由 tsw 读回并记账；
+  （[DN004 §3](../design/DN004-worker-self-review.md)）：由 tsw 启动、只读，结果由 tsw 读回并记账；
   编排器派发的任务用 `review_run`（`tsw review run`）。默认是 `codex-app-server`（Codex `gpt-6-astra`，
   推理强度 medium，只读沙箱）。作者本身是 Codex 时，把 `roles.reviewer.session` 改为 `claude-headless`
   （`claude -p`，[CC004](../design/claude-code/CC004-reviewer.md)）或 `copilot-cli`（`copilot -p`，

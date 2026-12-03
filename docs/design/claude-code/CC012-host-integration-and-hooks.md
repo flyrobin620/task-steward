@@ -4,7 +4,7 @@
 
 `claude-code` 的插件按用户级启用，任何目录的会话（主会话、`work/<任务>/<attempt>` 或其中仓库 worktree 中的 worker、无关会话）都会加载它，所以插件只携带每个会话都需要的 MCP 注册与 hooks。主会话的流程说明不放进插件：`render_instructions` 把 `CLAUDE.md` 和 `orchestrate` skill 写进数据目录，后者是 Claude Code 的项目 skill（`<cwd>/.claude/skills/`）。Claude Code 也从上级目录加载 `CLAUDE.md` 与项目 skill（skill 的查找在 git 仓库根停下，CC006 §3），执行目录在数据目录之下的例行会话与 worker 同样会看到二者（仓库 worktree 中的 worker 只看到 `CLAUDE.md`），所以二者都写明：`whoami` 的角色不是 orchestrator 时忽略。skill 的来源在产品代码中（`tsw/host/orchestrate_skill.md`），产品更新后重新运行 `tsw host render`。同样生成的还有主会话的 `handle-input`（CC016）、`task-intake`（受理与写任务书，CC006 §4.2）、渠道 skill（CC014 §2），以及主会话与 worker 都用的 `gh-account`（CC006 §4.1）。
 
-worker 的说明不是 skill，也不在插件里加载（Claude Code 不加载插件的 `roles/` 目录）：`render_instructions` 把 `plugin/roles/worker.md` 复制到数据目录的 `roles/worker.md`，`attempt_start` 生成的 worker 会话 prompt 以它的全文开头（DN012 §2，CC010 §2）。这样仓库 worktree 中看不到数据目录 skill 的 worker 也能拿到同一份说明；SessionStart hook 只指向提示语开头的说明与副本路径（§2）。`host render` 的输出 `written` 列出这份文件；产品更新后没有重新 render 时，副本与 `plugin/roles/worker.md` 不一致，`attempt_start` 被拒绝并提示运行 `tsw host render`；render 改变了说明时，已有 worker 会话由 hook 在下一轮提示重读副本。
+worker 的说明不是 skill，也不在插件里加载（Claude Code 不加载插件的 `roles/` 目录）：`render_instructions` 把 `plugin/roles/worker.md` 复制到数据目录的 `roles/worker.md`，`attempt_start` 生成的 worker 会话 prompt 以它的全文开头（DN012 §2，CC010 §2）。这样仓库 worktree 中看不到数据目录 skill 的 worker 也能拿到同一份说明；SessionStart hook 只指向提示语开头的说明与副本路径（CC012 §2）。`host render` 的输出 `written` 列出这份文件；产品更新后没有重新 render 时，副本与 `plugin/roles/worker.md` 不一致，`attempt_start` 被拒绝并提示运行 `tsw host render`；render 改变了说明时，已有 worker 会话由 hook 在下一轮提示重读副本。
 
 插件由 Claude Code 复制到插件缓存运行，缓存里没有 `tsw` 运行时。启动器按顺序查找：`TSW_REPO` 环境变量、插件所在的产品仓库（源码树或原地使用的本地市场）、`tsw init` 写入数据目录标记文件的 `product_repo`；都找不到时 MCP server 报错退出，hooks 静默放行。
 
@@ -24,7 +24,7 @@ worker 的说明不是 skill，也不在插件里加载（Claude Code 不加载�
 | hook | 角色 | 行为 |
 | --- | --- | --- |
 | SessionStart | 全部 | 按会话 ID 与目录识别角色；主会话尝试领取租约（让出过租约的会话不领取，只注入只读说明，DN010 §4），并注入未读 inbox 数与 attention 摘要；worker 只注入本会话特有的信息：任务 ID、attempt、brief 路径、可写路径，并指向会话提示语开头的 worker 说明与数据目录副本 `roles/worker.md`（DN012 §2），不重复其中的规则（T276 前这里另有一份精简规则，与 `plugin/roles/worker.md` 各自漂移）；会话得到的说明版本与当前副本不同（或会话创建时还没有附上说明）时，提示完整重读副本，每个版本一次（UserPromptSubmit 同样检查）；待命会话还提示可以先读任务书、等派发后再开始，任务书更新时重读；还没有任务书时只提示等待投递；待绑定会话提示等待绑定，绑定后 `phase` 为 `standby` 时只读任务书、等派发，为 `live` 时开始 |
-| PreToolUse | 已登记会话 | block list 护栏，见 [§3](CC008-guardrails.md) |
+| PreToolUse | 已登记会话 | block list 护栏，见 [CC008 §3](CC008-guardrails.md) |
 | UserPromptSubmit | worker | 检测用户消息中的 `[report]`（注入消息中出现的不算，CC018 §1；T332），注入回传协议提示；live worker 的任务不是 `accepted` / `cancelled` / `archived` 时，把用户消息原文记为 `input.session_message`（带 payload 的 `prompt_id`）并告诉 worker 消息编号：回答了待答问题时用 `user_answer` 登记，修改了任务需求时用 `requirement_change` 登记（注入的其他会话消息不记，DN016 §2、DN034 §2；T262 前只在有未获用户答复的会话内问题时记录） |
 | SessionStart | routine | 注入例行会话的指令：调用 `routine_board`，逐行执行例行项并原样转发结果，不作判断，不做其他事（CC019） |
 | PostToolUse | routine | `mcp__workiq__fetch` 之后把工具结果按取数参数记进 `cache/routine-fetch.json`，`routine_run` 从那里取，例行会话不转抄取到的内容（CC019 §2，T286）；其他角色不记 |

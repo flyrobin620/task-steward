@@ -25,7 +25,7 @@
 | P3 | 人类渠道（human channel） | 把需要人类的请求送到人面前，并把核实过的答复取回 | 主会话决定交给人类时 |
 | P4 | 存储后端（storage） | 数据目录的读写、加锁、备份 | 每次写账本或产物时 |
 
-宿主相关的设计元素按上面四类插件归属；默认宿主 Claude Code 的对应关系见 [§1](claude-code/CC006-plugins.md)。
+宿主相关的设计元素按上面四类插件归属；默认宿主 Claude Code 的对应关系见 [CC006 §1](claude-code/CC006-plugins.md)。
 
 不变的部分：状态集合与迁移（DN002）、守卫语义、评审必经与提交周期（DN004）、导入规则（DN005）、事件格式。DN002 中只有 G-WINDOW 与预启动（attempt `standby`）依赖宿主能力：会话适配器声明 `dispatch_window=false` 时 G-WINDOW 永远满足，声明 `prestart=false` 时不做预启动。
 
@@ -53,7 +53,7 @@
 
 这一模式沿用 orchestrator-agent 通知队列已验证的“claim → 主会话执行工具 → receipt”做法：产品只生成中性操作，主会话按当前宿主调用对应工具。
 
-委托操作的示例（Claude app 宿主派发 worker）见 [§2](claude-code/CC006-plugins.md)。
+委托操作的示例（Claude app 宿主派发 worker）见 [CC006 §2](claude-code/CC006-plugins.md)。
 
 约定：
 
@@ -76,7 +76,7 @@ T08（`attempt.bound`）要求两个阶段都有完成证据：**会话存在不
 
 预启动（DN035）是同一个两阶段流程的提前执行：在用户 turn 中只完成“创建”（以待命说明启动会话），“投递 brief”推迟到派发时，可以在任何 turn 中进行。brief 在预启动时就按当前 revision 写出，需求变更时随之重写，派发时再按最新 revision 生成后投递（DN034 §1、DN035）：任务的决定落在任务书里，不依赖主会话的上下文。
 
-会话适配器声明 `dispatch_window`（只有用户本人的 turn 能创建会话）时，宿主集成为预启动提供三项防错护栏（DN008），各宿主的做法见实现文档（Claude Code：[CC012 §2](claude-code/CC012-host-integration-and-hooks.md)、[§4](claude-code/CC008-guardrails.md)）：
+会话适配器声明 `dispatch_window`（只有用户本人的 turn 能创建会话）时，宿主集成为预启动提供三项防错护栏（DN008），各宿主的做法见实现文档（Claude Code：[CC012 §2](claude-code/CC012-host-integration-and-hooks.md)、[CC008 §4](claude-code/CC008-guardrails.md)）：
 
 1. **列出**：`attention` 的 `needs_prestart` 列出还没有会话的 `ready` 与等待依赖任务，不超过剩余的待命名额（DN035）；
 2. **提醒**：宿主集成在一轮开始时记下这一轮是不是用户本人的 turn（注入的其他会话消息、app 事件、定时提示都不是），用户 turn 结束时 `needs_prestart` 非空就提醒一次；其他 turn 不提醒，因为那时不能创建会话；
@@ -228,13 +228,13 @@ worker 用 direct 的 remote-hub 会话，主会话可以在任何宿主：
 | 编号 | 假设 | 不成立时 |
 | --- | --- | --- |
 | B1 | Copilot app 的 `create_session` 能在已有目录启动，并支持 interactive 模式与跨会话消息唤醒 | 由 app 创建 worktree，再由 tsw 接管登记 |
-| B2 | Copilot CLI 可以只读、非交互地运行并返回最终消息 | **T325 实测成立**：`copilot -p --output-format json`，`--available-tools` 加 `--deny-tool` 只读，`--session-id` / `--resume` 续用（[§2](copilot/CP004-reviewer.md)） |
+| B2 | Copilot CLI 可以只读、非交互地运行并返回最终消息 | **T325 实测成立**：`copilot -p --output-format json`，`--available-tools` 加 `--deny-tool` 只读，`--session-id` / `--resume` 续用（[CP004 §2](copilot/CP004-reviewer.md)） |
 | B3 | Teams 工具能读取自聊中卡片之后的新消息，并给出回复所引用的消息 ID | 只按正文中的请求 ID 对应（DN014 §3 第 3 步的另一条件照常生效）；T243 live 验证 |
 | B4 | Hub 门户能调用 tsw 的本机端点，或由 tsw 主动拉取答复 | tsw 定时拉取 Portal 答复（poll） |
 | B5 | Codex App Server 的 `workspace-write` 可写根足以作为 worker 写入边界 | 降级为 advisory，并在 G-ACCEPT 核对。**T369 实测**：本机 Windows 上 `workspace-write` 线程的 shell 命令全部因沙箱初始化失败而失败（CX001 §6 G1），尚不能承载要运行命令的 worker |
 | B6 | 宿主会话内的定时唤醒可以承载例行会话（Claude Code 的验证项见 CC019 §4） | 例行会话的规则只在主会话运行 `sync` 或给例行会话发消息时执行 |
 | B7 | Codex App Server 创建线程时可写入可检索的标题或元数据 | **T369 实测成立（第一轮之后）**：codex-cli 0.163.0 中，线程跑完第一轮后 `thread/list` 按 `searchTerm`（名称）与 `cwd` 都能立即找到；第一轮之前列不出（PoC 时的现象）。tsw 以 `thread/start` 的同步返回值登记线程 ID（[CX013 §1.2](codex/CX013-session-adapters.md)） |
-| B8 | `claude -p` 能只读、非交互地运行，并可用 `--resume` 续用 | **T331 实测成立**：清除继承的宿主环境变量、`--tools` 只读工具、`dontAsk`、`--safe-mode` 不加载插件与 hooks、显式模型，`--session-id` / `--resume` 续用（[§2](claude-code/CC004-reviewer.md)）。T325 曾改用子代理（`claude-subagent`），T331 删除 |
+| B8 | `claude -p` 能只读、非交互地运行，并可用 `--resume` 续用 | **T331 实测成立**：清除继承的宿主环境变量、`--tools` 只读工具、`dontAsk`、`--safe-mode` 不加载插件与 hooks、显式模型，`--session-id` / `--resume` 续用（[CC004 §2](claude-code/CC004-reviewer.md)）。T325 曾改用子代理（`claude-subagent`），T331 删除 |
 
 ## 附录 A：备选方案存档
 

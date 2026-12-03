@@ -21,9 +21,9 @@
 | 评审器 | 归档 | 实现文档 |
 | --- | --- | --- |
 | `codex-app-server` | 启动 App Server，对每个线程 `thread/archive` | [CX042](codex/CX042-reviewer-thread-archive.md) |
-| `codex-exec`（尚未实现） | 实现时决定；`codex exec` 的线程同样留在 Codex 记录中 | [§3](codex/CX004-reviewer.md) |
-| `claude-headless` | 没有归档概念：`claude -p` 没有归档会话的选项，会话记录在用户的 Claude Code 目录中；tsw 不删除 | [§6](claude-code/CC004-reviewer.md) |
-| `copilot-cli` | 没有归档概念：Copilot CLI（1.0.117）没有归档或删除会话的命令（`copilot sessions` 只有 `import`），记录在用户的 Copilot 目录中；tsw 不删除 | [§6](copilot/CP004-reviewer.md) |
+| `codex-exec`（尚未实现） | 实现时决定；`codex exec` 的线程同样留在 Codex 记录中 | [CX004 §3](codex/CX004-reviewer.md) |
+| `claude-headless` | 没有归档概念：`claude -p` 没有归档会话的选项，会话记录在用户的 Claude Code 目录中；tsw 不删除 | [CC004 §6](claude-code/CC004-reviewer.md) |
+| `copilot-cli` | 没有归档概念：Copilot CLI（1.0.117）没有归档或删除会话的命令（`copilot sessions` 只有 `import`），记录在用户的 Copilot 目录中；tsw 不删除 | [CP004 §6](copilot/CP004-reviewer.md) |
 
 能力声明（DN013 §1）增加 `oneshot_archive`：一次性线程能否由 tsw 归档。只有它为真的评审器的线程会被归档；新的评审器支持归档时声明它并实现归档。线程按记下它的评审器归档（`rK-run.json` 的 `session` 与 `executable`），换过评审器的 attempt 也一样。续用一个已归档的线程时（例如清理命令先归档了它），`codex-app-server` 先取消归档再续用（CX004 §4）。
 

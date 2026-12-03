@@ -250,7 +250,7 @@ attempt 是一次执行尝试 `Txxx-aN`，绑定一个子会话和一个执行�
 
 ## 7. 事件类型
 
-所有事件写入 `ledger/events/` 的 JSONL 分段，格式见 [§6](DN001-architecture.md)。
+所有事件写入 `ledger/events/` 的 JSONL 分段，格式见 [DN001 §6](DN001-architecture.md)。
 
 | 分类 | 事件 |
 | --- | --- |

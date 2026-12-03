@@ -188,7 +188,7 @@ runs/Txxx/aN/
 
 ## 10. 平台假设的 PoC 结果
 
-默认宿主 Claude Code app 的平台假设与 2026-11-05 的 PoC 结果见 [§2](claude-code/CC001-sessions-and-hooks.md)。
+默认宿主 Claude Code app 的平台假设与 2026-11-05 的 PoC 结果见 [CC001 §2](claude-code/CC001-sessions-and-hooks.md)。
 
 ## 11. 文档索引
 

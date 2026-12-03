@@ -177,7 +177,7 @@ tsw 的工具服务在会话启动时载入（DN030 §1），用户级 PATH 的�
 ## 13. 对其他文档的影响
 
 - DN012 §2：宿主集成增加 §3 的三个操作；install hint 与 `tsw setup plan` 同源，不再写“不修改全局设置”。
-- DN022 §1、DN015 §7：会话中的例外见 §8。
+- DN021、DN015 §7：会话中的例外见 §8。
 - DN015 §1：运行时的定位写明安装脚本管理的检出与垫片，可编辑安装只对开发者保留。
 - DN030 §1：`install` 与 `host_rules` 动作改为重跑 `tsw setup install`。
 - release.md：分发方式的 `TODO(decision)` 由本文决定。

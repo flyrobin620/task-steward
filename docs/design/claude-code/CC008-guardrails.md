@@ -145,7 +145,7 @@ G-PLAN、G-DEP、G-LEASE、G-SLOT、G-RES、G-WINDOW、G-ONE-ATTEMPT、G-PAUSE�
 
 ### 5.7 安装脚本 `tsw setup`（T305）
 
-用户 2026-11-19 决定（DN009 §8）：安装要能全在会话中完成。`tsw setup install` / `uninstall`（其中运行 `dashboard install` / `open` / `uninstall` 与 `host render`）按下表放行；直接运行这些命令的规则（CC030 §2）不变。实现见 [§6](CC009-install.md)。
+用户 2026-11-19 决定（DN009 §8）：安装要能全在会话中完成。`tsw setup install` / `uninstall`（其中运行 `dashboard install` / `open` / `uninstall` 与 `host render`）按下表放行；直接运行这些命令的规则（CC030 §2）不变。实现见 [CC009 §6](CC009-install.md)。
 
 | 调用者 | `tsw setup install` / `uninstall` |
 | --- | --- |
@@ -176,7 +176,7 @@ Claude Code 对复合命令（`;`、`&&`、管道）逐段核对允许规则，�
 worker 能写自己的执行目录，所以 CC-B2 拦下编辑类工具对执行目录与数据目录中 `.claude/settings*.json` 的修改：遇到权限拒绝时不自行添加允许规则，而是告诉用户；在执行目录中写规则还会让下一次在该目录打开会话时要求信任，数据目录中的文件会被 tsw 重新生成覆盖。允许规则只放行动作本身；动作的授权仍由账本、配置与用户来源决定，主会话代答也仍然不是用户批准（DN016 §3）。
 
 - 其余一切动作仍由 Claude Code 的权限模式与分类器判断：tsw 不放宽它不检查的动作。
-- tsw 不在任何执行目录中写规则，worker 的放行只来自用户设置。“TaskSteward Worker Merge”描述会话目录为数据目录下 `work/<任务>/<attempt>`，或其中由 tsw 创建的仓库 worktree 的 worker（T251 起规则文本加入后者，[§3](CC006-plugins.md)；用户设置中的旧规则需按 `tsw host install-hint` 更新这一条）。执行目录在数据目录之外的 worker 合并时可能被分类器拦下，这类目录也仍需用户在第一次使用时确认信任；需要时由用户在用户设置中为该目录补一条规则，或把执行目录放在 `work/` 之下。
+- tsw 不在任何执行目录中写规则，worker 的放行只来自用户设置。“TaskSteward Worker Merge”描述会话目录为数据目录下 `work/<任务>/<attempt>`，或其中由 tsw 创建的仓库 worktree 的 worker（T251 起规则文本加入后者，[CC006 §3](CC006-plugins.md)；用户设置中的旧规则需按 `tsw host install-hint` 更新这一条）。执行目录在数据目录之外的 worker 合并时可能被分类器拦下，这类目录也仍需用户在第一次使用时确认信任；需要时由用户在用户设置中为该目录补一条规则，或把执行目录放在 `work/` 之下。
 
 ## 7. 对其他文档与代码的影响
 

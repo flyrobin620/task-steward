@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="tsw-source-sha256" content="20a12e61ad30a78f361cb093dffb1d505292890e9895514fbb9728558fa0088b">
+<meta name="tsw-source-sha256" content="08f57156a46bbf2f25eb573968a3eec31b8a76797e079c35a49b6bd3fb421ab5">
 <title>DN009 分发与安装</title>
 <style>
 :root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
@@ -251,7 +251,7 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 <table><thead><tr><th>项</th><th>Windows</th><th>macOS / Linux</th></tr></thead><tbody><tr><td>终端入口与探测</td><td><code>setup.ps1</code>（Windows PowerShell 5.1 自带）；winget</td><td><code>setup.sh</code>（POSIX sh）；Homebrew / 发行版包管理器</td></tr><tr><td>解释器命令名</td><td><code>python</code></td><td>常见只有 <code>python3</code>：插件中写死的解释器命令要改为可配置</td></tr><tr><td>垫片与 PATH</td><td><code>tsw.cmd</code> 与无扩展名的 sh 脚本（Git Bash 用）；用户级 <code>Path</code></td><td><code>~/.local/bin/tsw</code> 一个 sh 脚本；不在 PATH 时提示用户改 shell 配置，不自动改</td></tr><tr><td>Dashboard 常驻</td><td>已实现（DN022 §1）</td><td>未实现</td></tr><tr><td>安装记录与令牌目录</td><td><code>%LOCALAPPDATA%\TaskSteward\</code></td><td>待定（如 <code>~/Library/Application Support/TaskSteward</code>、<code>$XDG_STATE_HOME/TaskSteward</code>）</td></tr></tbody></table>
 <p>先实现 Windows。</p>
 <h2 id="13-对其他文档的影响">13. 对其他文档的影响</h2>
-<ul><li>DN012 §2：宿主集成增加 §3 的三个操作；install hint 与 <code>tsw setup plan</code> 同源，不再写“不修改全局设置”。</li><li>DN022 §1、DN015 §7：会话中的例外见 §8。</li><li>DN015 §1：运行时的定位写明安装脚本管理的检出与垫片，可编辑安装只对开发者保留。</li><li>DN030 §1：<code>install</code> 与 <code>host_rules</code> 动作改为重跑 <code>tsw setup install</code>。</li><li>release.md：分发方式的 <code>TODO(decision)</code> 由本文决定。</li></ul>
+<ul><li>DN012 §2：宿主集成增加 §3 的三个操作；install hint 与 <code>tsw setup plan</code> 同源，不再写“不修改全局设置”。</li><li>DN021、DN015 §7：会话中的例外见 §8。</li><li>DN015 §1：运行时的定位写明安装脚本管理的检出与垫片，可编辑安装只对开发者保留。</li><li>DN030 §1：<code>install</code> 与 <code>host_rules</code> 动作改为重跑 <code>tsw setup install</code>。</li><li>release.md：分发方式的 <code>TODO(decision)</code> 由本文决定。</li></ul>
 <h2 id="14-待验证">14. 待验证</h2>
 <ul><li>两条路径在干净环境中各从零走到主会话可用（live）；</li><li>一位没有产品检出的用户真实试装；</li><li>没有解释器或 git 的机器上的探测与安装；</li><li>macOS / Linux 全部。</li></ul>
 <p>此处原有的内容已移到独立文档：<a href="DN047-first-session-and-example-task.html">DN047 安装之后：第一个主会话与示例任务</a>、<a href="DN048-terminal-interaction.html">DN048 终端入口的交互</a>。</p>
