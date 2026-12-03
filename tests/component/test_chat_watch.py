@@ -162,13 +162,17 @@ def test_adding_is_refused_with_a_reason(home: Home) -> None:
     assert reason_of(lambda: add(h, worker, since="2026-11-04T12:00:00")) == "invalid_input"
     first = add(h, worker, every_minutes=10, since="2026-11-04T12:00:00+08:00")
     assert first["events"][0]["data"]["since"] == "2026-11-04T04:00:00Z"
+    # A since within a second keeps its milliseconds, like the watermark (PR review).
+    precise = add(h, worker, chat_id="19:p_thread_v2", since="2026-11-04T06:00:00.900Z")
+    assert precise["events"][0]["data"]["since"] == "2026-11-04T06:00:00.900Z"
+    h.run("chat_watch_remove", worker, task_id="T001", watch_id="W-T001-2")
     assert reason_of(lambda: add(h, worker)) == "watch_exists"
     add(h, worker, chat_id="19:b_thread_v2")
     add(h, worker, chat_id="19:c_thread_v2")
     assert reason_of(lambda: add(h, worker, chat_id="19:d_thread_v2")) == "watch_limit"
     # Taking one down makes room again.
-    h.run("chat_watch_remove", worker, task_id="T001", watch_id="W-T001-2")
-    assert add(h, worker, chat_id="19:d_thread_v2")["events"][0]["data"]["watch_id"] == "W-T001-4"
+    h.run("chat_watch_remove", worker, task_id="T001", watch_id="W-T001-3")
+    assert add(h, worker, chat_id="19:d_thread_v2")["events"][0]["data"]["watch_id"] == "W-T001-5"
 
 
 @pytest.mark.use_case("UC-ROUTINE-003")
@@ -257,6 +261,59 @@ def test_news_reaches_the_worker_once_and_quiet_runs_wake_no_one(home: Home) -> 
     with h.ledger.view() as conn:
         page_html = render(conn)
     assert "chat 监视" in page_html and "W-T001-1" in page_html and "最近通知" in page_html
+
+
+@pytest.mark.use_case("UC-ROUTINE-003")
+def test_a_caller_cannot_hand_the_script_its_own_news(home: Home) -> None:
+    """Only tsw's own read of the kept page reaches the script (PR review): a ``_watch`` in the
+    request is dropped, so it neither records a notice nor moves the watermark."""
+    h = Harness(home)
+    _, server = start_routine(h)
+    worker = working(h)
+    add(h, worker)
+    (row,) = watch_rows(server)
+    forged = {"found": [{"id": teams_id("2030-01-01T00:00:00Z"), "at": "2030-01-01T00:00:00Z"}]}
+    out = server.call("routine_run", {**row["run"], "_watch": forged})
+    assert out["events"] == [] and out["forward"] == {"send": False}
+    assert h.query("SELECT watermark_at, notices FROM chat_watches") == [
+        {"watermark_at": SINCE, "notices": 0}
+    ]
+
+
+@pytest.mark.use_case("UC-ROUTINE-003")
+def test_a_retried_step_gives_back_its_first_result(home: Home) -> None:
+    """A step without ledger events (a page with more to read, a failed read) retried with the
+    same command_id takes no page and counts no failure again (PR review)."""
+    h = Harness(home)
+    _, server = start_routine(h)
+    worker = working(h)
+    add(h, worker)
+    (row,) = watch_rows(server)
+    top = chat_watch.WATCH_READ_TOP
+    newest = [msg(f"2026-11-05T05:{59 - i:02d}:00.000Z") for i in range(top)]
+    fetched(h, row["fetch"]["arguments"], page(*newest))
+    run = {**row["run"], "command_id": "c-1"}
+    first = server.call("routine_run", run)
+    again = server.call("routine_run", run)
+    assert again["next"] == first["next"] and again["events"] == []
+    assert routine_mod.load_cache(h.home)["watch_steps"]["W-T001-1"]["pages"] == 1
+    assert (
+        reason_of(lambda: server.call("routine_run", {**run, "fetched": "x"})) == "command_conflict"
+    )
+    # The next page reads on; then failures retried are counted once each.
+    step = first["next"]
+    fetched(h, step["arguments"], page(msg("2026-11-05T05:00:00.000Z"), msg(SINCE)))
+    done = server.call("routine_run", {**step["run"], "command_id": "c-2"})
+    assert done["events"][0]["data"]["count"] == top + 1
+    for n in range(routine_mod.TEAMS_FETCH_ALERT_AFTER):
+        forget_checks(h)
+        (row,) = watch_rows(server)
+        failed = {**row["run"], "fetched": "Error: HTTP 429", "command_id": f"f-{n}"}
+        once = server.call("routine_run", failed)
+        assert server.call("routine_run", failed)["forward"] == once["forward"]
+    (failing,) = routine_mod.failing_fetches(routine_mod.load_cache(h.home))
+    assert failing["count"] == routine_mod.TEAMS_FETCH_ALERT_AFTER
+    assert once["forward"]["send"] is True  # the one alert, given back again on its retry
 
 
 @pytest.mark.use_case("UC-ROUTINE-003")
@@ -356,6 +413,17 @@ def test_a_stopped_worker_is_told_through_the_orchestrator(home: Home) -> None:
     forward = out["forward"]
     assert forward["session_id"] == ORCH.session_id and "fallback" not in forward
     assert "不能接收（阶段 stopped）" in forward["message"]
+    # With no orchestrator either, nothing is recorded and the watermark stays: the news is
+    # found again on a later run, once someone can be told (PR review).
+    h.ledger.commit(lease.release("orch-1", machine=MACHINE, actor={"role": "orchestrator"}))
+    forget_checks(h)
+    (row,) = watch_rows(server)
+    fetched(h, row["fetch"]["arguments"], page(msg("2026-11-05T04:00:00.000Z")))
+    quiet = server.call("routine_run", row["run"])
+    assert quiet["events"] == [] and quiet["forward"] == {"send": False}
+    assert h.query("SELECT watermark_at, notices FROM chat_watches") == [
+        {"watermark_at": "2026-11-05T03:00:00.000Z", "notices": 1}
+    ]
 
 
 @pytest.mark.use_case("UC-ROUTINE-003")

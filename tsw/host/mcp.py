@@ -745,8 +745,10 @@ class Server:
         """A ``chat-watch`` step before its script runs (DN006 §8.9.5a): the page tsw kept for the
         watch, as the routine session's PostToolUse hook kept it (what the session passed only
         when the hook kept nothing), checked, and the new messages so far. Once the read is
-        through, the script gets them (``_watch``) and records the notice; a retry of a step
-        already in the ledger reads nothing again."""
+        through, the script gets them (``_watch``) and records the notice. ``_watch`` only ever
+        comes from here, never from the caller. A retry of a step already run (with ledger events
+        or none) reads, takes and counts nothing again: the first result comes back."""
+        args = {k: v for k, v in args.items() if k != "_watch"}
         watch_id = str(args.get("watch_id") or "")
         command_id = args.get("command_id")
         with ledger.view() as conn:
@@ -758,9 +760,18 @@ class Server:
                 is not None
             )
             active = row is not None and watch_mod.inactive_reason(conn, row) is None
-        if row is None or done:
-            return dict(args), None  # routine_run refuses the unknown row, or answers the retry
+        if row is None:
+            return args, None  # routine_run refuses the unknown row
         kept = routine_mod.load_cache(self.home)
+        first = routine_mod.teams_command(kept, command_id)
+        if first is not None and first.get("request") != routine_mod.request_key(args):
+            raise rejected(
+                "command_id 已用于内容不同的命令",
+                reason="command_conflict",
+                command_id=str(command_id),
+            )
+        if first is not None or done:
+            return args, {"watch_id": watch_id, "replay": first or {}}
         steps = kept.get("watch_steps")
         step = steps.get(watch_id) if isinstance(steps, dict) else None
         if not isinstance(step, dict):
@@ -782,7 +793,13 @@ class Server:
                 "found": progress["found"],
                 "at_least": bool(progress.get("at_least")),
             }
-        return run_args, {"watch_id": watch_id, "row": row, "progress": progress}
+        return run_args, {
+            "watch_id": watch_id,
+            "row": row,
+            "progress": progress,
+            "command_id": command_id,
+            "request": routine_mod.request_key(args),
+        }
 
     def _watch_after(
         self, watch_read: Mapping[str, Any], ledger: Ledger
@@ -790,9 +807,16 @@ class Server:
         """Keep where the watch's read is and count a failed read; the forward once a watched
         chat could not be read several times in a row, and the page to fetch next."""
         watch_id = str(watch_read["watch_id"])
+        kept = routine_mod.load_cache(self.home)
+        replay = watch_read.get("replay")
+        if replay is not None:
+            if "next" in replay:
+                return replay.get("alert"), replay["next"]
+            steps = kept.get("watch_steps")  # the record is lost: the step kept is the next one
+            step = steps.get(watch_id) if isinstance(steps, dict) else None
+            return None, step if isinstance(step, dict) else None
         progress = watch_read["progress"]
         row = watch_read["row"]
-        kept = routine_mod.load_cache(self.home)
         now = utc_now()
         entry = routine_mod.note_watch_fetch(
             kept, row, progress["failure"], now, done=progress["next"] is None
@@ -811,6 +835,9 @@ class Server:
                 alert = watch_mod.alert_forward(
                     conn, row, entry, routine_mod.orchestrator_session(conn, now)
                 )
+        routine_mod.note_teams_command(
+            kept, watch_read.get("command_id"), watch_read.get("request"), step, alert
+        )
         try:
             self.home.cache_dir.mkdir(parents=True, exist_ok=True)
             atomic_write(self.home.cache_dir / "routine.json", json.dumps(kept).encode("utf-8"))

@@ -155,7 +155,8 @@ def chat_watch_add(inp: Mapping[str, Any], env: ToolEnv) -> Command:
             at = datetime.fromisoformat(since_text.strip().replace("Z", "+00:00"))
             if at.tzinfo is None:
                 raise ValueError("no time zone")
-            since = format_time(at.astimezone(timezone.utc))
+            # A since within a second keeps its milliseconds, the precision of the watermark.
+            since = routine_mod.ms_time(at) if at.microsecond else format_time(at)
         except ValueError as exc:
             raise rejected(
                 "since 不是可读的时间（ISO 8601）", reason="invalid_input", field="since"
@@ -363,7 +364,9 @@ def notified_event(
     orchestrator: str | None,
 ) -> EventDraft | None:
     """The ``routine.watch_notified`` of a watch read through, or None when nothing is newer
-    than the watermark now (another run moved it meanwhile): the watermark only moves here."""
+    than the watermark now (another run moved it meanwhile) or no one can be told (the worker
+    session stopped and no orchestrator holds the lease): the watermark only moves here, so
+    news no one was told of is found again on the next run."""
     floor = watch_time(str(row["watermark_at"]))
     fresh = [
         dict(m)
@@ -384,6 +387,8 @@ def notified_event(
         and str(attempt["phase"]) in REACHABLE_PHASES
         and bool(attempt["session_ref"])
     )
+    if not reachable and not orchestrator:
+        return None
     data: dict[str, Any] = {
         "watch_id": row["watch_id"],
         "job_id": CHAT_WATCH,

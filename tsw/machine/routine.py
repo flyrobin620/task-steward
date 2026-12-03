@@ -1480,9 +1480,10 @@ TEAMS_COMMANDS_KEPT = 20  # the latest Teams steps run with a command_id, for re
 
 
 def teams_command(kept: Mapping[str, Any], command_id: Any) -> dict[str, Any] | None:
-    """What a Teams step run with ``command_id`` gave back the first time (its next step and the
-    alert it carried), or None. Steps without ledger events are not in the ledger's commands, so
-    the routine cache keeps them for a retry (review F6 of T286)."""
+    """What a Teams step (``teams-replies`` or ``chat-watch``) run with ``command_id`` gave back
+    the first time (its next step and the alert it carried), or None. Steps without ledger
+    events are not in the ledger's commands, so the routine cache keeps them for a retry
+    (review F6 of T286)."""
     commands = kept.get("teams_commands")
     if command_id is None or not isinstance(commands, Mapping):
         return None
