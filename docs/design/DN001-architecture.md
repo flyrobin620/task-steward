@@ -1,6 +1,6 @@
 # DN001 总体架构：TaskSteward 任务编排器（默认宿主 Claude Code）
 
-- 状态：设计草案（T233 r5，已按 PoC 结果修订）
+- 状态：设计草案（T233 r5，已按 PoC 结果修订；T395 §7 worker 工具 `chat_watch_add` / `chat_watch_remove`）
 - 日期：2026-11-05
 - 相关：[DN002 任务状态机](DN002-task-state-machine.md) · [DN003 统一配置](DN003-unified-config.md) · [DN004 worker 自评审](DN004-worker-self-review.md) · [DN005 历史导入与 resume](DN005-history-import-and-resume.md) · [DN006 插件层](DN006-plugin-layer.md) · [DN007 账本与上下文检索](DN007-ledger-and-context.md) · [DN008 校验原则](DN008-guardrails.md) · 实现：[CC001 Claude Code 上的会话与 hooks](claude-code/CC001-sessions-and-hooks.md)
 
@@ -177,6 +177,7 @@ cwd 只作一致性校验：会话 ID 对应的执行目录与会话目录不一
 | `routine_start` / `routine_bind` / `routine_detached` / `routine_archived` | ✓ | — | 启动例行会话、绑定会话并记录它已从主会话名下分离（DN006 §8.9.7）；关闭后记录它已归档（DN006 §8.9.6） |
 | `session_check` / `session_record` | ✓ | — | 验收、取消、派发后让 worker 会话的标题与归档跟上任务状态，用户改过的标题不动（DN002 §5.8） |
 | `channel_sent` | ✓ | — | 登记发出的 Teams 卡片，并把任务加入 Teams 例行项（DN006 §8.7） |
+| `chat_watch_add` / `chat_watch_remove` | — | 仅本任务 | 在例行表中为本任务挂上或撤下 Teams chat 监视项：有他人的新消息时例行会话通知本 worker 会话自己去读（DN006 §8.9.5a） |
 | `routine_board` / `routine_run` / `routine_armed` / `routine_disarmed` | — | — | 只给例行会话：读取到期的例行项、运行例行项的脚本、登记定时任务的设定与删除（DN006 §8.9） |
 | `review_run` / `review_triage` / `review_decide` | — | ✓ | DN004 |
 | `submit` | — | ✓ | T13，执行 G-SUBMIT 检查；worker 已合并时带合并记录（DN002 §3.5） |
@@ -201,12 +202,12 @@ cwd 只作一致性校验：会话 ID 对应的执行目录与会话目录不一
 | 主会话 | `task_pause` `task_resume` `judge` `feedback` `integrate` `output_link` `task_accept` | T10、T11、T14、T17–T21、T27、主会话判断 |
 | 主会话 | `user_accept` `user_reject` `task_cancel` `task_archive` `dependency_invalidate` `resource_release` `sync` | T16、T22–T26、依赖传播 |
 | 主会话 | `config_change` `config_revert` | 修改与回退统一配置（DN003 §7），不改变任务状态 |
-| worker | `progress_note` `question` `ask_user` `user_answer` `input_handoff` `requirement_change` `review_start` `review_fail` `review_complete` `review_triage` `review_decide` `review_exhausted` `self_check_failed` `submit` `task_pause`（仅 T14）`output_link` `follow_up_record` `follow_up_update` | E01–E07、T11、T12、T13、T14；本会话中的需求变更（T17、T28，必要时 T23） |
+| worker | `progress_note` `question` `ask_user` `user_answer` `input_handoff` `requirement_change` `review_start` `review_fail` `review_complete` `review_triage` `review_decide` `review_exhausted` `self_check_failed` `submit` `task_pause`（仅 T14）`output_link` `follow_up_record` `follow_up_update` `chat_watch_add` `chat_watch_remove` | E01–E07、T11、T12、T13、T14；本会话中的需求变更（T17、T28，必要时 T23）；chat 监视项（DN006 §8.9.5a，不改变任务状态） |
 | 主会话 | `handoff_resolve` `input_relay` | 转交后的 T12 与转达（DN006 §8.1b） |
 | 主会话 | `follow_up_record` `follow_up_update` `follow_up_convert` `follow_up_dismiss` | follow-up 的记录、修改、转为任务（含 T01）与驳回（DN002 §5.7） |
 | 主会话 | `routine_start` `routine_bind` `routine_detached` `routine_archived` `channel_sent` | 启动、绑定、分离、归档例行会话；登记 Teams 卡片（DN006 §8.7、§8.9） |
 | 主会话 | `session_check` `session_record` | worker 会话的标题与归档：比较当前标题、记录改名与归档回执（DN002 §5.8），不改变任务状态 |
-| 例行会话 | `routine_board` `routine_run` `routine_armed` `routine_disarmed` | 运行例行表：转交到期问题（`by: system`）、取出 Teams 答复转给主会话、定时任务的设定、续期与关闭后的删除（DN006 §8.9） |
+| 例行会话 | `routine_board` `routine_run` `routine_armed` `routine_disarmed` | 运行例行表：转交到期问题（`by: system`）、取出 Teams 答复转给主会话、chat 监视项有新消息时通知挂它的 worker、定时任务的设定、续期与关闭后的删除（DN006 §8.9） |
 
 主会话的写工具都要求持有调度租约（G-LEASE）；worker 工具要求调用者就是该任务当前 attempt 绑定的会话；例行工具要求调用者就是当前代次绑定的例行会话。
 
