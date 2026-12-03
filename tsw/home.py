@@ -226,6 +226,16 @@ def record_update(home: Home, updated: dict[str, Any]) -> None:
     _write_marker(home.root, marker)
 
 
+def record_auto_update(home: Home, outcome: dict[str, Any]) -> None:
+    """Remember the last update on closing the host app (DN006 §9.8.3, T398): its outcome
+    (``updated``, ``skipped``, ``rolled_back``, ``rollback_failed``), and whether the main
+    session's SessionStart has told it (``announced_at``). Optional."""
+    path = home.root / MARKER
+    marker: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    marker["auto_update"] = outcome
+    _write_marker(home.root, marker)
+
+
 def mark_update_verified(home: Home, to: str, sequence: int | None) -> None:
     """The main session verified the update to ``to`` (``update_record``): the terminal
     update's record, when it is the one to that commit, says so (DN006 §9.8.1, T367)."""

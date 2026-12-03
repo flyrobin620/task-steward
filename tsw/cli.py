@@ -34,7 +34,14 @@ from tsw.home import (
     remember_home,
     resolve_home,
 )
-from tsw.host import claude_install, dashboard_service, self_update, workdeck, workdeck_sync
+from tsw.host import (
+    auto_update,
+    claude_install,
+    dashboard_service,
+    self_update,
+    workdeck,
+    workdeck_sync,
+)
 from tsw.host.claude_code import install_hint, render_instructions
 from tsw.host.guard import run as run_guard
 from tsw.host.identity import (
@@ -55,6 +62,7 @@ from tsw.host.version import render_record
 from tsw.importer import renumber
 from tsw.importer.orchestrator_agent import run_import as run_import_orchestrator_agent
 from tsw.ledger import Ledger
+from tsw.locks import FileLock
 from tsw.machine import candidates as candidates_mod
 from tsw.machine.base import REGISTRY, Caller
 from tsw.machine.config_tools import CONFIG_TOOLS
@@ -427,6 +435,15 @@ def _cmd_dashboard_service(args: argparse.Namespace) -> dict[str, Any]:
                 print("Dashboard 常驻服务没有安装：先运行 tsw dashboard install", flush=True)
                 return {"ok": False, "reason": "not_installed"}
             found = product_head()
+
+            def watch(app: Any, server: Any) -> None:
+                # The update on closing Claude app (DN006 §9.8.3, T398): after it the server
+                # ends and Task Scheduler starts the service on the new code.
+                def busy(why: str | None) -> None:
+                    app.updating = why
+
+                auto_update.start(home, os.environ, on_restart=server.shutdown, busy=busy)
+
             serve_hosted(
                 home,
                 verify=dashboard_service.verifier(os.environ, key),
@@ -434,6 +451,7 @@ def _cmd_dashboard_service(args: argparse.Namespace) -> dict[str, Any]:
                 commit=found.get("commit") if found else None,
                 key=key,
                 cookie_max_age=dashboard_service.COOKIE_MAX_AGE,
+                watch=watch,
             )
         except OSError as exc:  # the port is taken, for one
             print(f"Dashboard 服务启动失败：{exc}", flush=True)
@@ -674,13 +692,38 @@ def _ask_yes_no(prompt: str, default: bool) -> bool | None:
 
 
 def _cmd_host_update(args: argparse.Namespace) -> dict[str, Any]:
-    """The self-update from a terminal in one command (DN006 §9.8.1, CC006 §11.5; T367)."""
+    """The self-update from a terminal in one command (DN006 §9.8.1, CC006 §11.5; T367), or by
+    the Dashboard service on closing Claude app (``--auto``, DN006 §9.8.3; T398)."""
     direct.require_outside_session(os.environ, "tsw host update ")
     home = _home(args)
     # It writes the ledger and acts on the configuration (port, update modes): refused while the
     # configuration is invalid, like every write command (DN003 §4).
     load_config(home).require_valid()
+    if args.pulled_from:
+        return _host_update(args, home)  # the first process holds the lock
+    # One update at a time: the terminal's and the automatic one (CC006 §11.6).
+    lock = FileLock(
+        auto_update.update_lock_path(os.environ, dashboard_service.home_key(home)), timeout=0
+    )
+    try:
+        lock.acquire()
+    except TswError as exc:
+        raise TswError(
+            ErrorCode.REJECTED,
+            "另一个 tsw 更新正在进行（终端的 tsw host update 或关闭 Claude app 时的自动更新），"
+            "等它结束后再运行",
+            reason="update_running",
+        ) from exc
+    try:
+        return _host_update(args, home)
+    finally:
+        lock.release()
+
+
+def _host_update(args: argparse.Namespace, home: Home) -> dict[str, Any]:
     env = dict(os.environ)
+    if args.auto:
+        args.yes = True  # update.auto_on_app_close is the consent (DN006 §9.8.3)
 
     def say(line: str) -> None:
         if not args.json:
@@ -718,6 +761,7 @@ def _cmd_host_update(args: argparse.Namespace) -> dict[str, Any]:
             if ci.get("conclusion"):
                 forwarded += ["--pulled-ci", str(ci["conclusion"])]
             forwarded += ["--yes"] if args.yes else []
+            forwarded += ["--auto"] if args.auto else []
             forwarded += ["--no-rules"] if args.no_rules else []
             forwarded += ["--restart-confirmed"] if confirmed else []
             forwarded += ["--json"] if args.json else []
@@ -734,6 +778,8 @@ def _cmd_host_update(args: argparse.Namespace) -> dict[str, Any]:
         running=args.running or [],
         restart_confirmed=confirmed,
         pulled=({"from": args.pulled_from, "ci": args.pulled_ci} if args.pulled_from else None),
+        auto=bool(args.auto),
+        rollback_from=args.rollback_from,
     )
     result = self_update.run(
         home, _ledger(args), env=env, options=options, ask=_ask_yes_no, say=say
@@ -1223,6 +1269,9 @@ def build_parser() -> argparse.ArgumentParser:
     update.add_argument("--restart-confirmed", action="store_true", help=argparse.SUPPRESS)
     update.add_argument("--pulled-from", help=argparse.SUPPRESS)
     update.add_argument("--pulled-ci", help=argparse.SUPPRESS)
+    # The Dashboard service's update on closing Claude app (DN006 §9.8.3, T398).
+    update.add_argument("--auto", action="store_true", help=argparse.SUPPRESS)
+    update.add_argument("--rollback-from", help=argparse.SUPPRESS)
 
     setup = sub.add_parser("setup", help="安装脚本（DN009）").add_subparsers(
         dest="setup_command", required=True, metavar="<setup command>"

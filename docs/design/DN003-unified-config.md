@@ -1,6 +1,6 @@
 # DN003 统一配置
 
-- 状态：设计草案（T233 r5，已按 PoC 结果修订；T240 增加 §7 经 tsw 工具修改配置；T243 增加 `roles.routine` 与 `routine`；T251 §3.4 仓库任务的 worktree 与 `instructions`；T256 `plugins.human_channels` 的含义；T272 `sessions.title_on_accept` 与 `title_on_cancel`；T302 `sessions.title_on_standby`，`archive_on_archive` 也用于任务归档后；T279 §3.5a `control.language` 写进任务书；T283 §3.6 `update` 与 `dashboard`；T392 §3.4 `repositories.<id>.scheduling.max_code_tasks`）
+- 状态：设计草案（T233 r5，已按 PoC 结果修订；T240 增加 §7 经 tsw 工具修改配置；T243 增加 `roles.routine` 与 `routine`；T251 §3.4 仓库任务的 worktree 与 `instructions`；T256 `plugins.human_channels` 的含义；T272 `sessions.title_on_accept` 与 `title_on_cancel`；T302 `sessions.title_on_standby`，`archive_on_archive` 也用于任务归档后；T279 §3.5a `control.language` 写进任务书；T283 §3.6 `update` 与 `dashboard`；T392 §3.4 `repositories.<id>.scheduling.max_code_tasks`；T398 `update.auto_on_app_close`）
 - 日期：2026-11-05
 - 相关：[DN001 总体架构](DN001-architecture.md) · [DN002 任务状态机](DN002-task-state-machine.md) · [DN004 worker 自评审](DN004-worker-self-review.md)
 
@@ -311,9 +311,10 @@
 | --- | --- | --- |
 | `update.reload` | `restart_host` | 运行时、插件等需要重新加载会话的改动怎样生效：`restart_host` 请用户重启宿主应用（所有会话重新加载，会打断各会话正在进行的一轮）；`new_session` 主会话创建接班主会话并让出调度租约，用户在新会话中继续（已有 worker 保持旧运行时直到结束）。用户要求默认重启宿主 |
 | `update.instructions` | `compact` | 只有主会话说明文件（Claude Code 为 `CLAUDE.md`）改变、不需要重新加载会话时，主会话怎样重新载入它：`compact` 请用户压缩主会话上下文（用户要求“主动 /compact”：主会话不能自己输入宿主的命令，在更新结束时请用户输入）；`clear` 主会话记账后清空自己的上下文；`reload` 按 `update.reload` 处理 |
+| `update.auto_on_app_close` | `true` | 用户关闭宿主应用时，由 Dashboard 常驻服务自动执行 tsw 更新（DN006 §9.8.3，T398）：开启即同意这次更新中终端能做的全部步骤，包括重建投影与改用户设置中 TaskSteward 的 auto 模式规则（先备份）。只在 Dashboard 常驻服务已安装、宿主有实现时起作用；`false` 时不自动更新 |
 | `dashboard.port` | `47800` | Dashboard 常驻服务监听的本机回环端口（DN006 §8.10），1024–65535；改端口后重启服务生效，已安装的 PWA 要按新地址重新安装。终端中临时运行的 `tsw dashboard` 不用它（仍由 `--port` 指定，默认任选） |
 
-各宿主中这些方式的具体做法见实现文档（Claude Code：CC006 §11）。三个键都不是权限类键（§7.2）：它们只决定更新与服务怎样执行，不扩大任何授权；主会话按用户的话用 `config_change` 修改。
+各宿主中这些方式的具体做法见实现文档（Claude Code：CC006 §11）。`update.reload`、`update.instructions` 与 `dashboard.port` 不是权限类键（§7.2）：它们只决定更新与服务怎样执行，不扩大任何授权；主会话按用户的话用 `config_change` 修改。`update.auto_on_app_close` 是权限类键：开启时更新会在没有人确认的情况下改用户设置中的规则。
 
 ## 4. 校验规则
 
@@ -394,6 +395,7 @@ tsw 在加载时完整校验，任何错误都拒绝所有写命令（只读命�
 | `roles.*.permission_mode`、`roles.*.session`、`roles.reviewer`（全部）、`roles.worker.allow_in_task_subagents`、`routine.enabled` | 角色权限模式、会话宿主、评审器；是否运行例行会话 |
 | `plugins` | 加载的会话适配器、人类渠道与存储决定能力边界 |
 | `input.triage`、`input.channels` | 主会话能否自行判断、问题投到哪里 |
+| `update.auto_on_app_close` | 无人确认时自动更新，包括改用户设置中的规则（DN006 §9.8.3） |
 | `review.block_on`、`review.max_rounds`、`review.orchestrator_extension_limit`、`review.self_review`、`repositories.*.self_review` | 评审门槛、主会话可自行追加的上限、是否做自评审 |
 
 替换整个上级对象（例如 `roles`）同样算改动其下的权限类键。收窄也要原话：逐键判断扩大还是收窄容易出错，一律要求原话更简单。

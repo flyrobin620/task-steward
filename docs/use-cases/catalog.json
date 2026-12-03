@@ -1518,10 +1518,32 @@
       }
     },
     {
+      "id": "UC-HOST-013",
+      "title": "关闭 Claude app 时由 Dashboard 服务自动更新 tsw（T398，DN006 §9.8.3，CC006 §11.6）",
+      "actor": "Dashboard 常驻服务（为用户，依 update.auto_on_app_close）",
+      "acceptance": "update.auto_on_app_close（默认 true，权限类配置）为 true 且有进程表（Windows，或测试的 TSW_PROCESSES 替身）时，tsw dashboard service 在服务线程中守候 Claude app 主进程（claude.exe，命令行无 --type= 与 --output-format）；主进程全部退出后最多等 60 秒让会话的 tsw MCP 结束，git fetch origin，origin/main 与 HEAD 相同时什么都不记；有新提交时，会话进程未结束、app 已重新打开、数据目录 work/ 下或 tools/gate.py、tools/live.py 的 worker 进程仍在、产品检出有本地改动、不在 main、计划任务没有重复触发（需重新登记）或找不到时跳过，fetch 失败也跳过，都在 tsw-home.json 的 auto_update 记下 outcome skipped、起止提交与原因且不改动检出；否则写中断标记、Dashboard 写请求以 503 reason updating 拒绝，在子进程运行 tsw host update --auto --json（与终端的 tsw host update 共用更新锁，锁被占用时以 update_running 拒绝、记为跳过；CI 未通过等拉取前的拒绝也记为跳过）；ledger_rebuild、reinstall 或 render 在检出已变后失败时 git reset --keep 回到原提交并由旧代码运行 tsw host update --no-pull --auto --no-rules --rollback-from <目标>，记 rolled_back（恢复失败记 rollback_failed）；成功记 updated 与账本序号（maintenance.performed，via auto、渠道 user-auto），更新中有会话启动时附重启 app 的步骤；更新跑过之后服务退出，由计划任务登录触发的每分钟重复用新代码重新启动，不调用 schtasks /End；服务启动时有中断标记且 app 未运行时补做（HEAD 未变则删除标记）；持有调度租约的主会话在 SessionStart 时得到一次结果说明（announced_at）；tsw dashboard restart 与 update-plan 发现没有重复触发的旧任务时重新登记",
+      "surfaces": [
+        "cli",
+        "hook"
+      ],
+      "claims": [],
+      "component": "host",
+      "status": "active",
+      "requiredTiers": [
+        "unit",
+        "component",
+        "surface"
+      ],
+      "omittedTiers": {
+        "conformance": "不经过插件接口",
+        "live": "进程表、Task Scheduler 与 gh 由替身代替（模拟）；真实关闭 Claude app → 自动更新 → 重新打开后新版本生效由用户在合并后实测，作为任务证据"
+      }
+    },
+    {
       "id": "UC-DIRECT-006",
       "title": "Dashboard 常驻服务：登录时启动的计划任务、固定端口、持久令牌与会话读不到令牌（T283，DN006 §8.10，CC006 §12，CC-B12）",
       "actor": "用户 / 主会话",
-      "acceptance": "tsw dashboard install（终端，会话中以 host_session_cli 拒绝）在数据目录之外的 tsw-dashboard-secret 目录建立只存令牌摘要的登录记录（已有则沿用），用 schtasks /Create /XML 登记登录触发、当前用户、InteractiveToken、LeastPrivilege、不限时、IgnoreNew 的任务，动作为 pythonw -m tsw dashboard service --home <数据目录>，再 /Run 并等 /healthz；输出不含令牌；非 Windows 且没有替身时以 unsupported_platform 拒绝且不写任何文件；tsw dashboard service 按记录中的摘要核对令牌（每个浏览器用自己的令牌，cookie 与按钮请求头都是它）、监听 dashboard.port，/healthz 不要令牌（照常核对 Host）只返回 service、commit、home_key、started_at，cookie 带 Max-Age；tsw dashboard open（终端）生成新令牌、只保存摘要（保留最近 8 个）并打开带令牌的地址，输出不含令牌，未安装时拒绝；tsw dashboard restart 由主会话或终端运行（worker 等以 host_session_cli 拒绝，PreToolUse 同样拦下 worker），/End 后 /Run 并等服务报告产品 HEAD，未安装时报告 installed false；install、status、restart 核对 /healthz 的 home_key，端口上是另一个数据目录的服务时报告 conflict 且不算在运行；tsw dashboard status 只读、任何会话可运行；tsw dashboard uninstall 删除任务与令牌；CC-B12：所有已登记会话的 Read / Edit / Write / Grep / Glob 等的路径落在令牌目录中，或 Bash / PowerShell 中有指向令牌目录的路径词时拒绝；update.reload、update.instructions 与 dashboard.port 的取值与默认值经配置校验；登录记录的读取、追加与替换在跨进程锁内进行，每次写入用独立的临时文件，同时运行的 open 都保留；任务参数中的数据目录是安装时解析出的绝对路径；配置无效时 install、restart、service 拒绝，status 用默认端口并报告 config_problems",
+      "acceptance": "tsw dashboard install（终端，会话中以 host_session_cli 拒绝）在数据目录之外的 tsw-dashboard-secret 目录建立只存令牌摘要的登录记录（已有则沿用），用 schtasks /Create /XML 登记登录触发（每分钟重复，T398：服务退出后由它重新启动）、当前用户、InteractiveToken、LeastPrivilege、不限时、IgnoreNew 的任务，动作为 pythonw -m tsw dashboard service --home <数据目录>，再 /Run 并等 /healthz；输出不含令牌；非 Windows 且没有替身时以 unsupported_platform 拒绝且不写任何文件；tsw dashboard service 按记录中的摘要核对令牌（每个浏览器用自己的令牌，cookie 与按钮请求头都是它）、监听 dashboard.port，/healthz 不要令牌（照常核对 Host）只返回 service、commit、home_key、started_at，cookie 带 Max-Age；tsw dashboard open（终端）生成新令牌、只保存摘要（保留最近 8 个）并打开带令牌的地址，输出不含令牌，未安装时拒绝；tsw dashboard restart 由主会话或终端运行（worker 等以 host_session_cli 拒绝，PreToolUse 同样拦下 worker），/End 后 /Run 并等服务报告产品 HEAD，未安装时报告 installed false；install、status、restart 核对 /healthz 的 home_key，端口上是另一个数据目录的服务时报告 conflict 且不算在运行；已登记的任务没有重复触发时（status 的 task_current 为 false）restart 先重新登记；tsw dashboard status 只读、任何会话可运行；tsw dashboard uninstall 删除任务与令牌；CC-B12：所有已登记会话的 Read / Edit / Write / Grep / Glob 等的路径落在令牌目录中，或 Bash / PowerShell 中有指向令牌目录的路径词时拒绝；update.reload、update.instructions 与 dashboard.port 的取值与默认值经配置校验；登录记录的读取、追加与替换在跨进程锁内进行，每次写入用独立的临时文件，同时运行的 open 都保留；任务参数中的数据目录是安装时解析出的绝对路径；配置无效时 install、restart、service 拒绝，status 用默认端口并报告 config_problems",
       "surfaces": [
         "cli",
         "hook"
