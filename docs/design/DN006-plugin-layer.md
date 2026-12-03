@@ -582,7 +582,7 @@ Teams 工具只有宿主中的模型能调用（delegated），回收因此是 p
 | 结果与水位 | 读完（不再有 `next`）且有新消息时，`routine_run` 记录 `routine.watch_notified`：监视项编号、条数（读到上限时带 `at_least`）、最新一条的消息 ID 与创建时间（新的水位）、发送者 ID 列表、通知对象。水位只在这条事件中前进：同一批消息不重复通知；读取中断或失败时不记，下次从原水位重读。没有新消息时不记事件，`forward` 为空，不唤醒任何会话 |
 | 通知 | `forward` 发给加入它的 worker 会话（attempt 绑定的会话，阶段为 `live` 或 `standby`）：“[TaskSteward chat-watch] <任务> 的监视项 <编号>（<说明>）：Teams chat <chat ID> 有 <N> 条他人的新消息（最新 <时间>，<发送者数> 位发送者），链接 <最新一条消息的 Teams 链接>。自己读取这个 chat（例如 WorkIQ fetch <路径>），决定撤下（`chat_watch_remove`）还是保留等后续回复。”这条消息以其他会话的消息到达 worker，不是用户的话，hook 不记成用户消息（CC-S2）。attempt 阶段为 `stopped`（任务暂停）时 worker 会话不能接收，改发给主会话（同一内容加“worker 会话已停止”），由主会话按 orchestrate skill 判断是否恢复任务 |
 | 发送失败 | `forward` 同时给出 `fallback`：主会话（调度租约的持有者）与转达用的消息全文。执行者发给 worker 失败（会话不存在、宿主拒绝）时把 `fallback.message` 原样发给 `fallback.session_id`，不作判断；水位已前进，主会话收到后自己决定是否告诉 worker 或用户。没有主会话可发时 `fallback` 为空，结果仍在账本中 |
-| 取数失败 | 按监视项计连续失败（缓存的 `fetch_failures`，键为监视项编号），与 `teams-replies` 相同：连续 3 次时这次的 `forward` 告诉 worker 一次（同样带 `fallback`），恢复之前不再重复；`attention` 的 `routine` 列出 `fetch_failing`（带 `watch_id`） |
+| 取数失败 | 按监视项计连续失败（缓存的 `watch_failures`，键为监视项编号），与 `teams-replies` 相同：连续 3 次时这次的 `forward` 告诉 worker 一次（同样带 `fallback`），恢复之前不再重复；`attention` 的 `routine` 列出 `fetch_failing`（带 `watch_id`） |
 
 **上限与间隔**：每任务最多 3 个有效的监视项，间隔不小于例行会话的运行间隔（`routine.interval_minutes`，默认 10）、不大于 1440 分钟。这两个数是常量，不进配置；需要调整时改设计。
 

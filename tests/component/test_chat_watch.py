@@ -309,6 +309,27 @@ def test_a_watch_ends_with_its_task_or_attempt(home: Home) -> None:
     h.run("user_accept", task_id="T002", user_source=h.source("T002", 1, "accept"))
     forget_checks(h)
     assert watch_rows(server) == []
+    # The attempt that added it is replaced: the task goes on, the watch does not.
+    third = working(h, "T003")
+    add(h, third, task_id="T003")
+    h.run(
+        "task_pause",
+        third,
+        task_id="T003",
+        worker_stopped=True,
+        category="external",
+        owner="user",
+        next_action="等外部回复",
+        resume_condition="回复到了",
+    )
+    forget_checks(h)
+    assert [w["input"]["task_id"] for w in watch_rows(server)] == ["T003"]
+    h.run("attempt_update", task_id="T003", attempt="a1", event="replaced", evidence="换会话")
+    forget_checks(h)
+    assert watch_rows(server) == []
+    with h.ledger.view() as conn:
+        (w,) = [dict(r) for r in conn.execute("SELECT * FROM chat_watches WHERE task_id = 'T003'")]
+        assert chat_watch.inactive_reason(conn, w) == "attempt_ended"
 
 
 @pytest.mark.use_case("UC-ROUTINE-003")

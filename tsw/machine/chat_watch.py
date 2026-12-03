@@ -116,8 +116,9 @@ def ignored(row: Mapping[str, Any]) -> set[str]:
 def user_teams_id(conn: sqlite3.Connection) -> str | None:
     """The user's own Teams ID as the latest Teams card recorded it (DN006 §8.7), if any."""
     found = conn.execute(
-        "SELECT sender_id FROM channel_messages WHERE sender_id IS NOT NULL "
-        "ORDER BY sent_at DESC LIMIT 1"
+        "SELECT sender_id FROM channel_messages WHERE channel = ? AND sender_id IS NOT NULL "
+        "ORDER BY sent_at DESC LIMIT 1",
+        (routine_mod.TEAMS_CHANNEL,),
     ).fetchone()
     return str(found["sender_id"]) if found else None
 
