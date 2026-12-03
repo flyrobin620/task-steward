@@ -27,6 +27,7 @@ from tsw.home import Home, read_marker, record_auto_update
 from tsw.host import auto_update as au
 from tsw.host import dashboard_service as ds
 from tsw.host.status_app import StatusApp, make_server
+from tsw.locks import FileLock
 
 UC = "UC-HOST-013"
 APP = r"C:\Programs\AnthropicClaude\app-18.1\claude.exe"
@@ -363,3 +364,64 @@ def test_the_dashboard_refuses_writes_while_updating(hosted: StatusApp) -> None:
     hosted.updating = None
     status, body = post()
     assert status != 503
+
+
+HANGING = """\
+import subprocess, sys, time
+from pathlib import Path
+
+here = Path(__file__).resolve().parent.parent
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+(here / "grandchild.pid").write_text(str(child.pid), encoding="utf-8")
+print("started", flush=True)
+time.sleep(120)
+"""
+
+
+@pytest.mark.use_case(UC)
+def test_a_child_that_hangs_is_ended_with_the_processes_it_started(
+    home: Home, env: dict[str, str], tmp_path: Path
+) -> None:
+    """Review r1 (Copilot): the pulled version runs in a process the child starts; a timeout
+    ends both and does not wait on their output."""
+    fake = tmp_path / "hanging"
+    (fake / "tsw").mkdir(parents=True)
+    (fake / "tsw" / "__init__.py").write_text("", encoding="utf-8")
+    (fake / "tsw" / "__main__.py").write_text(HANGING, encoding="utf-8")
+    env[au.CHILD_TIMEOUT_ENV] = "3"
+    lines: list[str] = []
+    watcher = au.Watcher(home, env, repo=fake, log=lines.append)
+    began = time.monotonic()
+    result, error = watcher._tsw("host", "update", "--auto", "--json")  # pyright: ignore[reportPrivateUsage]
+    assert time.monotonic() - began < slack(60)
+    assert result is None and error is not None and "超过 3 秒没有结束" in error["message"]
+    grandchild = int((fake / "grandchild.pid").read_text(encoding="utf-8"))
+    deadline = time.monotonic() + slack(10)
+    real: dict[str, str] = {}  # the real process table, not the stand-in
+    while au.processes.alive(real, [grandchild]):
+        assert time.monotonic() < deadline, "the pulled version's process is still running"
+        time.sleep(0.1)
+    assert any("已结束它的进程树" in line for line in lines)
+
+
+@pytest.mark.use_case(UC)
+def test_a_rollback_does_not_move_the_checkout_under_another_update(
+    watcher: au.Watcher, home: Home, env: dict[str, str], remote: Remote
+) -> None:
+    """Review r1 (Copilot): the terminal's update holds the lock; the checkout is its."""
+    before = remote.head()
+    target = remote.push({"tsw/ledger.py": "x = 2\n"}, "T900 change")
+    _git(remote.checkout, "fetch", "-q", "origin")
+    _git(remote.checkout, "merge", "-q", "--ff-only", "origin/main")
+    lock = FileLock(au.update_lock_path(env, ds.home_key(home)), timeout=0)
+    lock.acquire()
+    try:
+        watcher.rollback(before, target, "render 失败", [])
+    finally:
+        lock.release()
+    found = last(home)
+    assert found is not None and found["outcome"] == "rollback_failed"
+    assert "另一个 tsw 更新正在进行" in found["reason"]
+    assert remote.head() == target
+    marker = json.loads(au.marker_path(env, ds.home_key(home)).read_text(encoding="utf-8"))
+    assert marker["phase"] == "rollback"  # the next start of the service restores again

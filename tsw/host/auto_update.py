@@ -17,6 +17,7 @@ tests point the process table and ``schtasks`` at stand-ins.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -36,6 +37,7 @@ from tsw.home import Home, read_marker, record_auto_update
 from tsw.host import dashboard_service, processes
 from tsw.host.processes import Proc
 from tsw.host.version import REPO_ROOT, commit_of, git
+from tsw.locks import FileLock
 
 APP_IMAGE = "claude.exe"
 PYTHON_IMAGES = ("python.exe", "pythonw.exe", "python3.exe", "python")
@@ -44,6 +46,7 @@ SESSION_WAIT_SECONDS = 60.0
 CHILD_TIMEOUT_SECONDS = 1800
 POLL_ENV = "TSW_AUTO_UPDATE_POLL_SECONDS"  # tests look more often
 SESSION_WAIT_ENV = "TSW_AUTO_UPDATE_SESSION_WAIT_SECONDS"
+CHILD_TIMEOUT_ENV = "TSW_AUTO_UPDATE_CHILD_TIMEOUT_SECONDS"
 CONFIG_KEY = "update.auto_on_app_close"
 # Failures after the fast-forward that leave the new version unusable: undone (DN006 §9.8.3).
 FATAL = frozenset({"ledger_rebuild", "reinstall", "render"})
@@ -116,6 +119,11 @@ def marker_path(env: Mapping[str, str], key: str) -> Path:
     """The run in progress (start, target): a run cut short (the machine shut down right after
     the app was closed) is finished or undone when the service starts again."""
     return dashboard_service.state_dir(env) / f"auto-update-{key}.json"
+
+
+def update_lock_path(env: Mapping[str, str], key: str) -> Path:
+    """One update at a time: the terminal's ``tsw host update`` and the automatic one."""
+    return dashboard_service.state_dir(env) / f"update-{key}.lock"
 
 
 def log_path(env: Mapping[str, str], key: str) -> Path:
@@ -293,11 +301,7 @@ class Watcher:
 
     def update(self, head: str, target: str) -> bool:
         started = time.time()
-        marker = marker_path(self.env, self.key)
-        marker.parent.mkdir(parents=True, exist_ok=True)
-        marker.write_text(
-            json.dumps({"from": head, "to": target, "at": utc_now()}), encoding="utf-8"
-        )
+        marker = self._mark(head, target, "update")
         self.busy("tsw 正在自动更新，请稍候再试")
         try:
             self.log(f"自动更新 tsw：{head[:12]} → {target[:12]}")
@@ -319,11 +323,23 @@ class Watcher:
         found = cast("dict[str, Any]", data) if isinstance(data, dict) else {}
         head, target = str(found.get("from") or ""), str(found.get("to") or "")
         now = commit_of(self.repo, "HEAD")
+        if head and found.get("phase") == "rollback":
+            # Cut short while undoing: HEAD may already be back, the restore may not have run
+            # (review r1, Copilot): restored again with the old code.
+            self.log(f"补做上次被打断的退回（{target[:12]} → {head[:12]}）")
+            self.busy("tsw 正在自动更新，请稍候再试")
+            try:
+                self.rollback(head, target, str(found.get("why") or "上次的退回被打断"), [])
+            finally:
+                marker.unlink(missing_ok=True)
+                self.busy(None)
+            return True
         if not head or now == head:
             marker.unlink(missing_ok=True)  # nothing had changed: the next close tries again
             return False
         self.log(f"补做上次被打断的自动更新（{head[:12]} → {now and now[:12]}）")
         self.busy("tsw 正在自动更新，请稍候再试")
+        started = time.time()  # before the child: a session opened meanwhile counts
         try:
             result, error = self._tsw("host", "update", "--no-pull", "--auto", "--json")
             self._settle(
@@ -331,7 +347,7 @@ class Watcher:
                 target or now or "",
                 result,
                 error,
-                started=time.time(),
+                started=started,
                 note="补做上次被打断的自动更新",
             )
         finally:
@@ -390,7 +406,26 @@ class Watcher:
     ) -> None:
         """Back to ``head``; the old code puts the render, plugin copy and projection back."""
         self.log(f"自动更新失败（{why}），退回 {head[:12]}")
-        if git(self.repo, "reset", "--keep", head) is None:
+        # Recorded before the checkout moves: a run cut short from here restores again.
+        self._mark(head, target, "rollback", why=why)
+        # Never under another update (the terminal's): it holds the lock while it runs.
+        lock = FileLock(update_lock_path(self.env, self.key), timeout=0)
+        try:
+            lock.acquire()
+        except TswError:
+            self._record(
+                "rollback_failed",
+                head,
+                target,
+                reason=f"{why}；另一个 tsw 更新正在进行，没有退回",
+                notes="；".join(notes) or None,
+            )
+            return
+        try:
+            reset = git(self.repo, "reset", "--keep", head)
+        finally:
+            lock.release()
+        if reset is None:
             self._record(
                 "rollback_failed",
                 head,
@@ -432,6 +467,14 @@ class Watcher:
             notes="；".join(notes) or None,
         )
 
+    def _mark(self, head: str, target: str, phase: str, **extra: str) -> Path:
+        """The run in progress, for the next start of the service when this one is cut short."""
+        marker = marker_path(self.env, self.key)
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        data = {"from": head, "to": target, "phase": phase, "at": utc_now(), **extra}
+        marker.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        return marker
+
     def _reopened(self, started: float) -> bool:
         """A session started while the update ran: it may have loaded the old plugin copy."""
         return any(p.started is not None and p.started >= started for p in tsw_mcps(self.env))
@@ -455,7 +498,11 @@ class Watcher:
 
     def _tsw(self, *args: str) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
         """Run ``tsw`` from the product checkout in a child process: its result (stdout's last
-        JSON object) and its error (stderr's)."""
+        JSON object) and its error (stderr's).
+
+        The output goes to files, not pipes: the child starts the pulled version in a process
+        of its own, which would hold a pipe open past a timeout. On a timeout the whole tree
+        ends (review r1, Copilot)."""
         command = [
             child_python(self.python),
             "-X",
@@ -466,33 +513,65 @@ class Watcher:
             str(self.home.root),
             *args,
         ]
+        folder = dashboard_service.state_dir(self.env) / "dashboard"
+        folder.mkdir(parents=True, exist_ok=True)
+        out_path = folder / f"{self.key}.auto-update.out"
+        err_path = folder / f"{self.key}.auto-update.err"
+        limit = _seconds(self.env, CHILD_TIMEOUT_ENV, CHILD_TIMEOUT_SECONDS)
+        shown = f"tsw {' '.join(args)}"
         try:
-            proc = subprocess.run(
-                command,
-                cwd=str(self.repo),
-                env=dict(self.env),
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                stdin=subprocess.DEVNULL,
-                timeout=CHILD_TIMEOUT_SECONDS,
-                creationflags=_CREATE_NO_WINDOW if sys.platform == "win32" else 0,
-                check=False,
-            )
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            self.log(f"运行 tsw {' '.join(args)} 失败：{exc}")
+            with (
+                out_path.open("w", encoding="utf-8") as out,
+                err_path.open("w", encoding="utf-8") as err,
+            ):
+                proc = subprocess.Popen(
+                    command,
+                    cwd=str(self.repo),
+                    env=dict(self.env),
+                    stdout=out,
+                    stderr=err,
+                    stdin=subprocess.DEVNULL,
+                    creationflags=_CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+                )
+                try:
+                    code = proc.wait(timeout=limit)
+                except subprocess.TimeoutExpired:
+                    _end_tree(proc)
+                    self.log(f"{shown} 超过 {limit:g} 秒没有结束，已结束它的进程树")
+                    return None, {"message": f"{shown} 超过 {limit:g} 秒没有结束"}
+        except OSError as exc:
+            self.log(f"运行 {shown} 失败：{exc}")
             return None, {"message": str(exc)}
-        for line in (proc.stdout + proc.stderr).splitlines():
+        stdout = out_path.read_text(encoding="utf-8", errors="replace")
+        stderr = err_path.read_text(encoding="utf-8", errors="replace")
+        for line in (stdout + stderr).splitlines():
             if line.strip() and not line.startswith("{"):
                 self.log(f"  {line}")
         # A result goes to stdout, also one with "ok": false (exit code 3: a step failed); an
         # error, when the run stopped, goes to stderr (tsw.cli.main).
-        result = _last_json(proc.stdout)
-        error = _last_json(proc.stderr)
+        result = _last_json(stdout)
+        error = _last_json(stderr)
         if result is None and error is None:
-            error = {"message": f"tsw 退出码 {proc.returncode}"}
+            error = {"message": f"tsw 退出码 {code}"}
         return result, error
+
+
+def _end_tree(proc: subprocess.Popen[Any]) -> None:
+    """End ``proc`` and the processes it started (the pulled version's run)."""
+    if sys.platform == "win32":
+        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+            subprocess.run(
+                ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
+                capture_output=True,
+                stdin=subprocess.DEVNULL,
+                timeout=60,
+                creationflags=_CREATE_NO_WINDOW,
+                check=False,
+            )
+    if proc.poll() is None:
+        proc.kill()
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        proc.wait(timeout=60)
 
 
 def _last_json(text: str) -> dict[str, Any] | None:

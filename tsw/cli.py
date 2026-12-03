@@ -703,8 +703,7 @@ def _cmd_host_update(args: argparse.Namespace) -> dict[str, Any]:
         return _host_update(args, home)  # the first process holds the lock
     # One update at a time: the terminal's and the automatic one (CC006 §11.6).
     lock = FileLock(
-        dashboard_service.state_dir(os.environ) / f"update-{dashboard_service.home_key(home)}.lock",
-        timeout=0,
+        auto_update.update_lock_path(os.environ, dashboard_service.home_key(home)), timeout=0
     )
     try:
         lock.acquire()

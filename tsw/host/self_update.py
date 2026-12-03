@@ -564,7 +564,9 @@ def run(
         elif "reinstall" in actions:
             steps.append(str(actions["reinstall"]["how"]))
 
-    if not _render_current(home, env, target, dirty=bool(dirty)):
+    # Undoing a failed automatic update always renders again: the new version's render may have
+    # stopped part way, before it moved its record (review r1, Copilot).
+    if options.rollback_from or not _render_current(home, env, target, dirty=bool(dirty)):
         attempt("render", lambda: _render(home, env, repo), "在终端运行 tsw host render")
         report: Any = cast("dict[str, Any]", results.get("render") or {}).get("plugin")
         follow: Any = (

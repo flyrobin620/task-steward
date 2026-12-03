@@ -207,6 +207,9 @@ def test_a_new_version_whose_render_fails_is_rolled_back(installed: Installed) -
     assert code == 0, text
     last = out[-1]["state"]["last_update"]
     assert last["sequence"] == found["sequence"] and last["to"] == installed.before
+    # The old code rendered again although the new render never moved its record (review r1,
+    # Copilot): the render may have stopped part way.
+    assert "render" in installed.event(found["sequence"])["actions"]
 
 
 @pytest.mark.use_case(UC)
@@ -263,4 +266,32 @@ def test_finishing_a_cut_short_run_leaves_the_checkout_to_an_update_holding_the_
     found = installed.last()
     assert found["outcome"] == "skipped" and "另一个 tsw 更新正在进行" in found["reason"], found
     assert git(installed.product, "rev-parse", "HEAD") == target  # not reset
+    assert not marker.exists()
+
+
+@pytest.mark.use_case(UC)
+def test_a_rollback_cut_short_is_restored_when_the_service_starts_again(
+    installed: Installed,
+) -> None:
+    """Review r1 (Copilot): HEAD back at the start does not mean the restore ran."""
+    target = installed.push(_skill_change)
+    installed.gh.set({target: GREEN})
+    assert installed.watcher().after_close() is True
+    assert read_marker(installed.home)["rendered"]["commit"] == target
+    # Cut short right after git reset --keep: the render and plugin copy still the new one's.
+    git(installed.product, "reset", "-q", "--keep", installed.before)
+    key = ds.home_key(Home(root=installed.home))
+    marker = au.marker_path(installed.env, key)
+    marker.write_text(
+        json.dumps(
+            {"from": installed.before, "to": target, "phase": "rollback", "why": "render 失败"}
+        ),
+        encoding="utf-8",
+    )
+    watcher = installed.watcher()
+    assert watcher.resume() is True
+    found = installed.last()
+    assert found["outcome"] == "rolled_back" and found["reason"] == "render 失败", found
+    assert read_marker(installed.home)["rendered"]["commit"] == installed.before
+    assert git(installed.product, "rev-parse", "HEAD") == installed.before
     assert not marker.exists()
