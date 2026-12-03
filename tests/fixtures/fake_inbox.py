@@ -1,4 +1,4 @@
-"""A running session's inbox for the tests (DN006 §8.10, T357; CC001 §6.1).
+"""A running session's inbox for the tests (DN025, T357; CC018 §1).
 
 It publishes what Claude Code publishes for a running session in the test's own sessions folder
 (``<pid>.json`` with ``hostSessionId`` and ``messagingSocketPath``, and the ``.key`` file with a

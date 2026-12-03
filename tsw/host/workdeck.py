@@ -1,4 +1,4 @@
-"""The workdeck plugin manifest of the Dashboard (DN006 §8.10, CC006 §13; T309).
+"""The workdeck plugin manifest of the Dashboard (DN018, CC018 §2; T309).
 
 workdeck mounts any local web app that describes itself in a manifest (workdeck DN005 §11,
 decision 0030). The Dashboard's manifest depends on this installation (the interpreter, the
@@ -8,7 +8,7 @@ Dashboard serves it at :data:`WELL_KNOWN_PATH`, ``tsw dashboard workdeck-manifes
 
 The manifest makes workdeck start its own Dashboard (``spawn``) and sign in with the one-time token
 in the address it prints (``query-token``): a manifest never carries a credential, and the hosted
-service's tokens exist only as digests (DN006 §8.10, "常驻服务"), so there is nothing to give it.
+service's tokens exist only as digests (DN022, "常驻服务"), so there is nothing to give it.
 """
 
 from __future__ import annotations
@@ -39,9 +39,9 @@ FILE_FOLDERS = ("work", "runs", "legacy")
 ACCENT = "#3b5bdb"
 # What workdeck puts in the environment of a process it starts for a ``spawn`` plugin when it
 # starts it again after it exits (workdeck DN005 §2, W1): only then may the Dashboard end itself
-# to be started on the current code (DN006 §9.8.2 T7, T382).
+# to be started on the current code (DN032 T7, T382).
 RESPAWN_ENV = "WORKDECK_PLUGIN_RESPAWN"
-# workdeck's rule for a plugin id (DN005 §11.2): the mount name /plugins/<id>/.
+# workdeck's rule for a plugin id (workdeck DN005 §11.2): the mount name /plugins/<id>/.
 ID_PATTERN = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 
 
@@ -97,7 +97,7 @@ def manifest(
         "auth": {"type": "query-token"},
         "labels": {"path": LABELS_PATH, "refreshSeconds": LABELS_REFRESH_SECONDS},
         # The folders the Dashboard serves files of (work/ only registered outputs), so the portal
-        # turns links to them in session messages into links here (DN006 §8.10, workdeck DN005
+        # turns links to them in session messages into links here (DN022, workdeck DN005
         # §11.5, T368).
         "files": [
             {"root": str(home_root.resolve() / folder), "path": f"/{folder}/"}
@@ -105,7 +105,7 @@ def manifest(
         ],
         # The name the Dashboard gives its answers when it delivers them to a session as the user's
         # (session_inbox.SENDER), so the portal shows them as the Dashboard's bubbles in its colour
-        # (DN006 §8.10, workdeck DN005 §11.2, T378).
+        # (DN022, workdeck DN005 §11.2, T378).
         "senders": [{"from": SENDER, "color": ACCENT}],
     }
 

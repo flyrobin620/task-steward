@@ -1,5 +1,5 @@
 """The Dashboard's standing-preferences page and its record, replace and revoke on a real data
-directory, ledger and SQLite (UC-DIRECT-007, DN006 §8.10, DN007 §6.2, T290)."""
+directory, ledger and SQLite (UC-DIRECT-007, DN044, §1.2, T290)."""
 
 from __future__ import annotations
 

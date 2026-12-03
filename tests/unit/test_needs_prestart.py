@@ -1,4 +1,4 @@
-"""``attention``'s ``needs_prestart`` against an in-memory projection (DN002 §5.6)."""
+"""``attention``'s ``needs_prestart`` against an in-memory projection (DN035)."""
 
 from __future__ import annotations
 

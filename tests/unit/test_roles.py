@@ -1,4 +1,4 @@
-"""The worker session's prompt (DN006 §6.2)."""
+"""The worker session's prompt (DN012 §2)."""
 
 from __future__ import annotations
 

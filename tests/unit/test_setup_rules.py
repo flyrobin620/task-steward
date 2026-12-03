@@ -1,4 +1,4 @@
-"""Pure rules of ``tsw setup`` (DN009 §5–§7, CC009 §5, §8; CC008 §5.8)."""
+"""Pure rules of ``tsw setup`` (DN009 §5–§7, CC009 §5, §8; CC008 §5.7)."""
 
 from __future__ import annotations
 
@@ -105,7 +105,7 @@ def test_the_initial_configuration_follows_the_answers(home: Home) -> None:
     config = load_config(home, main_layer=layer)
     assert config.valid and not any("独立性" in w for w in config.warnings)
     codex = q.config_layer({**base, "reviewer": "codex-app-server"})
-    # Codex: the default model written out, the default fallback kept (DN004 §3.4).
+    # Codex: the default model written out, the default fallback kept (DN041).
     assert codex["roles"]["reviewer"] == {
         "session": "codex-app-server",
         "model": "gpt-6-astra",

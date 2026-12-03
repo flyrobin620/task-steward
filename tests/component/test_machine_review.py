@@ -280,7 +280,7 @@ def test_escalation_to_the_user_and_back(home: Home) -> None:
         decision="escalate",
         question="是否允许改公开接口？",
         rationale="影响其他任务",
-        basis=["DN006 §8.2"],
+        basis=["DN016 §5"],
         confidence="low",
     )
     request = result["events"][1]["data"]["request_id"]

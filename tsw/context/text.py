@@ -1,4 +1,4 @@
-"""Text for the context index (DN007 §5): reading source material, query terms and the first
+"""Text for the context index (DN043 §2): reading source material, query terms and the first
 keywords tsw generates for a task nobody has described yet."""
 
 from __future__ import annotations
@@ -106,7 +106,7 @@ def terms(query: str) -> list[str]:
 
 
 def generated_keywords(title: str, spec: str | None) -> list[str]:
-    """First keywords for a task without recorded ones (DN007 §12.2): the title's tags, code
+    """First keywords for a task without recorded ones (DN007 §7.2): the title's tags, code
     spans and identifiers, then the title's phrases. They are marked stale by the caller."""
     found: list[str] = []
 
@@ -147,5 +147,5 @@ def contains(haystack: str, needle: str) -> bool:
 
 
 def is_short(term: str) -> bool:
-    """Too short for the trigram index (DN007 §5.2)."""
+    """Too short for the trigram index (DN043 §2.2)."""
     return len(term) < 3

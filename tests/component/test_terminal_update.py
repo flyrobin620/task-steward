@@ -1,4 +1,4 @@
-"""``tsw host update`` on real git, ledger and files (DN006 §9.8.1, CC006 §11.5; T367).
+"""``tsw host update`` on real git, ledger and files (DN031, CC031; T367).
 
 ``gh`` is the stand-in ``tests/fixtures/fake_gh.py`` (simulated); git, the ledger, the data
 directory and the user settings are real, in the test's directories.

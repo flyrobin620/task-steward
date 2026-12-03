@@ -1,6 +1,6 @@
 """The Dashboard as a resident service: a logon task, a fixed port, lasting sign-ins (T283).
 
-DN006 §8.10 ("常驻服务") sets the principles, CC006 §12 the Windows specifics. The user installs
+DN022 ("常驻服务") sets the principles, CC022 the Windows specifics. The user installs
 the service in a terminal (``tsw dashboard install``): a Task Scheduler task that starts at the
 user's logon and runs ``tsw dashboard service`` without a window. Each ``tsw dashboard open``
 (terminal only) makes a new token, opens the browser with it and keeps only its SHA-256, outside
@@ -178,10 +178,10 @@ def pythonw(executable: str = sys.executable) -> str:
 
 def task_xml(*, user: str, command: str, arguments: str, workdir: str) -> str:
     """The Task Scheduler definition: start at this user's logon, unelevated, never time out,
-    one instance, keep running on battery, retry a failed start (CC006 §12). The logon trigger
+    one instance, keep running on battery, retry a failed start (CC022). The logon trigger
     repeats every minute: with one instance a running service ignores it, and a service that
     ended (after an update on closing Claude app, or a crash) starts again on the product
-    checkout's code within a minute (CC006 §11.6, T398)."""
+    checkout's code within a minute (CC033, T398)."""
     return f"""<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
@@ -270,7 +270,7 @@ def installed(env: Mapping[str, str], key: str) -> bool:
 
 
 def task_current(env: Mapping[str, str], key: str) -> bool | None:
-    """Whether the registered task repeats its logon trigger (CC006 §11.6): a task registered
+    """Whether the registered task repeats its logon trigger (CC033): a task registered
     before T398 does not, so a service that ends is not started again. None: not registered."""
     try:
         code, output = schtasks(env, "/Query", "/TN", task_name(key), "/XML")
@@ -399,7 +399,7 @@ def restart(home: Home, env: Mapping[str, str], port: int) -> dict[str, Any]:
     if not installed(env, key):
         return {"installed": False, "note": "Dashboard 常驻服务没有安装（tsw dashboard install）"}
     # A task registered before T398 is registered again with the current definition: the
-    # repeating trigger the update on closing Claude app needs (CC006 §11.6).
+    # repeating trigger the update on closing Claude app needs (CC033).
     reregistered = False
     if task_current(env, key) is False:
         code, output = _register(home, env, key)

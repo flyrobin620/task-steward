@@ -1,7 +1,7 @@
 # Tool inputs are untyped JSON checked field by field; unknown-type reports carry no signal.
 # pyright: reportUnknownMemberType=false, reportUnknownArgumentType=false
 # pyright: reportUnknownVariableType=false
-"""Follow-ups of a task (DN002 §5.7): what the task leaves for later, recorded by its worker or
+"""Follow-ups of a task (DN036 §1): what the task leaves for later, recorded by its worker or
 the orchestrator, then turned into a task or dismissed. None of it changes the task's state."""
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ KINDS = ("remaining", "out_of_scope", "idea")
 SEVERITIES = ("high", "medium", "low")
 # A worker records follow-ups while its session holds the task, until the user accepts it.
 WORKER_STATES = ("in_progress", "waiting_user", "verifying", "done")
-# A task taking follow-ups in: one still to be done (DN002 §5.7).
+# A task taking follow-ups in: one still to be done (DN036 §1).
 CLOSED = ("accepted", "cancelled", "archived")
 TARGET = "follow_up"
 
@@ -66,7 +66,7 @@ def _date(value: str | None) -> str | None:
 
 
 def _severity_given(kind: str | None, severity: str | None, field_name: str) -> None:
-    """An out-of-scope finding says how serious it is (DN002 §5.7, T264 A12)."""
+    """An out-of-scope finding says how serious it is (DN036 §1, T264 A12)."""
     if kind == "out_of_scope" and severity is None:
         raise rejected(
             "范围外发现必须给出严重度（severity）", reason="invalid_input", field=field_name
@@ -113,7 +113,7 @@ def source(
     message_ids: list[str],
     user_source: Mapping[str, Any] | None,
 ) -> dict[str, Any] | None:
-    """The user's words behind a follow-up operation, if any (DN002 §5.7).
+    """The user's words behind a follow-up operation, if any (DN036 §1).
 
     Messages the host recorded for the task (``input.session_message``) are cited by number and
     the source is built from the recorded words: a worker's only from its own session, the
@@ -220,7 +220,7 @@ def _by(env: ToolEnv, attempt: str | None) -> dict[str, Any]:
     "orchestrator",
     description=(
         "记录任务的 follow-up（执行中发现、本任务不做、将来可能变成任务的事，先停放以免忘记；"
-        "验收请求、本任务自己的待办、等待中的状态、没有具体问题的设想都不是；DN002 §5.7）："
+        "验收请求、本任务自己的待办、等待中的状态、没有具体问题的设想都不是；DN036 §1）："
         "worker 只记本任务、用户验收前；主会话除已归档外都可以。不改变任务状态"
     ),
 )
@@ -264,7 +264,7 @@ def follow_up_record(inp: Mapping[str, Any], env: ToolEnv) -> Command:
     "orchestrator",
     description=(
         "修改 open 的 follow-up：标题、说明、类别、严重度；主会话还可以记下用户“暂不处理”的决定"
-        "与复查日期（recheck_after，附用户来源）（DN002 §5.7）"
+        "与复查日期（recheck_after，附用户来源）（DN036 §1）"
     ),
 )
 def follow_up_update(inp: Mapping[str, Any], env: ToolEnv) -> Command:
@@ -421,7 +421,7 @@ def _spec(
     "follow_up_convert",
     "orchestrator",
     description=(
-        "把一条或多条 open 的 follow-up 转为任务（DN002 §5.7）：给 task 时登记新任务（T01，"
+        "把一条或多条 open 的 follow-up 转为任务（DN036 §1）：给 task 时登记新任务（T01，"
         "记录 follow_up_of；不给目标与验收时由 follow-up 生成），给 into_task 时并入已登记的任务；"
         "来源 follow-up 标为 converted"
     ),
@@ -438,7 +438,7 @@ def follow_up_convert(inp: Mapping[str, Any], env: ToolEnv) -> Command:
     def build(ctx: CommitContext) -> list[EventDraft]:
         found = _open_many(ctx.conn, follow_up_ids)
         grouped = _by_task(found)
-        # The user's words, when given, are about the first follow-up's task (DN002 §5.7).
+        # The user's words, when given, are about the first follow-up's task (DN036 §1).
         cited = source(ctx, env, task(ctx.conn, next(iter(grouped))), message_ids, user_source)
         follow_up_of = [
             {"task_id": str(r["task_id"]), "follow_up_id": str(r["follow_up_id"])} for r in found
@@ -484,7 +484,7 @@ def follow_up_convert(inp: Mapping[str, Any], env: ToolEnv) -> Command:
     "follow_up_dismiss",
     "orchestrator",
     description=(
-        "驳回一条或多条 open 的 follow-up（DN002 §5.7）：附理由，写明去向；用户决定的附用户来源"
+        "驳回一条或多条 open 的 follow-up（DN036 §1）：附理由，写明去向；用户决定的附用户来源"
     ),
 )
 def follow_up_dismiss(inp: Mapping[str, Any], env: ToolEnv) -> Command:

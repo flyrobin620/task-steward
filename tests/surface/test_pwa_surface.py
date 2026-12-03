@@ -1,4 +1,4 @@
-"""The running Dashboard is installable to the home screen (UC-DIRECT-012, DN006 §8.10, T355):
+"""The running Dashboard is installable to the home screen (UC-DIRECT-012, DN023, T355):
 ``tsw dashboard`` in its own process serves the manifest and icons its pages link."""
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-"""``tsw host update`` as the user runs it: a separate process in a terminal (DN006 §9.8.1, T367).
+"""``tsw host update`` as the user runs it: a separate process in a terminal (DN031, T367).
 
 A product checkout copied from this repository is installed by ``tsw setup`` (Claude Code's plugin
 commands, the user ``Path`` and Task Scheduler are stand-ins, as in the install tests); a new

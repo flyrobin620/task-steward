@@ -1,4 +1,4 @@
-"""Each repository's cap on concurrently running code tasks (DN002 §5.11, G-CAP, T392)."""
+"""Each repository's cap on concurrently running code tasks (DN040, G-CAP, T392)."""
 
 from __future__ import annotations
 
@@ -92,7 +92,7 @@ def test_a_paused_task_frees_its_place_and_resumes_to_ready_when_full(home: Home
     h.run("task_pause", first, task_id="T001", worker_stopped=True, **PAUSE)
     assert h.status("T001") == "paused"
     h.dispatch("T003")
-    # Resuming T001 now finds demo full: T21 back to ready, not T20 (DN002 §5.3).
+    # Resuming T001 now finds demo full: T21 back to ready, not T20 (DN002 §5.2).
     out = h.run("task_resume", task_id="T001", condition_met=True, note="条件满足")
     assert out["events"][0]["data"]["transition"] == "T21"
     assert h.status("T001") == "ready"
@@ -166,7 +166,7 @@ def test_prestart_is_not_capped_and_a_standby_session_takes_no_place(home: Home)
     h = Harness(home, repos(demo=1))
     ready(h, "T001", "T002")
     h.dispatch("T001")
-    # demo is full, yet T002 may get a standby session (DN002 §5.11).
+    # demo is full, yet T002 may get a standby session (DN040).
     started = h.run("attempt_start", task_id="T002", purpose="prestart", user_turn=True)
     data = started["events"][0]["data"]
     h.run(

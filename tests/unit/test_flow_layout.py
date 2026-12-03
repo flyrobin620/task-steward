@@ -1,4 +1,4 @@
-"""The task flow's layout G3 (UC-DIRECT-004, DN006 §8.10 items 2, 3, 8 and 9, T304).
+"""The task flow's layout G3 (UC-DIRECT-004, DN027 items 2, 3, 8 and 9, T304).
 
 Dependencies first: a task depending on another, directly or not, is left of it; the tasks free
 of that go newest left by their latest ledger record. Every line has its own ports and channels;

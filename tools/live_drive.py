@@ -12,7 +12,7 @@ of operator steps):
 - ``Daemon`` and ``WorkdeckClient``: a workdeck daemon of the user's own installation, started
   for the run in local mode (``--no-gateway``, loopback only, no sign-in) and limited to the
   sessions of the run (``messaging.allowSessions``). A message sent through it reaches the
-  session as the user's own words (DN008 §2, DN006 §8.11: ``from: workdeck``), which a message
+  session as the user's own words (DN008 §2, DN018 §4: ``from: workdeck``), which a message
   from another session never is. This script only speaks workdeck's portal protocol; reading
   the sessions' pipes and keys is the daemon's own business, as when the user sends from the
   portal.

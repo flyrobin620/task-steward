@@ -1,4 +1,4 @@
-"""Worker session titles through the real surfaces (DN002 §5.8): ``tsw tool run`` hands out the
+"""Worker session titles through the real surfaces (DN037): ``tsw tool run`` hands out the
 title, the orchestrator's MCP server over stdio lists and records what is due, and the Stop hook
 process reminds of it."""
 

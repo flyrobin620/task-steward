@@ -1,4 +1,4 @@
-"""Follow-ups through the real surfaces (DN002 §5.7): the hook records the user's words, the
+"""Follow-ups through the real surfaces (DN036 §1): the hook records the user's words, the
 worker's MCP server over stdio records and reads follow-ups, the orchestrator's tools turn them
 into a task, and ``tsw task show`` and the STATUS page show the result."""
 

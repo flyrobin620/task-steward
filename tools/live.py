@@ -10,9 +10,9 @@
     python tools/live.py handoff-e2e prepare | verify RUN_ID [--blocked yes|no]
                                                     one orchestrator hands over to another
     python tools/live.py title-e2e prepare | verify RUN_ID [--observed yes|no]
-                                                    worker session titles (DN002 §5.8)
+                                                    worker session titles (DN037)
     python tools/live.py spare-e2e prepare | verify RUN_ID [--observed yes|no]
-                                                    the spare-session pool (DN002 §5.9)
+                                                    the spare-session pool (DN038)
     python tools/live.py setup-e2e run --path terminal|session      both install paths (T308)
     python tools/live.py <scenario> open RUN_ID LINK                open a session by deep link
     python tools/live.py <scenario> drive RUN_ID                    send the user's messages
@@ -550,7 +550,7 @@ def model_overrides(values: Iterable[str]) -> dict[str, str]:
 
 
 def models_check(run: Run, reviewer: str, prefix: str, model: str | None) -> dict[str, Any]:
-    """R5: the reviewer's real command line lists its models without a model call (DN004 §3.4),
+    """R5: the reviewer's real command line lists its models without a model call (DN041),
     and the model this scenario reviews with is one of them."""
     listed = tsw(run, "reviewer", "models", "--reviewer", reviewer)
     wanted = model or str(listed["current"]["model"])
@@ -595,8 +595,8 @@ def review_with(
         {
             "repositories": {
                 "live-repo": {"path": str(run.repo)},
-                # The task's extra repository (DN002 §5.10): reviewed in the same round (DN004
-                # §3.6, T387).
+                # The task's extra repository (DN039 §1): reviewed in the same round (DN039
+                # §2, T387).
                 "live-deck": {"path": str(deck_dirs(run)[0])},
             },
             "roles": {"reviewer": {"session": reviewer, **({"model": model} if model else {})}},
@@ -660,7 +660,7 @@ def review_with(
         brief_delivered=True,
     )
     # attempt_start made the task's worktree of live-repo inside the execution directory (CC006
-    # §8): the work and the review happen there.
+    # §3): the work and the review happen there.
     workdir = Path(str(data["worktree"]["path"]))
     (workdir / "calc.py").write_text(
         CALC
@@ -784,8 +784,8 @@ def repos_check(
     deck_head: str,
 ) -> dict[str, Any]:
     """R7: every round also reviews the extra repository over its own range, the reviewer
-    echoes its HEAD, and the round records it (DN004 §3.6, T387); the deck stays untouched."""
-    title = f"{reviewer} 每轮同时评审附加仓库 live-deck 并按仓库记录 HEAD（DN004 §3.6）"
+    echoes its HEAD, and the round records it (DN039 §2, T387); the deck stays untouched."""
+    title = f"{reviewer} 每轮同时评审附加仓库 live-deck 并按仓库记录 HEAD（DN039 §2）"
     if len(rounds) < 2:
         return check(f"{prefix}7", title, False, "评审没有完成两轮")
     problems: list[str] = []
@@ -808,9 +808,9 @@ def submit_check(
     run: Run, prefix: str, reviewer: str, rounds: list[dict[str, Any]], workdir: Path
 ) -> dict[str, Any]:
     """R6: the normal task flow ends in ``submit``, and tsw archives the attempt's review threads
-    right after it (DN004 §3.5); read back from Codex before the run's own cleanup touches them.
+    right after it (DN042); read back from Codex before the run's own cleanup touches them.
     Reviewers without an archive record ``none``."""
-    title = f"{reviewer} 提交后 tsw 归档本 attempt 的评审线程（DN004 §3.5）"
+    title = f"{reviewer} 提交后 tsw 归档本 attempt 的评审线程（DN042）"
     if len(rounds) < 2:
         return check(f"{prefix}6", title, False, "评审没有完成两轮，未提交")
     findings = [f for f in rounds[1]["result"].get("findings") or [] if isinstance(f, dict)]
@@ -917,7 +917,7 @@ def round_check(
 
 def cleanup_threads(run: Run) -> dict[str, Any]:
     """Archive what is left of the run's Codex threads and read them back (tsw archives a
-    review thread when the worker submits, DN004 §3.5; R6 checks that before this runs)."""
+    review thread when the worker submits, DN042; R6 checks that before this runs)."""
     from tsw.review.codex import AppServer, resolve_executable  # noqa: PLC0415
 
     entries = [e for e in run.manifest()["entries"] if e["kind"] == "codex-thread"]
@@ -1008,7 +1008,7 @@ CODEX_ORCH_PROMPT = (
 
 def started_thread(run: Run, threads: Any, *, name: str, **start: Any) -> str:
     """``threads.start`` with the thread id written to the run's manifest as soon as it is known,
-    also when the naming failed after the thread was created (CX001 §9 G5)."""
+    also when the naming failed after the thread was created (CX001 §6 G5)."""
     from tsw.errors import TswError  # noqa: PLC0415
 
     run.record("codex-thread", name, role=start.pop("role", None))
@@ -1585,7 +1585,7 @@ def sessions_cmd(args: argparse.Namespace) -> int:
 
 
 def routine_state(evs: Iterable[Mapping[str, Any]]) -> dict[str, Any] | None:
-    """The run's newest bound routine session and how far its retirement went (CC006 §6.6)."""
+    """The run's newest bound routine session and how far its retirement went (CC019 §5)."""
     bound: dict[int, str] = {}
     armed: dict[int, str | None] = {}
     done: dict[str, dict[int, int]] = {"routine.disarmed": {}, "routine.archived": {}}
@@ -1647,7 +1647,7 @@ def lease_holder(run: Run) -> str:
 
 
 def retire_routine(args: argparse.Namespace) -> int:
-    """Retire the run's routine session without the user (CC006 §6.6, T345): switch it off in the
+    """Retire the run's routine session without the user (CC019 §5, T345): switch it off in the
     run's configuration, have it delete its timer (the live session sends it one message), and let
     the run's main session archive it. ``--wait`` waits for ``routine.archived``; ``--archived``
     records an archive the live session had to do itself. A routine session that never set its
@@ -2015,7 +2015,7 @@ def routine_verify(args: argparse.Namespace) -> int:
         hook_summary(run),
         "Teams 卡片与回复经用户真实的 Teams 自聊（真实证据）；GitHub 不参与本场景",
         "清空上下文（context_reset_hours，最短 1 小时）不在本场景的时长内，"
-        "CC006 §6.5 的 R2 未在本次运行中验证",
+        "CC019 §4 的 R2 未在本次运行中验证",
     ]
     return 0 if write_results(run, "routine-e2e", checks, notes) else 1
 
@@ -2032,7 +2032,7 @@ def unwatched(cid: str, title: str, seen: str | None, good: str) -> dict[str, An
 
 
 # How a task taken in from the Dashboard's 「新建任务」 names its request in its goal (the
-# orchestrate skill, DN002 §5.9): the operator may write any request (T363 live). Only the goal
+# orchestrate skill, DN038): the operator may write any request (T363 live). Only the goal
 # counts, and only with a command_id (PR #103 review).
 DASHBOARD_REF = re.compile(r"dashboard:[A-Za-z0-9_-]{8,64}")
 
@@ -2097,7 +2097,7 @@ def spare_prepare(args: argparse.Namespace) -> int:
 
 
 def spare_verify(args: argparse.Namespace) -> int:
-    """The spare-session pool (DN002 §5.9, T363): spares made in the user's turn while T002 gets
+    """The spare-session pool (DN038, T363): spares made in the user's turn while T002 gets
     a new session; T001 dispatched from a workdeck message to a spare that makes its worktree,
     moves there and starts; a task the user asks for in the Dashboard's 「新建任务」, taken in by
     the orchestrator and dispatched to the other spare."""
@@ -2230,7 +2230,7 @@ def handoff_prepare(args: argparse.Namespace) -> int:
 
 def handoff_verify(args: argparse.Namespace) -> int:
     """One orchestrator hands the lease to another; the worker the first one started wakes the
-    second (DN001 §6.3–§6.4, T254)."""
+    second (DN010 §3–§4, T254)."""
     run = Run.open(args.run_id)
     evs = events(run)
     marker = json.loads((run.home / "tsw-home.json").read_text(encoding="utf-8"))
@@ -2269,7 +2269,7 @@ def change_prepare(args: argparse.Namespace) -> int:
 def change_verify(args: argparse.Namespace) -> int:
     """The user adds to a task the orchestrator already accepted, in the worker's session; the
     worker records the change itself, delivers again and the orchestrator accepts revision 2
-    (DN002 §5.1a, T262)."""
+    (DN034 §2, T262)."""
     run = Run.open(args.run_id)
     evs = events(run)
     marker = json.loads((run.home / "tsw-home.json").read_text(encoding="utf-8"))
@@ -2307,7 +2307,7 @@ def title_prepare(args: argparse.Namespace) -> int:
 
 
 def title_verify(args: argparse.Namespace) -> int:
-    """Worker session titles (DN002 §5.8, T272, T302): prestarted with the standby prefix,
+    """Worker session titles (DN037, T272, T302): prestarted with the standby prefix,
     which the orchestrator drops on dispatch; accepted in the user's terminal, passed on by the
     routine session and prefixed by the orchestrator; renamed by the user, so left alone on
     cancel; archived with the task once the user archives it."""
@@ -3129,7 +3129,7 @@ def teams_round_trip(evs: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def chat_watch_round(evs: list[dict[str, Any]]) -> dict[str, Any]:
-    """Check CW (T395, DN006 §8.9.5a): T003's worker added a watch, the routine session told
+    """Check CW (T395, DN020): T003's worker added a watch, the routine session told
     that worker once someone (here the user, ignored as nobody) wrote in the chat, and the worker
     read it, noted its progress and took the watch down; no second notice for the same news."""
     added = first(evs, "routine.watch_added", "T003")
@@ -3184,7 +3184,7 @@ def chat_watch_round(evs: list[dict[str, Any]]) -> dict[str, Any]:
 def worktrees(
     run: Run, evs: list[dict[str, Any]], submitted: Mapping[str, dict[str, Any] | None]
 ) -> dict[str, Any]:
-    """Check W (CC006 §8): a delivering task worked in the worktree tsw made inside its
+    """Check W (CC006 §3): a delivering task worked in the worktree tsw made inside its
     execution directory (attempt_start recorded it, and the submitted head is that worktree's
     HEAD), and its report carries the marks that are only in the repository's AGENTS.md, in
     the repository's probe skill and in the data directory's probe skill (``probe_marks``)."""
@@ -3364,7 +3364,7 @@ def unresolved(run: Run) -> list[dict[str, Any]]:
 
 
 def follow_ups(evs: list[dict[str, Any]]) -> dict[str, Any]:
-    """Check F (DN002 §5.7): T002's worker records a follow-up from its own session before it
+    """Check F (DN036 §1): T002's worker records a follow-up from its own session before it
     submits, and the orchestrator turns it into a new task that records where it came from."""
     title = "follow-up：T002 的 worker 提交前记录，主会话按用户要求转为新任务"
     recorded = [e for e in evs if e["type"] == "follow_up.recorded" and e["task_id"] == "T002"]

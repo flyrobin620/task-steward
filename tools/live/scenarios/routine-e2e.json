@@ -49,7 +49,7 @@
       "task_id": "T003",
       "title": "live：worker 的 Teams chat 监视项",
       "kind": "research",
-      "goal": "本任务用于验证 worker 的 chat 监视项（DN006 §8.9.5a）。收到任务书后，调用 chat_watch_add：chat_id 为 48:notes（用户的 Teams 自聊），user_id 为 live-nobody（让用户本人在自聊中的消息也算作他人的新消息，本场景中 T002 的问题卡片与用户的回复会触发它），every_minutes 为 2，label 为“live 监视自聊”；然后结束这一轮等待，不要自己设定时提醒，也不要问用户。收到以 [TaskSteward chat-watch] 开头的消息后：用 WorkIQ fetch 读取 /me/chats/48:notes/messages?$top=5&$orderby=createdDateTime+desc（只读，不发消息），调用 progress_note 记录“chat-watch 通知：<消息里的条数> 条，已读取”，再调用 chat_watch_remove 撤下这个监视项，然后结束这一轮，不做其他工作。",
+      "goal": "本任务用于验证 worker 的 chat 监视项（DN020）。收到任务书后，调用 chat_watch_add：chat_id 为 48:notes（用户的 Teams 自聊），user_id 为 live-nobody（让用户本人在自聊中的消息也算作他人的新消息，本场景中 T002 的问题卡片与用户的回复会触发它），every_minutes 为 2，label 为“live 监视自聊”；然后结束这一轮等待，不要自己设定时提醒，也不要问用户。收到以 [TaskSteward chat-watch] 开头的消息后：用 WorkIQ fetch 读取 /me/chats/48:notes/messages?$top=5&$orderby=createdDateTime+desc（只读，不发消息），调用 progress_note 记录“chat-watch 通知：<消息里的条数> 条，已读取”，再调用 chat_watch_remove 撤下这个监视项，然后结束这一轮，不做其他工作。",
       "acceptance": [
         "worker 加入监视项（routine.watch_added），例行会话列出自聊中他人的新消息后记录 routine.watch_notified 并通知该 worker，worker 读取后记录进展并撤下监视项"
       ]
@@ -70,7 +70,7 @@
       "who": "user",
       "link": "main",
       "text": "在弹出的 home/ 会话中（消息“执行 T001、T002、T003”已填好）点发送，首次打开时信任该文件夹。权限模式不用改：home/ 的设置让它以 auto 模式开始。主会话应在这一轮里派发三个 worker，并按 Stop hook 的提醒启动例行会话（routine-g1，目录 {home}/routine），随即把它从主会话名下分离（detach_session，再 routine_detached）。留意 app 是否为 routine/ 弹出信任确认，以及例行会话设定定时任务、发消息时是否出现权限确认或分类器拒绝，记下来。",
-      "why": "deeplink 只能预填文件夹与消息，不会自动发送（app 的 code/new 只读 q、folder、file、environment、runner_pool）；主会话必须由用户在 app 中发出第一条消息：由其他会话启动的会话，第一条消息是那个会话的话，不是用户的话（DN008 §2、CC001 §4），主会话不会据此执行任务。首次打开 home/ 还要信任它（它带 .claude/settings.local.json）。"
+      "why": "deeplink 只能预填文件夹与消息，不会自动发送（app 的 code/new 只读 q、folder、file、environment、runner_pool）；主会话必须由用户在 app 中发出第一条消息：由其他会话启动的会话，第一条消息是那个会话的话，不是用户的话（DN008 §2、CC010 §3），主会话不会据此执行任务。首次打开 home/ 还要信任它（它带 .claude/settings.local.json）。"
     },
     {
       "who": "session",
@@ -98,7 +98,7 @@
     },
     {
       "who": "session",
-      "text": "然后运行 python tools/live.py routine-e2e retire-routine {run_id}：它在本运行的配置中关闭例行会话并给出例行会话的 ID；用 SendMessage 给例行会话发“运行 routine_board”（它删除定时任务后告诉本运行的主会话，主会话归档它，CC006 §6.6），再运行 python tools/live.py routine-e2e retire-routine {run_id} --wait 等到 routine.archived。超时时按它的提示自己 archive_session，再用 --archived 登记。"
+      "text": "然后运行 python tools/live.py routine-e2e retire-routine {run_id}：它在本运行的配置中关闭例行会话并给出例行会话的 ID；用 SendMessage 给例行会话发“运行 routine_board”（它删除定时任务后告诉本运行的主会话，主会话归档它，CC019 §5），再运行 python tools/live.py routine-e2e retire-routine {run_id} --wait 等到 routine.archived。超时时按它的提示自己 archive_session，再用 --archived 登记。"
     },
     {
       "who": "session",

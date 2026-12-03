@@ -1,5 +1,5 @@
 """The Dashboard's workdeck plugin manifest and the standard session attribute (UC-DIRECT-009,
-DN006 §8.10, CC006 §13; T309)."""
+DN018, CC018 §2; T309)."""
 
 from __future__ import annotations
 

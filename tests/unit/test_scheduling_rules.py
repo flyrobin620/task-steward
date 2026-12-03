@@ -43,7 +43,7 @@ def test_planning_decides_parallel_runs_by_what_the_tasks_change() -> None:
     assert "### 每个仓库同时执行的 code 任务的上限" in planning
     assert "每个仓库可以有自己的上限，默认 2，可以改" in planning
     assert "`repositories.<仓库>.scheduling.max_code_tasks`" in planning
-    assert "计数与校验由 tsw 做（DN002 §5.11、G-CAP），你不自己数" in planning
+    assert "计数与校验由 tsw 做（DN040、G-CAP），你不自己数" in planning
     assert "`dispatching`、`in_progress` 或 `waiting_user`" in planning
     assert "主仓库与每个附加仓库各占一个名额" in planning
     assert "`attention` 的 `code_cap`" in planning and "以 `code_cap` 拒绝" in planning

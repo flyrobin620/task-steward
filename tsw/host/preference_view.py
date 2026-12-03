@@ -1,4 +1,4 @@
-"""The Dashboard app's standing-preferences page: ``/preferences`` (DN006 §8.10, DN007 §6.2).
+"""The Dashboard app's standing-preferences page: ``/preferences`` (DN022, DN044 §1.2).
 
 Every standing preference, read from the projection on each request (the same reading as
 ``tsw preference list --all``), grouped by scope and listed by topic within a scope: the words as
@@ -11,7 +11,7 @@ preference in force a form to replace it and one to revoke it. The forms are ren
 hidden until opened; the app's script (``status_app.js``) asks the user to confirm and posts them to
 ``/api/preferences/...``, where the app runs ``preference_record`` / ``preference_revoke`` as the
 ``user`` caller on the ``status-app`` channel (:meth:`tsw.host.status_app.StatusApp.preference`).
-Every check is the tool's; the page only offers what the rules allow (DN007 §6.2).
+Every check is the tool's; the page only offers what the rules allow (DN044 §1.2).
 """
 
 from __future__ import annotations
@@ -96,7 +96,7 @@ def actionable(item: Mapping[str, Any]) -> bool:
 
 
 def conflicts(items: Iterable[Mapping[str, Any]]) -> list[tuple[str, list[str]]]:
-    """Topics of one scope with two or more preferences in force (DN007 §6: the user decides).
+    """Topics of one scope with two or more preferences in force (DN044 §1: the user decides).
 
     Two preferences in force in the same scope never replace one another (a replacement marks
     the old one replaced), so every such pair is unresolved.
@@ -232,14 +232,14 @@ def _record_form(choices: Sequence[str]) -> str:
         '<span class="act-result" role="status" aria-live="polite"></span></div>'
         "</div></div>"
         '<p class="meta">先弹出确认框；记录后立即生效，下一次受理、派发或生成任务书即使用'
-        "（DN007 §6.1）。要修改一条已有的偏好，用它的「替代」。</p></section>"
+        "（DN044 §1.1）。要修改一条已有的偏好，用它的「替代」。</p></section>"
     )
 
 
 def _item_forms(item: Mapping[str, Any], choices: Sequence[str]) -> str:
     scope = str(item["scope"])
     where = replace_choices(scope, choices)
-    # Only a global preference can be overridden in a narrower scope (DN007 §6.2): whether the
+    # Only a global preference can be overridden in a narrower scope (DN044 §1.2): whether the
     # form offers that depends on the scope, not on how many scopes are known (review r1 F2).
     wider = scope == "global"
     narrower = (
@@ -336,7 +336,7 @@ def render_preferences(conn: sqlite3.Connection, app: AppView, chosen: Filter | 
             f'<div class="note conflict"><b>同主题有 {len(refs)} 条现行偏好</b>：'
             f"「{escape(topic)}」"
             f"（{'、'.join(link(r) for r in refs)}）彼此没有替代关系，"
-            "请用「替代」或「撤销」只留下一条（DN007 §6）。</div>"
+            "请用「替代」或「撤销」只留下一条（DN044 §1）。</div>"
             for topic, refs in conflicts(i for i in every if i["scope"] == scope)
         )
         body = "".join(_item(i, scopes, revocations, choices, link) for i in items)
@@ -374,7 +374,7 @@ def render_preferences(conn: sqlite3.Connection, app: AppView, chosen: Filter | 
 <body><main class="task-view pref-view" data-tsw-page="preferences">
 <nav class="crumbs"><a class="back" href="./">← 返回看板</a></nav>
 <header class="hero"><div><div class="eyebrow">TASKSTEWARD · DASHBOARD</div><h1>长期偏好</h1></div>
-<p class="meta">{escape(counts)}。偏好是账本中的数据，规则见 DN007 §6：修改即替代（新编号），
+<p class="meta">{escape(counts)}。偏好是账本中的数据，规则见 DN044 §1：修改即替代（新编号），
 删除即撤销，历史都保留；更窄范围的偏好只在该范围内优先。</p></header>
 <nav class="row pref-filter" aria-label="筛选偏好">{picks}<span class="sep"></span>{toggle}</nav>
 {_record_form(choices)}

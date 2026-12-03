@@ -404,7 +404,7 @@ def test_g_change_rejects_what_the_user_did_not_type_in_this_session(
 @pytest.mark.transition("G-SUBMIT")
 @pytest.mark.use_case("UC-MULTIREPO-002")
 def test_g_extra_merges_compares_the_merged_head_with_the_last_reviewed_one(home: Home) -> None:
-    """DN004 §3.6 (T387): an extra repository's merged head is the HEAD the last review round
+    """DN039 §2 (T387): an extra repository's merged head is the HEAD the last review round
     recorded for it; nothing to compare when self-review is off or the round predates T387."""
     config = _config(
         home,

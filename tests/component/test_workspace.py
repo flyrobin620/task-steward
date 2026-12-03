@@ -1,4 +1,4 @@
-"""A repository task's worktree and the repository part of its brief (CC006 §8)."""
+"""A repository task's worktree and the repository part of its brief (CC006 §3)."""
 
 from __future__ import annotations
 
@@ -439,7 +439,7 @@ def test_the_brief_names_the_repository_gh_account(  # noqa: PLR0917 - one per t
     rendered: bool,
     expected: str | None,
 ) -> None:
-    """CC006 §8.3 (T279, F-T279-1): the account from auth_profile, or how to find it, with the
+    """CC006 §3.3 (T279, F-T279-1): the account from auth_profile, or how to find it, with the
     gh-account skill's path once the host integration rendered it."""
     repo = checkout(tmp_path)
     skill_path = home.root / ".claude" / "skills" / "gh-account" / "SKILL.md"
@@ -490,7 +490,7 @@ def _lose(h: Harness, task_id: str, attempt: str) -> None:
 
 @pytest.mark.transition("T15")
 def test_a_new_attempt_takes_over_a_replaced_attempts_worktree(home: Home, tmp_path: Path) -> None:
-    """DN002 §5.5, CC006 §8.3 (T344): a2 keeps the worktree, branch and uncommitted work of a1."""
+    """DN002 §5.4, CC006 §3.3 (T344): a2 keeps the worktree, branch and uncommitted work of a1."""
     repo = checkout(tmp_path)
     h = harness(home, repo)
     h.register("T001")
@@ -613,7 +613,7 @@ def test_another_tasks_directory_is_not_taken_over(home: Home, tmp_path: Path) -
 
 
 def test_a_prestart_takes_over_a_lost_standby_directory(home: Home, tmp_path: Path) -> None:
-    """A standby session lost (replaced, DN002 §5.6) is prestarted again in the same directory."""
+    """A standby session lost (replaced, DN035) is prestarted again in the same directory."""
     repo = checkout(tmp_path)
     h = harness(home, repo)
     h.register("T001")

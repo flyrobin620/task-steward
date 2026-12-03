@@ -1,4 +1,4 @@
-"""Running tools, and the system rules (DN002 §5.2, T05 / T06 / T24, stale marking)."""
+"""Running tools, and the system rules (DN002 §5.1, T05 / T06 / T24, stale marking)."""
 
 from __future__ import annotations
 
@@ -125,7 +125,7 @@ def sync_command(env: ToolEnv, report: dict[str, Any] | None = None) -> Command:
                     "SELECT 1 FROM input_requests WHERE task_id = ? AND status = 'pending'",
                     (task_id,),
                 ).fetchone()
-                # Follow-ups still to be decided keep the task out of the archive (DN002 §5.7).
+                # Follow-ups still to be decided keep the task out of the archive (DN036 §1).
                 if (
                     quiet
                     and live is None
@@ -140,7 +140,7 @@ def sync_command(env: ToolEnv, report: dict[str, Any] | None = None) -> Command:
                             data={"transition": "T24", "reason": "auto_archive"},
                         )
                     )
-        # In-session questions with no reply past their time go to the orchestrator (DN006 §8.3).
+        # In-session questions with no reply past their time go to the orchestrator (DN016 §6).
         drafts.extend(handed_off_event(due, "system") for due in handoff_due(ctx.conn, ctx.now))
         out["needs_stop"] = needs_stop
         return drafts
@@ -181,7 +181,7 @@ def run_tool(
     if name == "sync":
         out["needs_stop"] = report.get("needs_stop", [])
     elif spec.sync_after and not result.duplicate:
-        # A worker's change runs the system rules as the system (DN002 §5.1a).
+        # A worker's change runs the system rules as the system (DN034 §2).
         runs_sync = caller if caller.role in SYNC.roles else Caller("system", None, caller.machine)
         out["sync"] = run_tool(ledger, config, runs_sync, "sync", {})
     return out

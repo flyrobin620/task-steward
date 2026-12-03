@@ -1,4 +1,4 @@
-"""The STATUS app's task view and the session links (UC-DIRECT-003, DN006 §8.10)."""
+"""The STATUS app's task view and the session links (UC-DIRECT-003, DN022)."""
 
 from __future__ import annotations
 
@@ -350,7 +350,7 @@ def test_the_task_view_shows_more_than_the_card(conn: sqlite3.Connection) -> Non
     assert 'class="sess">会话：<a class="session" data-tsw-session="local_new"' in head
     assert '<div class="acts" data-task="T005" data-revision="2">' in head
     assert 'data-act="accept"' in head and "待用户处理" in head
-    # The pending question is the same answer panel as the card's (DN006 §8.10, T357).
+    # The pending question is the same answer panel as the card's (DN025, T357).
     assert '<div class="qa" data-task="T005" data-request="Q-T005-2">' in head
     # Requirement with its revisions.
     requirement = _section(page, "requirement")

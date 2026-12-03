@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="tsw-source-sha256" content="54949cf348d1ebfe7b31de58d0707e7456b1c81ba237ab7cbb574b61dccaf099">
+<title>CX013 Codex 会话适配器</title>
+<style>
+:root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.7 "Segoe UI","Microsoft YaHei",sans-serif;color:var(--fg);background:#fff}
+.layout{display:grid;grid-template-columns:260px minmax(0,1fr);max-width:1400px;margin:0 auto}
+nav.toc{position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;padding:28px 18px;border-right:1px solid var(--line);font-size:13px}
+nav.toc h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 8px}
+nav.toc a{display:block;color:var(--fg);text-decoration:none;padding:2px 0}
+nav.toc a.l3{padding-left:14px;color:var(--muted)}
+nav.toc a:hover{color:var(--accent)}
+main{padding:32px 48px 64px;min-width:0}
+h1{font-size:28px;margin:0 0 16px;border-bottom:3px solid var(--accent);padding-bottom:10px}
+h2{font-size:21px;margin:36px 0 12px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+h3{font-size:17px;margin:26px 0 10px}
+h4{font-size:15px;margin:20px 0 8px}
+a{color:var(--accent)}
+code{font-family:Consolas,"Cascadia Mono",monospace;font-size:13px;background:var(--code);padding:1px 5px;border-radius:4px}
+pre{background:#1e2230;color:#e8eaf2;padding:14px 16px;border-radius:8px;overflow:auto;line-height:1.5}
+pre code{background:none;padding:0;color:inherit}
+table{border-collapse:collapse;width:100%;margin:12px 0 18px;font-size:13.5px;display:block;overflow-x:auto}
+th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+th{background:var(--bg-soft);white-space:nowrap}
+tr:nth-child(even) td{background:#fbfcfe}
+blockquote{margin:12px 0;padding:8px 16px;border-left:4px solid var(--accent);background:var(--bg-soft)}
+figure{margin:18px 0 8px;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fff}
+figure svg{display:block;width:100%;height:auto;max-height:none}
+figcaption{font-size:13px;color:var(--muted);margin-top:6px;display:flex;justify-content:space-between;gap:12px}
+.meta{color:var(--muted);font-size:13px}
+footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid var(--line);padding-top:10px}
+@media (max-width:900px){.layout{grid-template-columns:1fr}nav.toc{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line)}main{padding:20px}}
+@media print{nav.toc{display:none}.layout{display:block}main{padding:0}a{color:inherit;text-decoration:none}
+ pre{white-space:pre-wrap;background:#f3f4f8;color:#111}figure,table,pre{break-inside:avoid}h2,h3{break-after:avoid}
+ body{font-size:11pt}@page{margin:16mm 14mm}}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc"><h2>目录</h2><a class="l2" href="#1-worker-会话的两种适配器">1. worker 会话的两种适配器</a><a class="l3" href="#11-codex-appdelegated经桌面-app-的工具">1.1 codex-app（delegated，经桌面 app 的工具）</a><a class="l3" href="#12-codex-app-serverdirectt369-原型">1.2 codex-app-server（direct，T369 原型）</a><a class="l2" href="#2-worker-承载与派发codex-app-server">2. worker 承载与派发（codex-app-server）</a><a class="l3" href="#21-创建session_launch">2.1 创建：session_launch</a><a class="l3" href="#22-承载每一轮一个-codex-自己的进程g3">2.2 承载：每一轮一个 Codex 自己的进程（G3）</a><a class="l3" href="#23-找回与第一轮之前的线程g5">2.3 找回与第一轮之前的线程（G5）</a><a class="l3" href="#24-消息session_send">2.4 消息：session_send</a><a class="l3" href="#25-停止标题与归档">2.5 停止、标题与归档</a><a class="l2" href="#3-侧栏分组与标题">3. 侧栏分组与标题</a><a class="l3" href="#31-分组">3.1 分组</a><a class="l3" href="#32-标题">3.2 标题</a><a class="l3" href="#33-桌面-app-运行中看不到新线程g6">3.3 桌面 app 运行中看不到新线程（G6）</a></nav>
+<main>
+<h1>CX013 Codex 会话适配器</h1>
+<h2 id="1-worker-会话的两种适配器">1. worker 会话的两种适配器</h2>
+<h3 id="11-codex-appdelegated经桌面-app-的工具">1.1 <code>codex-app</code>（delegated，经桌面 app 的工具）</h3>
+<p>桌面 app 以内置插件 <code>codex-app-tools</code> 把 <code>codex_app</code> 工具交给 app 中的模型 [静态]：</p>
+<table><thead><tr><th>DN013 §2 动作</th><th>工具</th><th>说明</th></tr></thead><tbody><tr><td>create</td><td><code>create_thread</code>：<code>title</code>、<code>prompt</code>、<code>target</code>（<code>project</code> + <code>projectId</code> + <code>environment: local / worktree</code>，或 <code>projectless</code>）、<code>model</code>、<code>thinking</code></td><td>**没有任意 <code>cwd</code>**：只能用 <code>list_projects</code> 中已登记的项目，或让 app 建 worktree；与 Copilot 的 B1（T277）同一问题。tsw 建的 worktree 需先 <code>create_project</code> 登记，或由 app 建 worktree、tsw 接管</td></tr><tr><td>deliver_brief / send</td><td><code>send_message_to_thread</code></td><td>工具说明要求“用户明确授权”；默认每次弹出批准</td></tr><tr><td>observe</td><td><code>read_thread</code>、<code>wait_threads</code></td><td><code>wait_threads</code> 也是唤醒主会话的手段</td></tr><tr><td>find</td><td><code>list_threads</code>（标题）</td><td>—</td></tr><tr><td>close</td><td><code>set_thread_archived</code></td><td>—</td></tr><tr><td>改名 / 分组</td><td><code>set_thread_title</code>、<code>create_sidebar_section</code>、<code>move_thread_to_sidebar_section</code></td><td>用于 CX018</td></tr></tbody></table>
+<p>它与 <code>claude-app</code>、<code>copilot-app</code> 同构，但多了每次调用的批准与“用户明确要求”的模型约束，且项目登记要用户参与。保留为备选，未实测。</p>
+<h3 id="12-codex-app-serverdirectt369-原型">1.2 <code>codex-app-server</code>（direct，T369 原型）</h3>
+<p>tsw 自己经 <code>codex app-server</code> 建线程（<code>tsw/host/codex_threads.py</code>）：</p>
+<ol><li><code>thread/start</code>：<code>cwd</code> 为 <code>attempt_start</code> 返回的目录（仓库任务为执行目录下的 worktree），<code>model</code>、<code>sandbox: workspace-write</code>、<code>approvalPolicy: never</code>，<code>config.sandbox_workspace_write.writable_roots</code> 加执行目录，<code>config.mcp_servers.tsw</code> 只为该线程注册本数据目录的 <code>tsw mcp</code>（环境 <code>TSW_HOST=codex</code>，工具放行：每次调用由 tsw 自己按角色检查）。同步返回线程 ID。</li><li><code>thread/name/set</code> 为会话名 <code>txxx-aN-gK</code>。</li><li>主会话以线程 ID 调用 <code>attempt_reconcile</code>（<code>outcome: created</code>）完成绑定，再 <code>turn/start</code> 投递 prompt。</li><li><code>thread/list</code>（<code>searchTerm</code> = 会话名）在第一轮之后找回线程；结果未知时以此对账。</li><li>结束：<code>thread/archive</code>。</li></ol>
+<p>原型的边界：线程在 tsw 启动的 app-server 进程中运行，进程结束会中断正在运行的一轮。正式实现需要一个常驻的承载进程：用 Codex 自己的共享守护进程（<code>codex app-server daemon</code>，<code>codex agents</code> / <code>codex queue</code> 使用的那一个），或由 tsw 的常驻服务（与 Dashboard 服务同类）持有 app-server。线程保存在用户的 Codex 目录中（与桌面 app 共用 <code>state_5.sqlite</code>），但<strong>桌面 app 运行中不会发现其他进程新建的线程，重启 app 后才列出</strong>（T369 POC，用户实测）。用户在桌面 app 中打开线程后，app 成为它唯一的写入者：其他进程 <code>thread/resume</code> 或 <code>codex exec resume</code> 被拒（“already has an active writer”，实测）；这时 <code>codex queue --thread &lt;id&gt;</code> 投递的消息由 app 作为下一轮运行（实测）。所以投递的规则是：先直接续用，遇到 active writer 改经 <code>codex queue</code>。按线程注册的 tsw MCP 在别的客户端续用时不带上（实测），线程要在桌面 app 中也有 tsw 工具，须在用户的 Codex 配置中注册 tsw（T369 POC：注册到 <code>~/.codex/config.toml</code> 并重启 app 后，用户在 app 中发的一轮与经 <code>codex exec resume</code> 的一轮都调用了 tsw 工具，实测）。用户级注册让用户的所有 Codex 线程都启动 tsw MCP；不被 tsw 认识的线程只开放 <code>whoami</code>。</p>
+<p>能力声明（原型）：<code>execution=direct</code>、<code>user_direct_chat=true</code>（桌面 app 或 <code>codex resume</code>）、<code>wake=push</code>（<code>turn/completed</code>）、<code>dispatch_window=false</code>、<code>open_existing_dir=true</code>、<code>timer</code>：见 CX001 §4。<code>interactive</code> 与 <code>prestart</code> <strong>只部分满足</strong>：DN006 §4.1 要求创建结果未知时能凭代次找回会话，而线程第一轮之前按名称与目录都列不出（G5）。原型在 <code>thread/start</code> 返回后立即记下线程 ID，命名失败时把 ID 随错误交回（<code>thread_unnamed</code>）；但取得 ID 之后、登记之前进程退出时，线程只能留作孤儿。正式实现前须补上可验证的恢复：例如建线程后先跑一个不调用工具的空轮次再登记（之后即可按名称找回），或在建线程前把预分配的标识写进线程（Codex 目前没有这样的参数）。</p>
+<h2 id="2-worker-承载与派发codex-app-server">2. worker 承载与派发（<code>codex-app-server</code>）</h2>
+<h3 id="21-创建session_launch">2.1 创建：<code>session_launch</code></h3>
+<p>主会话（Codex 线程）没有建线程的宿主工具，tsw 直接建（DN006 §4 的 direct）。新增主会话工具 <code>session_launch(task_id, attempt, generation)</code>，用在 <code>attempt_start</code> 之后，代替 Claude 的 <code>start_session</code> + <code>attempt_reconcile</code>：</p>
+<ol><li>校验：attempt 处于 <code>starting</code>、代次有效、worker 适配器为 direct 且 <code>interactive</code>。</li><li>读恢复文件 <code>cache/codex-launch/&lt;会话名&gt;.json</code>（可重建的缓存）：已有线程 ID 时跳到第 5 步（重试幂等）。</li><li>启动一个短命的 <code>codex app-server</code>（stdio，同 CX004 的评审器）：<code>thread/start</code>（<code>cwd</code> 为 <code>attempt_start</code> 准备的目录，<code>model</code>、<code>sandbox: danger-full-access</code>、<code>approvalPolicy: never</code>，不按线程注册 MCP：用插件的），<code>thread/name/set</code> 为 <code>attempt_start</code> 返回的标题，移入侧栏分组（§3）。</li><li><strong>先写恢复文件（线程 ID、会话名、代次），再做任何会让线程运行的事。</strong></li><li>运行第一轮：prompt 为 <code>attempt_start</code> 返回的 <code>prompt</code>（派发为 worker 说明 + 任务指令，预启动为待命说明），经 §2.2 的承载方式启动。这一次投递有固定的投递 ID 与输出文件，先记进恢复文件再启动；承载脚本运行 Codex 之前以独占创建的方式认领这次投递（输出旁的 <code>.claim</code>），认领不到的承载脚本什么都不运行，所以同一次投递 Codex 至多运行一次。prompt 在启动任何承载脚本之前完整写入投递旁的 <code>.prompt</code>（先写临时文件再改名），承载脚本把这个文件作为 Codex 的输入，不经父进程的管道：父进程中途退出也不会让 Codex 收到截断的 prompt；重试沿用同一个文件。</li><li>第一轮被 Codex 接受（§2.2 的判据）后，记账：派发为 <code>attempt.bound</code>（T08，<code>brief_delivered</code> 的回执为承载进程的启动记录），预启动为 <code>attempt.prestarted</code>。会话 ID 为线程 ID。</li><li>返回线程 ID、标题，以及给用户的打开方式（Codex app 需要重启才看到，§3.3）。</li></ol>
+<p>结果未知时（工具超时、主会话中断）主会话重新调用同一 <code>session_launch</code>：第 2 步的恢复文件让它续上而不是再建线程；记下的投递还没有被认领时，重试为同一次投递再启动承载脚本（不新建投递），由认领到的那一个运行 Codex；等待之后仍没有证据时返回 <code>unknown</code>（保留恢复文件，不记 <code>not_created</code>）。恢复文件也丢失时按 §2.3 对账。</p>
+<h3 id="22-承载每一轮一个-codex-自己的进程g3">2.2 承载：每一轮一个 Codex 自己的进程（G3）</h3>
+<p>原型在 tsw 自己启动的 app-server 中跑一轮，进程结束就中断这一轮（CX001 §6 G3）。正式实现：</p>
+<ul><li>**每一轮由 <code>codex exec resume &lt;线程 ID&gt; -</code> 运行**，prompt 从标准输入传入，<code>-c</code> 给出模型、推理强度、<code>sandbox_mode</code>、<code>approval_policy</code>。tsw 以分离方式启动它（Windows 上 <code>DETACHED_PROCESS</code>、新进程组，不继承 tsw 的控制台与管道），<strong>它是 Codex 自己的进程，一直运行到这一轮结束</strong>，与启动它的 tsw MCP 进程、主会话线程的生命周期无关。（<strong>这一条后来被实测推翻</strong>：从 MCP 工具中启动时，它脱离不了调用方 Codex 的 job，会被一起结束，见 CX006 §8.1。下一条的 M3 是从 Codex 之外启动的。）workdeck POC 用同一条路径给线程发消息并跑通 [实测 T369]。</li><li>线程被 Codex app 持有时（用户在 app 中打开了它），<code>exec resume</code> 被拒（“already has an active writer”）[实测 T369]：改用 <code>codex queue --thread &lt;线程 ID&gt; --message &lt;文本&gt;</code>，由 app 作为下一轮运行 [实测 T369]。规则与 workdeck 一致：先直接续用，遇 active writer 改经队列。</li><li>实测：分离启动的 <code>codex exec resume &lt;ID&gt; --json -c sandbox_mode=&quot;danger-full-access&quot; -c approval_policy=&quot;never&quot; -</code> 在启动它的进程退出后跑完整的一轮（shell 命令与 <code>apply_patch</code> 都成功），线程记录的 <code>sandbox_policy</code> 为 <code>disabled</code>、<code>approval_mode</code> 为 <code>never</code> [实测 M3]。</li><li>“被接受”的判据：<code>--json</code> 输出在限时内出现 <code>turn.started</code>（在 <code>thread.started</code> 之后）[实测 M3]；或 <code>codex queue</code> 成功返回。进程的输出写到 <code>cache/codex-turns/&lt;线程&gt;/&lt;时间&gt;.jsonl</code> 供排查（缓存，可删），退出码与结束时间写到同目录的 <code>.done</code>。</li><li>不用 Codex 的共享守护进程 <code>codex app-server daemon</code>：桌面 app 运行时它的控制 socket 不存在（<code>daemon version</code> 连接失败），app 不经它运行 [实测 M4]，所以它既不能让 app 看到新线程（G6），也只是多一个要管理的常驻进程。</li><li>不用 tsw 的常驻服务（Dashboard 服务）持有 app-server：它重启或更新时会中断所有 worker 的一轮，且把 worker 的生命周期绑在一个与 Codex 无关的进程上。</li></ul>
+<h3 id="23-找回与第一轮之前的线程g5">2.3 找回与第一轮之前的线程（G5）</h3>
+<ul><li>线程在第一轮之前 <code>thread/list</code> 列不出来，但已经在线程库 <code>state_5.sqlite</code> 的 <code>threads</code> 中（带名称，<code>first_user_message</code> 与 <code>preview</code> 为空）[实测 M3]。它<strong>什么都做不了</strong>：没有任何一轮就没有工具调用与写入。workdeck 不列出 <code>first_user_message</code> 为空的线程（DN016）；桌面 app 是否在重启后列出它未实测 [推断：app 也用 <code>thread/list</code>，不列出]。</li><li>§2.1 的顺序保证：凡是运行过的线程，其 ID 都先写进了恢复文件。所以结果未知时：<ol><li>恢复文件在：按其中的线程 ID 续上；</li><li>恢复文件不在：<code>thread/list</code>（<code>cwd</code> = attempt 目录）找本目录的线程，第一条用户消息带本代次的关联标记（prompt 首行 <code>tsw-session: &lt;会话名&gt;</code>）的就是它，补记绑定；</li><li>都找不到：线程没有运行过（或不存在），以 <code>not_created</code> 收口（DN002 T09，代次作废，下一次用新代次）。可能留下的未运行线程不可见、不运行，无需清理。</li></ol></li><li>第一轮在限时内没有开始时：没有承载脚本认领这次投递的，tsw 把认领标为作废（<code>void</code>），之后到达的承载脚本不运行 Codex，以 <code>not_created</code> 收口；已被认领（Codex 已在运行）的，结果为 <code>unknown</code>，不收口、不再投递。重试时启动替代的承载脚本失败（找不到 <code>codex</code>、启动出错）同样先尝试作废认领：只有 tsw 自己作废成功才以 <code>not_created</code> 收口，已被认领时为 <code>unknown</code>。</li><li>能力声明因此满足 DN006 §4.1 的关联标记条件（<code>correlation_tag</code>）：<code>codex-app-server</code> 的 <code>interactive</code> 改为 <code>true</code>，DN006 §4.1 与 §9 B7 相应更新。</li></ul>
+<h3 id="24-消息session_send">2.4 消息：<code>session_send</code></h3>
+<p>Codex 线程之间没有跨会话消息。新增工具 <code>session_send(to, message)</code>，tsw 经 §2.2 的方式（续用或队列）给另一个 tsw 会话投递一轮：</p>
+<table><thead><tr><th>调用者</th><th>允许的收件人</th><th>用途</th></tr></thead><tbody><tr><td>worker</td><td><code>whoami.orchestrator_session</code>（当前持租主会话）</td><td>唤醒（<code>wake</code>）</td></tr><tr><td>主会话</td><td>本数据目录登记的 worker 与备用会话</td><td>派发待命会话、任务书更新、转达答复</td></tr></tbody></table>
+<ul><li>工具结果的 <code>wake</code> 在 Codex 宿主上指向 <code>session_send</code>（Claude 仍为 <code>send_message</code>）。</li><li><strong>投递的消息不是用户的话</strong>：tsw 在消息首行加 <code>&lt;tsw-session-message id=&quot;…&quot; from=&quot;…&quot;&gt;</code>，并在 <code>cache/session-messages/&lt;id&gt;</code> 记下正文摘要。UserPromptSubmit hook 看到首行标记且摘要相符时，按“其他会话的消息”处理（不登记为用户消息，DN018 §4）；没有记录或不符时仍当作用户的话（用户自己输入同样文字不会被误当作系统消息而丢失）。</li><li>不做自动重发：投递结果未知时返回 <code>unknown</code>，由调用者对账（同 workdeck 的规则）。</li></ul>
+<h3 id="25-停止标题与归档">2.5 停止、标题与归档</h3>
+<ul><li>tsw 能直接改 Codex 线程的标题与归档（<code>thread/name/set</code>、<code>thread/archive</code>）。DN037 的标题与归档仍由账本驱动：<code>attention.sessions</code> 中 <code>codex-app-server</code> 会话的条目，主会话调用新工具 <code>session_apply(task_id, attempt, action)</code>，由 tsw 执行并记 <code>session_record</code>（Claude 会话仍由主会话用宿主工具执行、再 <code>session_record</code>）。</li><li>“只改 tsw 给的标题”（DN037）不变：先 <code>thread/read</code> 读当前标题，与 tsw 记下的不同时视为用户改过，不动。</li><li>停止运行中的一轮：<code>turn/interrupt</code> 需要持有线程的进程；tsw 只在自己启动的承载进程上做（结束该进程），app 持有时不能停，结果写明。</li></ul>
+<h2 id="3-侧栏分组与标题">3. 侧栏分组与标题</h2>
+<h3 id="31-分组">3.1 分组</h3>
+<ul><li>每个数据目录一个线程分组“TaskSteward · &lt;数据目录名&gt;”：第一次 <code>session_launch</code> 时 <code>threadSection/create</code>，分组 ID 记在 <code>cache/codex-section.json</code>，之后先按 ID 核对（分组被用户删掉时重建）。</li><li>worker 线程建好后 <code>thread/section/move</code> 移入。主会话线程不移动、不置顶：它是用户自己建的线程，协议也没有置顶的方法（线程库有 <code>is_pinned</code> 列与名为 “Pinned” 的分组，但没有对应的请求 [实测 M4]）。</li></ul>
+<h3 id="32-标题">3.2 标题</h3>
+<p>沿用 DN037：<code>[待命] &lt;基准&gt;</code>、<code>&lt;基准&gt;</code>、<code>[已验收] &lt;基准&gt;</code>、<code>[已取消] &lt;基准&gt;</code>，基准含任务 ID。Codex 线程标题就是线程名，找回不依赖标题（§2.3 用恢复文件与关联标记），所以标题不必带会话名。</p>
+<h3 id="33-桌面-app-运行中看不到新线程g6">3.3 桌面 app 运行中看不到新线程（G6）</h3>
+<p>T369 用户实测：Codex app 运行中看不到其他进程新建的线程，重启 app 后才出现。本设计不能消除它（除非 M4 证明守护进程路线可见），处理为：</p>
+<ul><li><code>session_launch</code> 的结果与主会话的派发汇报写明“Codex app 需要重启才看到新 worker”；workdeck 读 Codex 的线程库，立即可见（DN016）；</li><li>用户在 app 中打开 worker 之后，tsw 与 workdeck 的投递自动改经队列（§2.2）；</li><li>标题、分组的改动在运行中的 app 中是否可见，留到 S3 的用户验收时看（需要用户在 app 中确认），结果写回本节。</li></ul>
+<footer>本页由同目录的 <a href="CX013-session-adapters.md">CX013-session-adapters.md</a> 生成，内容与 Markdown 版本一致。</footer>
+</main>
+</div>
+</body>
+</html>

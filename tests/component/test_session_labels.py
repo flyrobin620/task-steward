@@ -1,5 +1,5 @@
 """Session labels for an embedding portal from a real data directory, ledger and projection
-(UC-DIRECT-008, DN006 §8.10, T297): the sessions tsw records through its tools get the labels
+(UC-DIRECT-008, DN018, T297): the sessions tsw records through its tools get the labels
 workdeck's tsw annotator gave them, and asking writes nothing."""
 
 from __future__ import annotations

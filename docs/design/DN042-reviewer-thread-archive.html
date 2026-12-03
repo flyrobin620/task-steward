@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="tsw-source-sha256" content="50f89c7fb0c8cdbc0f35df91e63add28804ae6711b58ec9736859543578ad89f">
+<title>DN042 评审线程的归档</title>
+<style>
+:root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.7 "Segoe UI","Microsoft YaHei",sans-serif;color:var(--fg);background:#fff}
+.layout{display:grid;grid-template-columns:260px minmax(0,1fr);max-width:1400px;margin:0 auto}
+nav.toc{position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;padding:28px 18px;border-right:1px solid var(--line);font-size:13px}
+nav.toc h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 8px}
+nav.toc a{display:block;color:var(--fg);text-decoration:none;padding:2px 0}
+nav.toc a.l3{padding-left:14px;color:var(--muted)}
+nav.toc a:hover{color:var(--accent)}
+main{padding:32px 48px 64px;min-width:0}
+h1{font-size:28px;margin:0 0 16px;border-bottom:3px solid var(--accent);padding-bottom:10px}
+h2{font-size:21px;margin:36px 0 12px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+h3{font-size:17px;margin:26px 0 10px}
+h4{font-size:15px;margin:20px 0 8px}
+a{color:var(--accent)}
+code{font-family:Consolas,"Cascadia Mono",monospace;font-size:13px;background:var(--code);padding:1px 5px;border-radius:4px}
+pre{background:#1e2230;color:#e8eaf2;padding:14px 16px;border-radius:8px;overflow:auto;line-height:1.5}
+pre code{background:none;padding:0;color:inherit}
+table{border-collapse:collapse;width:100%;margin:12px 0 18px;font-size:13.5px;display:block;overflow-x:auto}
+th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+th{background:var(--bg-soft);white-space:nowrap}
+tr:nth-child(even) td{background:#fbfcfe}
+blockquote{margin:12px 0;padding:8px 16px;border-left:4px solid var(--accent);background:var(--bg-soft)}
+figure{margin:18px 0 8px;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fff}
+figure svg{display:block;width:100%;height:auto;max-height:none}
+figcaption{font-size:13px;color:var(--muted);margin-top:6px;display:flex;justify-content:space-between;gap:12px}
+.meta{color:var(--muted);font-size:13px}
+footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid var(--line);padding-top:10px}
+@media (max-width:900px){.layout{grid-template-columns:1fr}nav.toc{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line)}main{padding:20px}}
+@media print{nav.toc{display:none}.layout{display:block}main{padding:0}a{color:inherit;text-decoration:none}
+ pre{white-space:pre-wrap;background:#f3f4f8;color:#111}figure,table,pre{break-inside:avoid}h2,h3{break-after:avoid}
+ body{font-size:11pt}@page{margin:16mm 14mm}}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc"><h2>目录</h2><a class="l2" href="#附录-a备选方案存档">附录 A：备选方案存档</a></nav>
+<main>
+<h1>DN042 评审线程的归档</h1>
+<p>评审器在宿主里留下线程或会话记录。Codex 的线程会出现在用户的 Codex 桌面 app 与 <code>codex resume</code> 的列表中：T369 查看本机 Codex 记录时，originator 为 <code>tsw-review</code> 的线程 237 个，只有 15 个已归档（F-T369-4，那 15 个是 live 场景自己清理的）。原设计把归档“留给 attempt 结束后的清理”（CX004 §4），但没有实现。用户 2026-11-30（主会话验收 T369）：“F4起一个任务实现reviewer plugin的归档流程，先出设计给我看。”</p>
+<p><strong>原则</strong>：评审器能归档的线程由 tsw 归档；只归档，不删除（归档可以撤销，删除不可逆，用户可能还要查看评审过程）；归档不能妨碍同一 attempt 的后续轮次续用线程（<code>review.incremental: resume_thread</code>）。</p>
+<p><strong>时机：worker 提交时。</strong> <code>submit</code> 记账成功后，tsw 归档这次提交所评审的线程：提交记录中的 attempt（报告复制到的 <code>runs/&lt;任务&gt;/&lt;attempt&gt;/</code>），各轮 <code>rK-run.json</code> 记下的线程中，只用于这次提交所在周期及更早周期的轮次（按账本的评审轮次记录，含评审器返回 <code>blocked</code>、失败或关闭自评审之前的轮次）、还没有归档的。同一提交被重放（同一 <code>command_id</code>，账本返回原结果）时同样只处理它自己的轮次，不会碰到之后新周期或新 attempt 仍可能续用的线程。用户 2026-11-30 在 T372 会话中选择（M-T372-4）：“提交时归档”。理由：</p>
+<ul><li>续用只在同一提交周期之内（DN004 §3.2：上一轮属于同一周期才续用）。提交之后不论主会话退回（T17）、用户退回还是需求变更（E07、T28），都开启新周期，新的一轮用新线程，所以提交之后这个 attempt 已有的线程不会再被续用，提交时归档不需要取消归档。</li><li>提交由 tsw 执行，触发方就是 tsw 自己，不需要新的触发者。</li><li>同一 attempt 之后再次提交时（退回或需求变更之后），只归档新周期的线程，已归档的不再处理。</li></ul>
+<p>没有提交就结束的 attempt（主会话取消、替换 attempt，会话中途退出）留下的线程不在提交时处理，由下面的清理命令列出后归档。</p>
+<p>不采用的时机（附录 A）：每轮结束时归档、续用前取消归档：同一周期内的后续轮次多数都要续用（本机 589 轮评审中 398 轮续用），每次都要先取消归档，多一个依赖宿主行为的失败点；验收时归档：要像 worker 会话的归档（DN037）那样新增待处置清单、工具与回执，等待验收期间线程仍留在列表中。</p>
+<p><strong>触发方</strong>：tsw，在 <code>submit</code> 记账之后（MCP 的 <code>submit</code> 与命令行 <code>tsw tool run submit</code> 相同），不经过 worker 的模型，也不经过状态迁移：状态迁移只写账本，归档在账本提交之后执行，失败不影响提交。worker 不需要、也不能自己归档评审线程。</p>
+<p><strong>各评审器的做法</strong>：</p>
+<table><thead><tr><th>评审器</th><th>归档</th><th>实现文档</th></tr></thead><tbody><tr><td><code>codex-app-server</code></td><td>启动 App Server，对每个线程 <code>thread/archive</code></td><td><a href="codex/CX042-reviewer-thread-archive.html">CX042</a></td></tr><tr><td><code>codex-exec</code>（尚未实现）</td><td>实现时决定；<code>codex exec</code> 的线程同样留在 Codex 记录中</td><td><a href="codex/CX004-reviewer.html">CX004 §3</a></td></tr><tr><td><code>claude-headless</code></td><td>没有归档概念：<code>claude -p</code> 没有归档会话的选项，会话记录在用户的 Claude Code 目录中；tsw 不删除</td><td><a href="claude-code/CC004-reviewer.html">CC004 §6</a></td></tr><tr><td><code>copilot-cli</code></td><td>没有归档概念：Copilot CLI（1.0.117）没有归档或删除会话的命令（<code>copilot sessions</code> 只有 <code>import</code>），记录在用户的 Copilot 目录中；tsw 不删除</td><td><a href="copilot/CP004-reviewer.html">CP004 §6</a></td></tr></tbody></table>
+<p>能力声明（DN013 §1）增加 <code>oneshot_archive</code>：一次性线程能否由 tsw 归档。只有它为真的评审器的线程会被归档；新的评审器支持归档时声明它并实现归档。线程按记下它的评审器归档（<code>rK-run.json</code> 的 <code>session</code> 与 <code>executable</code>），换过评审器的 attempt 也一样。续用一个已归档的线程时（例如清理命令先归档了它），<code>codex-app-server</code> 先取消归档再续用（CX004 §4）。</p>
+<p><strong>失败与重试</strong>：</p>
+<ul><li>归档失败不影响提交：提交已经记账，归档只是收尾。结果写进 <code>submit</code> 的返回（<code>review_threads</code>）与该 attempt 的 <code>review/threads.json</code>。</li><li>不立即重试。同一 attempt 再次提交时，之前失败的线程会再归档一次；其余的由清理命令处理。</li><li>同一 attempt 的归档一次只进行一个（数据目录 <code>locks/</code> 中的文件锁），读取、归档与写回 <code>threads.json</code> 都在锁内，重放的提交不会覆盖另一次的结果。App Server 在一批归档中途退出时，已归档的照样记下，其余记为 <code>failed</code>。</li><li>线程在宿主中已经不在未归档的记录中（已归档或已删除；Codex 对两者返回同样的错误）时记为 <code>not_found</code>，不算失败。</li></ul>
+<p><strong>记账</strong>：<code>runs/&lt;任务&gt;/&lt;attempt&gt;/review/threads.json</code> 由 tsw 写入，每个线程一项：评审器、使用它的轮次、<code>status</code>（<code>archived</code>、<code>not_found</code>、<code>failed</code>，或 <code>none</code>：评审器没有归档概念）、时间与失败原因。归档不是任务状态，不另记账本事件；线程现在是否已归档以宿主自己的记录为准（Codex 的 <code>archived</code> 标记），清理命令据此判断。</p>
+<p>**清理命令：<code>tsw review threads</code>**（历史堆积与漏网线程）：</p>
+<ul><li>默认只列出，不改动：用 Codex App Server 的 <code>thread/list</code> 逐页列出未归档的线程（本机 App Server 不支持按 originator 过滤，由 tsw 逐个比较），只取 originator 恰好为 <code>tsw-review</code>（评审器连接时的客户端名）的线程。每个线程给出 ID、创建与最后更新时间、工作目录，以及对应的任务与 attempt（按各轮 <code>rK-run.json</code> 记下的线程 ID，或工作目录在本数据目录的 <code>work/&lt;任务&gt;/&lt;attempt&gt;/</code> 之下）和任务现在的状态；对不上的标为其他目录（例如 live 场景的临时数据目录、其他数据目录）。</li><li>读不到任务状态（账本或投影不可用）时报错，不列出也不归档：不能只凭更新时间判断本数据目录的线程。</li><li>跳过可能还要续用的线程：对应 attempt 的评审锁被占用；或对应 attempt 是任务当前的 attempt，且任务还没有提交（<code>dispatching</code>、<code>in_progress</code>、<code>waiting_user</code>、<code>paused</code>）。其他目录的线程在最近 <code>roles.reviewer.timeout_seconds</code> 加 10 分钟之内更新过的同样跳过（可能是其他数据目录正在进行的一轮）。跳过的线程单独列出原因。</li><li><code>--archive</code> 只归档用户确认过的线程：<code>--from &lt;文件&gt;</code>（之前列出时保存的 <code>--json</code> 输出，取其中不跳过的线程）或逐个 <code>--thread &lt;ID&gt;</code>。执行时重新列出并检查，只从确认的集合中去掉现在应跳过或已不在未归档列表中的线程（结果中的 <code>dropped</code> 写明原因），不加入用户没有看过的线程。归档后用 <code>thread/list</code> 读回确认，输出已归档、失败、未确认的数量和清单（<code>--json</code> 给机器读的结果）；读回失败时归档请求的结果照样给出，全部记为未确认并附原因。只处理 originator 为 <code>tsw-review</code> 的线程，用户自己的线程与其他工具的线程不动。</li><li>列出只读，任何会话都可以运行；<code>--archive</code> 只由用户本人在会话外的终端运行，任何会话中都拒绝，包括主会话（<code>host_session_cli</code>，拒绝信息与 <code>details.terminal_command</code> 给出可复制的终端命令：带上本会话解析到的数据目录 <code>--home</code> 与清单的绝对路径（终端未必有会话的工作目录与 <code>TSW_HOME</code>），参数按终端的规则引用（Windows 为 PowerShell 单引号，其他为 POSIX shell）；用户 2026-11-30 决定，T379，CC030 §2）。历史清理：主会话或 worker 运行一次列表，把清单交用户确认，再把终端命令交给用户；用户运行后，结果写进做这件事的任务报告。归档的线程仍在 Codex 的“已归档”中，可以取消归档。</li><li>不定期自动运行：提交时归档之后，漏网的只有没有提交就结束的 attempt 与归档失败的线程；需要时由用户或主会话再运行。</li></ul>
+<h2 id="附录-a备选方案存档">附录 A：备选方案存档</h2>
+<table><thead><tr><th>事项</th><th>采用</th><th>备选与不采用的原因</th></tr></thead><tbody><tr><td>评审线程何时归档（DN042，T372）</td><td>worker 提交时（用户 2026-11-30 选择，M-T372-4）</td><td>attempt 结束时（CX004 §4 原来的写法）：attempt 结束的途径多且不都经过 worker，要另设执行者在状态迁移之后启动评审器命令行；每轮结束时归档、续用前取消归档（T372 设计初稿）：同一周期内多数轮次要续用（本机 589 轮中 398 轮），每次都要先取消归档，多一个依赖宿主行为的失败点（用户：“每轮归档的坏处就是基本上肯定要不停的unarchive”）；用户验收时：要像 worker 会话那样新增待处置清单、工具与回执，等待验收期间线程留在列表中；每轮全新线程（不续用）：失去增量评审；Codex 的临时线程（<code>thread/start</code> 的 <code>ephemeral</code>）：不落盘，进程结束后不能续用；例行会话定期清理：漏网的线程很少，需要时手动运行清理命令即可</td></tr></tbody></table>
+<footer>本页由同目录的 <a href="DN042-reviewer-thread-archive.md">DN042-reviewer-thread-archive.md</a> 生成，内容与 Markdown 版本一致。</footer>
+</main>
+</div>
+</body>
+</html>

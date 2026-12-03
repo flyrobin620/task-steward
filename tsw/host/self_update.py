@@ -1,6 +1,6 @@
 """``tsw host update``: the self-update from a terminal in one command (T367).
 
-DN006 §9.8.1 sets the behaviour, CC006 §11.5 the Claude Code specifics. The user runs it outside
+DN031 sets the behaviour, CC031 the Claude Code specifics. The user runs it outside
 any host session; running it confirms the update. It pulls the product checkout under the same
 gate as the ``tsw-update`` skill (clean, on ``main``, the target's CI passed, fast-forward only;
 ``--allow-ci-failure`` and ``--no-pull`` relax it), continues in a new process from the pulled
@@ -11,8 +11,8 @@ user: changing the auto mode rules, and a rebuild, which means restarting Claude
 It records ``maintenance.performed`` (``kind: host_update``, ``via: terminal``) and ``updated`` in
 ``tsw-home.json``, and lists what only the app or the main session can do.
 
-``--auto`` is the same update run by the Dashboard service after Claude app has closed (DN006
-§9.8.3, T398): nobody is asked (``update.auto_on_app_close`` is the user's consent to the rebuild
+``--auto`` is the same update run by the Dashboard service after Claude app has closed (DN033,
+T398): nobody is asked (``update.auto_on_app_close`` is the user's consent to the rebuild
 and the rules), the Dashboard service is left to restart itself, and the records say ``via:
 auto``. ``--rollback-from`` marks the run that puts the old version back after a failed one.
 
@@ -51,7 +51,7 @@ GH_TIMEOUT_SECONDS = 60
 # A run concluded like this does not stop the update; at least one must have succeeded.
 CI_PASSING = frozenset({"success", "skipped"})
 EVENT = "maintenance.performed"
-# What a terminal cannot do: the session-side actions of the plan (DN006 §9.8.1 step 4).
+# What a terminal cannot do: the session-side actions of the plan (DN031 step 4).
 SESSION_ACTIONS = ("reread_skills", "reload", "instructions")
 TELL_MAIN_SESSION = (
     "在主会话中说一句（例如“已在终端更新 tsw”），主会话按 tsw-update skill 验证并记录"
@@ -214,7 +214,7 @@ def pull(
     before_merge: Callable[[str], None] | None = None,
     say: Say = _quiet,
 ) -> dict[str, Any]:
-    """Fast-forward the product checkout to ``origin/main`` under the CI gate (DN006 §9.8.1
+    """Fast-forward the product checkout to ``origin/main`` under the CI gate (DN031
     step 1). Stops (raises) before changing anything when a check fails; ``before_merge(target)``
     runs last before the merge and may stop it too."""
     status = git(repo, "status", "--porcelain", "--untracked-files=no")
@@ -274,7 +274,7 @@ def pull(
 
 
 def rerun_command(home: Path, forwarded: Sequence[str]) -> list[str]:
-    """The pulled version runs the rest (DN006 §9.8 principle 1): ``python -m tsw`` in the
+    """The pulled version runs the rest (DN030 §1 principle 1): ``python -m tsw`` in the
     checkout imports the checkout's ``tsw`` first."""
     return [
         sys.executable,
@@ -300,7 +300,7 @@ def rerun(repo: Path, env: Mapping[str, str], command: Sequence[str]) -> int:
 class Options:
     yes: bool = False
     rules: bool = True
-    # Run by the Dashboard service on closing Claude app (DN006 §9.8.3): implies ``yes``, keeps
+    # Run by the Dashboard service on closing Claude app (DN033): implies ``yes``, keeps
     # the hosted service running (it restarts itself), records ``via: auto``.
     auto: bool = False
     # The target of a failed automatic update this run undoes (``--rollback-from``).
@@ -353,7 +353,7 @@ REBUILT_STEP = (
 
 
 def _session_steps(actions: Mapping[str, Mapping[str, Any]], *, rebuilt: bool) -> list[str]:
-    """What only the app or the main session can do, in the plan's terms (CC006 §11.5). After a
+    """What only the app or the main session can do, in the plan's terms (CC031). After a
     rebuild the app restarts whatever ``update.reload`` says (T367 r1 F3)."""
     steps: list[str] = [REBUILT_STEP] if rebuilt else []
     reload = actions.get("reload")
@@ -381,7 +381,7 @@ def _session_steps(actions: Mapping[str, Mapping[str, Any]], *, rebuilt: bool) -
 
 
 def _render(home: Home, env: Mapping[str, str], repo: Path) -> dict[str, Any]:
-    """What ``tsw host render`` does (DN006 §6.2, §9.9)."""
+    """What ``tsw host render`` does (DN012 §2, DN030 §2)."""
     with FsStorage(home).writer():
         written = render_instructions(home)
         record_render(home, render_record(repo))
@@ -442,7 +442,7 @@ def run(
     say: Say = _quiet,
     repo: Path = REPO_ROOT,
 ) -> dict[str, Any]:
-    """Steps 3–6 of DN006 §9.8.1 on the checkout as it is (after the pull, or ``--no-pull``)."""
+    """Steps 3–6 of DN031 on the checkout as it is (after the pull, or ``--no-pull``)."""
     if options.auto:
         options = replace(options, yes=True)
     options = replace(options, running=_running(home, options))
@@ -582,7 +582,7 @@ def run(
         and attempt(
             "dashboard_restart",
             # The automatic update leaves the hosted service alone: it ends itself afterwards
-            # and Task Scheduler starts it on the new code (CC006 §11.6).
+            # and Task Scheduler starts it on the new code (CC033).
             lambda: (
                 workdeck_sync.restart_deck(home, env)
                 if options.auto
@@ -591,7 +591,7 @@ def run(
             "在终端运行 tsw dashboard restart",
         )
     ):
-        # A workdeck too old to restart one plugin (DN006 §9.8.2 T5): the user's step.
+        # A workdeck too old to restart one plugin (DN032 T5): the user's step.
         deck = cast("dict[str, Any]", results["dashboard_restart"].get("workdeck") or {})
         if deck.get("user_step"):
             steps.append(str(deck["user_step"]))
@@ -667,7 +667,7 @@ def _finish(
     outcome: _Outcome,
     say: Say,
 ) -> dict[str, Any]:
-    """Verify with a new plan, record, and list what is left (DN006 §9.8.1 steps 5–6)."""
+    """Verify with a new plan, record, and list what is left (DN031 steps 5–6)."""
     done, failed, notes, results = outcome.done, outcome.failed, outcome.notes, outcome.results
     steps = outcome.steps
     # A failure of an earlier run that this run did not get to stays recorded (T367 r2 F7).
@@ -701,7 +701,7 @@ def _finish(
     )
     if options.auto and "dashboard_restart" in left and "dashboard_restart" not in failed:
         # The hosted Dashboard service runs this update and still serves the old code: it ends
-        # itself after this process and Task Scheduler starts it on the new one (CC006 §11.6;
+        # itself after this process and Task Scheduler starts it on the new one (CC033;
         # review r1 F4). Only a workdeck entry still behind is left to do.
         behind = [
             a

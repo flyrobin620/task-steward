@@ -1,6 +1,6 @@
 """The update on closing Claude app, run by the Dashboard service (T398).
 
-DN006 §9.8.3 sets the behaviour, CC006 §11.6 the Windows specifics. The hosted Dashboard service
+DN033 sets the behaviour, CC033 the Windows specifics. The hosted Dashboard service
 (the one Task Scheduler starts) runs :class:`Watcher` in a thread while ``update.auto_on_app_close``
 is on: it waits for Claude app's main process to exit, waits for the sessions' tsw MCP servers to
 end, and when ``origin/main`` is ahead of the product checkout and nothing stands in the way, runs
@@ -48,7 +48,7 @@ POLL_ENV = "TSW_AUTO_UPDATE_POLL_SECONDS"  # tests look more often
 SESSION_WAIT_ENV = "TSW_AUTO_UPDATE_SESSION_WAIT_SECONDS"
 CHILD_TIMEOUT_ENV = "TSW_AUTO_UPDATE_CHILD_TIMEOUT_SECONDS"
 CONFIG_KEY = "update.auto_on_app_close"
-# Failures after the fast-forward that leave the new version unusable: undone (DN006 §9.8.3).
+# Failures after the fast-forward that leave the new version unusable: undone (DN033).
 FATAL = frozenset({"ledger_rebuild", "reinstall", "render"})
 # The repository's own gate and live runs (T391's timing rule), wherever they were started.
 WORKER_SCRIPTS = ("tools/gate.py", "tools/live.py")
@@ -77,7 +77,7 @@ def _base(image: str | None) -> str:
 
 def is_app_main(proc: Proc) -> bool:
     """Claude app's main process: ``claude.exe`` without Electron's ``--type=`` (its helpers)
-    and without ``--output-format`` (the Claude Code CLI a session runs) (CC006 §11.6)."""
+    and without ``--output-format`` (the Claude Code CLI a session runs) (CC033)."""
     if _base(proc.image) != APP_IMAGE or proc.command is None:
         return False
     return "--type=" not in proc.command and "--output-format" not in proc.command
@@ -137,8 +137,8 @@ def enabled(home: Home) -> bool:
 
 
 def notice(home: Home) -> str | None:
-    """What the main session's SessionStart says about the last outcome not yet told (DN006
-    §9.8.3), and marks it told; None when there is nothing to tell."""
+    """What the main session's SessionStart says about the last outcome not yet told (DN033), and
+    marks it told; None when there is nothing to tell."""
     try:
         found: Any = read_marker(home.root).get("auto_update")
     except TswError:
@@ -192,7 +192,7 @@ class Watcher:
     repo: Path = REPO_ROOT
     python: str = sys.executable
     log: Callable[[str], None] = lambda line: print(line, flush=True)
-    # The Dashboard refuses its writes while this says why (DN006 §9.8.3 step 5).
+    # The Dashboard refuses its writes while this says why (DN033 step 5).
     busy: Callable[[str | None], None] = lambda _why: None
 
     @property
@@ -225,7 +225,7 @@ class Watcher:
             if self.stop.is_set():
                 return False
             if not enabled(self.home):
-                # Turned off while the app ran (DN006 §9.8.3): nothing on this close.
+                # Turned off while the app ran (DN033): nothing on this close.
                 self.log(f"Claude app 已退出；自动更新已关闭（{CONFIG_KEY}），不更新")
                 continue
             self.log("Claude app 已退出")
@@ -236,7 +236,7 @@ class Watcher:
     # -------------------------------------------------------------- after the app exits
 
     def after_close(self) -> bool:
-        """Steps 2–6 of DN006 §9.8.3 once the app has exited; True when an update ran."""
+        """Steps 2–6 of DN033 once the app has exited; True when an update ran."""
         if marker_path(self.env, self.key).is_file():
             return self.resume()
         wait = _seconds(self.env, SESSION_WAIT_ENV, SESSION_WAIT_SECONDS)
@@ -267,7 +267,7 @@ class Watcher:
         return head, target
 
     def reasons(self, *, sessions_left: bool) -> list[str]:
-        """What keeps this close from updating (DN006 §9.8.3 step 3)."""
+        """What keeps this close from updating (DN033 step 3)."""
         found: list[str] = []
         if sessions_left:
             found.append("会话进程（tsw MCP）在等待时间内没有结束")
@@ -610,7 +610,7 @@ def start(
 
     def log(line: str) -> None:
         # Appended: the service's own log starts afresh each time it starts, and the watcher's
-        # outcome is what the user may want to read after the restart (CC006 §11.6).
+        # outcome is what the user may want to read after the restart (CC033).
         print(line, flush=True)
         try:
             path.parent.mkdir(parents=True, exist_ok=True)

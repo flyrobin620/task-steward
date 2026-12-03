@@ -1,4 +1,4 @@
-"""The terminal entry's flow (DN009 §4.1, §16): check, ask, show the plan, confirm, install.
+"""The terminal entry's flow (DN009 §4.1, DN048): check, ask, show the plan, confirm, install.
 
 Two forms of the same flow over the one question list: the arrow-key interface when the console
 supports it (:func:`run_keys`), and the line-by-line questions otherwise (:func:`run_lines`, the
@@ -121,7 +121,7 @@ def _preconditions(problems: list[str]) -> TswError:
 
 
 def run_lines(args: argparse.Namespace, style: Style) -> dict[str, Any]:
-    """The line-by-line questions (DN009 §16.4's fallback): the text of the earlier entry."""
+    """The line-by-line questions (DN048 §4's fallback): the text of the earlier entry."""
     first = _context(args, None)
     checked, blocking = _machine(args)
     print(f"产品检出：{checked['checkout']['path']}（{checked['checkout']['head']}）")
@@ -233,7 +233,7 @@ class _Screen:
 
 
 def run_keys(args: argparse.Namespace, console: Console, style: Style) -> dict[str, Any]:
-    """The arrow-key interface (DN009 §16.3)."""
+    """The arrow-key interface (DN048 §3)."""
     screen = _Screen(console, style)
     try:
         return _run_keys(args, screen)
@@ -249,7 +249,7 @@ def run_keys(args: argparse.Namespace, console: Console, style: Style) -> dict[s
 
 def _quiet(args: argparse.Namespace, result: dict[str, Any]) -> dict[str, Any]:
     """The screen has said it all: no key-value lines after it, except the JSON ``--json``
-    asks for (DN009 §16.3)."""
+    asks for (DN048 §3)."""
     return result if args.json else {"_silent": True, **result}
 
 
@@ -300,7 +300,7 @@ def _run_keys(args: argparse.Namespace, screen: _Screen) -> dict[str, Any]:
 
 def _asked(q: Question, answers: dict[str, Any] | None = None) -> bool:
     """Whether ``q`` is asked: the model questions only once a reviewer (not ``none``) is
-    chosen (DN004 §3.4)."""
+    chosen (DN041)."""
     if (
         q.id in setup_questions.MODEL_QUESTIONS
         and answers is not None
@@ -324,8 +324,8 @@ def _ask_all(
     find: setup_questions.Lister | None = None,
 ) -> dict[str, Any]:
     """Ask each question in turn; an answered one collapses to one line, Esc in a choice goes
-    back to the question before (DN009 §16.3). The model questions are asked with the chosen
-    reviewer's list (DN004 §3.4)."""
+    back to the question before (DN048 §3). The model questions are asked with the chosen
+    reviewer's list (DN041)."""
     style = screen.style
     answers: dict[str, Any] = {}
     shown: list[tuple[int, int]] = []  # (question index, rows its line takes)
@@ -433,7 +433,7 @@ def _change_one(
     find: setup_questions.Lister | None = None,
 ) -> None:
     """The plan's “修改某个答案”: pick a question, answer it again. A new reviewer asks its
-    model and effort again, a new model its effort (DN004 §3.4)."""
+    model and effort again, a new model its effort (DN041)."""
     style = screen.style
     asked = [q for q in qs if _asked(q, answers) and q.id in answers]
     head = ["", f" {style.bold('修改哪一个答案？')}"]

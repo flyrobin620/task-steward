@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="tsw-source-sha256" content="2221a13f4ebad3e45ec827dc584887e2129eab10b91f84a9a7a590542420691e">
+<title>DN044 长期偏好</title>
+<style>
+:root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.7 "Segoe UI","Microsoft YaHei",sans-serif;color:var(--fg);background:#fff}
+.layout{display:grid;grid-template-columns:260px minmax(0,1fr);max-width:1400px;margin:0 auto}
+nav.toc{position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;padding:28px 18px;border-right:1px solid var(--line);font-size:13px}
+nav.toc h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 8px}
+nav.toc a{display:block;color:var(--fg);text-decoration:none;padding:2px 0}
+nav.toc a.l3{padding-left:14px;color:var(--muted)}
+nav.toc a:hover{color:var(--accent)}
+main{padding:32px 48px 64px;min-width:0}
+h1{font-size:28px;margin:0 0 16px;border-bottom:3px solid var(--accent);padding-bottom:10px}
+h2{font-size:21px;margin:36px 0 12px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+h3{font-size:17px;margin:26px 0 10px}
+h4{font-size:15px;margin:20px 0 8px}
+a{color:var(--accent)}
+code{font-family:Consolas,"Cascadia Mono",monospace;font-size:13px;background:var(--code);padding:1px 5px;border-radius:4px}
+pre{background:#1e2230;color:#e8eaf2;padding:14px 16px;border-radius:8px;overflow:auto;line-height:1.5}
+pre code{background:none;padding:0;color:inherit}
+table{border-collapse:collapse;width:100%;margin:12px 0 18px;font-size:13.5px;display:block;overflow-x:auto}
+th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+th{background:var(--bg-soft);white-space:nowrap}
+tr:nth-child(even) td{background:#fbfcfe}
+blockquote{margin:12px 0;padding:8px 16px;border-left:4px solid var(--accent);background:var(--bg-soft)}
+figure{margin:18px 0 8px;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fff}
+figure svg{display:block;width:100%;height:auto;max-height:none}
+figcaption{font-size:13px;color:var(--muted);margin-top:6px;display:flex;justify-content:space-between;gap:12px}
+.meta{color:var(--muted);font-size:13px}
+footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid var(--line);padding-top:10px}
+@media (max-width:900px){.layout{grid-template-columns:1fr}nav.toc{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line)}main{padding:20px}}
+@media print{nav.toc{display:none}.layout{display:block}main{padding:0}a{color:inherit;text-decoration:none}
+ pre{white-space:pre-wrap;background:#f3f4f8;color:#111}figure,table,pre{break-inside:avoid}h2,h3{break-after:avoid}
+ body{font-size:11pt}@page{margin:16mm 14mm}}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc"><h2>目录</h2><a class="l2" href="#1-用户决定与偏好">1. 用户决定与偏好</a><a class="l3" href="#11-受理与派发时使用长期偏好t287">1.1 受理与派发时使用长期偏好（T287）</a><a class="l3" href="#12-偏好的管理t287">1.2 偏好的管理（T287）</a><a class="l2" href="#2-长期偏好页">2. 长期偏好页</a></nav>
+<main>
+<h1>DN044 长期偏好</h1>
+<h2 id="1-用户决定与偏好">1. 用户决定与偏好</h2>
+<p>主会话自主判断（DN016 §5）最重要的依据是用户既有的决定。tsw 把它们单独积累在 <code>user_decisions</code> 表中，每条都带 <code>VerifiedSource</code>（用户原话、消息引用、核实的身份），并区分三种类型：</p>
+<table><thead><tr><th>类型</th><th>例子</th><th>适用范围</th><th>能否被引用为后续判断依据</th></tr></thead><tbody><tr><td>一次性授权 <code>one_time</code></td><td>“这次可以直接发送这封邮件”</td><td>绑定具体对象（任务、revision、动作对象），用过或对象变化即失效</td><td>只用于该对象，不能推广到其他任务</td></tr><tr><td>任务决定 <code>task</code></td><td>对某个任务的答复、验收、退回、对主会话决定的推翻</td><td>该任务（及其当前 revision）</td><td>只在该任务内引用；其他任务需要时作为“类似先例”参考，不能直接当授权</td></tr><tr><td>长期偏好 <code>standing</code></td><td>“以后邮件一律只存草稿”“PR 默认 ready-for-review”“画 workflow 等图时用 diagram skill”</td><td>用户本人，默认全局；只有用户的习惯本身只限于某个仓库 / 项目时才是该仓库 / 项目</td><td>可以在范围内引用</td></tr></tbody></table>
+<p><strong>什么是长期偏好</strong>（用户 2026-11-16 澄清，T288）：偏好属于用户本人（per user），不属于某个项目（per project）：它是用户个人希望 agent 以后怎样替自己做事的方式，例如怎样写邮件、画图用什么、PR 用什么状态。以下都不是偏好，不记录为偏好：</p>
+<table><thead><tr><th>不是偏好的</th><th>应当记在哪里</th><th>例子</th></tr></thead><tbody><tr><td>某个项目的设计、技术、环境决定</td><td>由任务写进该仓库的决定记录（如 <code>docs/decisions/</code>）或设计文档</td><td>另一个项目仓库中的两项决定记录（部署与环境方面，曾误记为 P-2、P-3，2026-11-16 撤销）</td></tr><tr><td>产品（包括 tsw 自己）的行为与流程</td><td>产品自身的 skill、说明或代码</td><td>“主会话可以自我更新”已由 <code>orchestrate</code> 与 <code>tsw-update</code> skill 规定（曾误记为 P-1，2026-11-16 撤销）</td></tr><tr><td>对某个具体任务的要求</td><td>该任务的目标与验收（<code>task_update</code> / 需求变更）</td><td>“这个任务的报告用英文写”</td></tr></tbody></table>
+<p>范围（<code>scope</code>）描述的是用户习惯本身的适用面：默认 <code>global</code>；只有用户的话表明这个习惯只在某个仓库或项目中才这样做（例如“在某某仓库里我习惯先发 draft PR”）时，才用 <code>repo:&lt;仓库&gt;</code> / <code>project:&lt;项目&gt;</code>。不能因为话是在某个仓库的任务里说的，就把它记为该仓库的偏好。</p>
+<p>规则：</p>
+<ul><li><strong>覆盖必须同类型、同范围且显式</strong>：新的长期偏好只有在类型相同、范围相同或更窄，并由用户明确表示替代旧偏好时，才记录 <code>supersedes</code> 关系覆盖旧的；一次性授权与任务决定永远不覆盖长期偏好。更窄范围的偏好只在该范围内优先。</li><li>同一主题、同一范围存在没有替代关系的冲突偏好时，主会话不能自行取舍，交给人类（DN016）。</li><li>长期偏好只能来自用户明确说出的、关于自己做事方式的长期意图，由主会话用 <code>preference_record</code> 记录 <code>user.preference_recorded</code>，附用户原话的 <code>VerifiedSource</code>（决定对象 <code>[&quot;preference&quot;, &lt;范围&gt;, &quot;standing&quot;]</code>）；主会话不能凭推测或归纳写入偏好。任务中用户说过的长期意图，在任务结束时由子代理搜集为候选、经用户确认后记录（DN045）。</li><li><code>context_decisions</code> 按主题词、类型与范围检索，返回时标出类型、范围、是否已被替代。</li></ul>
+<p><strong>导入的旧约定</strong>：orchestrator-agent 的 <code>AGENTS.md</code> 中带日期的用户约定在导入时记为<strong>候选约定</strong>（<code>user.preference_candidate</code>），保存原文件的 Git 提交 SHA、原文与原文中写明的适用范围，不推断为全局。候选约定可以被检索，但在被核实前<strong>不能作为主会话自主判断的依据</strong>；主会话遇到依赖候选约定的判断时交给人类。导入完成后，tsw 把全部候选约定整理成一份清单交用户核对，用户逐条或批量确认（带 <code>VerifiedSource</code>，经 <code>preference_record</code> 的 <code>candidate</code> 记录，DN045）后才转为长期偏好；已经由统一配置 <code>policies</code> 表达的约定（如邮件只存草稿、不做可执行文件哈希）以配置为准，不再重复登记。</p>
+<h3 id="11-受理与派发时使用长期偏好t287">1.1 受理与派发时使用长期偏好（T287）</h3>
+<p>用户 2026-11-15 的要求：个人的做事规则记成长期偏好，受理时检查并把相关的写进任务书；偏好的更新不需要更新 tsw，下一个任务即可用，与 tsw 的更新分开。只按主题词检索会漏：主会话事先不知道该搜什么词，偏好的措辞也不一定与任务的用词重合（T285 的画图规则即是一例）。</p>
+<ul><li><strong>偏好是数据</strong>：长期偏好只存在账本中（<code>user.preference_recorded</code>，投影为 <code>user_decisions</code>）。检索工具与任务书生成每次都从投影读取；skill、worker 说明与 tsw 代码只写怎样取得和使用偏好，不写具体的偏好。记录或替代一条偏好后，下一次受理、派发或重新生成任务书立即使用新的状态，不需要更新 tsw、<code>tsw host render</code> 或重启会话；tsw 的更新（代码与 skill）只改变取得与使用偏好的方式。</li><li><strong>列全，而不是搜索</strong>：<code>context_decisions</code> 支持按类型过滤（<code>kind</code>，即上面规则中的“类型”）。受理时主会话不写主题词，用 <code>kind: standing</code>、<code>scope: repo</code>、<code>repo: &lt;仓库&gt;</code>（属于项目的任务再给 <code>project</code>）列出所有能到达本任务的长期偏好（全局、该仓库、该项目），按 <code>next_offset</code> 翻完。偏好变多以后仍以分页列全为准；主题词只用于列全之后查看某个主题的其他用户决定。</li><li><strong>主会话逐条判断</strong>：只有 <code>usable_as_basis</code> 为 <code>in_scope</code> 的偏好参与判断。对每一条，看任务要做的事是否落在偏好的主题内（例如任务会产出面向用户的图、会发邮件、会开 PR）。适用的写进目标“背景”一节的“适用的用户偏好”：每条写编号、范围与原文（如“P-4（global）：……”）；没有适用的写“无”，表明已经检查过。不适用的不写；只有可能被误以为适用的（同主题、但本任务不涉及该动作或被更窄范围的偏好覆盖）才附一句理由。</li><li><strong>派发前再列一次，补充进读取集合</strong>：受理到派发之间可能新记录、替代或撤销了偏好。派发（与 <code>attempt_continue</code> 续用）前主会话按同样的方式再列一次；有目标中没写的适用偏好时，把它的编号放进 <code>task_dispatch</code> / <code>attempt_continue</code> 的 <code>read_set</code>（推荐读取集合本来就包括用户决定条目，DN043 §3.2）。tsw 校验编号存在、现行且能到达本任务的仓库（项目范围的视为能到达），否则拒绝；任务书开头写一行“派发时补充的适用偏好”，列出编号、范围与原文（原文照录；偏好行放在带长度的标记之间，供续用时比较）。同一 attempt 再次派发时保留此前补充的编号，只校验新增的，已撤销的由核对行写明。续用时，补充了偏好或已引用的偏好状态有变化（被替代、覆盖或撤销）就立即重写该会话的任务书（revision 不变，只在偏好相关的行变化时重写；所有可能拒绝的检查都在写文件之前），主会话告诉会话重读。目标不改写：<code>task_update</code> 需要用户对修改这个任务的原话，偏好记录时的原话不是这种来源（T287 自评审 r1 F1，用户 2026-11-15 选定此做法）。</li><li><strong>tsw 核对引用的编号</strong>：tsw 每次生成任务书（派发、需求变更、续用时补充偏好）时，从投影读取目标中出现的与读取集合中补充的 <code>P-&lt;n&gt;</code> 的当前状态。有编号已被替代、在本任务的仓库内被更窄范围的偏好覆盖、范围到不了本任务、已撤销（§1.2）或不存在时，在任务书开头的列表中加一行“偏好核对”，写明问题与现在有效的偏好（编号、范围与原文）。worker 以现在有效的偏好为准，有疑问时用 <code>context_decisions</code> 查或问用户。核对只读投影，不写事件，不改写目标。项目范围的偏好在 L1 中无法核对任务属于哪个项目，目标引用了它即视为适用，只核对替代与覆盖。</li><li><strong>取舍</strong>：<ul><li>tsw 不自动把范围内的全部偏好写进任务书：是否适用要理解任务内容，tsw 无法判断；全局偏好会出现在每一份任务书中，数量增长后成为噪声，worker 分不清哪些真正约束本任务。适用的判断留给主会话，结果（包括“无”）留在目标中以便核对与验收。</li><li>受理时选定的偏好写在目标正文中（<code>task.registered</code> / <code>task.requirement_changed</code> 事件已记下编号与原文），不另记；只有受理之后才出现的适用偏好经 <code>read_set</code> 补充（记在 <code>task.dispatch_started</code> / <code>attempt.continued</code> 的 <code>read_set</code> 中），不另加字段。最初的设计不在派发时记录任何编号，自评审发现那样新偏好无法合法写回目标后改为现在的做法（用户确认）。</li><li>不由 tsw 改写目标中过时的偏好：目标是主会话按用户来源写下的记录；目标引用的偏好被替代或撤销时，任务书的核对行写出现在有效的偏好，主会话把现在有效的编号补充进 <code>read_set</code>，用户下次修改该任务时再一并写回目标。</li><li>任务结束时搜集与记录新的偏好是另一件事，见 DN045（T288）。</li></ul></li></ul>
+<h3 id="12-偏好的管理t287">1.2 偏好的管理（T287）</h3>
+<p>用户 2026-11-15 确认 §1.1 时追加：偏好要能被管理，增删改查都要有接口；将来在 Dashboard 中管理（另登记任务，F-T287-1）。账本只追加，修改与删除都以新的事件表达，历史保留。</p>
+<table><thead><tr><th>操作</th><th>MCP（主会话，需要调度租约）</th><th>CLI（用户本人，在会话外的终端）</th><th>Dashboard 应用（用户本人，T290）</th><th>事件</th></tr></thead><tbody><tr><td>查询</td><td><code>context_decisions</code>（<code>kind: standing</code>；worker 也可用）</td><td><code>tsw preference list [--repo &lt;仓库&gt;] [--project &lt;项目&gt;] [--all]</code></td><td>「长期偏好」页（<code>preferences</code>）</td><td>无（只读投影）</td></tr><tr><td>创建</td><td><code>preference_record</code></td><td><code>tsw preference record --scope &lt;范围&gt; --topic &lt;主题&gt; --text &lt;原文&gt;</code></td><td>「记录新偏好」</td><td><code>user.preference_recorded</code></td></tr><tr><td>修改</td><td><code>preference_record</code> 带 <code>supersedes</code>（同范围或更窄）</td><td><code>tsw preference record … --supersedes &lt;P-n&gt;</code></td><td>条目的「替代」</td><td><code>user.preference_recorded</code></td></tr><tr><td>删除</td><td><code>preference_revoke</code></td><td><code>tsw preference revoke &lt;P-n&gt; --reason &lt;理由&gt;</code></td><td>条目的「撤销」</td><td><code>user.preference_revoked</code></td></tr></tbody></table>
+<ul><li><strong>修改就是替代</strong>：新偏好得到新编号，旧的标 <code>superseded_by</code>（更窄范围的标 <code>overridden_by</code>，DN007 §7.2），两条都可查；不提供原地改写，任务书与报告中引用的旧编号仍能查到当时的原文。</li><li><strong>删除就是撤销</strong>：<code>user.preference_revoked</code> 记录编号、理由与用户来源（MCP 的 <code>user_source</code> 决定对象为 <code>[&quot;preference&quot;, &lt;编号&gt;, &quot;revoke&quot;]</code>）。只能撤销现行的偏好（未被同范围替代、未撤销）。撤销后它仍可查询，<code>usable_as_basis</code> 为 false 并带 <code>revoked</code>（时间与理由）；它对更宽范围偏好的覆盖随之解除（更宽的在该范围内重新有效）；不能再被替代；任务书核对（§1.1）把目标中引用它的写成“已撤销”。被它替代的旧偏好不会恢复，需要时由用户重新记录。</li><li><strong>CLI 是用户本人的操作</strong>：<code>record</code> 与 <code>revoke</code> 和 <code>tsw task accept</code> 一样只在会话外的终端运行，以 <code>user</code> 调用者执行同一个工具，来源由 tsw 记录（渠道 <code>user-cli</code>，<code>text</code> 为偏好原文或撤销理由，DN022），先显示内容并要求确认（<code>--yes</code> 跳过）；会话不能借它代用户说话。<code>list</code> 只读，默认列出现行的偏好（<code>--all</code> 包括已替代、被覆盖与已撤销的），给了 <code>--repo</code> / <code>--project</code> 时只列能到达该范围的；会话中不在命令行运行它（会话只能运行 DN011 §1 列出的命令），用 <code>context_decisions</code>。</li><li><strong>Dashboard 也是用户本人的操作</strong>（用户 2026-11-15 要求，T290）：Dashboard 应用的「长期偏好」页按范围与主题列出全部长期偏好（原文、来源、替代关系与撤销状态），页面上的记录、替代、撤销以 <code>user</code> 调用者运行同一组工具，来源渠道为 <code>status-app</code>（<code>text</code> 为用户在页面上填写的原文或撤销理由），先弹出确认框；页面与接口见 §2。</li><li><strong>用户来源</strong>：主会话的 <code>preference_record</code> / <code>preference_revoke</code> 只按用户在会话中明确说出的长期意图或撤销要求调用（附原话）；不能凭推测撤销或改写偏好。用户说的是项目决定、产品行为或任务要求时（§1 的表），不记为偏好，告诉用户应当记在哪里。</li><li><strong>范围</strong>：记录时默认 <code>global</code>；<code>repo:</code> / <code>project:</code> 只用于用户的习惯本身只限于该仓库或项目的情况（§1）。</li><li>投影：撤销写入新表 <code>preference_revocations</code>（编号、理由、来源、时间、事件序号），不改变 <code>user_decisions</code> 的结构，已有投影仍然有效，不需要 <code>tsw ledger rebuild</code>。</li></ul>
+<h2 id="2-长期偏好页">2. 长期偏好页</h2>
+<p>长期偏好页（用户 2026-11-15 要求，T290；偏好的规则见 §1、§1.2）：Dashboard 应用在应用根下的 <code>preferences</code> 提供长期偏好的查看与管理，地址稳定；看板页首有「长期偏好 N」链接（N 为现行条数），偏好页顶部「返回看板」（<code>./</code>）。应用内链接照旧用相对路径（见下方“路径与代理”）。静态 <code>views/STATUS.html</code> 没有这一页，页脚提示用 <code>tsw preference list</code> 或 Dashboard 应用查看。</p>
+<ol><li>列表：每次请求从投影读取全部长期偏好（与 <code>tsw preference list --all</code> 同一读取），按范围分组：全局、各仓库、各项目，组内按主题、再按编号排列，每组写明条数。每条显示编号（锚点 <code>#pref-&lt;编号&gt;</code>）、主题、原文（照录，保留换行）与：<ul><li>状态：现行；已被 P-n 替代（同范围）；已撤销（时间与理由）；现行但在某些范围内被更窄范围的偏好覆盖时，写明被哪条、在哪个范围覆盖（它在其他范围仍有效）。</li><li>替代关系：本条替代了哪些（同范围的写“替代”，更宽范围的写“在本范围内覆盖”），被哪条替代、被哪些更窄范围的覆盖；编号都是页内链接。</li><li>来源：渠道（主会话、会话内、终端 <code>user-cli</code>、Dashboard <code>status-app</code> 等）、记录者、消息引用、时间与账本序号；来源原话与原文不同时可展开查看。已撤销的同样列出撤销的来源。</li><li>同一范围、同一主题有两条以上现行偏好且彼此没有替代关系时，在这一组标出（§1：这种冲突由用户处理），提示替代或撤销其中一条。</li></ul></li><li>筛选：范围（全部、全局，以及每个出现过的范围）与「含已替代、已撤销」（默认只列现行的，与 <code>tsw preference list</code> 相同）。筛选是地址参数（<code>?scope=&lt;范围&gt;</code>、<code>all=1</code>），由应用在服务端筛选，以链接切换，不需要脚本，可以收藏。</li><li>记录：页首「记录新偏好」：范围（下拉：全局、账本中任务的各仓库与已出现过的范围，或选“其他”后手填 <code>repo:&lt;仓库&gt;</code> / <code>project:&lt;项目&gt;</code>）、主题、原文（多行）。点「记录」先弹出确认框，写明范围、主题与原文，确认后提交。</li><li>替代：现行条目（未被同范围替代、未撤销）有「替代」，在条目内展开表单，预填同一范围、主题与原文供修改；范围可改为更窄的仓库或项目（只在该范围内优先，原偏好在其他范围仍然有效）。确认框写明是同范围替代还是更窄范围覆盖。提交即 <code>preference_record</code> 带 <code>supersedes: [&lt;编号&gt;]</code>。</li><li>撤销：现行条目有「撤销」，在条目内展开理由输入框（必填），确认框写明编号、范围、主题、原文与理由；提交即 <code>preference_revoke</code>。已被同范围替代或已撤销的条目没有按钮（§1.2 的规则）。</li><li>提交：按钮请求 <code>POST /api/preferences/record</code> 与 <code>POST /api/preferences/&lt;编号&gt;/revoke</code>，准入与任务按钮相同（请求头令牌、<code>Host</code> / <code>Origin</code>、JSON 请求体与大小限制）。应用以 <code>user</code> 调用者运行 <code>preference_record</code> / <code>preference_revoke</code>，与 <code>tsw preference record</code> / <code>revoke</code> 同一实现，只是渠道为 <code>status-app</code>（来源见上表）。校验都在工具中（范围格式、长度、只能替代或撤销现行的、替代须同范围或更窄）；页面打开后条目已在别处被替代或撤销时工具拒绝。每次确认的提交带一个 <code>command_id</code>，内容不变的重试（例如响应丢失后再点一次）沿用它，应用对同一 <code>command_id</code> 沿用同一 <code>message_ref</code>，账本因此返回第一次的结果而不重复记录；应用重启后的重试以“内容不同的命令”被拒，同样不会重复（PR #53 评审）。结果（新编号与账本序号，或被拒绝的原因）显示在表单旁，成功后页面重新载入；应用在启动它的终端输出一行，与任务按钮相同。偏好页没有自动刷新，未提交的输入不会被重新载入冲掉。</li><li>审计：每次操作是一条只追加的账本事件（<code>user.preference_recorded</code> / <code>user.preference_revoked</code>），来源写明渠道 <code>status-app</code>、本机用户与机器和 <code>status-app:&lt;服务实例&gt;:&lt;序号&gt;</code>；偏好页与 <code>context_decisions</code> 都显示这些来源。</li></ol>
+<footer>本页由同目录的 <a href="DN044-preferences.md">DN044-preferences.md</a> 生成，内容与 Markdown 版本一致。</footer>
+</main>
+</div>
+</body>
+</html>

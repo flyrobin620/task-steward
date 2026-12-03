@@ -1,4 +1,4 @@
-"""The ``claude-code`` host integration's install operations (DN006 §6.2, DN009 §3, CC009).
+"""The ``claude-code`` host integration's install operations (DN012 §2, DN009 §3, CC009).
 
 - :func:`install_plugin`: point the ``task-steward`` marketplace at the product checkout and
   install the plugin from it. ``claude plugin marketplace add <checkout>`` re-points a marketplace

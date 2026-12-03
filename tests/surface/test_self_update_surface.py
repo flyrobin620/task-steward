@@ -1,4 +1,4 @@
-"""``tsw host render`` inside a session, as separate processes (T282, CC008 §5.7)."""
+"""``tsw host render`` inside a session, as separate processes (T282, CC030 §2)."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""The user's standing preferences as data (DN007 §6, §6.1, §6.2).
+"""The user's standing preferences as data (DN044 §1, §1.1, §1.2).
 
 A preference lives only in the ledger (``user.preference_recorded`` / ``user.preference_revoked``,
 projected into ``user_decisions`` and ``preference_revocations``). Everything here reads that
@@ -7,7 +7,7 @@ retrieval or brief without touching the product: no skill, role text or code nam
 
 - :func:`standing_items`: the preferences that reach a scope and whether each is in force there;
 - :func:`brief_lines`: the preferences the orchestrator added at dispatch, and the check of every
-  cited one that is no longer the one in force for the task (§6.1).
+  cited one that is no longer the one in force for the task (DN044 §1.1).
 """
 
 from __future__ import annotations
@@ -41,7 +41,7 @@ def applies(scope: str, where: Where | None) -> bool:
 
 
 def revocations(conn: sqlite3.Connection) -> dict[str, dict[str, Any]]:
-    """The revoked preferences: ref -> time, reason and the user's words (§6.2)."""
+    """The revoked preferences: ref -> time, reason and the user's words (DN044 §1.2)."""
     return {
         str(r["ref"]): {
             "time": r["revoked_at"],
@@ -69,7 +69,7 @@ def standing_items(
 ) -> list[dict[str, Any]]:
     """The standing preferences that reach ``where`` (all of them when None), each saying whether
     it is in force there: replaced by one of the same scope, revoked, or overridden by a narrower
-    one that reaches ``where`` too and is itself still in force (DN007 §6, §6.2)."""
+    one that reaches ``where`` too and is itself still in force (DN044 §1, §1.2)."""
     gone = revoked or {}
     items = [_standing(r, gone.get(str(r["ref"]))) for r in rows]
     by_ref = {str(i["ref"]): i for i in items}
@@ -150,7 +150,7 @@ def cited(goal: str) -> list[str]:
 
 
 def is_ref(name: str) -> bool:
-    """Whether a read-set entry is a preference number rather than a task (DN007 §6.1)."""
+    """Whether a read-set entry is a preference number rather than a task (DN044 §1.1)."""
     return REF.fullmatch(name) is not None
 
 
@@ -177,7 +177,7 @@ def _views(conn: sqlite3.Connection, repo: str, refs: Sequence[str]) -> Views:
 
 def supplied_problems(conn: sqlite3.Connection, repo: str, refs: Sequence[str]) -> list[str]:
     """Why preferences the orchestrator adds at dispatch cannot be added: each must exist and be
-    in force for a task of ``repo`` (DN007 §6.1). Empty when all can."""
+    in force for a task of ``repo`` (DN044 §1.1). Empty when all can."""
     if not refs:
         return []
     every, here = _views(conn, repo, refs)
@@ -187,7 +187,7 @@ def supplied_problems(conn: sqlite3.Connection, repo: str, refs: Sequence[str]) 
 def brief_lines(
     conn: sqlite3.Connection, repo: str, goal: str, supplied: Sequence[str] = ()
 ) -> str:
-    """The brief's preference lines (DN007 §6.1), read from the ledger each time a brief is
+    """The brief's preference lines (DN044 §1.1), read from the ledger each time a brief is
     written:
 
     - "派发时补充的适用偏好": the preferences the orchestrator added to the read set at dispatch
@@ -203,11 +203,11 @@ def brief_lines(
     out = ""
     if added:
         shown = [_shown(every[r]) if r in every else f"{r}（不存在）" for r in added]
-        out += "- 派发时补充的适用偏好（主会话选定，DN007 §6.1）：" + "；".join(shown) + "\n"
+        out += "- 派发时补充的适用偏好（主会话选定，DN044 §1.1）：" + "；".join(shown) + "\n"
     notes = [note for ref in refs if (note := _note(ref, every, here, repo))]
     if notes:
         out += (
-            "- 偏好核对（tsw 按账本当前状态核对目标中引用与派发时补充的长期偏好，DN007 §6.1）："
+            "- 偏好核对（tsw 按账本当前状态核对目标中引用与派发时补充的长期偏好，DN044 §1.1）："
             + "；".join(notes)
             + "。以现在有效的偏好为准，有疑问时用 `context_decisions` 查或问用户\n"
         )

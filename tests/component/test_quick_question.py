@@ -1,4 +1,4 @@
-"""A quick question in the main session (DN006 §8.12, T397): the orchestrator's UserPromptSubmit
+"""A quick question in the main session (DN017, T397): the orchestrator's UserPromptSubmit
 hook reminds it to answer in place, for the user's words typed in the app, through workdeck and
 through the Dashboard's 「新建任务」; other sessions' messages, workers and the rendered
 instructions are checked too. Real ledger and hooks in a temporary data directory."""
@@ -59,7 +59,7 @@ def test_a_quick_question_through_the_dashboards_new_task(home: Home) -> None:
 
 def test_the_quick_questions_turn_keeps_its_duties(home: Home, tmp_path: Path) -> None:
     """The turn the user begins with ``qq:`` is still the user's: the prestart reminder stays; one
-    begun through workdeck is not, as for any workdeck message (DN006 §8.11)."""
+    begun through workdeck is not, as for any workdeck message (DN018 §4)."""
     h = Harness(home)
     h.register("T001")
     h.plan("T001")

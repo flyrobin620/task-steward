@@ -1,11 +1,11 @@
-"""References between tasks, for the Dashboard (DN006 §8.10, T278).
+"""References between tasks, for the Dashboard (DN022, T278).
 
 Task A references task B when A's work takes B as background or a model without waiting for it
 (waiting is a dependency). It is worked out from the projection when a page is generated; no
 event records it:
 
 1. B is in the recommended read set of one of A's attempts (``read_set``, chosen by the
-   orchestrator when it dispatches or continues A, DN007 §7.2), or
+   orchestrator when it dispatches or continues A, DN043 §3.2), or
 2. A's title, goal or acceptance at its current revision names B by its task ID.
 
 A task ID is ``T`` and 3 to 6 digits with no letter, digit or underscore on either side, and only

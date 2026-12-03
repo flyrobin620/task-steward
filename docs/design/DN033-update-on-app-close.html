@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="tsw-source-sha256" content="cf05c61a75243319f27c6da55861e85865b034c7ebb95a8bed3f3d51971fca14">
+<title>DN033 关闭宿主应用时自动更新</title>
+<style>
+:root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.7 "Segoe UI","Microsoft YaHei",sans-serif;color:var(--fg);background:#fff}
+.layout{display:grid;grid-template-columns:260px minmax(0,1fr);max-width:1400px;margin:0 auto}
+nav.toc{position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;padding:28px 18px;border-right:1px solid var(--line);font-size:13px}
+nav.toc h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 8px}
+nav.toc a{display:block;color:var(--fg);text-decoration:none;padding:2px 0}
+nav.toc a.l3{padding-left:14px;color:var(--muted)}
+nav.toc a:hover{color:var(--accent)}
+main{padding:32px 48px 64px;min-width:0}
+h1{font-size:28px;margin:0 0 16px;border-bottom:3px solid var(--accent);padding-bottom:10px}
+h2{font-size:21px;margin:36px 0 12px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+h3{font-size:17px;margin:26px 0 10px}
+h4{font-size:15px;margin:20px 0 8px}
+a{color:var(--accent)}
+code{font-family:Consolas,"Cascadia Mono",monospace;font-size:13px;background:var(--code);padding:1px 5px;border-radius:4px}
+pre{background:#1e2230;color:#e8eaf2;padding:14px 16px;border-radius:8px;overflow:auto;line-height:1.5}
+pre code{background:none;padding:0;color:inherit}
+table{border-collapse:collapse;width:100%;margin:12px 0 18px;font-size:13.5px;display:block;overflow-x:auto}
+th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+th{background:var(--bg-soft);white-space:nowrap}
+tr:nth-child(even) td{background:#fbfcfe}
+blockquote{margin:12px 0;padding:8px 16px;border-left:4px solid var(--accent);background:var(--bg-soft)}
+figure{margin:18px 0 8px;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fff}
+figure svg{display:block;width:100%;height:auto;max-height:none}
+figcaption{font-size:13px;color:var(--muted);margin-top:6px;display:flex;justify-content:space-between;gap:12px}
+.meta{color:var(--muted);font-size:13px}
+footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid var(--line);padding-top:10px}
+@media (max-width:900px){.layout{grid-template-columns:1fr}nav.toc{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line)}main{padding:20px}}
+@media print{nav.toc{display:none}.layout{display:block}main{padding:0}a{color:inherit;text-decoration:none}
+ pre{white-space:pre-wrap;background:#f3f4f8;color:#111}figure,table,pre{break-inside:avoid}h2,h3{break-after:avoid}
+ body{font-size:11pt}@page{margin:16mm 14mm}}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc"><h2>目录</h2></nav>
+<main>
+<h1>DN033 关闭宿主应用时自动更新</h1>
+<p>用户 2026-12-02 要求：用户关闭宿主应用时自动执行 tsw 更新，重新打开后新版本即生效，不再要用户关 app、在终端运行命令、再打开。可行性研究（T398 报告）的结论是：宿主没有可挂接的应用级关闭或打开事件（Claude Code 的 hooks 是会话级的），所以由一个常驻进程等宿主应用退出后执行更新。用户选定方案 B，并要求把它放进 Dashboard 常驻服务，Dashboard 重启自己作为更新的最后一步（M-T398-1、M-T398-2）。</p>
+<p><strong>谁触发、什么算确认</strong>：配置 <code>update.auto_on_app_close</code>（DN003 §3.6）为 true 就是用户对“关闭宿主应用后执行 <code>tsw host update</code> 能做的全部步骤”的确认，包括重建投影与改用户设置中 TaskSteward 的 auto 模式规则（先备份，与 DN031 经确认后的做法相同）。DN030 §1“谁触发”中 worker、例行会话与定时提示不能触发更新的规则不变：触发的是用户关闭宿主应用这一动作，执行者是 Dashboard 常驻服务。</p>
+<p><strong>守候</strong>：Dashboard 常驻服务（DN022，计划任务启动的那个；终端前台运行的 <code>tsw dashboard</code> 与 workdeck 拉起的 <code>tsw status serve</code> 不守候）在配置开启时运行一个守候线程：</p>
+<ol><li>找到宿主应用的主进程，等它退出（宿主的做法见实现文档）；应用没有运行时隔一段时间再找。只关窗口、应用仍在运行时不算关闭。</li><li>应用退出后，等本数据目录的会话进程结束（各会话的 tsw MCP server），至多 60 秒。</li><li>检查前提，任一项不满足就跳过并记下原因（见“记录与提示”）：<ul><li>宿主应用没有重新打开；</li><li>没有 worker 的进程还在运行（命令行或可执行文件在 <code>&lt;数据目录&gt;/work/</code> 下，或是本仓库的 <code>tools/gate.py</code> / <code>tools/live.py</code>）：会话被停止后，它们启动的进程可能留下（实现文档）；</li><li>没有别的更新正在进行（与终端的 <code>tsw host update</code> 用同一把锁）；</li><li>产品检出干净、在主分支，<code>origin/main</code> 比 <code>HEAD</code> 新（<code>git fetch</code> 后比较）。没有新提交时什么都不做，也不记录。</li></ul></li><li>在子进程中运行 <code>tsw host update --auto</code>（DN031 的全部步骤：CI 门槛、快进、用新版本继续、计划、动作、验证）。<code>--auto</code> 的含义：非交互，同意重建投影（宿主应用已关闭，不再询问重启）与改 auto 模式规则；<code>dashboard_restart</code> 只做 workdeck 实例与插件条目的那部分（DN032 T4 ②–④），不重启常驻服务本身；账本与 <code>updated</code> 记 <code>via: auto</code>。</li><li>更新期间，服务拒绝 Dashboard 中会写账本的操作（提示“tsw 正在自动更新，请稍候”），读照常。</li><li>子进程结束后（不论结果），<strong>服务退出，由计划任务用新代码重新启动它</strong>：这就是更新的最后一步“重启 Dashboard 服务”（用户 2026-12-02，M-T398-2）。新服务启动后照常守候。</li></ol>
+<p><strong>失败时保留旧版本</strong>：</p>
+<ul><li>快进之前的检查或门槛不满足（检出有本地改动、不在主分支、CI 没有通过、网络或 gh 不可用）：什么都不改，记下原因，下次关闭应用时再试。</li><li>快进之后 <code>ledger_rebuild</code>、<code>reinstall</code> 或 <code>render</code> 失败，或子进程异常退出而 <code>HEAD</code> 已改变：守候（仍是旧代码）用 <code>git reset --keep &lt;起点&gt;</code> 退回原来的提交，再用旧代码运行 <code>tsw host update --no-pull --auto --no-rules</code>，恢复 render 记录、插件副本与投影版本（投影由旧代码重建）。账本记下失败的动作与退回的结果（<code>rolled_back</code>）。退回也失败时不再自动尝试，提示用户在终端运行 <code>tsw host update</code>。</li><li><code>dashboard_restart</code>（workdeck 部分）或 <code>host_rules</code> 失败不退回：运行时已是新版本且可用，按 DN031 记为失败并列入剩余步骤。</li><li>更新被打断（关闭应用后马上关机）：开始前在用户级状态目录写下标记（起点、开始时间），结束后删除。服务下次启动时看到标记、且宿主应用没有运行，就按上面的规则补做或退回。</li></ul>
+<p><strong>宿主应用很快重新打开</strong>：关闭到重新打开可能只隔 1 秒（T398 实测）。更新开始之前应用已经重新打开时，这次不更新。更新进行中应用被重新打开时，更新照常做完；会话进程在打开会话时才启动（实现文档），若有本数据目录的会话在更新完成之前已经启动，记录中写明“请再重启一次宿主应用”。</p>
+<p><strong>记录与提示</strong>：</p>
+<ul><li>运行了更新（成功、失败或退回）时，<code>tsw host update --auto</code> 照 DN031 第 6 步记 <code>maintenance.performed</code>（<code>kind: host_update</code>，<code>via: auto</code>，操作者为用户、渠道 <code>user-auto</code>）与 <code>tsw-home.json</code> 的 <code>updated</code>；退回时另记一条，<code>notes</code> 写明退回的原因与结果。</li><li>有新版本但因前提不满足而跳过时，不记账本（没有改任何东西），只写 <code>tsw-home.json</code> 的 <code>auto_update</code>：时间、结果（<code>skipped</code>）、原因、起点与目标提交。每次守候的结果都写进服务的日志。</li><li>下次主会话开始时（SessionStart），hook 读 <code>updated</code> 与 <code>auto_update</code>：自动更新做完而主会话还没有验证，或这次跳过、失败、退回时，在提示中写明结果、原因与下一步；主会话转告用户，自动更新完成时按更新 skill 验证并 <code>update_record</code>（与终端更新后的第 7 步相同：拉取与终端能做的动作已做，剩下的生效步骤在重新打开应用时已完成）。同一结果只提示一次（hook 记下已提示）。</li></ul>
+<p><strong>开关与默认值</strong>：<code>update.auto_on_app_close</code> 默认 true；它只在 Dashboard 常驻服务已安装、而且宿主有实现时起作用（Claude Code 只在 Windows 上，CC033）。用户可以在主会话中要求关闭（<code>config_change</code>）。</p>
+<p><strong>其他宿主与系统</strong>：没有实现的宿主或操作系统上不守候，配置不起作用，现有的主会话与终端更新不变。</p>
+<footer>本页由同目录的 <a href="DN033-update-on-app-close.md">DN033-update-on-app-close.md</a> 生成，内容与 Markdown 版本一致。</footer>
+</main>
+</div>
+</body>
+</html>

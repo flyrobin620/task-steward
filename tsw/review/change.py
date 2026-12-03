@@ -1,6 +1,6 @@
-"""Changing the reviewer, its model and effort from a terminal (DN004 §3.4).
+"""Changing the reviewer, its model and effort from a terminal (DN041).
 
-``tsw reviewer set`` is the user's own command outside any session (DN006 §8.10): what is not
+``tsw reviewer set`` is the user's own command outside any session (DN022): what is not
 given on the command line is picked from the reviewer's model list (arrow keys in a console,
 numbered lines otherwise), checked against that list, shown before and after, confirmed, and
 written with the same validation and ``config.changed`` event as ``config_change``; the source

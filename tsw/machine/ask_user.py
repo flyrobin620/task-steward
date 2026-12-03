@@ -2,7 +2,7 @@
 # pyright: reportUnknownMemberType=false, reportUnknownArgumentType=false
 # pyright: reportUnknownVariableType=false
 """A worker asks the user in its own session; after a timeout the orchestrator takes over
-(DN006 §8.2–§8.5, DN002 T11 / T12).
+(DN016 §5–§7, DN014 §1, DN002 T11 / T12).
 
 - ``ask_user`` (worker): T11, the question stays in the worker's session.
 - The ``UserPromptSubmit`` hook records each user message in that session while the question is
@@ -11,9 +11,9 @@
   question was already answered elsewhere.
 - No reply within ``input.in_session_timeout_minutes``: the routine board's ``handoff-scan`` or
   the system rule in ``sync`` records ``input.handed_off`` (``by: system``), and the routine
-  session passes it on to the orchestrator (DN006 §8.9). ``input_handoff`` (worker) is kept.
+  session passes it on to the orchestrator (DN019). ``input_handoff`` (worker) is kept.
 - The orchestrator then answers within its authority (``handoff_resolve``, T12) or relays the
-  question to the user (``input_relay``: in its own session or through Teams, DN006 §8.7; the
+  question to the user (``input_relay``: in its own session or through Teams, DN014 §3; the
   answer comes back through ``input_resolve``).
 """
 
@@ -59,7 +59,7 @@ AUTOMATED_PREFIXES = (
     "<cross-session-message",
     "<side-sessions-event",
     "<task-notification",
-    # A subagent's hand-back (the worker's preference scan runs one, DN007 §6.3): its words would
+    # A subagent's hand-back (the worker's preference scan runs one, DN045): its words would
     # otherwise be recorded as the user's and could be cited as their source.
     "<agent-message",
     "<ci-monitor-event",
@@ -77,7 +77,7 @@ AUTOMATED_PREFIXES = (
     "# TaskSteward worker",
 )
 # A message the user sends through the workdeck portal reaches the session as plain text, with no
-# marker: it is the user's own words (DN006 §8.11) and is recorded like what the user types. Never
+# marker: it is the user's own words (DN018 §4) and is recorded like what the user types. Never
 # add a workdeck marker here.
 
 
@@ -90,7 +90,7 @@ def _cmd(env: ToolEnv, op: str, inp: Mapping[str, Any], build: Any) -> Command:
     )
 
 
-# The options a question may offer (DN006 §8.10 item 8): the same as the buttons of the app's
+# The options a question may offer (DN022 item 8): the same as the buttons of the app's
 # question box, shown as buttons on the Dashboard.
 MAX_OPTIONS = 6
 MAX_OPTION_CHARS = 80
@@ -174,7 +174,7 @@ def is_automated(prompt: str) -> bool:
 CLOSED = ("accepted", "cancelled", "archived")
 
 
-# The tag the Dashboard puts before the words it delivers to a worker's session (DN006 §8.10,
+# The tag the Dashboard puts before the words it delivers to a worker's session (DN025,
 # T357): the question they answer. The hook records the words after it; the tag only narrows
 # which question they may answer, so a user typing it gains nothing over typing the words.
 DASHBOARD_TAG = "[TaskSteward Dashboard 答复 {request_id}]\n"
@@ -182,14 +182,14 @@ _DASHBOARD_TAG = re.compile(r"\A\[TaskSteward Dashboard 答复 (Q-[A-Za-z0-9_-]+
 
 
 # The tag the Dashboard puts before a task request it hands to the orchestrator (「新建任务」,
-# DN006 §8.10, DN002 §5.9, T363). Whose words they are is told by how the host delivered them
+# DN026, DN038, T363). Whose words they are is told by how the host delivered them
 # (no other session's wrapper), never by the tag; the tag only says what they are.
 DASHBOARD_TASK_TAG = "[TaskSteward Dashboard 新建任务 {command_id}]\n"
 _DASHBOARD_TASK_TAG = re.compile(r"\A\[TaskSteward Dashboard 新建任务 ([A-Za-z0-9_-]{8,64})\]\n")
 
 
 # The tag the Dashboard puts before the follow-up choices it sends the orchestrator after the user
-# accepted a task in the 验收对话框 (DN006 §8.10, T376): the task and the submission's command_id.
+# accepted a task in the 验收对话框 (DN024, T376): the task and the submission's command_id.
 # As with 「新建任务」, the host's delivery tells whose words they are, never the tag.
 DASHBOARD_ACCEPT_TAG = "[TaskSteward Dashboard 验收 {task_id} {command_id}]\n"
 _DASHBOARD_ACCEPT_TAG = re.compile(
@@ -215,13 +215,13 @@ def dashboard_task_words(words: str) -> str | None:
     return words[found.end() :] if found else None
 
 
-# A quick question to the orchestrator (DN006 §8.12, T397): ``qq`` in any case, then an ASCII or a
+# A quick question to the orchestrator (DN017, T397): ``qq`` in any case, then an ASCII or a
 # full-width colon, at the very start once leading whitespace (full-width spaces included) is gone.
 _QUICK_QUESTION = re.compile(r"\A[qQ]{2}[:：]")
 
 
 def quick_question(words: str) -> bool:
-    """Whether the user's words begin with ``qq:`` or ``qq：`` (DN006 §8.12)."""
+    """Whether the user's words begin with ``qq:`` or ``qq：`` (DN017)."""
     return _QUICK_QUESTION.match(words.lstrip()) is not None
 
 
@@ -243,10 +243,10 @@ def collecting(
 
     Only the session's latest question counts: once it is answered here, or a newer question
     replaced it, older questions never collect messages again. A pending question is still asked
-    after a requirement change (DN002 §5.1, T292); one already answered elsewhere collects late
+    after a requirement change (DN034 §1, T292); one already answered elsewhere collects late
     replies until the next change after its answer (answers recorded before T292 do not say their
     revision: the question's own is used). The Dashboard asks the same before it delivers an
-    answer to the session (DN006 §8.10, T357), so its words land on the question they answer.
+    answer to the session (DN025, T357), so its words land on the question they answer.
     """
     request = row_dict(
         conn.execute(
@@ -285,17 +285,17 @@ def session_message(
 ) -> EventDraft | None:
     """What the ``UserPromptSubmit`` hook records: every message the user types in the worker's
     session while the task is still open (not accepted, cancelled or archived). Injected messages
-    (another session, an app event, a scheduled task) are never recorded (DN006 §8.1a).
+    (another session, an app event, a scheduled task) are never recorded (DN016 §2).
 
     A message belongs to the session's latest question while that question has no answer from
     the user in this session yet; that includes a question the orchestrator or another channel
-    already answered: the user's own reply there is a late answer that prevails (DN006 §8.1c).
+    already answered: the user's own reply there is a late answer that prevails (DN016 §4).
     Any other message is recorded without a question: the worker may cite it as the source of a
-    requirement change (``requirement_change``, DN002 §5.1a).
+    requirement change (``requirement_change``, DN034 §2).
 
     A message the Dashboard delivered starts with its tag (:func:`dashboard_answer`): the
     words after it are recorded, and they answer the question the tag names only while that
-    question still takes answers here, never another one (DN006 §8.10, T357).
+    question still takes answers here, never another one (DN025, T357).
 
     ``prompt_id`` is the host's id of the turn the message started (Claude Code's hook payload):
     with it the end of the turn finds the message's source (``session_message_via``, T338).
@@ -324,7 +324,7 @@ def session_message(
     return EventDraft(type="input.session_message", task_id=task_id, revision=revision, data=data)
 
 
-# The entries the host can name for a message's way into the session (DN006 §8.11).
+# The entries the host can name for a message's way into the session (DN018 §4).
 MESSAGE_VIA = ("workdeck", "dashboard")
 
 
@@ -336,7 +336,7 @@ def session_message_via(
     prompt_id: str | None = None,
 ) -> EventDraft | None:
     """What the worker's ``Stop`` hook records when the host's transcript says the message that
-    started the turn came through workdeck (DN006 §8.11, CC001 §6.1): an observation that only
+    started the turn came through workdeck (DN018 §4, CC018 §1): an observation that only
     says so. None when the message is not the task's or already has its source."""
     if via not in MESSAGE_VIA:
         raise ValueError(f"unknown message source: {via}")
@@ -406,7 +406,7 @@ def _resolution(
 ) -> list[EventDraft] | None:
     """T12 for a pending in-session question, or None when the binding no longer holds: the
     question belongs to another attempt or session. A requirement change made while it waits
-    does not void it (DN002 §5.1, T292); the answer then opens a new cycle."""
+    does not void it (DN034 §1, T292); the answer then opens a new cycle."""
     require_status(dict(row), "waiting_user")
     binding = loads(request["binding"], {})
     attempt_row = current_attempt(ctx.conn, str(row["task_id"]))
@@ -445,7 +445,7 @@ def _review_decisions(
 ) -> list[EventDraft]:
     """Extra rounds, approved deferrals and overruled findings that come with an answer.
 
-    An answer given after a requirement change opens a new cycle (DN002 §5.1, T292): the extra
+    An answer given after a requirement change opens a new cycle (DN034 §1, T292): the extra
     rounds count in it, while deferrals and overrulings concern findings of the cycle the
     question was asked in and are recorded there; they no longer apply to the new revision.
     """
@@ -504,7 +504,7 @@ def _review_decisions(
 @tool(
     "ask_user",
     "worker",
-    description="在本会话中直接问用户（T11）；超时无回复时转交主会话（DN006 §8.2）",
+    description="在本会话中直接问用户（T11）；超时无回复时转交主会话（DN016 §5）",
 )
 def ask_user(inp: Mapping[str, Any], env: ToolEnv) -> Command:
     task_id = text(inp, "task_id")
@@ -613,7 +613,7 @@ def user_answer(inp: Mapping[str, Any], env: ToolEnv) -> Command:
         resolved = _resolution(ctx, row, request, data) if request["status"] == "pending" else None
         if resolved is None:
             # Answered elsewhere first (the orchestrator, another channel) or the binding moved
-            # on: recorded, and the user's own words prevail from here on (DN006 §8.5).
+            # on: recorded, and the user's own words prevail from here on (DN014 §1).
             earlier = loads(request["resolution"], None)
             return [
                 EventDraft(
@@ -637,7 +637,7 @@ def user_answer(inp: Mapping[str, Any], env: ToolEnv) -> Command:
 @tool(
     "input_handoff",
     "worker",
-    description="会话内问题超时无回复：转交主会话判断（DN006 §8.3）",
+    description="会话内问题超时无回复：转交主会话判断（DN016 §6）",
 )
 def input_handoff(inp: Mapping[str, Any], env: ToolEnv) -> Command:
     task_id = text(inp, "task_id")
@@ -765,7 +765,7 @@ def _loaded_channels(config: EffectiveConfig) -> list[str]:
 
 
 def relay_channels(config: EffectiveConfig) -> list[str]:
-    """Where the orchestrator may pass a handed-off question on to the user (DN006 §8.6): the
+    """Where the orchestrator may pass a handed-off question on to the user (DN014 §2): the
     human channels ``plugins.human_channels`` loads, nothing else. ``in-session`` is the
     orchestrator asking in its own session, also accepted under its old name ``main-session``;
     with only ``teams-chat`` loaded the orchestrator's session is not a way to the user. The
@@ -775,7 +775,7 @@ def relay_channels(config: EffectiveConfig) -> list[str]:
 
 
 def user_channels(config: EffectiveConfig) -> list[str]:
-    """The human channels a handed-off question for the user goes to (DN006 §8.1b): the loaded
+    """The human channels a handed-off question for the user goes to (DN016 §3): the loaded
     ones in ``input.channels`` (by default every loaded one). Empty when none is loaded: the
     question then stays with the worker's session."""
     loaded = _loaded_channels(config)
@@ -804,7 +804,7 @@ def input_relay(inp: Mapping[str, Any], env: ToolEnv) -> Command:
                 reason="invalid_channel",
                 allowed=allowed,
             )
-        # The record keeps naming where the answer will come from (DN006 §8.6): the
+        # The record keeps naming where the answer will come from (DN014 §2): the
         # orchestrator's session is main-session, as in every earlier input.relayed; the human
         # channel used is ``plugin``.
         in_main = channel in (CHANNEL, MAIN_SESSION)
@@ -815,8 +815,8 @@ def input_relay(inp: Mapping[str, Any], env: ToolEnv) -> Command:
             "note": opt_text(inp, "note"),
         }
         if channel == "teams-chat":
-            # The card the orchestrator sends next, then registers with channel_sent (DN006 §8.7).
-            # card_html is what goes out (Teams shows a text message on one line, CC006 §7).
+            # The card the orchestrator sends next, then registers with channel_sent (DN014 §3).
+            # card_html is what goes out (Teams shows a text message on one line, CC014 §2).
             from tsw.machine.routine import card, card_html  # noqa: PLC0415  (imports this module)
 
             data |= {

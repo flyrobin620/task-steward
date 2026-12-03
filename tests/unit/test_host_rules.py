@@ -85,7 +85,7 @@ def test_tsw_owned_paths(tmp_path: Path) -> None:
         ("Get-FileHash C:/tools/app.exe", True, True, False, "哈希"),
         ("sha256sum report.md", True, True, True, None),
         ("git status", False, False, True, None),
-        # The hook entry records the user's words: only the host runs it (DN006 §8.1a).
+        # The hook entry records the user's words: only the host runs it (DN016 §2).
         ("echo '{}' | tsw guard UserPromptSubmit", True, True, True, "宿主调用"),
         (
             "python plugin/bin/tsw_launch.py guard UserPromptSubmit < p.json",
@@ -397,7 +397,7 @@ def _grants(tmp_path: Path, *, deck_merge: bool = True) -> tuple[RepoGrant, ...]
 def test_a_worker_merges_in_any_authorized_repository_of_its_task(
     tmp_path: Path, command: str, allowed: bool
 ) -> None:
-    """DN002 §5.10: each of the task's repositories by its own delivery.merge."""
+    """DN039 §1: each of the task's repositories by its own delivery.merge."""
     home = Home(tmp_path / "home")
     problem = bash_problem(
         command,

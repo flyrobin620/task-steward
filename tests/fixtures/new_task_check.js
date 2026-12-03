@@ -1,5 +1,5 @@
 /* Drives 「＋ 新建任务」 beside the title and the 「新建任务」 dialog of the Dashboard app's page in a
-   real browser (DN006 §8.10, T363, T375) and writes what it saw into #check-result. The page is
+   real browser (DN026, T363, T375) and writes what it saw into #check-result. The page is
    opened from a file, so reading the pool and sending fail like a lost connection. */
 (() => {
   "use strict";

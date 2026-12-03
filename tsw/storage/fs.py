@@ -1,4 +1,4 @@
-"""The ``fs`` storage backend: a local data directory (DN006 §9.3).
+"""The ``fs`` storage backend: a local data directory (DN015 §3).
 
 Ledger layout: ``ledger/events/<YYYY-MM>-<first sequence>.jsonl`` is the active segment and
 ``.jsonl.gz`` files are sealed segments. A segment is sealed when the month of the next event
@@ -423,7 +423,7 @@ class FsStorage:
             atomic_write(dest / MANIFEST, _manifest_bytes(manifest))
         work = self.home.path("work")
         if work.is_dir():
-            # Best effort only (DN006 §9.5): worker drafts are not guaranteed to be consistent.
+            # Best effort only (DN015 §5): worker drafts are not guaranteed to be consistent.
             with contextlib.suppress(OSError):
                 shutil.copytree(work, dest / "work")
         return manifest

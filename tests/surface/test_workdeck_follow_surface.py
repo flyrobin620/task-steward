@@ -1,4 +1,4 @@
-"""The Dashboard workdeck starts follows a tsw update, as separate processes (DN006 §9.8.2, T382).
+"""The Dashboard workdeck starts follows a tsw update, as separate processes (DN032, T382).
 
 ``tsw status serve`` answers ``/healthz`` (T1) and, started the way workdeck starts it again
 (``WORKDECK_PLUGIN_RESPAWN=1``), ends once a newer tsw rebuilt the projection (T7);
@@ -150,7 +150,7 @@ def test_dashboard_restart_replaces_this_data_directorys_entry(home: Home, tmp_p
     saved = json.loads(config.read_text(encoding="utf-8"))["plugins"][0]
     assert saved["senders"] == [{"from": "tsw-dashboard", "color": workdeck.ACCENT}]
     assert any(c.endswith("--replace") for c in workdeck_calls(tmp_path))
-    # A worker may not run it (unchanged rule, CC008 §5.7).
+    # A worker may not run it (unchanged rule, CC030 §2).
     worker = run_tsw(
         "dashboard", "restart", "--json", env={**env, "CLAUDE_CODE_HOST_SESSION_ID": "w-1"}
     )

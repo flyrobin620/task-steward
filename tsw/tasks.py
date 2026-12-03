@@ -45,7 +45,7 @@ class TaskSpec:
     acceptance: Sequence[str]
     task_id: str | None = None
     notes: Sequence[str] = field(default_factory=lambda: ())
-    # Repositories besides ``repo`` the task works in (DN002 §5.10, T381): configured IDs.
+    # Repositories besides ``repo`` the task works in (DN039 §1, T381): configured IDs.
     extra_repos: Sequence[str] = field(default_factory=lambda: ())
 
     def to_input(self) -> dict[str, Any]:
@@ -139,7 +139,7 @@ def registration(
     """The ``task.registered`` event of T01; writes the task specification ``todo/<id>.md``.
 
     ``extra`` adds fields to the event (``follow_up_of`` for a task made from follow-ups,
-    DN002 §5.7).
+    DN036 §1).
     """
     validate_spec(spec)
     task_id = spec.task_id or next_task_id(ctx.conn)
@@ -245,7 +245,7 @@ def _json(value: Any, default: Any) -> Any:
 
 
 def follow_up(row: Mapping[str, Any]) -> dict[str, Any]:
-    """One follow-up as the tools and pages show it (DN002 §5.7)."""
+    """One follow-up as the tools and pages show it (DN036 §1)."""
     return {
         "follow_up_id": row["follow_up_id"],
         "task_id": row["task_id"],

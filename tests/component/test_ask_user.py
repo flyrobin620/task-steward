@@ -1,5 +1,5 @@
 """A worker asks the user in its own session; after a timeout the orchestrator takes over
-(DN006 §8.2–§8.5, DN002 T11 / T12)."""
+(DN016 §5–§7, DN014 §1, DN002 T11 / T12)."""
 
 from __future__ import annotations
 
@@ -51,8 +51,8 @@ def messages(h: Harness) -> list[dict[str, Any]]:
 
 def unlinked(h: Harness, worker: Caller, prompt: str) -> bool:
     """The user's message is recorded, but for no question: since T262 every message the user
-    types in a live worker's session is recorded (the source of a requirement change, DN002
-    §5.1a); only the latest unanswered question collects answers."""
+    types in a live worker's session is recorded (the source of a requirement change, DN034
+    §2); only the latest unanswered question collects answers."""
     hint = say(h, worker, prompt)
     last = messages(h)[-1]
     note = str((hint or {}).get("hookSpecificOutput", {}).get("additionalContext", ""))
@@ -478,7 +478,7 @@ def test_only_the_latest_question_of_the_session_collects_messages(home: Home) -
 
 
 def test_a_requirement_change_keeps_the_question_open_to_messages(home: Home) -> None:
-    """DN002 §5.1 (T292): a change while waiting does not void the question."""
+    """DN034 §1 (T292): a change while waiting does not void the question."""
     h = Harness(home)
     w = started(h)
     request_id = ask(h, w)

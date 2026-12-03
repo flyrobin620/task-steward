@@ -1,4 +1,4 @@
-"""Task context retrieval (DN007 §5–§8, §12): the L2 index on a real data directory, ledger and
+"""Task context retrieval (DN043 §2–§4, DN007 §7): the L2 index on a real data directory, ledger and
 SQLite, and the read tools the orchestrator and workers use."""
 
 from __future__ import annotations
@@ -465,7 +465,7 @@ def test_a_worker_sees_every_task_with_its_own_read_set_first(home: Home) -> Non
 
 @pytest.mark.use_case("UC-CONTEXT-003")
 def test_events_written_before_these_tables_still_reduce(home: Home) -> None:
-    """A projection made before the new tables gets them without a rebuild (DN007 §12.2)."""
+    """A projection made before the new tables gets them without a rebuild (DN007 §7.2)."""
     h = seeded(home)
     state = home.cache_dir / "state.sqlite"
     with contextlib.closing(sqlite3.connect(state)) as conn, conn:

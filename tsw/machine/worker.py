@@ -184,7 +184,7 @@ def _round_repos(
     skipped: Mapping[str, Any] | None,
 ) -> dict[str, Any]:
     """The extra repositories a new round reviews, each with its HEAD, and the ones it does
-    not (DN004 §3.6, T387). Recorded only for a task with extra repositories: a task without
+    not (DN039 §2, T387). Recorded only for a task with extra repositories: a task without
     them records nothing new, and a round without ``repos`` reviews none of them."""
     extras = guards.extra_repo_ids(row)
     if not extras:
@@ -391,7 +391,7 @@ def _reviewed_repos(
     ctx: CommitContext, task_id: str, attempt_id: str, round_no: int, result: Mapping[str, Any]
 ) -> dict[str, str]:
     """The HEAD of every extra repository the round reviewed, as the reviewer echoed it: the same
-    as the round recorded (DN004 §3.6), like ``reviewed_head``; empty when it reviewed none."""
+    as the round recorded (DN039 §2), like ``reviewed_head``; empty when it reviewed none."""
     found = ctx.conn.execute(
         "SELECT repos FROM review_rounds WHERE task_id = ? AND attempt = ? AND round = ?",
         (task_id, attempt_id, round_no),
@@ -641,7 +641,7 @@ def submit(inp: Mapping[str, Any], env: ToolEnv) -> Command:
         else:
             evidence = guards.g_submit(ctx.conn, env.config, row, attempt_id, head)
         merged = guards.g_merge(env.config, row, head, merge, merge_skipped)
-        # Merges in the task's extra repositories (DN002 §5.10, T381), when there were any.
+        # Merges in the task's extra repositories (DN039 §1, T381), when there were any.
         extra = guards.g_extra_merges(
             env.config, row, extra_merges, evidence.get("last_reviewed_repos")
         )
@@ -689,7 +689,7 @@ def submit(inp: Mapping[str, Any], env: ToolEnv) -> Command:
     return _cmd(env, "submit", inp, build)
 
 
-# The task is the user's no more to change through the worker (DN002 §5.1a).
+# The task is the user's no more to change through the worker (DN034 §2).
 CLOSED = ("accepted", "cancelled", "archived")
 
 
@@ -699,7 +699,7 @@ CLOSED = ("accepted", "cancelled", "archived")
     sync_after=True,
     description=(
         "登记用户在本会话中提出的需求变更（revision+1；E07 / T17 / T28，必要时 T23）："
-        "引用 hook 记录的用户消息编号，任务未经用户验收前都可以（DN002 §5.1a）"
+        "引用 hook 记录的用户消息编号，任务未经用户验收前都可以（DN034 §2）"
     ),
 )
 def requirement_change(inp: Mapping[str, Any], env: ToolEnv) -> Command:

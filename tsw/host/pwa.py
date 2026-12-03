@@ -1,4 +1,4 @@
-"""The Dashboard as a home-screen web app: its manifest and icons (DN006 §8.10, T355).
+"""The Dashboard as a home-screen web app: its manifest and icons (DN023, T355).
 
 A browser that adds the Dashboard to the home screen (iOS Safari "Add to Home Screen", a desktop
 or Android browser's "install") reads the page's ``<link rel="manifest">``, ``apple-touch-icon``

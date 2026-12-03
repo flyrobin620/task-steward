@@ -87,7 +87,7 @@ def test_review_cannot_be_made_optional(home: Home) -> None:
 
 @pytest.mark.use_case("UC-DISPATCH-003")
 def test_each_repository_may_cap_its_code_tasks(home: Home) -> None:
-    # DN002 §5.11: a positive integer per repository; 2 where none is set.
+    # DN040: a positive integer per repository; 2 where none is set.
     _write(
         home,
         CONFIG_FILE,
@@ -265,7 +265,7 @@ def test_channels_and_decision_digest(home: Home) -> None:
     assert "input.channels: teams-chat 未在 plugins.human_channels 中加载" in problems
     problems = _problems(home, {"plugins": {"human_channels": ["hub-portal"]}})
     assert "plugins.human_channels: 本版本不提供人类渠道 hub-portal" in problems
-    # teams-chat answers questions but does not notify in this version (DN006 §8.6).
+    # teams-chat answers questions but does not notify in this version (DN014 §2).
     assert not _problems(home, {"plugins": {"human_channels": ["in-session", "teams-chat"]}})
     problems = _problems(
         home,

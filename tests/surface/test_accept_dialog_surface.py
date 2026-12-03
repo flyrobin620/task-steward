@@ -1,4 +1,4 @@
-"""The 验收对话框 (DN006 §8.10, T376) over HTTP: ``tsw status serve`` in its own process.
+"""The 验收对话框 (DN024, T376) over HTTP: ``tsw status serve`` in its own process.
 
 The server runs on this machine; the harness's orchestrator hands the lease back so the app may
 write, which leaves no orchestrator to send the picks to (the delivery itself is covered by

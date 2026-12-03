@@ -1,4 +1,4 @@
-"""Answering a worker's question from the Dashboard (DN006 §8.10 "在 Dashboard 中回答问题", T357).
+"""Answering a worker's question from the Dashboard (DN025 "在 Dashboard 中回答问题", T357).
 
 The Dashboard records nothing: it delivers the words the user confirmed to the worker's session
 as the user's message (:mod:`tsw.host.session_inbox`), where the hook records them and the worker
@@ -194,7 +194,7 @@ def progress(conn: sqlite3.Connection, task_id: str, request_id: str, text: str)
             return {"state": "registered", "message_id": message_id}
         if message_id is not None:
             # Sent after another answer took effect (``late``): the worker handles it as a late
-            # answer (DN006 §8.1c), which does not change the question.
+            # answer (DN016 §4), which does not change the question.
             return {"state": "received", "message_id": message_id, "late": True}
         return {"state": "answered", "effective": effective(resolution)}
     if row["status"] != "pending":

@@ -1,7 +1,7 @@
-"""The user's own operations outside any session (DN006 §8.10).
+"""The user's own operations outside any session (DN022).
 
 The terminal commands ``tsw task accept`` / ``reject`` / ``cancel`` (and ``tsw preference
-record`` / ``revoke``, DN007 §6.2) and the buttons of the STATUS app (:mod:`tsw.host.status_app`)
+record`` / ``revoke``, DN044 §1.2) and the buttons of the STATUS app (:mod:`tsw.host.status_app`)
 both come here. They run the state-machine tools as the ``user``
 caller, which no session resolves to, and record the source themselves on the ``user-cli`` or
 ``status-app`` channel. Both refuse to run inside a host session: a session that could run them
@@ -52,7 +52,7 @@ def in_host_session(env: Mapping[str, str]) -> bool:
 
 
 def require_outside_session(env: Mapping[str, str], what: str) -> None:
-    """Refuse inside any host session, whatever its role (DN006 §8.10)."""
+    """Refuse inside any host session, whatever its role (DN022)."""
     if in_host_session(env):
         raise TswError(
             ErrorCode.REJECTED,
@@ -131,7 +131,7 @@ def perform(
     """Run one direct action as the ``user`` caller; ``revision`` defaults to the current one.
 
     With ``command_id`` a repeat of the same request (the same source included) returns the first
-    result instead of recording again (DN001 §7.2); the Dashboard's 验收对话框 retries use it.
+    result instead of recording again (DN011 §2); the Dashboard's 验收对话框 retries use it.
     """
     if action not in ACTIONS:
         raise rejected("未知的操作", reason="invalid_input", action=action)
@@ -169,7 +169,7 @@ def perform(
     }
 
 
-# action -> tool (DN007 §6.2, §6.3): the user's own management of standing preferences.
+# action -> tool (DN044 §1.2, DN045): the user's own management of standing preferences.
 PREFERENCE_TOOLS = {
     "record": "preference_record",
     "revoke": "preference_revoke",
@@ -191,10 +191,10 @@ def preference(
     command_id: str | None = None,
 ) -> dict[str, Any]:
     """Record or revoke a standing preference, or turn a preference candidate down, as the
-    ``user`` caller (DN007 §6.2, §6.3).
+    ``user`` caller (DN044 §1.2, DN045).
 
     With ``command_id`` a repeat of the same request (the same source included) returns the first
-    result instead of recording again (DN001 §7.2); the Dashboard's retries use it.
+    result instead of recording again (DN011 §2); the Dashboard's retries use it.
     """
     if action not in PREFERENCE_TOOLS:
         raise rejected("未知的操作", reason="invalid_input", action=action)

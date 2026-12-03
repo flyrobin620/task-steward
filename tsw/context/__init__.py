@@ -1,4 +1,4 @@
-"""Task context retrieval (DN007 §5–§8, §12): the L2 index and the read tools on top of it."""
+"""Task context retrieval (DN043 §2–§4, DN007 §7): the L2 index and the read tools on top of it."""
 
 from __future__ import annotations
 

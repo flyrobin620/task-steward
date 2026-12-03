@@ -1,4 +1,4 @@
-"""The routine session through the real MCP server and hook processes (DN006 §8.9)."""
+"""The routine session through the real MCP server and hook processes (DN019)."""
 
 from __future__ import annotations
 

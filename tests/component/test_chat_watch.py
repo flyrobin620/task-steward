@@ -1,4 +1,4 @@
-"""A worker's Teams chat watch on the routine board (DN006 §8.9.5a, T395), through the real tools,
+"""A worker's Teams chat watch on the routine board (DN020, T395), through the real tools,
 the MCP server the routine session talks to, its hooks and the projection."""
 
 from __future__ import annotations

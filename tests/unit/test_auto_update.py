@@ -1,5 +1,5 @@
 """The update on closing Claude app: what the watcher reads in the process table, the task
-definition and the configuration (DN006 §9.8.3, CC006 §11.6; T398)."""
+definition and the configuration (DN033, CC033; T398)."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""The DN005 §6 checks that can be computed after an import, for the import report.
+"""The DN005 §5 checks that can be computed after an import, for the import report.
 
 Items 1–4 and 6 are computed from the snapshot, the source files, the data directory and the
 projection; item 4 reads the recorded execution directories with read-only git. Items 5 (the old

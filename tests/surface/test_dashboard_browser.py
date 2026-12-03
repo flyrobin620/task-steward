@@ -1,4 +1,4 @@
-"""The Dashboard page in a real browser, at a wide and a narrow window (DN006 §8.10, T353).
+"""The Dashboard page in a real browser, at a wide and a narrow window (DN022, T353).
 
 The page is the ``views/STATUS.html`` tsw writes after each commit; a headless Edge or Chrome
 opens a copy of it with ``tests/fixtures/dashboard_check.js`` added after the page's own script
@@ -33,11 +33,11 @@ mark = pytest.mark
 pytestmark = pytest.mark.alone
 
 CHECK = Path(__file__).resolve().parents[1] / "fixtures" / "dashboard_check.js"
-# The answer panel of the Dashboard app's page (DN006 §8.10, T357).
+# The answer panel of the Dashboard app's page (DN025, T357).
 ANSWER_CHECK = CHECK.with_name("answer_check.js")
-# 「＋ 新建任务」 beside the title and the 「新建任务」 dialog (DN006 §8.10, T363, T375).
+# 「＋ 新建任务」 beside the title and the 「新建任务」 dialog (DN026, T363, T375).
 NEW_TASK_CHECK = CHECK.with_name("new_task_check.js")
-# The 验收对话框 (DN006 §8.10, T376).
+# The 验收对话框 (DN024, T376).
 ACCEPT_CHECK = CHECK.with_name("accept_check.js")
 # Windows runners (CI and the developers' machines) have Edge; Chrome or Chromium also work.
 # The test environment points ProgramFiles at the test directory, so the folders are literal.

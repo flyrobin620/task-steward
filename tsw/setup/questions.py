@@ -22,11 +22,11 @@ from tsw.plugins.catalog import CHANNELS, HOST_INTEGRATIONS
 from tsw.review import models as reviewer_models
 from tsw.review.models import ModelList
 
-# Reviewers without a fallback (DN006 §10.2, §10.2a): ``claude -p`` and Copilot CLI started by
+# Reviewers without a fallback (DN006 §6.2, §6.3): ``claude -p`` and Copilot CLI started by
 # tsw. Codex keeps the configuration's default fallback.
 NO_FALLBACK = frozenset({"claude-headless", "copilot-cli"})
 # The model questions depend on the reviewer answer: their choices are the chosen reviewer's
-# models on this machine (DN004 §3.4).
+# models on this machine (DN041).
 MODEL_QUESTIONS = ("reviewer_model", "reviewer_effort")
 # Lists a reviewer's models; the terminal entries pass one, the answers-file paths do not list.
 Lister = Callable[[str], ModelList]
@@ -35,7 +35,7 @@ NO_REVIEW = "none"
 REVIEWERS = ("codex-app-server", "claude-headless", "copilot-cli", NO_REVIEW)
 # The command line each reviewer that tsw starts needs.
 COMMANDS = {"codex-app-server": "codex", "claude-headless": "claude", "copilot-cli": "copilot"}
-# What each choice means, shown next to its value (DN009 §16.3); a choice without one shows its
+# What each choice means, shown next to its value (DN048 §3); a choice without one shows its
 # value only.
 CHOICE_LABELS: dict[str, str] = {
     "codex-app-server": "Codex",
@@ -77,12 +77,12 @@ class Question:
 
     @property
     def short(self) -> str:
-        """The question's name on the line it collapses to once answered (DN009 §16.3)."""
+        """The question's name on the line it collapses to once answered (DN048 §3)."""
         return SHORT_NAMES.get(self.id, self.id)
 
     @property
     def labels(self) -> dict[str, str]:
-        """What each choice means (DN009 §16.3); choices without one are left out."""
+        """What each choice means (DN048 §3); choices without one are left out."""
         own: dict[str, str] = self.extra.get("labels") or {}
         return {
             c: own.get(c) or CHOICE_LABELS[c]
@@ -167,7 +167,7 @@ def model_label(model: reviewer_models.Model) -> str:
 
 
 def bind(q: Question, answers: Mapping[str, Any], find: Lister | None) -> Question | None:
-    """The question as it is asked now (DN004 §3.4): the model questions become a choice among
+    """The question as it is asked now (DN041): the model questions become a choice among
     the chosen reviewer's models (or the efforts the chosen model supports), or a typed answer
     when the list cannot be had; None when they are not asked (no reviewer, or no lister)."""
     if q.id not in MODEL_QUESTIONS:
@@ -280,7 +280,7 @@ def questions(env: Mapping[str, str], checkout: Path) -> list[Question]:
             "model",
             "roles.reviewer.model",
             note="选了评审器（不是 none）时问；列表用 tsw setup models --reviewer <评审器> "
-            "--json 取得（DN004 §3.4）；没有回答时用代码默认值",
+            "--json 取得（DN041）；没有回答时用代码默认值",
             extra={"depends_on": "reviewer"},
         ),
         Question(
@@ -373,7 +373,7 @@ def normalize(answers: Mapping[str, Any], qs: list[Question]) -> tuple[dict[str,
                 continue
             value = q.default
         if q.id in MODEL_QUESTIONS and value is None:
-            continue  # not answered: the reviewer's default model and effort (DN004 §3.4)
+            continue  # not answered: the reviewer's default model and effort (DN041)
         if q.id == "reviewer_model" and not MODEL_ID.match(str(value).strip()):
             problems.append(f"{q.id}：模型 ID 格式不正确（{value}）")
             continue
@@ -417,7 +417,7 @@ def normalize(answers: Mapping[str, Any], qs: list[Question]) -> tuple[dict[str,
 
 def config_layer(answers: Mapping[str, Any]) -> dict[str, Any]:
     """The initial configuration of a new data directory (DN009 §5 step 3): language, reviewer,
-    human channels, host and the Dashboard port; never repositories or accounts (§6.1)."""
+    human channels, host and the Dashboard port; never repositories or accounts (DN009 §6.1)."""
     channels = ["in-session"]
     if answers.get("human_channels") == "teams-chat":
         channels.append("teams-chat")
@@ -509,7 +509,7 @@ def ask(
 ) -> dict[str, Any]:
     """Ask in the terminal; an earlier answer is offered as the default. The entry's own
     questions (``asked_by: entry``) are shown, not asked; the model questions are asked with
-    the chosen reviewer's list from ``find`` (DN004 §3.4)."""
+    the chosen reviewer's list from ``find`` (DN041)."""
     answers: dict[str, Any] = {}
     for unbound in qs:
         q = bind(unbound, answers, find)

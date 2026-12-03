@@ -28,7 +28,7 @@ from tsw.machine.model import OCCUPYING, loads
 from tsw.storage.base import StorageBackend
 
 # Always the orchestrator's to act on, whatever the configuration lists: a spare session that
-# moved waits for the start message (DN002 §5.9), also when no one held the lease to be woken.
+# moved waits for the start message (DN038), also when no one held the lease to be woken.
 ALWAYS_REPORTABLE = frozenset({"spare.moved"})
 
 
@@ -38,7 +38,7 @@ def reportable(config: EffectiveConfig) -> set[str]:
 
 def is_reportable(event: Event, kinds: set[str]) -> bool:
     """A reportable event for the orchestrator's inbox. A requirement change is news only when a
-    worker recorded it from the user's words in its session (DN002 §5.1a); the orchestrator's
+    worker recorded it from the user's words in its session (DN034 §2); the orchestrator's
     own ``task_update`` does not come back to it."""
     if event.type not in kinds:
         return False
@@ -131,7 +131,7 @@ def attention(
             for r in conn.execute("SELECT * FROM judgments WHERE status = 'open' ORDER BY item_id")
         ],
         # A question still waiting in a worker's session is the worker's and the user's: the
-        # orchestrator sees that it is open, not what it asks (DN006 §8.2).
+        # orchestrator sees that it is open, not what it asks (DN016 §5).
         "pending_input": [
             {
                 "request_id": r["request_id"],
@@ -163,7 +163,7 @@ def attention(
             for r in conn.execute("SELECT task_id FROM tasks WHERE stale = 1")
         ],
         "to_start": [],
-        # Ready code tasks a full repository keeps from being dispatched (DN002 §5.11).
+        # Ready code tasks a full repository keeps from being dispatched (DN040).
         "code_cap": code_capped(conn, config),
         "needs_prestart": needs_prestart(conn, config),
         "verifying": [
@@ -175,14 +175,14 @@ def attention(
             for r in conn.execute("SELECT task_id, pause FROM tasks WHERE status = 'paused'")
         ],
         "inbox": [{"count": len(inbox(conn, storage, config, limit=1000))}],
-        # Open follow-ups the user has not put off, or whose recheck date has come (DN002 §5.7).
+        # Open follow-ups the user has not put off, or whose recheck date has come (DN036 §1).
         "follow_ups": follow_up_mod.due(conn, (now or utc_now())[:10]),
-        # Preference candidates still waiting for the user to record or turn down (DN007 §6.3).
+        # Preference candidates still waiting for the user to record or turn down (DN045).
         "preference_candidates": candidates_mod.open_ones(conn),
         "routine": routine_attention(conn, config, routine_cache or {}, now),
-        # Worker sessions whose title or archive has not caught up with the task (DN002 §5.8).
+        # Worker sessions whose title or archive has not caught up with the task (DN037).
         "sessions": session_titles_mod.due(conn, config),
-        # The spare-session pool (DN002 §5.9): what to add in the user's turn, what to retire.
+        # The spare-session pool (DN038): what to add in the user's turn, what to retire.
         "spares": spare_attention(conn, config, now),
     }
     invalid = invalidated(conn)
@@ -219,7 +219,7 @@ def code_capped(conn: sqlite3.Connection, config: EffectiveConfig) -> list[dict[
 
 def spare_running(session_ref: str | None, directory: Any = None) -> bool:
     """Whether the host still runs this session: its registry names it with an inbox (Claude
-    Code: ``~/.claude/sessions``, CC001 §3.1). Read-only."""
+    Code: ``~/.claude/sessions``, CC038). Read-only."""
     if not session_ref:
         return False
     from tsw.host import session_inbox  # noqa: PLC0415 - host specific, read only here
@@ -233,7 +233,7 @@ def spare_attention(
     now: str | None = None,
     directory: Any = None,
 ) -> list[dict[str, Any]]:
-    """The spare pool when there is one or one is wanted (DN002 §5.9): its target size, the
+    """The spare pool when there is one or one is wanted (DN038): its target size, the
     sessions waiting (with whether the host runs them and how it holds them), those whose process
     is not running and that the main session has not checked yet (``verify``), how many to add in
     the user's turn (``needs``) and which to retire (``retire``: too old, surplus, pool off). A
@@ -295,7 +295,7 @@ def routine_attention(
     cache: Mapping[str, Any],
     now: str | None = None,
 ) -> list[dict[str, Any]]:
-    """The routine session when it needs the orchestrator (DN006 §8.9.6–§8.9.7): ``missing`` while
+    """The routine session when it needs the orchestrator (DN019 §7–§8): ``missing`` while
     tasks are being worked on, ``starting`` (to reconcile), ``attached`` (to detach), ``unarmed``
     or ``stale``, ``retiring`` once switched off (to disarm, then archive, T345); after it,
     ``fetch_failing`` for each Teams chat it has not been able to read several times in a row
@@ -328,7 +328,7 @@ _DEAD_DEPENDENCY = ("missing", "cancelled")
 
 
 def needs_prestart(conn: sqlite3.Connection, config: EffectiveConfig) -> list[dict[str, Any]]:
-    """Tasks a user turn should prestart a session for (DN002 §5.6).
+    """Tasks a user turn should prestart a session for (DN035).
 
     A task qualifies when it is ``ready`` or waiting for a dependency and has no session yet.
     Ready tasks come first, then the waiting ones in dependency order (upstream first); the list

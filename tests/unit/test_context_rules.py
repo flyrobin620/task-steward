@@ -1,4 +1,5 @@
-"""Pure rules of the context index (DN007 §5, §6, §12): query terms, generated keywords, HTML
+"""Pure rules of the context index (DN043 §2, DN044 §1, DN007 §7): query terms, generated keywords,
+HTML
 text, user decisions found in events, scoring and scopes."""
 
 from __future__ import annotations

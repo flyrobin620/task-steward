@@ -1,4 +1,4 @@
-"""The Dashboard's 验收对话框 (DN006 §8.10, T376) through the real app, tools, ledger and hooks.
+"""The Dashboard's 验收对话框 (DN024, T376) through the real app, tools, ledger and hooks.
 
 The acceptance is recorded as the user on the ``status-app`` channel; the follow-up picks go to the
 orchestrator's inbox as the user's words. The host's session registry and inboxes are fakes in the

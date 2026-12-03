@@ -1,4 +1,4 @@
-"""The spare-session pool (DN002 §5.9, T363) through the real MCP server, hook processes and the
+"""The spare-session pool (DN038, T363) through the real MCP server, hook processes and the
 Dashboard's HTTP interface, each a separate process. The sessions' registry and inboxes are fakes in
 the test's own ``CLAUDE_CONFIG_DIR`` (tests/fixtures/fake_inbox.py)."""
 

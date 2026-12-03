@@ -1,4 +1,4 @@
-/* TaskSteward Dashboard app: the user's direct actions (DN006 §8.10). Talks only to its own server. */
+/* TaskSteward Dashboard app: the user's direct actions (DN022). Talks only to its own server. */
 (() => {
   "use strict";
   const LABELS = {accept: "验收", reject: "退回", cancel: "取消"};
@@ -22,7 +22,7 @@
   }
 
   /* A write request refused for its page token (reason token_invalid): the Dashboard started
-     again since this page was opened (DN006 §9.8.2 T6). Say so once, with a reload button,
+     again since this page was opened (DN032 T6). Say so once, with a reload button,
      instead of leaving only the card's own failure line: at the top of the page and inside an
      open dialog, where the page behind it cannot be reached (PR #116 review). */
   function staleTokenNotice() {
@@ -82,7 +82,7 @@
     });
   }
 
-  /* Answering a worker's question on its card (DN006 §8.10 "在 Dashboard 中回答问题", T357):
+  /* Answering a worker's question on its card (DN025 "在 Dashboard 中回答问题", T357):
      pick an option or write, confirm, and the app delivers the words to the worker's session,
      where the hook records them and the worker registers the answer. The app records nothing
      itself; the progress after sending is read from the ledger. */
@@ -471,7 +471,7 @@
     node.dataset.ok = ok === null ? "" : String(ok);
   }
 
-  /* The standing-preferences page (DN006 §8.10, T290): the forms are in the page, hidden until
+  /* The standing-preferences page (DN044, T290): the forms are in the page, hidden until
      opened; each one is confirmed and posted to /api/preferences/..., where the app runs the same
      tools as tsw preference record / revoke as the user. Every rule is checked there. */
   function preferenceForms(token) {
@@ -588,7 +588,7 @@
   }
 
   /* Markdown files the app serves (briefs, reports) open in a dialog on the page, rendered by the
-     app (?view=html, tsw.host.markdown), instead of as plain text (DN006 §8.10, T278). */
+     app (?view=html, tsw.host.markdown), instead of as plain text (DN022, T278). */
   function documents() {
     let dialog = null, title = null, raw = null, body = null;
     // The latest request: a response to an older one (closed, or replaced by another document)
@@ -701,7 +701,7 @@
       const path = decodeURIComponent(url.pathname).split("/").slice(-4).join("/");
       title.textContent = path;
       title.title = decodeURIComponent(url.pathname);
-      // the plain text: the address alone is the rendered page (DN006 §8.10 "Markdown 弹框" item 7)
+      // the plain text: the address alone is the rendered page (DN022 "Markdown 弹框" item 7)
       const original = new URL(address.href);
       original.searchParams.set("view", "raw");
       raw.href = original.href;
@@ -759,7 +759,7 @@
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit);
   }
 
-  /* 「新建任务」 (DN006 §8.10, DN002 §5.9, T363, T375): 「＋ 新建任务」 beside the title opens it; the
+  /* 「新建任务」 (DN026, DN038, T363, T375): 「＋ 新建任务」 beside the title opens it; the
      request goes to the orchestrator as the user's words, which takes it in like any other task. */
   function newTask(token) {
     const entry = document.getElementById("new-task");
@@ -960,7 +960,7 @@
     });
   }
 
-  /* The 验收对话框 (DN006 §8.10, T376): 「验收」 lists the task's open follow-ups; the user may pick
+  /* The 验收对话框 (DN024, T376): 「验收」 lists the task's open follow-ups; the user may pick
      转任务, 驳回 or 暂不处理 for each (or none) and add a comment. The app records the acceptance,
      then sends the picks to the orchestrator as the user's words. Without open follow-ups it is
      the plain confirmation, in the same dialog. */

@@ -1,4 +1,4 @@
-"""The Dashboard's task flow and count tiles (UC-DIRECT-004, DN006 §8.10, T273)."""
+"""The Dashboard's task flow and count tiles (UC-DIRECT-004, DN022, T273)."""
 
 from __future__ import annotations
 

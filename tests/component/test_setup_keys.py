@@ -1,4 +1,4 @@
-"""The arrow-key interface of ``tsw setup install --interactive`` (DN009 §16, CC009 §11).
+"""The arrow-key interface of ``tsw setup install --interactive`` (DN048, CC048).
 
 The console is the scripted stand-in (``tests/terminal_harness.py``): keys and lines come from
 the test, what is written is replayed on a terminal model. Everything behind it is real, as in
@@ -71,7 +71,7 @@ def test_choices_are_made_with_keys_and_answered_questions_collapse(tmp_path: Pa
         ["line", str(home)],
         ["line", ""],  # language: the default
         "enter",  # reviewer: the default
-        "enter",  # its model: offered first from the list (DN004 §3.4)
+        "enter",  # its model: offered first from the list (DN041)
         "enter",  # its effort
         "down",  # human channels: move to teams-chat …
         "esc",  # … then back to the effort
@@ -147,7 +147,7 @@ def test_cancelling_at_the_plan_keeps_the_answers(
     keys += [["line", ""], "enter", "up", "enter"]  # the plan: “取消”, the last option
     out = drive(tmp_path, keys, *json_flag)
     assert out["code"] == 0 and out["left"] == []
-    # The screen said it all; with --json the cancelled result is still the JSON (DN009 §16.3).
+    # The screen said it all; with --json the cancelled result is still the JSON (DN048 §3).
     assert out["result"].pop("_silent", False) is not bool(json_flag)
     assert out["result"]["installed"] is False and out["result"]["answers_file"]
     assert saved_answers(out["env"])["language"] == "en-US"

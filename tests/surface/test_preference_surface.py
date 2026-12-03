@@ -1,4 +1,4 @@
-"""Standing preferences through the real surfaces (DN007 §6.1, §6.2): the orchestrator's MCP
+"""Standing preferences through the real surfaces (DN044 §1.1, §1.2): the orchestrator's MCP
 server over stdio lists, records, replaces and revokes them, the user does the same with
 ``tsw preference`` in a separate process, and a preference recorded in one MCP server process is
 in the next brief written by another, with nothing rendered or restarted in between."""
@@ -121,7 +121,7 @@ def test_a_preference_recorded_over_mcp_reaches_the_next_brief_without_updating_
     assert (
         "P-1 已被替代，现在有效的是 P-2（global）：“画图前先列出要表达的关系，并写明读者”" in brief
     )
-    assert "- 派发时补充的适用偏好（主会话选定，DN007 §6.1）：P-2（global）" in brief
+    assert "- 派发时补充的适用偏好（主会话选定，DN044 §1.1）：P-2（global）" in brief
     assert "- 授权读取集合：T002\n" in brief
     assert errored(second[6])  # a replaced one cannot be revoked
     assert result(second[7])["events"][0]["type"] == "user.preference_revoked"

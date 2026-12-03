@@ -131,7 +131,7 @@ def fetch(dest: Path, url: str, commit: str | None, git_cmd: str) -> dict[str, A
     if commit:
         code, _ = git(git_cmd, "cat-file", "-e", f"{commit}^{{commit}}", cwd=dest)
         if code == 0:
-            # The branch at the plugin's commit: a later self-update fast-forwards it (DN006 §9.8).
+            # The branch at the plugin's commit: a later self-update fast-forwards it (DN030 §1).
             git(git_cmd, "reset", "--hard", commit, cwd=dest)
     _, head = git(git_cmd, "rev-parse", "HEAD", cwd=dest)
     return {

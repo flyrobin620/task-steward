@@ -1,5 +1,5 @@
 """A requirement change the user makes in the worker's session, through the real hook process and
-the worker's MCP server over stdio (DN002 §5.1a)."""
+the worker's MCP server over stdio (DN034 §2)."""
 
 from __future__ import annotations
 
@@ -170,7 +170,7 @@ def test_the_hook_records_the_users_words_and_the_worker_cites_them(
 def test_a_change_while_waiting_keeps_the_question_through_the_real_processes(
     started: tuple[Path, Path],
 ) -> None:
-    """DN002 §5.1 (T292): the orchestrator's change does not void the worker's question; the
+    """DN034 §1 (T292): the orchestrator's change does not void the worker's question; the
     user's later reply in the worker's session still answers it and resumes the work."""
     home, workdir = started
     asked = mcp(workdir, "w-1", INIT, call(1, "ask_user", task_id="T001", question="用 A 还是 B？"))

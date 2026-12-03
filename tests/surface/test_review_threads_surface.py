@@ -1,4 +1,4 @@
-"""Review threads archived on ``submit`` over MCP, and ``tsw review threads`` (DN004 §3.5).
+"""Review threads archived on ``submit`` over MCP, and ``tsw review threads`` (DN042).
 
 Both run as separate processes against a stand-in ``codex app-server`` that keeps the user's
 Codex threads in a file (``FAKE_CODEX_THREADS``), as codex-cli 0.163.0 did in the T372 probes.

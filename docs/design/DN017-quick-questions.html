@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="tsw-source-sha256" content="8b0c8668e7dd2dee51cf30ca53670a43702cef5fe3b54ec6b7404118441df5b5">
+<title>DN017 主会话中的快速提问 qq:</title>
+<style>
+:root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.7 "Segoe UI","Microsoft YaHei",sans-serif;color:var(--fg);background:#fff}
+.layout{display:grid;grid-template-columns:260px minmax(0,1fr);max-width:1400px;margin:0 auto}
+nav.toc{position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;padding:28px 18px;border-right:1px solid var(--line);font-size:13px}
+nav.toc h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 8px}
+nav.toc a{display:block;color:var(--fg);text-decoration:none;padding:2px 0}
+nav.toc a.l3{padding-left:14px;color:var(--muted)}
+nav.toc a:hover{color:var(--accent)}
+main{padding:32px 48px 64px;min-width:0}
+h1{font-size:28px;margin:0 0 16px;border-bottom:3px solid var(--accent);padding-bottom:10px}
+h2{font-size:21px;margin:36px 0 12px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+h3{font-size:17px;margin:26px 0 10px}
+h4{font-size:15px;margin:20px 0 8px}
+a{color:var(--accent)}
+code{font-family:Consolas,"Cascadia Mono",monospace;font-size:13px;background:var(--code);padding:1px 5px;border-radius:4px}
+pre{background:#1e2230;color:#e8eaf2;padding:14px 16px;border-radius:8px;overflow:auto;line-height:1.5}
+pre code{background:none;padding:0;color:inherit}
+table{border-collapse:collapse;width:100%;margin:12px 0 18px;font-size:13.5px;display:block;overflow-x:auto}
+th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+th{background:var(--bg-soft);white-space:nowrap}
+tr:nth-child(even) td{background:#fbfcfe}
+blockquote{margin:12px 0;padding:8px 16px;border-left:4px solid var(--accent);background:var(--bg-soft)}
+figure{margin:18px 0 8px;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fff}
+figure svg{display:block;width:100%;height:auto;max-height:none}
+figcaption{font-size:13px;color:var(--muted);margin-top:6px;display:flex;justify-content:space-between;gap:12px}
+.meta{color:var(--muted);font-size:13px}
+footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid var(--line);padding-top:10px}
+@media (max-width:900px){.layout{grid-template-columns:1fr}nav.toc{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line)}main{padding:20px}}
+@media print{nav.toc{display:none}.layout{display:block}main{padding:0}a{color:inherit;text-decoration:none}
+ pre{white-space:pre-wrap;background:#f3f4f8;color:#111}figure,table,pre{break-inside:avoid}h2,h3{break-after:avoid}
+ body{font-size:11pt}@page{margin:16mm 14mm}}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc"><h2>目录</h2></nav>
+<main>
+<h1>DN017 主会话中的快速提问 qq:</h1>
+<p>用户 2026-12-02 要求（T397，经 workdeck 发到主会话的原话）：“当用户在主会话提问，使用<code>qq:</code>或者<code>qq：</code>开头的时候，约定不起task，而是尽量在session内回答客户的问题，如果实在觉得需要起task，征得用户同意以后再开task”。在此之前，用户发到主会话的话是否登记为任务全由主会话判断，用户没有办法声明“这只是个问题”。</p>
+<ol><li><strong>识别</strong>：用户发到主会话的一条消息，去掉宿主放在前面的说明块（<code>&lt;system-reminder&gt;</code>，CC018 §1）与前导空白（包括换行与全角空格）之后，以 <code>qq</code> 加半角冒号 <code>:</code> 或全角冒号 <code>：</code> 开头时，是快速提问。<code>qq</code> 不区分大小写（<code>QQ:</code>、<code>Qq：</code> 都算）；<code>qq</code> 与冒号之间不能有空格；只认消息开头，出现在正文中间（“请问 qq: …”）或前面还有别的字（<code>qqq:</code>、<code>aqq:</code>）都不算。适用于用户在宿主界面中输入、经 workdeck 门户（DN018 §4）与经 Dashboard「新建任务」（DN022，标记之后的原话以前缀开头时）发到主会话的消息；其他会话转来的消息（带其他会话的包装，例如 worker、例行会话的回传）不是用户的话，其中的前缀不算。Dashboard 验收对话框发来的消息以应用生成的话开头，不会以前缀开头，不受本节影响。只适用于主会话：worker、例行会话与未认领的备用会话不识别前缀，用户在 worker 会话中的消息照旧由 DN016 §2 记录。</li><li><strong>会话内回答</strong>：主会话尽量在本会话中回答：可以读账本与任务（<code>task_read</code>、<code>attention</code> 等）、按 DN007 检索历史、读数据目录与仓库中的文件与代码、查外部资料。这条消息不引起新任务：不 <code>task_register</code>、不把 follow-up 转为任务（<code>follow_up_convert</code>），不为回答它而派发；Dashboard「新建任务」带前缀的请求也不受理为任务（DN022 的受理不适用）。</li><li><strong>需要任务时先问</strong>：主会话判断这个问题确实需要另起任务（例如要改代码、做长时间的研究或运行）时，先在回复中说明理由与打算登记的任务（标题、范围），问用户是否起任务；用户明确同意后才登记（同意的那条消息照常可以是 workdeck 或宿主界面中的话）。任务的“用户原话”引用快速提问与表示同意的原话。用户没有答复或不同意时不登记。</li><li><strong>与其他规则的关系</strong>：<ul><li>前缀只约束“由这个问题新起任务”。消息中明确写出的对已有任务的决定（验收或退回、取消、暂停与恢复、答复转交来的问题、授权、需求变更）仍是用户的话，照常处理并登记来源；是不是决定看不清时问用户，不猜。</li><li>每轮结束前的既有义务照常：处理回传（inbox）、预启动、补备用会话池、启动例行会话、处置 worker 会话的标题与归档。它们是主会话在用户的一轮中本来就要做的事，不登记新任务；其中预启动与补池只能在用户于宿主界面中输入的一轮里做（DN018 §4 第 4 条），跳过会让就绪的任务失去这一次创建会话的机会。取舍：快速提问的回复因此可能多几次工具调用；主会话先回答问题，再做这些事。</li><li>一轮中途到达的快速提问（运行中注入）只约束它自己：这一轮由谁开始、此前用户要求的事照旧。</li></ul></li><li><strong>宿主集成的提醒</strong>：宿主集成在主会话收到快速提问时，给主会话注入一句提醒（第 2–4 条的要点），不拦截任何工具调用。只提醒、不拦截的理由：用户的同意来自后续的消息，tsw 无法可靠地把“同意”与登记对应起来；规则写在 <code>orchestrate</code> skill 与数据目录说明中，提醒保证主会话看到它。Claude Code 的做法见 <a href="claude-code/CC012-host-integration-and-hooks.html">CC012 §2</a>。</li></ol>
+<footer>本页由同目录的 <a href="DN017-quick-questions.md">DN017-quick-questions.md</a> 生成，内容与 Markdown 版本一致。</footer>
+</main>
+</div>
+</body>
+</html>

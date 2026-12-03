@@ -1,6 +1,6 @@
 """The processes of this user on this machine, for the update on closing Claude app (T398).
 
-CC006 §11.6: the Dashboard service finds Claude app's main process, waits until it exits, then
+CC033: the Dashboard service finds Claude app's main process, waits until it exits, then
 checks that the sessions' tsw MCP servers have ended and that no worker process is left. On
 Windows this reads the process table through the Win32 API (ctypes, standard library only): the
 image path and command line of every process of the same user (``PROCESS_QUERY_LIMITED_
@@ -10,7 +10,7 @@ The process table is a platform outside this repository. ``TSW_PROCESSES`` point
 stand-in: a JSON file holding ``{"processes": [{"pid", "image", "command", "started"}]}``, read
 again on each call, so a test changes what the watcher sees by rewriting it; waiting on a
 stand-in polls the file. Elsewhere than Windows, and without a stand-in, there is no table: the
-watcher does not run (DN006 §9.8.3).
+watcher does not run (DN033).
 """
 
 from __future__ import annotations

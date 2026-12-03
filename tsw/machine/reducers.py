@@ -158,11 +158,11 @@ def requirement_changed(conn: sqlite3.Connection, event: Event) -> None:
         spec_sha256=data["spec_sha256"],
         stale=0,
     )
-    if "extra_repos" in data:  # the orchestrator changed them (DN002 §5.10, T381)
+    if "extra_repos" in data:  # the orchestrator changed them (DN039 §1, T381)
         _set(conn, task_id, extra_repos=dumps(data["extra_repos"]))
     status = _status(conn, task_id)
     if tid in ("T17", "T28") or (tid is None and status == "in_progress"):
-        # E07 inside in_progress; T17 from verifying; T28 from done (DN002 §5.1a)
+        # E07 inside in_progress; T17 from verifying; T28 from done (DN034 §2)
         _new_cycle(conn, task_id)
     if tid == "T23":
         _set(conn, task_id, submission=None, done_at=None, substate=None)
@@ -299,8 +299,8 @@ def _answered_in_session(conn: sqlite3.Connection, event: Event) -> None:
 
 
 def input_session_message(conn: sqlite3.Connection, event: Event) -> None:
-    """The user wrote in the worker's session (DN006 §8.1a): about its open question, or, since
-    T262, about anything (no question: the source of a requirement change, DN002 §5.1a)."""
+    """The user wrote in the worker's session (DN016 §2): about its open question, or, since
+    T262, about anything (no question: the source of a requirement change, DN034 §2)."""
     data = event.data
     request_id = data.get("request_id")
     conn.execute(
@@ -327,7 +327,7 @@ def input_session_message(conn: sqlite3.Connection, event: Event) -> None:
 
 def input_session_message_via(conn: sqlite3.Connection, event: Event) -> None:
     """The host said how a recorded message reached the worker's session: through workdeck
-    (DN006 §8.11, T338). The message itself and what it can be cited for do not change."""
+    (DN018 §4, T338). The message itself and what it can be cited for do not change."""
     conn.execute(
         "INSERT OR IGNORE INTO session_message_via(message_id, via, sequence) VALUES(?, ?, ?)",
         (event.data["message_id"], event.data["via"], event.sequence),
@@ -455,7 +455,7 @@ def attempt_start_requested(conn: sqlite3.Connection, event: Event) -> None:
             (data["attempt"], task_id),
         )
     if data.get("title_base"):
-        # Every generation starts over: the new session gets this title (DN002 §5.8).
+        # Every generation starts over: the new session gets this title (DN037).
         conn.execute(
             "INSERT OR REPLACE INTO session_titles(task_id, attempt, base, known) "
             "VALUES(?, ?, ?, ?)",
@@ -542,7 +542,7 @@ def attempt_late_session(conn: sqlite3.Connection, event: Event) -> None:
 
 
 def attempt_session_updated(conn: sqlite3.Connection, event: Event) -> None:
-    """A worker session's title or archive receipt (DN002 §5.8): no state changes."""
+    """A worker session's title or archive receipt (DN037): no state changes."""
     data = event.data
     key = (_tid(event), data["attempt"])
     outcome = data["outcome"]
@@ -654,7 +654,7 @@ def review_started(conn: sqlite3.Connection, event: Event) -> None:
         "WHERE task_id = ? AND attempt = ? AND cycle = ?",
         (data["round"], task_id, data["attempt"], data["cycle"]),
     )
-    # The extra repositories the round reviewed, each with its HEAD (DN004 §3.6, T387); NULL
+    # The extra repositories the round reviewed, each with its HEAD (DN039 §2, T387); NULL
     # for a task without extra repositories and for rounds recorded before T387.
     repos = data.get("repos")
     conn.execute(
@@ -917,7 +917,7 @@ def task_archived(conn: sqlite3.Connection, event: Event) -> None:
     _touch(conn, event)
 
 
-# ---------------------------------------------------------------------- routine (DN006 §8.9)
+# ---------------------------------------------------------------------- routine (DN019)
 
 
 def routine_start_requested(conn: sqlite3.Connection, event: Event) -> None:
@@ -976,7 +976,7 @@ def routine_archived(conn: sqlite3.Connection, event: Event) -> None:
     )
 
 
-# ---------------------------------------------------------------------- spares (DN002 §5.9)
+# ---------------------------------------------------------------------- spares (DN038)
 
 
 def spare_start_requested(conn: sqlite3.Connection, event: Event) -> None:
@@ -1059,7 +1059,7 @@ def spare_checked(conn: sqlite3.Connection, event: Event) -> None:
 
 def spare_closed(conn: sqlite3.Connection, event: Event) -> None:
     data = event.data
-    # A failed archive keeps the session out of the pool without calling it closed (§5.9).
+    # A failed archive keeps the session out of the pool without calling it closed (DN038).
     status = "retire_failed" if data["outcome"] == "failed" else "closed"
     conn.execute(
         "UPDATE spares SET status = ?, closed_at = ?, close_reason = ?, close_outcome = ? "
@@ -1162,7 +1162,7 @@ def channel_reply_seen(conn: sqlite3.Connection, event: Event) -> None:
 
 
 def _follow_up_touch(conn: sqlite3.Connection, event: Event) -> None:
-    """A follow-up changes the task's record, not its business (DN002 §5.7)."""
+    """A follow-up changes the task's record, not its business (DN036 §1)."""
     _touch(conn, event, business=False)
 
 

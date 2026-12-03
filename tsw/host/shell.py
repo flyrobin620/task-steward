@@ -1,4 +1,4 @@
-"""Best-effort reading of a shell command line for the PreToolUse hook (DN006 §9.4).
+"""Best-effort reading of a shell command line for the PreToolUse hook (DN015 §4).
 
 A command line cannot be fully understood without running it (variables, scripts, aliases), so
 this module only recognises the common forms: the programs a line runs, with ``cd`` tracked

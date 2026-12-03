@@ -29,6 +29,6 @@ T325（PR #74）把没有 Codex 时的 Claude 评审器做成 worker 会话中�
 
 ## 后果
 
-- DN004 §3、CC004、DN006 §7、DN003 的评审器配置说明随之修改；`claude-subagent` 的做法与删除理由存档于 CC004 附录 A，DN004 附录 A 记录取舍。
+- DN004 §3、CC004、DN013、DN003 的评审器配置说明随之修改；`claude-subagent` 的做法与删除理由存档于 CC004 附录 A，DN004 附录 A 记录取舍。
 - [testing-layers.md](../development/testing-layers.md) 的 live 场景 `reviewer` 覆盖 `codex-app-server`、`claude-headless`、`copilot-cli`。
 - worker 仍能影响评审的输入（范围起点、`notes`、代码中的注释），本决定不处理这一点。

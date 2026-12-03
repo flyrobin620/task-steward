@@ -125,7 +125,7 @@ class Harness:
         findings: list[dict[str, Any]] | None = None,
         repos: dict[str, dict[str, Any]] | None = None,
     ) -> int:
-        """One completed round; ``repos`` are the extra repositories it reviews (DN004 §3.6)."""
+        """One completed round; ``repos`` are the extra repositories it reviews (DN039 §2)."""
         started = self.run(
             "review_start",
             worker,

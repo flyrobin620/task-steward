@@ -1,8 +1,8 @@
-"""The models a reviewer can use on this machine (DN004 §3.4).
+"""The models a reviewer can use on this machine (DN041).
 
 Each reviewer host publishes a way to list its models without calling one: ``codex app-server``
-answers ``model/list`` (CX004 §5), ``copilot --acp`` returns the models of a new session
-(CP004 §8), and ``claude -p`` answers the control request ``initialize`` (CC004 §8). The lists
+answers ``model/list`` (CX041), ``copilot --acp`` returns the models of a new session
+(CP041), and ``claude -p`` answers the control request ``initialize`` (CC041). The lists
 are turned into one shape: each model's ID (the value ``roles.reviewer.model`` takes), name,
 description and reasoning efforts, and the host's own default model. Listing never fails: when
 the list cannot be had, the result says why and the caller offers the user to type a model.
@@ -35,11 +35,11 @@ from tsw.review import claude
 from tsw.review.codex import AppServer
 from tsw.review.process import ProcessTree
 
-TIMEOUT = 60  # seconds a host gets to answer (DN004 §3.4)
+TIMEOUT = 60  # seconds a host gets to answer (DN041)
 # The command line each reviewer is listed with (and reviews with).
 COMMANDS = {"codex-app-server": "codex", "claude-headless": "claude", "copilot-cli": "copilot"}
 # What each reviewer is offered first when its list has it, and suggested when there is no list
-# (DN004 §3.4): Codex keeps the configuration's own default.
+# (DN041): Codex keeps the configuration's own default.
 BUILTIN: dict[str, tuple[str, str]] = {
     "codex-app-server": (
         str(DEFAULTS["roles"]["reviewer"]["model"]),
@@ -131,7 +131,7 @@ def _strings(values: Iterable[Any]) -> tuple[str, ...]:
 
 
 def parse_codex(pages: Iterable[Mapping[str, Any]]) -> ModelList:
-    """``model/list`` results (CX004 §5); hidden models are left out."""
+    """``model/list`` results (CX041); hidden models are left out."""
     out = ModelList("codex-app-server")
     for page in pages:
         for item in page.get("data") or []:
@@ -161,7 +161,7 @@ def parse_codex(pages: Iterable[Mapping[str, Any]]) -> ModelList:
 
 
 def parse_copilot(session: Mapping[str, Any]) -> ModelList:
-    """An ACP ``session/new`` result (CP004 §8): ``auto`` and disabled models are left out; the
+    """An ACP ``session/new`` result (CP041): ``auto`` and disabled models are left out; the
     reasoning efforts are the session's, the same for every model."""
     out = ModelList("copilot-cli")
     efforts: tuple[str, ...] = ()
@@ -200,7 +200,7 @@ def parse_copilot(session: Mapping[str, Any]) -> ModelList:
 
 
 def parse_claude(response: Mapping[str, Any]) -> ModelList:
-    """The ``initialize`` control response (CC004 §8): ``default`` is left out, and so are the
+    """The ``initialize`` control response (CC041): ``default`` is left out, and so are the
     models the reviewer cannot check (not a ``claude-…`` ID or an alias, CC004 §4: a gateway's
     own names); an alias keeps the full ID it resolves to as another name."""
     out = ModelList("claude-headless")
@@ -278,7 +278,7 @@ def _copilot(executable: str, timeout: float) -> ModelList:
 
 
 def claude_command(executable: str) -> list[str]:
-    """The ``claude`` command line that only answers the control protocol (CC004 §8)."""
+    """The ``claude`` command line that only answers the control protocol (CC041)."""
     return [
         executable,
         "-p",
@@ -411,7 +411,7 @@ def list_models(reviewer: str, executable: str | None, *, timeout: float = TIMEO
 
 
 def preselect_model(found: ModelList, current: str | None) -> str | None:
-    """The model offered first (DN004 §3.4): the current one, else the built-in default, when
+    """The model offered first (DN041): the current one, else the built-in default, when
     listed; else the host's default; else the first listed. Without a list, the current one or
     the built-in default."""
     builtin = BUILTIN.get(found.reviewer, (None, None))[0]
@@ -473,7 +473,7 @@ def current(values: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def offer(values: Mapping[str, Any], reviewer: str | None = None) -> dict[str, Any]:
-    """What ``tsw reviewer models`` and the ``reviewer_models`` tool show (DN004 §3.4): the
+    """What ``tsw reviewer models`` and the ``reviewer_models`` tool show (DN041): the
     models of ``reviewer`` (default: the configured one), whether its command line was found,
     the configuration, and the answer offered first."""
     now = current(values)
@@ -506,7 +506,7 @@ def offer(values: Mapping[str, Any], reviewer: str | None = None) -> dict[str, A
 def choose(
     found: ModelList, model: str, effort: str, *, unlisted: bool = False
 ) -> tuple[str, str, list[str]]:
-    """Check a choice against the list (DN004 §3.4): the model and effort to write, and notes
+    """Check a choice against the list (DN041): the model and effort to write, and notes
     for the user. A model the list does not have, or an effort the model does not support, is
     refused unless ``unlisted`` (the host's list may be incomplete); without a list it is
     refused unless ``unlisted`` too, and then written as not verified."""
@@ -562,7 +562,7 @@ def ops(
 ) -> list[dict[str, Any]]:
     """The ``config_change`` operations that choose ``reviewer``, ``model`` and ``effort``: a
     new reviewer drops the old one's fallback and command line (``roles.reviewer.executable``
-    names the old reviewer's command, DN004 §3.4). The command line set in the machine-local
+    names the old reviewer's command, DN041). The command line set in the machine-local
     override cannot be changed here (DN003 §5): that is refused, saying what to edit."""
     now = current(values)
     out: list[dict[str, Any]] = []

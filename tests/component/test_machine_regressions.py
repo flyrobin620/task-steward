@@ -137,7 +137,7 @@ def escalated(home: Home) -> Harness:
 @mark.use_case("UC-JUDGE-001")
 @mark.transition("T12")
 def test_r3_an_escalated_question_outlives_a_change_while_waiting(home: Home) -> None:
-    """DN002 §5.1 (T292): the change keeps the question; its answer opens a new cycle."""
+    """DN034 §1 (T292): the change keeps the question; its answer opens a new cycle."""
     h = escalated(home)
     h.run(
         "task_update",
@@ -163,7 +163,7 @@ def test_r3_an_escalated_question_outlives_a_change_while_waiting(home: Home) ->
 @mark.transition("T12")
 def test_r3_a_change_recorded_before_t292_is_asked_again(home: Home) -> None:
     """Ledgers written before T292: the change voided the question and the task waited with
-    nothing to answer; the orchestrator asks again for the new revision (DN002 §5.1)."""
+    nothing to answer; the orchestrator asks again for the new revision (DN034 §1)."""
     h = escalated(home)
     legacy = Command(
         actor=ORCH.actor(),
@@ -582,7 +582,7 @@ def test_r16_a_user_extension_after_a_requirement_change_applies_to_the_new_cycl
         acceptance=["a2"],
         user_source=h.source("T001", 1, "change"),
     )
-    # The question outlives the change (DN002 §5.1, T292); its answer opens the new cycle.
+    # The question outlives the change (DN034 §1, T292); its answer opens the new cycle.
     h.run(
         "input_resolve",
         task_id="T001",

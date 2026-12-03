@@ -1,7 +1,7 @@
 # JSON payloads from the host are walked generically; unknown-type reports carry no signal.
 # pyright: reportUnknownMemberType=false, reportUnknownArgumentType=false
 # pyright: reportUnknownVariableType=false
-"""The tsw MCP server (DN001 §7): stdio, newline-delimited JSON-RPC 2.0, standard library only.
+"""The tsw MCP server (DN011): stdio, newline-delimited JSON-RPC 2.0, standard library only.
 
 Each session starts its own server process. The tools a session sees depend on its role
 (:mod:`tsw.host.identity`), resolved again on every call so that a session bound during the
@@ -81,7 +81,7 @@ HOST_TOOLS: dict[str, tuple[tuple[str, ...], str, dict[str, Any]]] = {
     "task_read": (
         ("orchestrator", "worker"),
         "读取任务（worker 只能读授权读取集合中的任务）：含 follow_ups、follow_up_of、"
-        "preference_candidates 与 preference_scan（任务结束时的偏好候选，DN007 §6.3）",
+        "preference_candidates 与 preference_scan（任务结束时的偏好候选，DN045）",
         {"type": "object", "properties": {"task_id": {"type": "string"}}, "required": ["task_id"]},
     ),
     "task_list": (("orchestrator",), "列出任务", EMPTY),
@@ -106,7 +106,7 @@ HOST_TOOLS: dict[str, tuple[tuple[str, ...], str, dict[str, Any]]] = {
     "lease_status": (("orchestrator",), "调度租约状态", EMPTY),
     "routine_board": (
         ("routine",),
-        "例行表中这次要执行的例行项与维护动作（DN006 §8.9.3）：逐行执行，原样转发结果",
+        "例行表中这次要执行的例行项与维护动作（DN019 §3）：逐行执行，原样转发结果",
         EMPTY,
     ),
     "lease_acquire": (
@@ -117,7 +117,7 @@ HOST_TOOLS: dict[str, tuple[tuple[str, ...], str, dict[str, Any]]] = {
     "lease_release": (
         ("orchestrator",),
         "让出本会话持有的调度租约（用户要求换主会话时）：另一个主会话随后可直接领取，"
-        "本会话之后只读运行，会话开始时不再自动领回（DN001 §6.4）",
+        "本会话之后只读运行，会话开始时不再自动领回（DN010 §4）",
         EMPTY,
     ),
     "config_show": (
@@ -128,7 +128,7 @@ HOST_TOOLS: dict[str, tuple[tuple[str, ...], str, dict[str, Any]]] = {
     ),
     "reviewer_models": (
         ("orchestrator",),
-        "只读：评审器在本机可用的模型与推理强度、当前配置与 config_change 的写法（DN004 §3.4）；"
+        "只读：评审器在本机可用的模型与推理强度、当前配置与 config_change 的写法（DN041）；"
         "用户要更换评审器、评审模型或推理强度时先调用，把选项交给用户选",
         {
             "type": "object",
@@ -163,7 +163,7 @@ HOST_TOOLS: dict[str, tuple[tuple[str, ...], str, dict[str, Any]]] = {
     ),
     "update_record": (
         ("orchestrator",),
-        "记录一次自我更新的结果（DN006 §9.8）：起点与终点提交、类别、已做的动作、验证结果、"
+        "记录一次自我更新的结果（DN030 §1）：起点与终点提交、类别、已做的动作、验证结果、"
         "未完成项与需要用户做的事；记 maintenance.performed（kind: host_update）",
         {
             "type": "object",
@@ -204,7 +204,7 @@ HOST_TOOLS: dict[str, tuple[tuple[str, ...], str, dict[str, Any]]] = {
     ),
     "context_catalog": (
         ("orchestrator", "worker"),
-        "检索任务卡片（DN007 §5.3）：先在同仓库 / 项目范围查，缺口再扩大到 global；点名任务"
+        "检索任务卡片（DN043 §2.3）：先在同仓库 / 项目范围查，缺口再扩大到 global；点名任务"
         "（task_ids 或查询中的任务 ID）与其硬依赖总在 pinned 中；看 next_offset 判断是否还有更多",
         {
             "type": "object",
@@ -265,9 +265,9 @@ HOST_TOOLS: dict[str, tuple[tuple[str, ...], str, dict[str, Any]]] = {
     ),
     "context_decisions": (
         ("orchestrator", "worker"),
-        "检索用户既有决定与长期偏好（DN007 §6）：每条标出类型、范围、是否已被替代或撤销与能否作为"
+        "检索用户既有决定与长期偏好（DN044 §1）：每条标出类型、范围、是否已被替代或撤销与能否作为"
         "依据；受理与派发前以 kind=standing、scope=repo、不写 query 列全能到达任务的长期偏好"
-        "（§6.1）",
+        "（DN044 §1.1）",
         {
             "type": "object",
             "properties": {
@@ -275,7 +275,7 @@ HOST_TOOLS: dict[str, tuple[tuple[str, ...], str, dict[str, Any]]] = {
                 "kind": {
                     "enum": ["standing", "task", "one_time", "candidate"],
                     "description": "只要某一类：standing 长期偏好、task 任务决定、"
-                    "one_time 一次性授权、candidate 偏好候选（不能作为依据，DN007 §6.3）",
+                    "one_time 一次性授权、candidate 偏好候选（不能作为依据，DN045）",
                 },
                 "scope": {"enum": ["global", "repo", "task"]},
                 "repo": {"type": "string"},
@@ -296,7 +296,7 @@ HOST_TOOLS: dict[str, tuple[tuple[str, ...], str, dict[str, Any]]] = {
     ),
     "preference_sources": (
         ("orchestrator", "worker"),
-        "任务结束时搜集偏好候选的材料（只读，DN007 §6.3）：本任务账本中的用户原话（M-…、"
+        "任务结束时搜集偏好候选的材料（只读，DN045）：本任务账本中的用户原话（M-…、"
         "E<序号>、goal@r<n>）、能到达本仓库的现行偏好、已有候选、搜集状态，以及给子代理的 prompt"
         "（原样交给 Agent 工具）；worker 缺省为本任务",
         {
@@ -328,7 +328,7 @@ HOST_TOOLS: dict[str, tuple[tuple[str, ...], str, dict[str, Any]]] = {
                 "notes": {"type": "string", "description": "已执行的验证命令与结果摘要等说明"},
                 "repos": {
                     "type": "object",
-                    "description": "附加仓库的评审范围（DN004 §3.6）：{仓库 id: {head, base}}；"
+                    "description": "附加仓库的评审范围（DN039 §2）：{仓库 id: {head, base}}；"
                     "缺省时每个有 worktree 的附加仓库取它的 HEAD 与分叉点",
                     "additionalProperties": {
                         "type": "object",
@@ -343,7 +343,7 @@ HOST_TOOLS: dict[str, tuple[tuple[str, ...], str, dict[str, Any]]] = {
 
 # What a retried call (the same command_id) gives back: the ledger returns the first call's events,
 # not what the tool built around them, so the parts the caller acts on are read from the events
-# (DN002 §5.9, PR #95).
+# (DN038, PR #95).
 RESTORED = {
     "spare_start": (
         "spare_id",
@@ -395,7 +395,7 @@ class Server:
         self.listed: ListKey | None = None  # identity at tools/list
         self._listed_lock = threading.Lock()
         self._marker: tuple[tuple[str, int, int], ...] | None = None
-        # The product commit this server loaded: a self-update's starting point (DN006 §9.9).
+        # The product commit this server loaded: a self-update's starting point (DN030 §2).
         self.runtime = runtime_info(self.env)
 
     # ------------------------------------------------------------------ context
@@ -418,7 +418,7 @@ class Server:
 
     def caller_env(self) -> Mapping[str, str]:
         """The environment identity is resolved from: the server's own, or with the session a
-        meta host named in the current call (T369, CX001 §5)."""
+        meta host named in the current call (T369, CX011)."""
         return getattr(self._caller, "env", None) or self.env
 
     def meta_host(self) -> bool:
@@ -474,7 +474,7 @@ class Server:
             raise rejected("当前角色不能使用该工具", reason="role_denied", role=who.role, tool=name)
         if name == "whoami":
             with Ledger(self.home, machine=self.machine).view() as conn:
-                # Where a worker or the routine session sends its wake-up message (DN001 §6.3).
+                # Where a worker or the routine session sends its wake-up message (DN010 §3).
                 target = lease.orchestrator_session(conn)
             return {**who.to_dict(), "orchestrator_session": target, "runtime": self.runtime}
         if who.pending and who.pending_role == "spare":
@@ -547,7 +547,7 @@ class Server:
             and args.get("job_id") == watch_mod.CHAT_WATCH
         ):
             args, watch_read = self._watch_read(args, ledger)
-        # Which spare sessions the host runs (DN002 §5.9): read here, where the host's session
+        # Which spare sessions the host runs (DN038): read here, where the host's session
         # registry is, and handed to the state machine without changing the request, so a retry
         # of the same command_id is answered from the ledger first (review r2 F5).
         hint = (
@@ -564,7 +564,7 @@ class Server:
             _restore_output(name, out)
         archived = review_threads.after_tool(self.home, name, out)
         if archived is not None:
-            out["review_threads"] = archived  # DN004 §3.5: after the submission is recorded
+            out["review_threads"] = archived  # DN042: after the submission is recorded
         if who.role == "worker":
             wake = self._wake(out, ledger, usable)
             if name == "spare_moved" and out.get("events"):
@@ -614,7 +614,7 @@ class Server:
     ) -> dict[str, Any] | None:
         """The message that wakes the orchestrator after a worker recorded a reportable event:
         sent to whichever session holds the scheduling lease, not to the session that started
-        the worker, which may have handed over since (DN001 §6.3, T254)."""
+        the worker, which may have handed over since (DN010 §3, T254)."""
         found = [*(out.get("events") or []), *((out.get("sync") or {}).get("events") or [])]
         wanted = inbox_mod.reportable(config)
         reported = [e for e in found if e.get("type") in wanted]
@@ -646,14 +646,14 @@ class Server:
     @staticmethod
     def _spare_hosts(ledger: Ledger, config: EffectiveConfig) -> dict[str, str]:
         """How the host holds each spare session attention keeps (not too old, within the
-        target): running, checked still there, or waiting for the check (DN002 §5.9, T380)."""
+        target): running, checked still there, or waiting for the check (DN038, T380)."""
         with ledger.view() as conn:
             found = inbox_mod.spare_attention(conn, config)
         kept: list[dict[str, Any]] = list(found[0]["available"]) if found else []
         return {str(k["spare_id"]): str(k["host"]) for k in kept}
 
     def _moved_wake(self, out: Mapping[str, Any], ledger: Ledger) -> dict[str, Any]:
-        """After a claimed spare session asked to move (DN002 §5.9 step 4): the orchestrator
+        """After a claimed spare session asked to move (DN038 step 4): the orchestrator
         sends the start message once the move took effect."""
         event = next(e for e in out["events"] if e.get("type") == "spare.moved")
         data = event.get("data") or {}
@@ -686,7 +686,7 @@ class Server:
     def _teams_read(
         self, args: Mapping[str, Any], ledger: Ledger
     ) -> tuple[dict[str, Any], dict[str, Any] | None]:
-        """A ``teams-replies`` step before its script runs (DN006 §8.9.5, T286): the step tsw
+        """A ``teams-replies`` step before its script runs (DN019 §6, T286): the step tsw
         kept for the chat, what was fetched for it (as the routine session's PostToolUse hook kept
         it; what the session passed only when the hook kept nothing), checked. A step that failed
         its check runs the script on nothing."""
@@ -742,7 +742,7 @@ class Server:
     def _watch_read(
         self, args: Mapping[str, Any], ledger: Ledger
     ) -> tuple[dict[str, Any], dict[str, Any] | None]:
-        """A ``chat-watch`` step before its script runs (DN006 §8.9.5a): the page tsw kept for the
+        """A ``chat-watch`` step before its script runs (DN020): the page tsw kept for the
         watch, as the routine session's PostToolUse hook kept it (what the session passed only
         when the hook kept nothing), checked, and the new messages so far. Once the read is
         through, the script gets them (``_watch``) and records the notice. ``_watch`` only ever
@@ -912,12 +912,12 @@ class Server:
         self, job_id: str, out: Mapping[str, Any], ledger: Ledger, config: EffectiveConfig
     ) -> dict[str, Any]:
         """What the routine session passes on to the orchestrator, word for word: a handed-off
-        question names the human channels the user is told through (DN006 §8.1b)."""
+        question names the human channels the user is told through (DN016 §3)."""
         channels = user_channels(config)
         with ledger.view() as conn:
             target = routine_mod.orchestrator_session(conn, utc_now())
             if job_id == watch_mod.CHAT_WATCH:
-                # To the worker that added the watch, the orchestrator as fallback (§8.9.5a).
+                # To the worker that added the watch, the orchestrator as fallback (DN020).
                 return watch_mod.forward_for(conn, out.get("events") or [], target)
             if job_id == routine_mod.SESSION_SCAN:
                 message = self._session_scan(conn, config, sending=target is not None)
@@ -949,7 +949,7 @@ class Server:
     def _disarmed_forward(
         self, out: Mapping[str, Any], ledger: Ledger, config: EffectiveConfig
     ) -> dict[str, Any]:
-        """The routine session deleted its timer: the orchestrator archives it next (CC006 §6.6).
+        """The routine session deleted its timer: the orchestrator archives it next (CC019 §5).
         Switched on again meanwhile, it is kept: no message asks to archive a session in use
         (PR #89 review)."""
         if config.get("routine.enabled"):
@@ -971,7 +971,7 @@ class Server:
 
     def _session_scan(self, conn: Any, config: EffectiveConfig, *, sending: bool) -> str:
         """The ``session-scan`` message: worker sessions to rename or archive that were not passed
-        on lately (DN006 §8.9.4a); when each was passed on is kept in the routine cache, and only
+        on lately (DN019 §5); when each was passed on is kept in the routine cache, and only
         when there is an orchestrator to send to."""
         kept = routine_mod.load_cache(self.home)
         fresh = routine_mod.session_scan(conn, config, kept, utc_now(), sending=sending)
@@ -1040,7 +1040,7 @@ class Server:
         if within(workdir, self.home.root / "work") and workdir.is_dir():
             clear_worker_settings(workdir)
         # A repository task's session is created in the worktree attempt_start made inside the
-        # execution directory, so the host loads the repository's own configuration (CC006 §8).
+        # execution directory, so the host loads the repository's own configuration (CC006 §3).
         worktree = events[0]["data"].get("worktree") or {}
         session_dir = Path(str(worktree["path"])) if worktree.get("path") else workdir
         if session_dir.is_dir():
@@ -1190,7 +1190,7 @@ class Server:
                 task_id = str(args.get("task_id") or who.task_id or "")
                 if not task_id:
                     raise rejected("需要 task_id", reason="invalid_input", field="task_id")
-                # The user's words of other tasks are not a worker's (DN001 §7.2: this task only).
+                # The user's words of other tasks are not a worker's (DN011 §2: this task only).
                 if who.role == "worker" and task_id != who.task_id:
                     raise rejected(
                         "worker 只能取本任务的材料", reason="read_scope", task_id=task_id
@@ -1418,7 +1418,7 @@ def _opt_str(args: Mapping[str, Any], key: str) -> str | None:
 
 
 def _repos_arg(args: Mapping[str, Any]) -> dict[str, Any] | None:
-    """``review_run``'s ranges of extra repositories (DN004 §3.6): an object of objects."""
+    """``review_run``'s ranges of extra repositories (DN039 §2): an object of objects."""
     value = args.get("repos")
     if value is None:
         return None

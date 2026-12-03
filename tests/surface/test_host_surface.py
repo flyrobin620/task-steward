@@ -210,7 +210,7 @@ def test_the_users_turn_is_reminded_to_prestart(home: Path) -> None:
 def test_workdeck_words_and_host_notices_through_the_hook_process(
     home: Path, tmp_path: Path
 ) -> None:
-    """DN006 §8.11, CC001 §6.1 (T332): the published source schema names ``via``; a host notice
+    """DN018 §4, CC018 §1 (T332): the published source schema names ``via``; a host notice
     does not begin the user's turn; a turn begun by plain words (the user's, or the user's through
     workdeck) is reminded to prestart and told that a workdeck turn cannot create sessions."""
     replies = mcp(
@@ -251,7 +251,7 @@ def test_workdeck_words_and_host_notices_through_the_hook_process(
 @pytest.mark.use_case("UC-HOST-002")
 @pytest.mark.use_case("UC-LEASE-001")
 def test_one_orchestrator_hands_the_lease_to_another(home: Path) -> None:
-    """DN001 §6.4 (T254): release, take at the next session start, never taken back silently."""
+    """DN010 §4 (T254): release, take at the next session start, never taken back silently."""
     replies = mcp(
         home,
         home,
@@ -380,7 +380,7 @@ def test_plugin_package_and_generated_files(home: Path) -> None:
     sources = REPO_ROOT / "tsw" / "host"
     assert task_intake.read_bytes() == (sources / "task_intake_skill.md").read_bytes()
     assert gh_account.read_bytes() == (sources / "gh_account_skill.md").read_bytes()
-    # The example task the user starts after the install (DN009 §15.3, T308).
+    # The example task the user starts after the install (DN047 §3, T308).
     assert demo.read_bytes() == (sources / "demo_skill.md").read_bytes()
     example = demo.read_text(encoding="utf-8")
     assert example.startswith("---\nname: tsw-demo\ndescription: ")
@@ -441,7 +441,7 @@ def test_plugin_package_and_generated_files(home: Path) -> None:
     # The gh account line is tsw's, in the brief; the intake rules say not to repeat it.
     assert "注意 gh 当前账号是否与仓库账号一致" in intake and "你不用在目标里再写" in intake
     assert "`control.language`" in intake  # the user's language, written into briefs by tsw
-    # Standing preferences (DN007 §6.1): listed in full without a topic, judged one by one and
+    # Standing preferences (DN044 §1.1): listed in full without a topic, judged one by one and
     # written into the goal; the preferences themselves are data, so no rendered text names one.
     assert "`kind: standing`" in intake and "不写 `query`" in intake
     assert "适用的用户偏好" in intake and "`next_offset`" in intake
@@ -465,7 +465,7 @@ def test_plugin_package_and_generated_files(home: Path) -> None:
     orchestrate = skill.read_text(encoding="utf-8")
     assert "`task-intake` skill" in orchestrate
     assert "## 检索历史" not in orchestrate and "## 目标的写法" not in orchestrate
-    # The actions tsw guards itself are allowed; what the user had there is kept (DN006 §6.3).
+    # The actions tsw guards itself are allowed; what the user had there is kept (DN012 §3).
     written = json.loads(settings.read_text(encoding="utf-8"))
     assert written["env"] == {"X": "1"}
     allow = written["permissions"]["allow"]

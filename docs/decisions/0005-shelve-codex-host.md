@@ -1,7 +1,7 @@
 # 0005 搁置 Codex 宿主：撤回 T371 的 Codex 支持并归档
 
 - 状态：已接受（2026-12-02，用户在 T371 会话中确认）
-- 适用：TaskSteward 的宿主集成（DN006 §7）、`tsw` 的 MCP 工具、`tsw guard` 的选项与配置取值
+- 适用：TaskSteward 的宿主集成（DN013）、`tsw` 的 MCP 工具、`tsw guard` 的选项与配置取值
 
 ## 背景
 

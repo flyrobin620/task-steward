@@ -1,4 +1,4 @@
-"""The code's transition tables must equal DN002's tables (§3.2 and §3.3)."""
+"""The code's transition tables must equal DN002's tables (DN002 §3.2 and §3.3)."""
 
 from __future__ import annotations
 

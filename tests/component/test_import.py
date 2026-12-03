@@ -96,7 +96,7 @@ def test_every_class_is_imported_with_its_history(home: Home, tmp_path: Path) ->
     assert (home.root / LEGACY / "config" / "repositories.json").is_file()
     report = (home.root / LEGACY / "import" / "report.md").read_text(encoding="utf-8")
     assert "T009" in report and "| T004 | done | done |" in report
-    # The DN005 §6 checks the import can compute; item 6 needs a second run.
+    # The DN005 §5 checks the import can compute; item 6 needs a second run.
     for line in (
         "| 1 | 任务总数与各分类数与旧审计一致 | 通过 |",
         "| 2 | 事件卷按原字节复制，来源未改动 | 通过 |",
@@ -113,7 +113,7 @@ def test_every_class_is_imported_with_its_history(home: Home, tmp_path: Path) ->
     )
     with ledger.view() as conn:
         assert next_task_id(conn) == "T011"  # new tasks continue after the imported ones
-    # The STATUS page shows the imported PRs and outputs as links (DN005 §6 item 5).
+    # The STATUS page shows the imported PRs and outputs as links (DN005 §5 item 5).
     page = (home.root / "views" / "STATUS.html").read_text(encoding="utf-8")
     assert f'<a href="{PR}">PR #7</a>' in page
     assert '<a href="../runs/T004/a1/result.html">report</a>' in page
@@ -205,7 +205,7 @@ def test_imported_tasks_continue_in_the_state_machine(home: Home, tmp_path: Path
     assert "orchestrator-agent:req-1：要继续吗？（resolved，答复：继续）" in brief6
     dispatched = h.run("task_dispatch", task_id="T007", workdir="w7", user_turn=True)
     assert dispatched["events"][0]["data"]["attempt"] == "a3"
-    # The new attempt's brief carries the resume package (DN005 §5.1).
+    # The new attempt's brief carries the resume package (DN046 §1).
     brief = (home.root / "runs" / "T007" / "a3" / "brief.md").read_text(encoding="utf-8")
     for expected in (
         "resume 资料包",

@@ -1,4 +1,4 @@
-"""The main session updates itself: ``tsw host render`` inside a session (T282, CC008 §5.7)."""
+"""The main session updates itself: ``tsw host render`` inside a session (T282, CC030 §2)."""
 
 from __future__ import annotations
 

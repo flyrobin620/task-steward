@@ -22,7 +22,7 @@ description: "TaskSteward 主会话的受理与写任务书：检索历史与查
 
 索引是可重建的缓存：结果带 `index_lag` 时部分任务只按标题与仓库参与；损坏或明显过期时 `context_rebuild`。
 
-## 长期偏好（DN007 §6.1）
+## 长期偏好（DN044 §1.1）
 
 用户的长期偏好（以后都适用的做事规则，如怎样画图、邮件只存草稿）是账本中的数据，不写在本 skill、worker 说明或 tsw 代码里：每次都从账本取，记录、替代或撤销后下一次受理就能取到，不需要更新 tsw 或重新 render。只按主题词搜索会漏（事先不知道该搜什么词，偏好的措辞也不一定与任务重合），所以受理每个任务都列全、逐条判断：
 
@@ -32,7 +32,7 @@ description: "TaskSteward 主会话的受理与写任务书：检索历史与查
 4. **派发与续用前再列一次**：受理到派发之间可能新记录、替代或撤销了偏好。`task_dispatch` / `attempt_continue` 前按第 1 步再列一次，与目标比对：有目标中没写的适用偏好（包括替代了目标所引用偏好的那一条），把它的编号放进 `read_set`（例如 `["T120", "P-<编号>"]`）。tsw 校验它现行且能到达本任务，在任务书开头写“派发时补充的适用偏好”；续用时补充偏好、或已引用的偏好被替代或撤销，`attempt_continue` 会立即重写任务书（结果中有 `brief_rewritten`），这时告诉会话重读。不要为此用 `task_update` 改目标：`task_update` 需要用户对修改这个任务的原话，偏好记录时的原话不能代替；用户之后修改该任务时再一并写进目标。
 5. tsw 生成任务书时会核对目标中引用与 `read_set` 补充的 `P-<n>`：已被替代、被更窄范围覆盖、范围到不了本任务、已撤销或不存在时，任务书开头多一行“偏好核对”，写出现在有效的偏好。看到它就按第 4 步把现在有效的编号补充进 `read_set`。
 
-偏好的记录、替代与撤销见 `orchestrate` skill 的“配置与维护”；用户也可以在终端用 `tsw preference list / record / revoke` 自己管理（DN007 §6.2）。
+偏好的记录、替代与撤销见 `orchestrate` skill 的“配置与维护”；用户也可以在终端用 `tsw preference list / record / revoke` 自己管理（DN044 §1.2）。
 
 ## 受理
 
@@ -40,7 +40,7 @@ description: "TaskSteward 主会话的受理与写任务书：检索历史与查
 - 登记：`task_register`：
   - `title`：`[仓库或项目简称] 摘要`，例如 `[tsw] …`；
   - `repo`、`kind`（`code` / `design` / `research`）；
-  - 请求明确要同时改几个仓库时，`repo` 写主要的那个（会话目录、自评审与提交按它），其余写进 `extra_repos`（DN002 §5.10）：每个仓库按自己配置的 `delivery` 授权，worker 在各自的 worktree 中工作、按授权合并；拿不准涉及哪些仓库时先 `intake_question`；
+  - 请求明确要同时改几个仓库时，`repo` 写主要的那个（会话目录、自评审与提交按它），其余写进 `extra_repos`（DN039 §1）：每个仓库按自己配置的 `delivery` 授权，worker 在各自的 worktree 中工作、按授权合并；拿不准涉及哪些仓库时先 `intake_question`；
   - `goal` 与 `acceptance` 按下面两节写。
 - 随后 `task_summary`（`stage: intake`）按任务书写 4–8 个具体关键词（模块、接口、现象、方案名，不写“实现”“修复”这类泛词）。
 - 目标、范围或验收有疑问时 `intake_question`，用户答复后 `input_resolve`（附用户原话的 `user_source`，`request_id` 指向该问题）。
@@ -83,16 +83,16 @@ description: "TaskSteward 主会话的受理与写任务书：检索历史与查
 - 只是某个任务要用别的语言（例如给外部同事的英文报告）时，不改配置，写进该任务的目标与验收。
 - 它只决定与用户交流的语言；代码、commit message、PR 标题等按仓库自己的规则。
 
-## 推荐读取集合（DN007 §7.2）
+## 推荐读取集合（DN043 §3.2）
 
 检索中入围、worker 需要参考的任务（做法、结论、用户决定的出处），在 `task_dispatch` 或 `attempt_continue` 的 `read_set` 中给出（本任务与依赖总在其中），并在目标的“背景”中写明各自的理由。它是 worker 读取的起点，不是限制。
 
 ## 写回与修改
 
-- 用户实质修改需求：`task_update`（附用户来源）。用户在 worker 会话里直接给 worker 追加或修改要求时，不用你转录：只要任务还没被用户验收（不是 `accepted`、`cancelled`、`archived`），worker 会引用 hook 记录的用户原话自己登记（`requirement_change`，revision+1，DN002 §5.1a），在同一 attempt 内继续评审并重新提交。
+- 用户实质修改需求：`task_update`（附用户来源）。用户在 worker 会话里直接给 worker 追加或修改要求时，不用你转录：只要任务还没被用户验收（不是 `accepted`、`cancelled`、`archived`），worker 会引用 hook 记录的用户原话自己登记（`requirement_change`，revision+1，DN034 §2），在同一 attempt 内继续评审并重新提交。
 - 之后的决定或其他任务的结论（例如另一个任务定下的设计、文档结构、接口约定）影响到已登记、尚未完成的任务时，立即用 `task_update` 写回该任务的目标与验收，附用户来源；用户还没有就这个任务表态时，先问用户，不要只记在本会话里等派发时再补。
-- 任务在等用户回答 worker 的问题（`waiting_user`）时，用户在主会话中修改需求，先判断这句话是否回答了待答的问题（DN002 §5.1）：用 `context_task` 读本任务的输入请求，取 `pending` 的问题正文与选项，与用户的话对照。直接回应了问题（确认、选择、否定或修改问题所问的方案）就是回答：先 `input_resolve` 登记答复（`request_id` 为问题编号，`user_source` 为用户在主会话的原话，渠道 `main-session`，任务经 T12 回到执行中），再 `task_update` 登记变更，然后用一条消息告诉 worker：问题的答复（已登记，不用它再登记）与任务书已更新到新 revision，请重读后继续。只增改与问题无关的目标、范围或验收就不是回答：只 `task_update`，问题继续等用户，告诉 worker 任务书已更新、问题仍在等待。拿不准时先问用户这句话是不是在回答这个问题（附问题编号与正文），不要替用户认定。反例：worker 问“设计可以确认吗”，用户说“补图”，这是回答（不确认、要补图），不能只登记变更（T285）。
-- 改动要涉及任务没有登记的仓库时（用户在主会话提出，或 worker 用 `question` 转来用户在 worker 会话中的要求），向用户确认后用 `task_update` 的 `extra_repos` 给出新的完整列表（目标与验收照抄当前的或一并修改，附用户来源）：增加仓库扩大了 worker 能推送与合并的范围，不替用户决定（DN002 §5.10）。tsw 在同一命令中为新增的仓库建 worktree 并重写任务书。
+- 任务在等用户回答 worker 的问题（`waiting_user`）时，用户在主会话中修改需求，先判断这句话是否回答了待答的问题（DN034 §1）：用 `context_task` 读本任务的输入请求，取 `pending` 的问题正文与选项，与用户的话对照。直接回应了问题（确认、选择、否定或修改问题所问的方案）就是回答：先 `input_resolve` 登记答复（`request_id` 为问题编号，`user_source` 为用户在主会话的原话，渠道 `main-session`，任务经 T12 回到执行中），再 `task_update` 登记变更，然后用一条消息告诉 worker：问题的答复（已登记，不用它再登记）与任务书已更新到新 revision，请重读后继续。只增改与问题无关的目标、范围或验收就不是回答：只 `task_update`，问题继续等用户，告诉 worker 任务书已更新、问题仍在等待。拿不准时先问用户这句话是不是在回答这个问题（附问题编号与正文），不要替用户认定。反例：worker 问“设计可以确认吗”，用户说“补图”，这是回答（不确认、要补图），不能只登记变更（T285）。
+- 改动要涉及任务没有登记的仓库时（用户在主会话提出，或 worker 用 `question` 转来用户在 worker 会话中的要求），向用户确认后用 `task_update` 的 `extra_repos` 给出新的完整列表（目标与验收照抄当前的或一并修改，附用户来源）：增加仓库扩大了 worker 能推送与合并的范围，不替用户决定（DN039 §1）。tsw 在同一命令中为新增的仓库建 worktree 并重写任务书。
 - `task_update` 的结果带 `brief` 时，任务书已按新 revision 重新生成；其中有 `session_ref`（待命或执行中的会话）时，用消息告诉该会话：任务书已更新到 revision N（路径 `brief.path`），请重新读取。
 
 ## 按任务类型的附加说明

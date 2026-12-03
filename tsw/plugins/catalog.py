@@ -1,4 +1,4 @@
-"""Capability declarations of the plugin implementations this version ships (DN006 §7.3, §8.6).
+"""Capability declarations of the plugin implementations this version ships (DN013 §3, DN014 §2).
 
 Configuration validation (DN003 §4 rule 4 and 8) decides from these declarations, never from a
 host name. Implementations not listed here are not available in this version.
@@ -24,12 +24,12 @@ class SessionCaps:
     prestart: bool
     reuse_session: bool
     open_existing_dir: bool
-    timer: bool = False  # the host wakes the session on a schedule (DN006 §8.9)
+    timer: bool = False  # the host wakes the session on a schedule (DN019)
     timer_days: int | None = None  # how long the host keeps a recurring timer, if limited
     # The host tells the session that started another one whenever that one ends a turn, and
-    # can undo the link: the orchestrator detaches the routine session (DN006 §8.9.7).
+    # can undo the link: the orchestrator detaches the routine session (DN019 §8).
     detach: bool = False
-    # tsw can archive the one-shot threads it started, when the worker submits (DN004 §3.5).
+    # tsw can archive the one-shot threads it started, when the worker submits (DN042).
     oneshot_archive: bool = False
 
 
@@ -55,15 +55,15 @@ SESSIONS: dict[str, SessionCaps] = {
         prestart=True,
         reuse_session=True,
         open_existing_dir=True,
-        timer=True,  # CronCreate in the session (CC006 §6)
+        timer=True,  # CronCreate in the session (CC019)
         timer_days=7,  # recurring CronCreate tasks expire after seven days
-        detach=True,  # side-sessions-event on every turn; detach_session (CC006 §6.1)
+        detach=True,  # side-sessions-event on every turn; detach_session (CC019 §1)
     ),
     # ``claude -p`` started by tsw with only read-only tools (CC004).
     "claude-headless": SessionCaps(
         host="claude-code",
         execution="direct",
-        interactive=False,  # not verified for workers yet (DN006 §7.3)
+        interactive=False,  # not verified for workers yet (DN013 §3)
         oneshot=True,
         read_only_enforced=True,  # --tools Read,Grep,Glob, dontAsk
         incremental=True,
@@ -87,7 +87,7 @@ SESSIONS: dict[str, SessionCaps] = {
         prestart=False,
         reuse_session=True,
         open_existing_dir=True,
-        oneshot_archive=True,  # thread/archive (CX004 §6)
+        oneshot_archive=True,  # thread/archive (CX042)
     ),
     "codex-exec": SessionCaps(
         host="codex",
@@ -125,14 +125,14 @@ CHANNELS: dict[str, ChannelCaps] = {
         request_response=True, notify=False, collect="push", execution="direct"
     ),
     # Cards go out from the orchestrator; replies come back through the routine board
-    # (DN006 §8.7). No notify in this version.
+    # (DN014 §3). No notify in this version.
     "teams-chat": ChannelCaps(
         request_response=True, notify=False, collect="poll", execution="delegated"
     ),
 }
 
 HOST_INTEGRATIONS = ("claude-code",)
-# Neutral permission modes (DN003 §3.1) as each host names them (CC006 §3).
+# Neutral permission modes (DN003 §3.1) as each host names them (CC013).
 PERMISSION_NAMES: dict[str, dict[str, str]] = {
     "claude-code": {
         "ask": "default",

@@ -1,4 +1,4 @@
-"""The worker instructions have one source and open every worker session's prompt (DN006 §6.2)."""
+"""The worker instructions have one source and open every worker session's prompt (DN012 §2)."""
 
 from __future__ import annotations
 

@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-  在终端安装 TaskSteward（DN009 §4.1、§16，CC009 §2、§8、§11）。
+  在终端安装 TaskSteward（DN009 §4.1、DN048，CC009 §2、§8、CC048）。
 
 .DESCRIPTION
   在产品检出的根目录运行（Windows PowerShell 5.1 即可）：
@@ -22,7 +22,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'plugin\setup\prereq.ps1')
 
 # The arrow-key choice needs a console on both sides and a terminal that is not "dumb"; colour
-# also needs no NO_COLOR (DN009 §16.4, CC009 §11). Otherwise lines, as before.
+# also needs no NO_COLOR (DN048 §4, CC048). Otherwise lines, as before.
 $script:Keys = -not $Plain -and -not [Console]::IsInputRedirected -and
     -not [Console]::IsOutputRedirected -and $Host.Name -eq 'ConsoleHost' -and $env:TERM -ne 'dumb'
 $script:Color = $script:Keys -and -not $env:NO_COLOR
@@ -45,7 +45,7 @@ function Write-TswMark([string]$Kind, [string]$Text) {
 }
 
 function Select-TswYesNo([string]$Question) {
-    # Yes or no with the arrow keys (DN009 §16.3); Read-Host when there is no console. The
+    # Yes or no with the arrow keys (DN048 §3); Read-Host when there is no console. The
     # redraw moves up a fixed number of rows: on a console narrower than 80 columns a line
     # could wrap, so that gets Read-Host as well.
     if (-not $script:Keys -or [Console]::WindowWidth -lt 80) {

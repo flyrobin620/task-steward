@@ -2,7 +2,7 @@
 
 - 状态：设计草案（T233 r3）
 - 日期：2026-11-05
-- 相关：[DN002 任务状态机 §3.4](DN002-task-state-machine.md) · [DN003 统一配置](DN003-unified-config.md)
+- 相关：[DN002 任务状态机 DN002 §3.5](DN002-task-state-machine.md) · [DN003 统一配置](DN003-unified-config.md)
 
 ## 1. 目标
 
@@ -22,7 +22,7 @@
 | `config/model-settings.json` | 旧角色模型参数 | 不导入为新角色参数，仅存档 |
 | `runtime/state.json`、`STATUS.html`、`ARCHIVE.html` | 生成视图 | 不作为导入来源，只用于核对 |
 
-账本中共 232 个任务，按 DN002 §3.4 的规则分类如下：
+账本中共 232 个任务，按 DN002 §3.5 的规则分类如下：
 
 | 分类 | 条件 | 数量 | 导入后状态 |
 | --- | --- | --- | --- |
@@ -77,7 +77,7 @@
 | 2 | **按原字节**复制全部事件卷到数据目录的 `ledger/imported/orchestrator-agent/`，写 manifest：文件名、字节数、序号范围、内容摘要（账本文本，非可执行文件） | 原始历史永久保留，可再次审计 |
 | 3 | 复制 `TODO.md`、`todo/*.md` 到数据目录 `todo/`，保持 ID 与内容；新任务 ID 从最大导入 ID + 1 开始 | 用户意图延续 |
 | 4 | 仓库、账号、缩写配置原样复制到 `legacy/orchestrator-agent/config/`，不自动并入统一配置（统一配置是用户编辑的文件）；需要时按 DN003 §3.4 手工转换，导入报告列出这一项；`model-settings.json` 不转换 | 原配置存档 |
-| 5 | 按 §3 分类，为每个任务写一条 `import.task_imported` 事件，含原状态、新状态、`resumable`、来源事件序号、原 revision、定义摘要、采用的关键词与项目映射（来自旧 `metadata/task-keywords`，原记录复制到 `legacy/orchestrator-agent/metadata/`，见 DN007 §8）、原 attempt 列表（worker 通道、句柄、执行目录、分支、base commit）、PR、产出、用户验收 / 拒绝记录、业务时间 | 新账本中的任务 |
+| 5 | 按 §3 分类，为每个任务写一条 `import.task_imported` 事件，含原状态、新状态、`resumable`、来源事件序号、原 revision、定义摘要、采用的关键词与项目映射（来自旧 `metadata/task-keywords`，原记录复制到 `legacy/orchestrator-agent/metadata/`，见 DN043 §4）、原 attempt 列表（worker 通道、句柄、执行目录、分支、base commit）、PR、产出、用户验收 / 拒绝记录、业务时间 | 新账本中的任务 |
 | 6 | runs 处理：只读任务的成果**复制**到数据目录 `legacy/orchestrator-agent/runs/`（只读），引用写为 `legacy://orchestrator-agent/runs/...`，在数据目录内解析；可 resume 任务把 `runs/Txxx/` 复制到数据目录 `runs/`，新 attempt 从 `aN+1` 开始 | 备份数据目录即包含全部历史成果；可 resume 任务的成果可被新 worker 读写 |
 | 7 | 写 `import.completed`：任务计数、各分类数、冲突、只有任务书而旧账本未登记的任务、无法解析的成果引用、校验结果 | 导入报告 `legacy/orchestrator-agent/import/report.md` + `.html` |
 
@@ -95,54 +95,9 @@
 - 快照的导出命令以 `python -B` 运行，避免在旧控制根写字节码缓存；导出在重放前记录事件卷的字节数与摘要，重放后再比对，期间账本有任何追加都拒绝。
 - 正式切换后，旧控制根改为只读（在其 TODO 说明中注明，并保留旧账本供审计）。
 
-## 5. resume
+此处原有的内容已移到独立文档：[DN046 resume](DN046-resume.md)。
 
-### 5.1 resume 资料包
-
-对可 resume 的任务，`task_dispatch` 生成新 attempt 的 `brief.md` 时，额外包含一个 resume 资料包（附在任务书之后，资料以数据目录内的路径给出）：
-
-| 内容 | 来源 |
-| --- | --- |
-| 任务书当前 revision 全文 | `todo/Txxx.md` |
-| 上一个 attempt 的 brief | `runs/Txxx/aN/brief.json` |
-| 已有交付报告 | `worker_report`（如 `runs/Txxx/aN/result.html`）及其 md 来源（如有） |
-| 主控验收结论与最近反馈 | `review_report`、`last_feedback` |
-| PR 与产出登记 | `pull_requests`、`outputs`（含交付状态与核实时间） |
-| 暂停与待答问题 | pause 字段、`input_request`、用户决定回执 |
-| 执行现场 | worktree 路径、分支、base commit、候选提交 / 集成提交 |
-| 依赖成果 | 已完成依赖任务的报告链接 |
-
-worker 的第一步是**对账**，然后才继续工作：
-
-1. 核对 worktree 是否存在，分支与提交是否与记录一致，有无未提交改动；
-2. 核对 PR 当前状态（open / merged / closed）与 CI；
-3. 对照报告列出“已完成 / 未完成”项。
-
-对账发现与记录不符时，先 `progress_note` 记录差异；影响范围需要用户决定时，用 `question` 提问。
-
-### 5.2 各状态的 resume 方式
-
-| 导入状态 | resume 方式 |
-| --- | --- |
-| intake | 主会话重新受理与规划（T02–T04），之后正常派发；有旧执行目录则复用 |
-| paused（原暂停或 failure） | resume_condition 满足后 T21 → ready → 新 attempt 在原执行目录继续 |
-| paused（import_handover） | 先核实旧 worker 已停止（旧平台会话状态或执行目录无新写入），记录证据，再 T21 |
-| done（待用户验收） | 不重新执行。用户可直接验收（T22）；也可退回（T23）→ 新 revision → intake，以已有报告为基础继续 |
-
-旧任务没有 Codex 自评审证据。为了让 resume 后的提交满足 G-SUBMIT，新 attempt 在提交前必须对自己的改动做自评审：
-
-- 有新提交：评审范围是“导入时的 HEAD..新 HEAD”，并附导入时的报告作为背景。
-- 没有新代码提交（例如只更新报告）：对更新后的报告做一轮评审。
-
-### 5.3 不支持 resume 的任务
-
-archived、accepted、cancelled 的只读任务：
-
-- 拒绝 `task_dispatch`、`resume`、`feedback`、`attempt_bind`；
-- 可以作为 context 读取；作为新任务依赖时按 G-DEP 判定：`accepted`，以及退役前为 `done` / `accepted` 的归档任务，在被依赖的 revision 与其完成证据一致时满足依赖；`cancelled` 和取消归档的任务不满足；
-- 用户要求基于它们继续工作时，主会话新建关联任务（新 ID），任务书中注明来源任务与可复用成果，不复用旧会话或 worker。
-
-## 6. 验证清单
+## 5. 验证清单
 
 导入完成后，以下检查全部通过才算切换成功，结果写入导入报告：
 
@@ -154,7 +109,7 @@ archived、accepted、cancelled 的只读任务：
 6. 重复执行导入不产生新事件。
 7. 随机抽取至少 3 个可 resume 任务做 resume 演练（只到对账步骤，不改业务仓库），确认资料包完整。
 
-## 7. 回退
+## 6. 回退
 
 导入只在新数据目录产生事件，不改旧控制仓库。切换前发现问题时，删除新数据目录的导入结果重新导入即可。切换后若需回退到旧系统：
 

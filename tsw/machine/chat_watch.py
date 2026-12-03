@@ -1,7 +1,7 @@
 # Tool inputs and fetched host data are untyped JSON walked field by field.
 # pyright: reportUnknownMemberType=false, reportUnknownArgumentType=false
 # pyright: reportUnknownVariableType=false
-"""A worker's Teams chat watch on the routine board (DN006 §8.9.5a, T395).
+"""A worker's Teams chat watch on the routine board (DN020, T395).
 
 A worker waiting for replies in a Teams chat (a question put to colleagues outside TaskSteward)
 adds a watch for its task (``chat_watch_add``). The routine session lists the chat every so often
@@ -33,7 +33,7 @@ from tsw.machine.base import ToolEnv, items, opt_text, strings, text, tool, work
 from tsw.machine.model import current_attempt, next_item_id, row_dict, task
 
 CHAT_WATCH = "chat-watch"
-WATCHES_PER_TASK = 3  # active watches a task may hold (DN006 §8.9.5a)
+WATCHES_PER_TASK = 3  # active watches a task may hold (DN020)
 DEFAULT_EVERY = 60  # minutes between two looks at a chat
 MAX_EVERY = 1440
 # One page of a chat listed without bodies: small enough for one host tool result.
@@ -80,7 +80,7 @@ def watch(conn: sqlite3.Connection, watch_id: str) -> dict[str, Any] | None:
 
 
 def inactive_reason(conn: sqlite3.Connection, row: Mapping[str, Any]) -> str | None:
-    """Why a watch no longer runs, or None while it does (DN006 §8.9.5a “有效与失效”)."""
+    """Why a watch no longer runs, or None while it does (DN020 “有效与失效”)."""
     if row["removed_at"]:
         return "removed"
     found = row_dict(
@@ -114,7 +114,7 @@ def ignored(row: Mapping[str, Any]) -> set[str]:
 
 
 def user_teams_id(conn: sqlite3.Connection) -> str | None:
-    """The user's own Teams ID as the latest Teams card recorded it (DN006 §8.7), if any."""
+    """The user's own Teams ID as the latest Teams card recorded it (DN014 §3), if any."""
     found = conn.execute(
         "SELECT sender_id FROM channel_messages WHERE channel = ? AND sender_id IS NOT NULL "
         "ORDER BY sent_at DESC LIMIT 1",
@@ -130,7 +130,7 @@ def user_teams_id(conn: sqlite3.Connection) -> str | None:
     "chat_watch_add",
     "worker",
     description=(
-        "在例行表中为本任务挂一个 Teams chat 监视项（DN006 §8.9.5a）：例行会话按间隔列出这个 "
+        "在例行表中为本任务挂一个 Teams chat 监视项（DN020）：例行会话按间隔列出这个 "
         "chat 的消息 ID、时间与发送者（不读正文），有他人的新消息时通知本 worker 会话自己去读。"
         "在 chat 中等别人回复、回复到了才能继续时用；不要再自己设定时提醒"
     ),
@@ -227,7 +227,7 @@ def chat_watch_add(inp: Mapping[str, Any], env: ToolEnv) -> Command:
 @tool(
     "chat_watch_remove",
     "worker",
-    description="撤下本任务的 Teams chat 监视项（DN006 §8.9.5a）：回复已经读到、不再需要等时",
+    description="撤下本任务的 Teams chat 监视项（DN020）：回复已经读到、不再需要等时",
 )
 def chat_watch_remove(inp: Mapping[str, Any], env: ToolEnv) -> Command:
     task_id = text(inp, "task_id")
@@ -309,7 +309,7 @@ def _kind(message: Mapping[str, Any]) -> str:
 
 
 def progress(row: Mapping[str, Any], step: Mapping[str, Any], fetched: Any) -> dict[str, Any]:
-    """One page of a watch (DN006 §8.9.5a “读取”): checked as ``teams-replies`` checks a listed
+    """One page of a watch (DN020 “读取”): checked as ``teams-replies`` checks a listed
     page, the messages on it newer than the watermark from senders not ignored, and the page
     after it. Returns ``failure``, ``next`` (the next step, or None once read through) and
     ``found`` (the new messages so far: ID, creation time, sender) and ``at_least`` (stopped at
@@ -413,7 +413,7 @@ def notified_event(
 
 
 def notice_text(row: Mapping[str, Any], data: Mapping[str, Any]) -> str:
-    """The message a watch sends once there is something new (DN006 §8.9.5a “通知”)."""
+    """The message a watch sends once there is something new (DN020 “通知”)."""
     label = f"（{row['label']}）" if row.get("label") else ""
     count = f"至少 {data['count']}" if data.get("at_least") else str(data["count"])
     chat_id = str(data["chat_id"])

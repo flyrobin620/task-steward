@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="tsw-source-sha256" content="71a0b5d96b21db1a8d9ca38014441df1737dd975798ff890e9cbb038f0d4b772">
+<title>CX011 Codex 上的角色解析</title>
+<style>
+:root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.7 "Segoe UI","Microsoft YaHei",sans-serif;color:var(--fg);background:#fff}
+.layout{display:grid;grid-template-columns:260px minmax(0,1fr);max-width:1400px;margin:0 auto}
+nav.toc{position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;padding:28px 18px;border-right:1px solid var(--line);font-size:13px}
+nav.toc h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 8px}
+nav.toc a{display:block;color:var(--fg);text-decoration:none;padding:2px 0}
+nav.toc a.l3{padding-left:14px;color:var(--muted)}
+nav.toc a:hover{color:var(--accent)}
+main{padding:32px 48px 64px;min-width:0}
+h1{font-size:28px;margin:0 0 16px;border-bottom:3px solid var(--accent);padding-bottom:10px}
+h2{font-size:21px;margin:36px 0 12px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+h3{font-size:17px;margin:26px 0 10px}
+h4{font-size:15px;margin:20px 0 8px}
+a{color:var(--accent)}
+code{font-family:Consolas,"Cascadia Mono",monospace;font-size:13px;background:var(--code);padding:1px 5px;border-radius:4px}
+pre{background:#1e2230;color:#e8eaf2;padding:14px 16px;border-radius:8px;overflow:auto;line-height:1.5}
+pre code{background:none;padding:0;color:inherit}
+table{border-collapse:collapse;width:100%;margin:12px 0 18px;font-size:13.5px;display:block;overflow-x:auto}
+th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+th{background:var(--bg-soft);white-space:nowrap}
+tr:nth-child(even) td{background:#fbfcfe}
+blockquote{margin:12px 0;padding:8px 16px;border-left:4px solid var(--accent);background:var(--bg-soft)}
+figure{margin:18px 0 8px;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fff}
+figure svg{display:block;width:100%;height:auto;max-height:none}
+figcaption{font-size:13px;color:var(--muted);margin-top:6px;display:flex;justify-content:space-between;gap:12px}
+.meta{color:var(--muted);font-size:13px}
+footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid var(--line);padding-top:10px}
+@media (max-width:900px){.layout{grid-template-columns:1fr}nav.toc{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line)}main{padding:20px}}
+@media print{nav.toc{display:none}.layout{display:block}main{padding:0}a{color:inherit;text-decoration:none}
+ pre{white-space:pre-wrap;background:#f3f4f8;color:#111}figure,table,pre{break-inside:avoid}h2,h3{break-after:avoid}
+ body{font-size:11pt}@page{margin:16mm 14mm}}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc"><h2>目录</h2></nav>
+<main>
+<h1>CX011 Codex 上的角色解析</h1>
+<p>Codex 启动 MCP server 时不给线程 ID，但每次 <code>tools/call</code> 的 <code>_meta.threadId</code> 就是调用的线程 [实测]。<code>_meta</code> 由宿主写入，模型只能给 <code>arguments</code>，可信度与 Claude 的环境变量相同。</p>
+<ul><li>MCP server 以 <code>TSW_HOST=codex</code> 注册，且环境中没有 <code>CLAUDE_CODE_HOST_SESSION_ID</code> 时，每次调用按 <code>_meta.threadId</code>（或 <code>x-codex-turn-metadata.thread_id</code>）解析身份，规则与 DN011 §1 相同：已绑定为 attempt 会话的线程是 worker，数据目录中的线程是主会话，绑定前在 attempt 目录中的线程以 <code>not_bound</code> 拒绝，<code>_meta</code> 中没有线程的调用视为未知会话。</li><li><code>tools/list</code> 发生在任何调用之前，没有线程可用：按目录列出（数据目录列主会话工具，attempt 目录列 worker 工具，例行目录列例行会话工具），只影响列表，不授权。</li><li>没有 <code>TSW_HOST</code>，或环境中已有会话变量时，忽略 <code>_meta</code>，行为与此前相同：Claude Code 路径不受影响。</li><li>hooks：Codex 的 hook payload 带 <code>session_id</code> 与 <code>cwd</code>（Claude 格式）[推断，未实测，hooks 未被信任]；<code>tsw guard</code> 按同一字段取会话。</li></ul>
+<footer>本页由同目录的 <a href="CX011-role-resolution.md">CX011-role-resolution.md</a> 生成，内容与 Markdown 版本一致。</footer>
+</main>
+</div>
+</body>
+</html>

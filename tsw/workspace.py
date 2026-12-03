@@ -4,7 +4,7 @@ A task whose repository is configured with a local git checkout (``repositories.
 gets a git worktree of that checkout inside its execution directory,
 ``<workdir>/<repository id>``, and its session is started in that worktree. The host then loads
 the repository's own configuration: skills, ``.mcp.json`` servers, project plugins, hooks,
-settings and ``CLAUDE.md`` (CC006 §8). Two things it does not do, so the brief does them:
+settings and ``CLAUDE.md`` (CC006 §3). Two things it does not do, so the brief does them:
 
 - it does not read the repository's ``AGENTS.md`` (the data directory above holds a
   ``CLAUDE.md``), so the brief lists the repository's instruction files
@@ -16,8 +16,8 @@ A repository without a usable checkout (no ``path``, a missing directory, not a 
 repository) gets no worktree: the session starts in the execution directory as before.
 
 A new attempt that takes over the execution directory of an earlier replaced or closed attempt
-of the same task (DN002 §5.5) keeps the worktree it finds there and the branch it is on, with
-whatever is uncommitted: nothing is fetched, switched or cleaned (CC006 §8.3, T344).
+of the same task (DN002 §5.4) keeps the worktree it finds there and the branch it is on, with
+whatever is uncommitted: nothing is fetched, switched or cleaned (CC006 §3.3, T344).
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ BASE_CANDIDATES = ("{remote}/HEAD", "{remote}/main", "{remote}/master", "main", 
 # The data directory's skills for the main session only (tsw host render writes them).
 ORCHESTRATOR_SKILLS = ("orchestrate", "handle-input", "task-intake", "teams-chat")
 # Where the host integration may render the skill on choosing a repository's gh account, relative
-# to the data directory (Claude Code, CC006 §10.1). The brief points at it when it is there.
+# to the data directory (Claude Code, CC006 §4.1). The brief points at it when it is there.
 GH_ACCOUNT_SKILL = Path(".claude") / "skills" / "gh-account" / "SKILL.md"
 GIT_TIMEOUT = 60
 
@@ -61,7 +61,7 @@ class Workspace:
     # GitHub at all, so that a brief can still say how to find the account.
     gh_account: tuple[str, str, str] | None = None
     github: bool = False
-    # The earlier attempt whose worktree this one keeps (DN002 §5.5), when it does.
+    # The earlier attempt whose worktree this one keeps (DN002 §5.4), when it does.
     taken_over: str | None = None
 
 
@@ -76,11 +76,11 @@ def plan(  # noqa: PLR0917 - the workspace is planned from exactly these inputs
 ) -> Workspace | None:
     """The workspace of the task in ``row``; None when its repository is not configured.
 
-    ``extra_repo`` names one of the task's extra repositories (DN002 §5.10, T381) to plan instead of
+    ``extra_repo`` names one of the task's extra repositories (DN039 §1, T381) to plan instead of
     its own: its worktree is ``<workdir>/<its id>`` on a branch of the same name.
 
     ``takeover`` names the earlier attempt of the task whose execution directory this one takes
-    over (DN002 §5.5): when a worktree of the configured repository is already there on a
+    over (DN002 §5.4): when a worktree of the configured repository is already there on a
     branch, that worktree and its branch are kept instead of a branch of this attempt's own.
     """
     repo_id = resolve_repository(
@@ -244,7 +244,7 @@ def ensure(ws: Workspace) -> dict[str, Any]:
 
 
 def spare_command(ws: Workspace) -> tuple[str, dict[str, Any]]:
-    """The ``git worktree add`` a claimed spare session runs itself (DN002 §5.9, T363).
+    """The ``git worktree add`` a claimed spare session runs itself (DN038, T363).
 
     The host lets a session move only into a folder it made, so tsw plans the worktree (fetch,
     branch, base) exactly as :func:`ensure` would but leaves creating it to the session. Nothing
@@ -393,7 +393,7 @@ def brief_section(
     spare: tuple[str, str] | None = None,
 ) -> str:
     """The brief's "仓库与 worktree" section; ``gh_skill`` is the rendered gh-account skill;
-    ``spare`` the spare session claimed for the task and the folder it moves to (DN002 §5.9)."""
+    ``spare`` the spare session claimed for the task and the folder it moves to (DN038)."""
     files = "、".join(f"`{p}`" for p in ws.instructions)
     lines = ["## 仓库与 worktree", ""]
     if ws.worktree is not None and spare is not None:
@@ -401,7 +401,7 @@ def brief_section(
             f"- 会话目录：`{ws.worktree}`，是仓库 {ws.repo_id} 的 git worktree，"
             f"分支 `{ws.branch}`：本任务由备用会话 {spare[0]} 认领，"
             "会话自己用 `git worktree add` 建好它并移到这里"
-            "（DN002 §5.9），之后宿主按仓库自己的配置加载它的 skill、`.mcp.json`、项目插件、hooks"
+            "（DN038），之后宿主按仓库自己的配置加载它的 skill、`.mcp.json`、项目插件、hooks"
             " 与设置、CLAUDE.md。需要时自己与主分支同步。不要另建 worktree 或 clone。",
             f"- 报告草稿与其他非仓库产物写在执行目录 `{workdir}`（会话目录的上级），不要写进仓库。",
         ]
@@ -414,7 +414,7 @@ def brief_section(
     elif ws.worktree is not None and ws.taken_over:
         lines += [
             f"- 会话目录：`{ws.worktree}`，是仓库 {ws.repo_id} 的 git worktree，"
-            f"分支 `{ws.branch}`：本 attempt 接手 {ws.taken_over} 的执行目录（DN002 §5.5），"
+            f"分支 `{ws.branch}`：本 attempt 接手 {ws.taken_over} 的执行目录（DN002 §5.4），"
             "沿用它的 worktree 与当前分支，tsw 没有切换分支、fetch 或清理，未提交的改动原样保留。"
             "开始前先看 `git status` 与 "
             "`git log` 了解现场（已有的提交、PR 与未提交的改动），需要时自己与主分支同步。会话就在"
@@ -454,7 +454,7 @@ def brief_section(
 def extra_brief_section(
     ws: Workspace, delivery: dict[str, Any], *, gh_skill: Path | None = None
 ) -> str:
-    """The brief's subsection on one of the task's extra repositories (DN002 §5.10, T381):
+    """The brief's subsection on one of the task's extra repositories (DN039 §1, T381):
     its worktree, instruction files, gh account and the delivery rules that differ from the
     task's own repository."""
     yes = {True: "是", False: "否"}
@@ -485,7 +485,7 @@ def extra_brief_section(
         "改动在本会话中问用户。授权合并时自己合并（命令明确指向这个仓库：`gh pr merge <编号> -R "
         "<host>/<owner>/<name>`），等该仓库主分支上合并提交的 CI 通过，`submit` 时写进 "
         "`extra_merges`；没有合并授权时不合并，报告写明 PR 由谁合并。自评审（`review_run`）同时"
-        "评审这个仓库的 worktree（它自己的 base..HEAD，DN004 §3.6），合并的 PR head 必须是最后一轮"
+        "评审这个仓库的 worktree（它自己的 base..HEAD，DN039 §2），合并的 PR head 必须是最后一轮"
         "评审记下的这个仓库的 HEAD；报告中单独列出这个仓库的改动与最后评审的 HEAD。",
     ]
     account_line = _account_line(ws, gh_skill)
@@ -495,7 +495,7 @@ def extra_brief_section(
 
 
 def _account_line(ws: Workspace, gh_skill: Path | None) -> str:
-    """The brief's line on the repository's gh account (CC006 §10.1, T279); empty off GitHub."""
+    """The brief's line on the repository's gh account (CC006 §4.1, T279); empty off GitHub."""
     if not ws.github:
         return ""
     how = (

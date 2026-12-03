@@ -1,4 +1,4 @@
-"""The Dashboard app: ``tsw status serve``, also ``tsw dashboard`` (DN006 §8.10).
+"""The Dashboard app: ``tsw status serve``, also ``tsw dashboard`` (DN022).
 
 A small HTTP server on the loopback address, started by the user in a terminal. Every page load
 renders the Dashboard page from the ledger's projection with the user's direct actions as buttons;
@@ -10,12 +10,12 @@ their directories (T341); a Markdown file asked for with ``?view=html`` comes ba
 (:mod:`tsw.host.markdown`) for the page's document dialog (T278). The standing preferences have
 their own page at ``/preferences`` (:mod:`tsw.host.preference_view`), whose forms record, replace
 and revoke them as the user on the same channel, the same implementation as ``tsw preference
-record`` / ``revoke`` (DN007 §6.2, T290). An embedding portal asks ``POST /workdeck/labels``
+record`` / ``revoke`` (DN044 §1.2, T290). An embedding portal asks ``POST /workdeck/labels``
 which of its sessions are this data directory's workers, orchestrators and routine sessions
 (:mod:`tsw.host.session_labels`, T297). The pages link a home-screen manifest and icons, served at
 the root (:mod:`tsw.host.pwa`, T355).
 
-Requests are admitted only with this run's token (DN006 §8.10, DN008 §9; the hosted service
+Requests are admitted only with this run's token (DN022, DN008 §9; the hosted service
 checks tokens against the hashes ``tsw dashboard open`` stored, T283): it is printed in the
 terminal and put in the address the browser is opened with; the first visit trades it for an
 HttpOnly, SameSite=Strict cookie and drops it from the address. A button request must also carry
@@ -67,7 +67,7 @@ from tsw.storage.fs import FsStorage
 
 HEALTH_PATH = "/healthz"
 # How often a Dashboard that workdeck starts again checks whether a newer tsw rebuilt the
-# projection (DN006 §9.8.2 T7); tests check more often.
+# projection (DN032 T7); tests check more often.
 OUTDATED_CHECK_SECONDS = 5.0
 OUTDATED_CHECK_ENV = "TSW_OUTDATED_CHECK_SECONDS"
 # The cookie is named per port: browsers share cookies across the ports of one host.
@@ -78,7 +78,7 @@ TOKEN_INVALID = "token_invalid"
 # Files a page may link to (``tsw.host.status.link_for``), served read-only.
 SERVED_DIRS = ("runs", "legacy")
 # In ``work/`` only the registered outputs, and the styles, images and fonts in their directories
-# (DN006 §8.10, T341).
+# (DN029, T341).
 WORK_DIR = "work"
 WORK_RESOURCES = frozenset(
     {".css", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".ico", ".bmp"}
@@ -110,7 +110,7 @@ def without_token(path: str, query: list[tuple[str, str]]) -> str:
     """Where a page opened with ``?token=`` goes once signed in: that page, minus the token.
 
     The root stays ``/`` as before; any other page is addressed relative to itself, so it resolves
-    under a proxy's path prefix even when the proxy does not rewrite ``Location`` (DN006 §8.10).
+    under a proxy's path prefix even when the proxy does not rewrite ``Location`` (DN022).
     """
     rest = urlencode([(key, value) for key, value in query if key != "token"])
     suffix = f"?{rest}" if rest else ""
@@ -171,7 +171,7 @@ class StatusApp:
     ) -> None:
         self.home = home
         self.token = token or secrets.token_urlsafe(24)
-        # The hosted service (T283, CC006 §12): tokens checked against the stored hashes (each
+        # The hosted service (T283, CC022): tokens checked against the stored hashes (each
         # browser keeps its own), a persistent cookie, and a token-free /healthz.
         self.verify = verify
         self.cookie_max_age = cookie_max_age
@@ -183,18 +183,18 @@ class StatusApp:
         # The message reference given to each command_id the preference page sent, so a retry
         # carries the same source and the ledger returns the first result (PR #53 review).
         self._refs: dict[str, str] = {}
-        # Answers delivered to workers' sessions, by command_id (DN006 §8.10, T357): a retry of
+        # Answers delivered to workers' sessions, by command_id (DN025, T357): a retry of
         # the same answer is not delivered again, and the page follows it by its command_id.
         self._answers: dict[str, dict[str, Any]] = {}
         self._deliver_lock = threading.Lock()
         # Where running sessions publish their inboxes; tests point it at their own folder.
         self.sessions_dir: Path | None = None
-        # 「新建任务」: the user's requests handed to the orchestrator (DN006 §8.10, T363).
+        # 「新建任务」: the user's requests handed to the orchestrator (DN026, T363).
         self.requests = new_task.Requests()
-        # The 验收对话框's submissions (DN006 §8.10, T376).
+        # The 验收对话框's submissions (DN024, T376).
         self.accepts = accept_dialog.Accepts()
         # Why writes are refused right now: the hosted service is updating tsw after Claude app
-        # closed (DN006 §9.8.3, T398); None otherwise.
+        # closed (DN033, T398); None otherwise.
         self.updating: str | None = None
 
     def workdeck_manifest(self) -> dict[str, Any]:
@@ -257,7 +257,7 @@ class StatusApp:
             return render(conn, view)
 
     def task_page(self, task_id: str, token: str | None = None) -> tuple[bool, str]:
-        """The task's view (DN006 §8.10); False with the not-found page when there is no task."""
+        """The task's view (DN022); False with the not-found page when there is no task."""
         ledger, _ = self.ledger()
         with ledger.view() as conn:
             row = conn.execute("SELECT * FROM tasks WHERE task_id = ?", (task_id,)).fetchone()
@@ -268,7 +268,7 @@ class StatusApp:
             events = list(ledger.storage.read(since=0))
             view = AppView(token=token or self.token, actions=actions, history=history(events))
             steps = timeline(events).get(task_id, [])
-            # The index card is read without touching the index (DN006 §8.10, T278).
+            # The index card is read without touching the index (DN022, T278).
             card = card_state(
                 conn,
                 task_id,
@@ -283,7 +283,7 @@ class StatusApp:
 
     def work_file(self, path: str) -> tuple[Path | None, str]:
         """The file a ``work/`` path names when it is a registered output or a style, image or
-        font in a registered output's directory (DN006 §8.10, T341), else None and why. Links
+        font in a registered output's directory (DN029, T341), else None and why. Links
         and junctions are resolved: the file stays in its task's ``work/<task>/``, a resource
         also in its output's directory."""
         parts = work_parts(path)
@@ -325,14 +325,14 @@ class StatusApp:
         return None, NOT_REGISTERED
 
     def preferences_page(self, query: str = "", token: str | None = None) -> str:
-        """The standing-preferences page (DN006 §8.10, T290) for the address's filter."""
+        """The standing-preferences page (DN044, T290) for the address's filter."""
         ledger, _ = self.ledger()
         with ledger.view() as conn:
             view = AppView(token=token or self.token, actions={})
             return render_preferences(conn, view, parse_filter(query))
 
     def labels(self, body: Any) -> dict[str, Any]:
-        """The session labels an embedding portal asked for (DN006 §8.10, T297); reads only."""
+        """The session labels an embedding portal asked for (DN018, T297); reads only."""
         ids = requested_ids(body)
         ledger, _ = self.ledger()
         with ledger.view() as conn:
@@ -340,7 +340,7 @@ class StatusApp:
 
     def preference(self, action: str, ref: str | None, body: dict[str, Any]) -> dict[str, Any]:
         """Record (``ref`` None; with ``supersedes`` a replacement) or revoke ``ref`` as the user
-        on the ``status-app`` channel (DN007 §6.2): the words typed on the page are the source's
+        on the ``status-app`` channel (DN044 §1.2): the words typed on the page are the source's
         text, and every rule is the tool's."""
         fields = ("scope", "topic", "text") if action == "record" else ("reason",)
         values: dict[str, str] = {}
@@ -427,7 +427,7 @@ class StatusApp:
     def accept_with(
         self, task_id: str, body: Mapping[str, Any]
     ) -> tuple[HTTPStatus, dict[str, Any]]:
-        """「验收」 from the 验收对话框 (DN006 §8.10, T376): the acceptance is recorded as the
+        """「验收」 from the 验收对话框 (DN024, T376): the acceptance is recorded as the
         user on the ``status-app`` channel, then the follow-up picks go to the orchestrator as
         the user's words. A retry with the same command_id records nothing twice."""
         ledger, config = self.ledger()
@@ -455,7 +455,7 @@ class StatusApp:
         return HTTPStatus(status), result
 
     def answer(self, task_id: str, body: Mapping[str, Any]) -> tuple[HTTPStatus, dict[str, Any]]:
-        """Deliver the user's answer to the worker's session (DN006 §8.10 item 4): nothing is
+        """Deliver the user's answer to the worker's session (DN022 item 4): nothing is
         recorded here; the hook records the words in that session and the worker registers them."""
         request_id, text = body.get("request_id"), body.get("text")
         command_id, late = body.get("command_id"), body.get("late", False)
@@ -562,7 +562,7 @@ class StatusApp:
         return {"ok": True, **new_task.pool_status(ledger, config, self.sessions_dir)}
 
     def new_task(self, body: Mapping[str, Any]) -> tuple[HTTPStatus, dict[str, Any]]:
-        """``POST /api/tasks/new``: send the user's request to the orchestrator (DN006 §8.10)."""
+        """``POST /api/tasks/new``: send the user's request to the orchestrator (DN022)."""
         ledger, config = self.ledger()
         status, result = self.requests.send(ledger, config, body, self.sessions_dir)
         return HTTPStatus(status), result
@@ -658,13 +658,13 @@ def _handler(app: StatusApp) -> type[BaseHTTPRequestHandler]:
                 return
             if url.path == workdeck.WELL_KNOWN_PATH:
                 # Token-free like /healthz: `workdeck plugin add` reads it before any sign-in. It
-                # holds local paths only, no token and no ledger data (DN006 §8.10, T309).
+                # holds local paths only, no token and no ledger data (DN018, T309).
                 self._json(HTTPStatus.OK, app.workdeck_manifest())
                 return
             found = pwa.asset(url.path)
             if found is not None:
                 # Token-free too: the home-screen manifest and the icons are the product's own
-                # static files, no ledger data (DN006 §8.10, T355).
+                # static files, no ledger data (DN023, T355).
                 self._send(HTTPStatus.OK, *found)
                 return
             query = parse_qsl(url.query, keep_blank_values=True)
@@ -705,7 +705,7 @@ def _handler(app: StatusApp) -> type[BaseHTTPRequestHandler]:
                 return
             parts = url.path.split("/")
             if url.path == "/api/spares":
-                # Read-only, like the page (DN006 §8.10「新建任务」).
+                # Read-only, like the page (DN022「新建任务」).
                 try:
                     pool = app.spares()
                 except (TswError, sqlite3.Error, OSError) as exc:
@@ -795,7 +795,7 @@ def _handler(app: StatusApp) -> type[BaseHTTPRequestHandler]:
             suffix = PurePosixPath(name).suffix.lower()
             markdown = suffix == ".md"
             if markdown and view == "html":
-                # The page's document dialog (DN006 §8.10, T278): the file rendered, escaped.
+                # The page's document dialog (DN022, T278): the file rendered, escaped.
                 source = target.read_bytes().decode("utf-8", errors="replace")
                 body = (
                     render_markdown(source)
@@ -806,7 +806,7 @@ def _handler(app: StatusApp) -> type[BaseHTTPRequestHandler]:
                 return
             if markdown and view != "raw":
                 # Opened directly (a new tab, a link from workdeck): the rendered page, with its
-                # relative images (DN006 §8.10 "Markdown 弹框" item 7, T368).
+                # relative images (DN022 "Markdown 弹框" item 7, T368).
                 source = target.read_bytes().decode("utf-8", errors="replace")
                 page = render_page(source, PurePosixPath(name).name)
                 self._send(HTTPStatus.OK, page.encode("utf-8"), "text/html; charset=utf-8", extra)
@@ -838,7 +838,7 @@ def _handler(app: StatusApp) -> type[BaseHTTPRequestHandler]:
             token = self._cookie_token()
             if token is None or not hmac.compare_digest(given, token):
                 # A page opened before this Dashboard (re)started carries the old page token
-                # (DN006 §9.8.2 T6): the page offers a reload instead of a plain failure.
+                # (DN032 T6): the page offers a reload instead of a plain failure.
                 self._json(
                     HTTPStatus.FORBIDDEN,
                     {
@@ -851,7 +851,7 @@ def _handler(app: StatusApp) -> type[BaseHTTPRequestHandler]:
             parts = [p for p in urlsplit(self.path).path.split("/") if p]
             task = len(parts) == 4 and parts[:2] == ["api", "tasks"] and parts[3] in direct.ACTIONS
             reply = len(parts) == 4 and parts[:2] == ["api", "tasks"] and parts[3] == "answer"
-            # /api/preferences/record and /api/preferences/<ref>/revoke (DN006 §8.10, T290)
+            # /api/preferences/record and /api/preferences/<ref>/revoke (DN044, T290)
             record = parts == ["api", "preferences", "record"]
             revoke = (
                 len(parts) == 4 and parts[:2] == ["api", "preferences"] and parts[3] == "revoke"
@@ -894,7 +894,7 @@ def _handler(app: StatusApp) -> type[BaseHTTPRequestHandler]:
                 return
             task_id, action = unquote(parts[2]), parts[3]
             if action == "accept" and "command_id" in body:
-                # The 验收对话框 (DN006 §8.10, T376); a body without it is the plain accept.
+                # The 验收对话框 (DN024, T376); a body without it is the plain accept.
                 try:
                     status, result = app.accept_with(task_id, body)  # pyright: ignore[reportUnknownArgumentType]
                 except TswError as exc:
@@ -940,7 +940,7 @@ def _handler(app: StatusApp) -> type[BaseHTTPRequestHandler]:
                 return None
 
         def _labels(self) -> None:
-            """``POST /workdeck/labels`` (DN006 §8.10, T297): the page's cookie and ``Host``
+            """``POST /workdeck/labels`` (DN018, T297): the page's cookie and ``Host``
             (checked by the caller with ``Origin``), no header token: it only reads."""
             if self._cookie_token() is None:
                 self._json(HTTPStatus.FORBIDDEN, {"ok": False, "message": "令牌无效"})
@@ -1029,7 +1029,7 @@ def _outdated_seconds() -> float:
 
 def outdated(home: Home) -> int | None:
     """The projection's reducer version when it is newer than this code's: the projection was
-    rebuilt by a newer tsw, so this process can read nothing (DN006 §9.8.2 T7); else None."""
+    rebuilt by a newer tsw, so this process can read nothing (DN032 T7); else None."""
     found = stored_version(home.cache_dir / "state.sqlite")
     return found if found is not None and found > REDUCER_VERSION else None
 
@@ -1060,7 +1060,7 @@ def serve_status(
 ) -> None:
     """Run the Dashboard app until Ctrl+C.
 
-    ``health`` is served at ``/healthz`` (DN006 §9.8.2 T1: which commit this process runs).
+    ``health`` is served at ``/healthz`` (DN032 T1: which commit this process runs).
     ``respawned``: whoever started it starts it again when it exits (workdeck, T7), so it ends
     itself once a newer tsw has rebuilt the projection.
     """
@@ -1097,7 +1097,7 @@ def serve_hosted(
     watch: Callable[[StatusApp, ThreadingHTTPServer], object] | None = None,
 ) -> None:
     """Run the hosted Dashboard service (``tsw dashboard service``) until it is ended. ``watch``
-    starts the update on closing Claude app (DN006 §9.8.3): it may end the server, and the
+    starts the update on closing Claude app (DN033): it may end the server, and the
     service then exits for Task Scheduler to start it on the new code."""
     health = {
         "service": "tsw-dashboard",

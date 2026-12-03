@@ -1,4 +1,4 @@
-"""Ledger event format (DN001 §8.2).
+"""Ledger event format (DN001 §6.2).
 
 Every event is stored as one line of canonical JSON. ``checksum`` is the SHA-256 of the canonical
 JSON of the event without its ``checksum`` field; ``prev`` is the previous event's checksum, so
@@ -177,7 +177,7 @@ def seal(
 
 
 def sources_in(value: Any) -> Generator[Mapping[str, Any], None, None]:
-    """Every ``VerifiedSource`` in an event's data (DN006 §8.5)."""
+    """Every ``VerifiedSource`` in an event's data (DN014 §1)."""
     if isinstance(value, Mapping):
         found = cast("Mapping[str, Any]", value)
         if (

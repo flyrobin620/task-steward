@@ -1,4 +1,4 @@
-"""The Dashboard's 验收对话框 (DN006 §8.10, T376).
+"""The Dashboard's 验收对话框 (DN024, T376).
 
 「验收」 lists the task's open follow-ups; the user picks 转任务, 驳回 or 暂不处理 for any of them
 (or none) and may add a comment to each. The app records the acceptance itself, as the user on
@@ -202,7 +202,7 @@ Accept = Callable[[], dict[str, Any]]
 
 
 class Accepts:
-    """The dialog's submissions in one Dashboard run, by command_id (DN006 §8.10 item 7)."""
+    """The dialog's submissions in one Dashboard run, by command_id (DN022 item 7)."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()

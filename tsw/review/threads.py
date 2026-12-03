@@ -1,4 +1,4 @@
-"""Archiving the threads reviewers leave in their hosts (DN004 §3.5, T372).
+"""Archiving the threads reviewers leave in their hosts (DN042, T372).
 
 A review thread is continued only within one submission cycle, so once the worker submits, the
 attempt's threads are never used again: tsw archives them right after ``submit`` is recorded
@@ -46,7 +46,7 @@ ARCHIVERS: dict[str, Archiver] = {"codex-app-server": codex.archive_threads}
 Lister = Callable[..., list[dict[str, Any]]]
 LISTERS: dict[str, Lister] = {"codex-app-server": codex.list_threads}
 ORIGINATORS: dict[str, str] = {"codex-app-server": codex.ORIGINATOR}
-# A task whose current attempt may still review: its threads may be continued (DN004 §3.5).
+# A task whose current attempt may still review: its threads may be continued (DN042).
 UNSUBMITTED = frozenset({"dispatching", "in_progress", "waiting_user", "paused"})
 # Threads from elsewhere touched this recently may belong to a round still running.
 RECENT_MARGIN = 600
@@ -131,7 +131,7 @@ def archive_attempt(
     """Archive the attempt's review threads not archived yet; returns the outcome by status.
 
     ``up_to_round``: only threads no round after it used, i.e. the submission's own rounds and
-    earlier ones; a later cycle's thread may still be continued (DN004 §3.5).
+    earlier ones; a later cycle's thread may still be continued (DN042).
     """
     # One archiving per attempt at a time: the threads file is read, the threads archived and
     # the file written back under this lock, so a replayed submit never overwrites another's
@@ -211,7 +211,7 @@ def summarize(task_id: str, attempt: str, state: Mapping[str, Mapping[str, Any]]
     }
     if failed:
         out["failed"] = failed
-        out["next"] = "归档失败的线程会在再次提交时重试，或由 tsw review threads 清理（DN004 §3.5）"
+        out["next"] = "归档失败的线程会在再次提交时重试，或由 tsw review threads 清理（DN042）"
     return out
 
 
@@ -222,7 +222,7 @@ def after_tool(
     *,
     archivers: Mapping[str, Archiver] | None = None,
 ) -> dict[str, Any] | None:
-    """After a recorded ``submit``: archive the threads of the rounds it submitted (DN004 §3.5).
+    """After a recorded ``submit``: archive the threads of the rounds it submitted (DN042).
 
     Runs after the ledger commit and never raises: the submission stands whatever happens here.
     The attempt and the rounds come from the submission itself, so a repeated submit (the same
@@ -422,14 +422,14 @@ def sweep(
 
     Archiving takes the threads the user confirmed (``confirmed``: ids from an earlier listing)
     and archives those of them that still qualify now: the list can only shrink between the
-    listing and the archiving, never take in threads the user has not seen (DN004 §3.5).
+    listing and the archiving, never take in threads the user has not seen (DN042).
     """
     caps = SESSIONS.get(session)
     if caps is None or not caps.oneshot_archive or session not in LISTERS:
         return {
             "session": session,
             "supported": False,
-            "reason": "该评审器没有归档概念（DN004 §3.5）",
+            "reason": "该评审器没有归档概念（DN042）",
         }
     if archive and confirmed is None:
         raise TswError(

@@ -1,4 +1,4 @@
-"""Follow-ups in the projection and on the pages (DN002 §5.7, DN006 §8.10): the reducers, the
+"""Follow-ups in the projection and on the pages (DN036 §1, DN022): the reducers, the
 generated goal of a task made from follow-ups, ``attention``'s due list, the board and the task
 view."""
 

@@ -6,7 +6,8 @@ Usage:
 
 ``check`` verifies that every HTML view equals a fresh rendering of its Markdown source and that
 no HTML file is left without a source, that relative links (and anchors into HTML views) resolve,
-that the design diagrams pass their own validation, that the commands and CI labels the rule
+that the design diagrams pass their own validation, that design section references resolve
+(tools/checks/design_refs.py), that the commands and CI labels the rule
 documents name exist (docs/development/ci.md), and runs the privacy scan
 (docs/development/docs.md).
 
@@ -29,7 +30,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from tools.checks import automation  # noqa: E402
+from tools.checks import automation, design_refs  # noqa: E402
 from tools.checks.privacy import scan as privacy_scan  # noqa: E402
 from tools.checks.repo import tracked_files, utf8_stdio  # noqa: E402
 from tsw.host.workdeck import ACCENT  # noqa: E402
@@ -420,6 +421,7 @@ def check(root: Path = ROOT) -> list[str]:
         *check_links(linkable, root),
         *check_diagrams(root),
         *automation.check(root),
+        *design_refs.check(files, root),
         *privacy_scan(files, root),
     ]
 

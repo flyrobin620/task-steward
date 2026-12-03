@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="tsw-source-sha256" content="7c3faf024c5bec775b8317ffeb97ee80052f56cf82b85c6259da11f781a635e1">
+<title>DN043 任务上下文检索</title>
+<style>
+:root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.7 "Segoe UI","Microsoft YaHei",sans-serif;color:var(--fg);background:#fff}
+.layout{display:grid;grid-template-columns:260px minmax(0,1fr);max-width:1400px;margin:0 auto}
+nav.toc{position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;padding:28px 18px;border-right:1px solid var(--line);font-size:13px}
+nav.toc h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 8px}
+nav.toc a{display:block;color:var(--fg);text-decoration:none;padding:2px 0}
+nav.toc a.l3{padding-left:14px;color:var(--muted)}
+nav.toc a:hover{color:var(--accent)}
+main{padding:32px 48px 64px;min-width:0}
+h1{font-size:28px;margin:0 0 16px;border-bottom:3px solid var(--accent);padding-bottom:10px}
+h2{font-size:21px;margin:36px 0 12px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+h3{font-size:17px;margin:26px 0 10px}
+h4{font-size:15px;margin:20px 0 8px}
+a{color:var(--accent)}
+code{font-family:Consolas,"Cascadia Mono",monospace;font-size:13px;background:var(--code);padding:1px 5px;border-radius:4px}
+pre{background:#1e2230;color:#e8eaf2;padding:14px 16px;border-radius:8px;overflow:auto;line-height:1.5}
+pre code{background:none;padding:0;color:inherit}
+table{border-collapse:collapse;width:100%;margin:12px 0 18px;font-size:13.5px;display:block;overflow-x:auto}
+th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+th{background:var(--bg-soft);white-space:nowrap}
+tr:nth-child(even) td{background:#fbfcfe}
+blockquote{margin:12px 0;padding:8px 16px;border-left:4px solid var(--accent);background:var(--bg-soft)}
+figure{margin:18px 0 8px;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fff}
+figure svg{display:block;width:100%;height:auto;max-height:none}
+figcaption{font-size:13px;color:var(--muted);margin-top:6px;display:flex;justify-content:space-between;gap:12px}
+.meta{color:var(--muted);font-size:13px}
+footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid var(--line);padding-top:10px}
+@media (max-width:900px){.layout{grid-template-columns:1fr}nav.toc{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line)}main{padding:20px}}
+@media print{nav.toc{display:none}.layout{display:block}main{padding:0}a{color:inherit;text-decoration:none}
+ pre{white-space:pre-wrap;background:#f3f4f8;color:#111}figure,table,pre{break-inside:avoid}h2,h3{break-after:avoid}
+ body{font-size:11pt}@page{margin:16mm 14mm}}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc"><h2>目录</h2><a class="l2" href="#1-主会话在什么时候需要哪些历史">1. 主会话在什么时候需要哪些历史</a><a class="l2" href="#2-l2-检索索引">2. L2 检索索引</a><a class="l3" href="#21-任务卡片">2.1 任务卡片</a><a class="l3" href="#22-全文与关键词索引">2.2 全文与关键词索引</a><a class="l3" href="#23-检索工具">2.3 检索工具</a><a class="l3" href="#24-索引更新与新鲜度">2.4 索引更新与新鲜度</a><a class="l2" href="#3-主会话与-worker-的读取方式">3. 主会话与 worker 的读取方式</a><a class="l3" href="#31-主会话分层读取">3.1 主会话：分层读取</a><a class="l3" href="#32-worker由-brief-提供可读全部">3.2 worker：由 brief 提供，可读全部</a><a class="l2" href="#4-导入的历史如何进入索引">4. 导入的历史如何进入索引</a></nav>
+<main>
+<h1>DN043 任务上下文检索</h1>
+<h2 id="1-主会话在什么时候需要哪些历史">1. 主会话在什么时候需要哪些历史</h2>
+<table><thead><tr><th>场合</th><th>需要的历史</th><th>主要来源</th></tr></thead><tbody><tr><td>受理新任务（T01–T04）</td><td>是否与已有任务重复；同仓库 / 项目的相关任务与成果；可能的依赖；用户在类似问题上的既有决定</td><td>目录检索（§2）、用户决定（DN044 §1）</td></tr><tr><td>派发（T07）</td><td>依赖任务的当前交付与结论；相关历史任务中可复用的成果；适用的用户偏好</td><td>依赖的卡片与产出、主会话选定的相关任务</td></tr><tr><td>主会话判断（DN016）</td><td>判断依据：任务书原文、用户既有决定、配置策略、其他任务产出</td><td>用户决定、目录与读取工具</td></tr><tr><td>核验与验收（T17–T18）</td><td>本任务各轮评审、决定记录、此前的主控反馈、PR 与产出</td><td>本任务历史（<code>context_task</code>）</td></tr><tr><td>resume 导入任务（DN005）</td><td>原任务书、最后 brief、已有报告、PR、待答问题</td><td>导入事件与 <code>legacy/</code> 成果</td></tr></tbody></table>
+<h2 id="2-l2-检索索引">2. L2 检索索引</h2>
+<h3 id="21-任务卡片">2.1 任务卡片</h3>
+<p>每个任务有一张紧凑的<strong>任务卡片</strong>，是检索返回的基本单位，一般 300–600 字：</p>
+<pre><code class="lang-json">{
+  &quot;task_id&quot;: &quot;T241&quot;,
+  &quot;title&quot;: &quot;[example-app] CSV 导出功能&quot;,
+  &quot;repo&quot;: &quot;example-app&quot;,
+  &quot;project_ids&quot;: [&quot;example-app&quot;],
+  &quot;kind&quot;: &quot;code&quot;,
+  &quot;status&quot;: &quot;done&quot;,
+  &quot;lifecycle&quot;: &quot;完成·待用户验收&quot;,
+  &quot;revision&quot;: 1,
+  &quot;keywords&quot;: [&quot;CSV 导出&quot;, &quot;流式写出&quot;, &quot;大数据量分页&quot;, &quot;导出权限&quot;, &quot;下载链接过期&quot;],
+  &quot;summary&quot;: &quot;为报表页增加 CSV 导出：服务端流式写出，支持 10 万行分页，导出链接 24 小时过期；PR 已合并并部署到测试环境。&quot;,
+  &quot;outcomes&quot;: [{&quot;type&quot;: &quot;pr&quot;, &quot;ref&quot;: &quot;https://github.com/example-org/example-app/pull/42&quot;, &quot;label&quot;: &quot;PR42 · merged&quot;}],
+  &quot;dependencies&quot;: [&quot;T238&quot;],
+  &quot;last_activity&quot;: &quot;2026-11-04T13:32:47Z&quot;,
+  &quot;card_revision&quot;: {&quot;task_revision&quot;: 1, &quot;output_generation&quot;: 2, &quot;stale&quot;: false}
+}</code></pre>
+<p>卡片的来源：</p>
+<ul><li>结构化字段（标题、仓库、状态、依赖、产出）由 tsw 从 L1 直接生成；</li><li><code>keywords</code>（通常 4–8 个具体短语）与 <code>summary</code>（一两句话的实际成果）由<strong>主会话在 T18 验收时</strong>写入（<code>task_summary</code> 工具，<code>task.summary_recorded</code> 事件），依据已读的任务书与交付；任务受理时先写一版基于任务书的关键词，验收时补全成果；</li><li>没有主会话写入的关键词时：导入任务取 §4 的旧关键词记录，其余任务由 tsw 从标题与任务书生成初版（<code>keyword_source: generated</code>，标为 <code>stale</code>）；摘要缺失时以任务目标的开头代替并标出（<code>summary_source: goal</code>）；</li><li>卡片绑定任务 revision 与产出 generation（已登记产出的摘要），任一变化都把卡片标为 <code>stale</code>，在下次验收或主会话补写时更新。</li></ul>
+<h3 id="22-全文与关键词索引">2.2 全文与关键词索引</h3>
+<p><code>cache/context.sqlite</code> 包含：</p>
+<table><thead><tr><th>索引</th><th>内容</th><th>用途</th></tr></thead><tbody><tr><td><code>cards</code></td><td>全部任务卡片（含已归档、已取消、导入的只读任务）</td><td>目录检索</td></tr><tr><td><code>aliases</code></td><td>仓库缩写、项目别名、术语同义词（如 “FE” ↔ <code>frontend-web</code>）</td><td>查询扩展</td></tr><tr><td><code>fts_docs</code></td><td>FTS5 全文：任务书、报告 md 文本、决定记录、评审摘要、用户决定</td><td>关键词在卡片里没出现时的补充召回</td></tr></tbody></table>
+<p>中文分词：FTS5 默认的 <code>unicode61</code> 分词器不切分中文。tsw 使用 <code>trigram</code> 分词器（本机 Python 自带 SQLite 3.49.1 已验证可用）；trigram 只能匹配不少于 3 个字符的片段，因此少于 3 个字符的查询词（如“评审”）改用 <code>LIKE</code> 子串匹配，并只在卡片与别名表上执行以控制开销。</p>
+<h3 id="23-检索工具">2.3 检索工具</h3>
+<table><thead><tr><th>工具</th><th>输入</th><th>输出</th><th>说明</th></tr></thead><tbody><tr><td><code>context_catalog</code></td><td>范围（repo / project / global）、查询词、<code>limit</code>（默认 8）、<code>offset</code></td><td>卡片列表与 <code>next_offset</code></td><td>排序：点名任务与硬依赖（总在结果中，不受分页影响）&gt; 关键词与别名命中 &gt; 全文命中 &gt; 最近活动；返回结果不足一页不代表没有更多，需看 <code>next_offset</code></td></tr><tr><td><code>context_read</code></td><td>任务 ID 列表、部分（spec / report / decisions / reviews / outputs）、<code>reason</code></td><td>指定部分的全文，按 <code>context.max_chars</code> 分页</td><td>必须写理由（审计，也避免过度读取）；只读 L0 引用的原始材料</td></tr><tr><td><code>context_search</code></td><td>查询词、范围</td><td>全文片段（含出处任务与位置）</td><td>卡片召回不到时使用</td></tr><tr><td><code>context_decisions</code></td><td>主题词（可选）、类型（<code>kind</code>：<code>standing</code> / <code>task</code> / <code>one_time</code>）、范围（全局 / 仓库 / 任务；仓库范围可加 <code>project</code>）、<code>limit</code>、<code>offset</code></td><td>相关用户决定与偏好（DN044 §1）与 <code>next_offset</code></td><td>主会话判断时引用依据；不写主题词时列出范围内全部，受理时据此列全长期偏好（DN044 §1.1）</td></tr><tr><td><code>context_task</code></td><td>任务 ID</td><td>本任务的完整过程：各 attempt、评审轮次、决定、反馈、输入请求</td><td>核验与验收</td></tr></tbody></table>
+<p>所有工具只读，不改变任务状态；返回内容都带出处（任务 ID、文件路径、事件序号），主会话据此写决定依据。<code>context_read</code>、<code>context_search</code> 与全局范围的 <code>context_catalog</code> 记 <code>context.read</code> 审计事件（§3.1），它不属于任何任务、不改变投影。</p>
+<p>写入卡片与偏好的是两个主会话工具（需要调度租约）：<code>task_summary</code>（关键词、摘要与阶段 <code>intake</code> / <code>acceptance</code> / <code>update</code>，记 <code>task.summary_recorded</code>）与 <code>preference_record</code>（DN044 §1）。维护：<code>tsw context rebuild</code>（终端）与主会话的 <code>context_rebuild</code> 工具（DN015 §7 的同类维护，记 <code>maintenance.performed</code>）。</p>
+<h3 id="24-索引更新与新鲜度">2.4 索引更新与新鲜度</h3>
+<ul><li>写路径第 6 步在归约 L1 的同一事务中把受影响的任务写入 <code>index_queue</code>（带触发事件序号）；tsw 在提交锁之外增量处理队列，更新卡片结构字段与全文索引，处理完一项才删除该项。</li><li>L2 记录 <code>indexed_seq</code>，只有当所有序号 ≤ 该值的队列项都已处理完时才推进。<code>index_queue</code> 丢失或 L2 被删除时，从 <code>indexed_seq</code> 之后的事件重新生成队列；L2 整体丢失时 <code>tsw context rebuild</code> 全量重建。</li><li>检索时若 <code>indexed_seq &lt; projected_seq</code>，先处理队列；处理不完时结果带“索引落后”标记，并对落后任务退回 L1 的结构化过滤（按仓库、依赖、标题匹配），不会因为索引未更新而漏掉点名任务和硬依赖；落后任务的全文片段在补齐前不可检索，结果中明确标出。</li><li>关键词与摘要缺失或 <code>stale</code> 的卡片照常参与检索并标注，不能因为零命中而被排除。</li></ul>
+<h2 id="3-主会话与-worker-的读取方式">3. 主会话与 worker 的读取方式</h2>
+<h3 id="31-主会话分层读取">3.1 主会话：分层读取</h3>
+<p>主会话的 skill 规定以下顺序，避免一次读入大量历史：</p>
+<ol><li>先完整理解当前请求与任务书；</li><li>用 <code>context_catalog</code> 在同仓库 / 项目范围检索（点名任务与硬依赖自动包含），浏览卡片；</li><li>只对入围任务用 <code>context_read</code> 展开需要的部分，写明理由；</li><li>有具体缺口时再扩大范围（<code>global</code> 或 <code>context_search</code>），而不是一开始就全量读取；</li><li>判断与验收时，决定的依据引用卡片或原文出处。</li></ol>
+<p>每次 <code>context_read</code> 与扩大检索都记入事件（<code>context.read</code>，含理由与读取量），便于事后看到主会话依据了哪些历史。</p>
+<h3 id="32-worker由-brief-提供可读全部">3.2 worker：由 brief 提供，可读全部</h3>
+<ul><li>派发时，tsw 在 brief 中生成“背景”一节：依赖任务的卡片与产出链接、主会话选定的相关历史任务（附选择理由）、适用的用户决定与偏好。适用的长期偏好由主会话判断后写进目标，tsw 只核对目标中引用的偏好编号（DN044 §1.1）。</li><li>brief 同时列出该 attempt 的<strong>推荐读取集合</strong>：本任务、其依赖、brief 中列出的相关任务与用户决定条目。集合随 brief revision 变化，记入 <code>task.dispatch_started</code> / <code>attempt.continued</code> 事件。它是 worker 读取的起点，不是限制：读取其他任务不会写错状态（用户 2026-11-08 决定放宽，DN008 §12）。</li><li>各检索工具对两种角色的范围：</li></ul>
+<table><thead><tr><th>工具</th><th>主会话</th><th>worker</th></tr></thead><tbody><tr><td><code>context_catalog</code></td><td>任意范围</td><td>任意范围；推荐读取集合内的卡片排在前面</td></tr><tr><td><code>context_read</code></td><td>任意任务</td><td>任意任务（只读）</td></tr><tr><td><code>context_search</code></td><td>任意范围</td><td>任意范围</td></tr><tr><td><code>context_decisions</code></td><td>任意范围</td><td>任意范围；brief 列出的条目与本任务的决定排在前面</td></tr><tr><td><code>context_task</code></td><td>任意任务</td><td>任意任务（只读）</td></tr></tbody></table>
+<ul><li>worker 只能读取其他任务，不能操作它们：写工具仍只限本任务（DN008、CC008 §5.3）。</li></ul>
+<h2 id="4-导入的历史如何进入索引">4. 导入的历史如何进入索引</h2>
+<ul><li>每个导入任务生成卡片：标题、仓库、状态等来自导入事件；关键词优先取 orchestrator-agent 的 <code>metadata/task-keywords/records</code>（当前 387 条记录，含关键词、项目与已核对的产出引用）。导入时把这些记录原样复制到 <code>legacy/orchestrator-agent/metadata/</code>，并在 <code>import.task_imported</code> 事件中写入实际采用的关键词、项目映射、记录文件路径与旧仓库提交 SHA；之后重建 L2 只读 <code>TSW_HOME</code> 内的数据，不再访问旧仓库。没有记录的任务用标题与任务书生成初版并标为 <code>stale</code>。</li><li><code>legacy/</code> 下的报告抽取文本（HTML 去标签）进入全文索引；引用在数据目录内解析（DN005）。</li><li>只读任务的卡片与原文可以被检索和引用，但不能 resume（DN002 §3.5）。</li></ul>
+<footer>本页由同目录的 <a href="DN043-context-retrieval.md">DN043-context-retrieval.md</a> 生成，内容与 Markdown 版本一致。</footer>
+</main>
+</div>
+</body>
+</html>

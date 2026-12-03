@@ -1,4 +1,4 @@
-"""The rules of worker session titles (DN002 §5.8): titles handed out, the title a task's state
+"""The rules of worker session titles (DN037): titles handed out, the title a task's state
 calls for, what a session still needs, and the routine job's message."""
 
 from __future__ import annotations

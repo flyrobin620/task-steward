@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="tsw-source-sha256" content="a1c0a498bf7e137283b1048a4e0b1b17185f1eef64bdc0a87b8941d4807b2eb7">
+<title>DN030 自我更新</title>
+<style>
+:root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.7 "Segoe UI","Microsoft YaHei",sans-serif;color:var(--fg);background:#fff}
+.layout{display:grid;grid-template-columns:260px minmax(0,1fr);max-width:1400px;margin:0 auto}
+nav.toc{position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;padding:28px 18px;border-right:1px solid var(--line);font-size:13px}
+nav.toc h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 8px}
+nav.toc a{display:block;color:var(--fg);text-decoration:none;padding:2px 0}
+nav.toc a.l3{padding-left:14px;color:var(--muted)}
+nav.toc a:hover{color:var(--accent)}
+main{padding:32px 48px 64px;min-width:0}
+h1{font-size:28px;margin:0 0 16px;border-bottom:3px solid var(--accent);padding-bottom:10px}
+h2{font-size:21px;margin:36px 0 12px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+h3{font-size:17px;margin:26px 0 10px}
+h4{font-size:15px;margin:20px 0 8px}
+a{color:var(--accent)}
+code{font-family:Consolas,"Cascadia Mono",monospace;font-size:13px;background:var(--code);padding:1px 5px;border-radius:4px}
+pre{background:#1e2230;color:#e8eaf2;padding:14px 16px;border-radius:8px;overflow:auto;line-height:1.5}
+pre code{background:none;padding:0;color:inherit}
+table{border-collapse:collapse;width:100%;margin:12px 0 18px;font-size:13.5px;display:block;overflow-x:auto}
+th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+th{background:var(--bg-soft);white-space:nowrap}
+tr:nth-child(even) td{background:#fbfcfe}
+blockquote{margin:12px 0;padding:8px 16px;border-left:4px solid var(--accent);background:var(--bg-soft)}
+figure{margin:18px 0 8px;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fff}
+figure svg{display:block;width:100%;height:auto;max-height:none}
+figcaption{font-size:13px;color:var(--muted);margin-top:6px;display:flex;justify-content:space-between;gap:12px}
+.meta{color:var(--muted);font-size:13px}
+footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid var(--line);padding-top:10px}
+@media (max-width:900px){.layout{grid-template-columns:1fr}nav.toc{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line)}main{padding:20px}}
+@media print{nav.toc{display:none}.layout{display:block}main{padding:0}a{color:inherit;text-decoration:none}
+ pre{white-space:pre-wrap;background:#f3f4f8;color:#111}figure,table,pre{break-inside:avoid}h2,h3{break-after:avoid}
+ body{font-size:11pt}@page{margin:16mm 14mm}}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc"><h2>目录</h2><a class="l2" href="#1-自我更新按改动决定步骤">1. 自我更新：按改动决定步骤</a><a class="l2" href="#2-运行版本的记录">2. 运行版本的记录</a></nav>
+<main>
+<h1>DN030 自我更新</h1>
+<h2 id="1-自我更新按改动决定步骤">1. 自我更新：按改动决定步骤</h2>
+<p>用户 2026-11-15 要求（T283）：总结更新流程，按更新的内容决定步骤，尽可能在主会话说一句就能完成更新。本节是与宿主无关的原则；各宿主中各类内容何时载入、怎样生效、主会话能做与要请用户做的事见实现文档（Claude Code：<a href="claude-code/CC030-self-update.html">CC030 §1</a>）。</p>
+<p><strong>谁触发、什么算确认</strong>：用户在主会话中要求更新 tsw（例如“更新 tsw”），就是对本次更新中无影响步骤的确认（拉取、render、重读说明、重启 Dashboard 服务，偏好 P-1）。会打断其他会话或清掉主会话上下文的步骤（下文“有影响的更新”）在执行前再告诉用户，由用户执行或确认。worker、例行会话与定时提示不能触发更新，它们只能请主会话转告用户。用户关闭宿主应用时由 Dashboard 常驻服务自动更新（配置开启即为确认）见 DN033。</p>
+<p><strong>原则</strong>：</p>
+<ol><li><strong>更新步骤随版本走</strong>：更新流程写在产品仓库的更新 skill 来源中（宿主的说明文件，由 render 安装到数据目录）。拉取之后、做其余步骤之前，主会话读产品仓库中<strong>新版本</strong>的来源，按它继续：数据目录中的副本在 render 之前还是旧的，流程本身的改动因此当次生效。</li><li><strong>CI 门槛，先预览再快进</strong>：只更新到主分支上 CI 已通过的提交。拉取前确认目标提交的 CI 结论为成功；只做快进，产品仓库检出有本地改动或不在主分支时停下，告诉用户。快进之前先以目标提交运行 <code>update-plan</code>（<code>--to</code>）预览：需要重启宿主应用、重建投影（动作中有 <code>ledger_rebuild</code>：快进之前旧代码仍读得了旧投影，它在预览中不算待做，不能只看是否推荐终端）或改用户设置时，不在会话中快进，由用户在终端用 <code>tsw host update</code> 一步完成（DN031）；不需要时，主会话快进后在同一轮中接着做完其余步骤。快进之后、render 之前，派发会因 worker 说明与检出不一致被拒绝；投影版本改变时，新的命令行与 hooks 立即拒绝旧投影（2026-12-01 主会话先快进、才发现要重建投影，只好退回，T389）。预览按提交差异判断；用户设置中的规则仍按运行中的代码比较，目标改了规则文本时要到快进后的计划才看得出，这时同样转到终端。</li><li><strong>起点是实际在运行的版本</strong>：比较改动的起点不是拉取前的 HEAD，而是各部分实际载入的版本中最旧的一个：上一次 render 的提交（render 记下它）与主会话运行时（MCP server）启动时载入的提交（它自己报告）。拉取过而没有 render、或会话很久没有重新加载时，拉取前的 HEAD 会漏掉已经在仓库里、但还没有生效的改动（2026-11-15 实测：主会话的运行时停在 11-12 的提交，仓库早已更新）。</li><li><strong>按改动分类，由 tsw 计算</strong>：改动类别与要执行的动作由 tsw 的只读命令 <code>tsw host update-plan</code> 按起点与终点之间改动的文件计算，分类规则在代码中、有单元测试；skill 只写怎样执行各类动作，不重复分类表。命令同时报告当前状态（render 记录、插件副本、Dashboard 服务、宿主侧规则），更新后再运行一次即为验证。</li><li><strong>先做无影响的更新，再按配置做有影响的更新</strong>：无影响的动作（render、重读已加载的说明、重启 Dashboard 服务）先做；需要重新加载会话的动作按配置 <code>update</code>（DN003 §3.6）选择方式。执行前查看执行中的会话（活动的 worker、例行会话），告诉用户会打断哪些会话的当前一轮或清掉主会话的上下文。</li><li><strong>验证并记录</strong>：生效后再运行 <code>update-plan</code>，确认没有状态可核对的待做动作（<code>pending</code>）、需要重新加载时运行时已是目标提交；没有状态可核对的动作（重读说明、压缩或清空上下文）由主会话确认（<code>manual</code>）；核对本次包含的任务报告中写明的合并后步骤。结果以 <code>update_record</code> 记入账本（<code>maintenance.performed</code>，<code>kind: host_update</code>：起点、终点、类别、已做的动作、验证结果与未完成项）。</li><li><strong>更新的时机</strong>（T389、T391）：更新会打断正在做的事：重启宿主应用结束各会话正在进行的一轮，快进检出立即改变 hooks、命令行与 live 所用的 tsw。有 worker 正在跑本地门禁或 live 时，主会话建议推迟到它们结束；产品仓库同一天还有将要合并的任务时，不为每个合并各更新一次，攒到一个安静的时点一次更新（由插件副本不一致的提示触发时先不提议，用户要求更新时说明情况并建议等待）。用户坚持现在更新时照做，先说明会打断哪些。2026-11-30 主会话更新了 5 次，用户最后重启一次宿主应用覆盖了其中 4 次。</li></ol>
+<p><strong>改动类别与动作</strong>（<code>update-plan</code> 的分类，宿主无关的名称；各宿主把动作映射为自己的做法）：</p>
+<table><thead><tr><th>类别</th><th>例子</th><th>动作</th><th>影响</th></tr></thead><tbody><tr><td><code>docs</code></td><td>设计与开发文档、测试、开发工具、CI 配置</td><td>无</td><td>无</td></tr><tr><td><code>runtime</code></td><td>tsw 运行时代码</td><td>命令行与 hooks 每次新起进程，拉取后即生效；常驻的 MCP server 载入的代码要重新加载（<code>reload</code>），只有命令行用的不必；Dashboard 服务要重启</td><td>有（<code>reload</code>）</td></tr><tr><td><code>rendered</code></td><td>主会话说明、skill、worker 说明、生成的设置的来源</td><td><code>render</code>；已加载进对话的 skill 由主会话重读（<code>reread</code>）；worker 说明由 hook 提示已有 worker 重读</td><td>无</td></tr><tr><td><code>instructions</code></td><td>数据目录的主会话说明文件（Claude Code 为 <code>CLAUDE.md</code>）的内容</td><td><code>render</code> 后按 <code>update.instructions</code> 让主会话重新载入</td><td>有（清掉或压缩主会话上下文）</td></tr><tr><td><code>plugin</code></td><td>宿主插件包中的注册与启动器（hooks 的事件与匹配、MCP 注册、启动器）</td><td><code>render</code>（更新插件副本）后重新加载会话</td><td>有（<code>reload</code>）</td></tr><tr><td><code>host_rules</code></td><td>写在宿主用户设置中的宿主规则（Claude Code 的 auto 模式规则）</td><td>用户同意由安装脚本维护时重跑 <code>tsw setup install</code>（DN009 §7、§10），否则请用户在终端运行 <code>tsw host update</code>（DN031，先备份、只替换 TaskSteward 的规则；T367 前为用户按 install hint 手工更新）；<code>update-plan</code> 直接核对用户设置中是否已有当前文本</td><td>用户动作或重跑安装</td></tr><tr><td><code>install</code></td><td>包元数据（命令入口、依赖）、垫片模板与安装步骤；以及按状态判断的一项：安装脚本加入 workdeck 的 Dashboard 插件是旧的 manifest（安装记录中的摘要与按记录的解释器、检出与数据目录现在生成的 manifest 不同，例如 T368 新增 <code>files</code>），这时同样要重跑安装，由它重新 <code>workdeck plugin add --replace</code>。只在安装现在仍会接入 workdeck 时这样判断（保存的答案 <code>workdeck</code> 为 true，且本机有 <code>workdeck</code> 命令，与安装步骤的条件相同）：用户后来选择不接入时，不要求重装、也不重新启用插件。这一项不看提交差异，所以在这次检查出现之前已经更新过的安装也会被发现，重跑安装前一直 pending。T382 提议把这一项并入 <code>dashboard_restart</code>，按 workdeck 报告的条目判断、不看安装记录（DN032）</td><td>重新运行 <code>tsw setup install</code>（DN009 §10；仍用可编辑安装的开发者重新运行它）</td><td>用户动作或主会话重跑安装</td></tr><tr><td><code>projection</code></td><td>投影归约版本（DN007）</td><td>用新运行时执行 <code>ledger rebuild</code>：拉取后旧投影即被新的命令行与 hooks 拒绝，要先于其他动作</td><td>有（重建前写入被拒绝）</td></tr><tr><td><code>index</code></td><td>检索索引版本</td><td>无：下次检索时自动重建（DN043 §2.4）</td><td>无</td></tr><tr><td><code>dashboard</code></td><td>Dashboard 页面与服务</td><td>重启 Dashboard 服务（已托管时，DN022）；workdeck 拉起的实例与插件条目一并跟上（DN032，T382 提议）</td><td>无</td></tr></tbody></table>
+<p>一个文件可以属于多个类别（例如运行时代码中生成说明的部分同属 <code>runtime</code> 与 <code>rendered</code>）。<code>update-plan</code> 还列出本次包含的提交中提到的任务（提交标题中的任务编号）及其报告，主会话从中读取“合并后用户需要做的操作”。</p>
+<p><strong>有影响的更新的方式</strong>（配置 <code>update</code>，DN003 §3.6）：</p>
+<table><thead><tr><th>方式</th><th>做法</th><th>生效范围</th><th>代价</th></tr></thead><tbody><tr><td><code>restart_host</code>（<code>update.reload</code> 默认）</td><td>请用户重启宿主应用</td><td>所有会话重新加载</td><td>打断所有会话正在进行的一轮；主会话不能自己做</td></tr><tr><td><code>new_session</code></td><td>主会话创建接班主会话（在数据目录中），让出调度租约给它（DN010 §4），用户之后在新会话中继续</td><td>只有新会话；已有 worker 保持旧运行时直到结束</td><td>主会话的对话不延续；旧会话变为只读</td></tr><tr><td><code>compact</code>（<code>update.instructions</code> 默认）</td><td>请用户在主会话中压缩上下文（宿主的压缩命令重新读说明文件）</td><td>主会话的说明</td><td>用户手动一步；运行时不变</td></tr><tr><td><code>clear</code></td><td>主会话在记账之后清空自己的上下文</td><td>主会话的说明</td><td>对话历史丢失（状态都在账本中）</td></tr></tbody></table>
+<p><code>update.instructions</code> 只在不需要重新加载会话时使用：重新加载本身已重新读说明。</p>
+<h2 id="2-运行版本的记录">2. 运行版本的记录</h2>
+<ul><li><code>tsw host render</code> 在写完文件后，把产品仓库当时的提交记入 <code>tsw-home.json</code> 的 <code>rendered</code>（提交、时间、是否有未提交的改动）。这是可选字段，旧数据目录没有它时 <code>update-plan</code> 改用插件副本的版本或要求给出起点。</li><li>MCP server 启动时记下产品仓库当时的提交，<code>whoami</code> 在 <code>runtime</code> 中返回（提交、启动时间、插件副本的版本）。命令行与 hooks 每次新起进程，不需要记录。</li></ul>
+<footer>本页由同目录的 <a href="DN030-self-update.md">DN030-self-update.md</a> 生成，内容与 Markdown 版本一致。</footer>
+</main>
+</div>
+</body>
+</html>

@@ -217,7 +217,7 @@ def _cmd_task_direct(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def _cmd_preference_list(args: argparse.Namespace) -> dict[str, Any]:
-    """The standing preferences (DN007 §6.2): those in force, or with ``--all`` every one; with
+    """The standing preferences (DN044 §1.2): those in force, or with ``--all`` every one; with
     ``--repo`` / ``--project`` only those reaching that scope."""
     where = (
         (str(args.repo or ""), {p for p in (args.repo, args.project) if p})
@@ -225,7 +225,7 @@ def _cmd_preference_list(args: argparse.Namespace) -> dict[str, Any]:
         else None
     )
     if args.candidates:
-        # Preference candidates collected when tasks ended (DN007 §6.3): those waiting for the
+        # Preference candidates collected when tasks ended (DN045): those waiting for the
         # user, or with --all every one.
         with _ledger(args).view() as conn:
             pending = candidates_mod.every(conn)
@@ -246,7 +246,7 @@ def _cmd_preference_record(args: argparse.Namespace) -> dict[str, Any]:
     scope, topic, words = args.scope, args.topic, args.text
     payload: dict[str, Any] = {"supersedes": supersedes}
     if args.candidate:
-        # Confirming a candidate (DN007 §6.3): its words, suggested scope and topic by default.
+        # Confirming a candidate (DN045): its words, suggested scope and topic by default.
         with ledger.view() as conn:
             found = candidates_mod.open_candidate(conn, args.candidate)
         scope = scope or str(found["scope"])
@@ -327,7 +327,7 @@ def _cmd_status_serve(args: argparse.Namespace) -> dict[str, Any]:
     direct.require_outside_session(os.environ, "tsw status serve ")
     home = _home(args)
     found = product_head()
-    # /healthz like the hosted service's (DN006 §9.8.2 T1): an update checks which commit the
+    # /healthz like the hosted service's (DN032 T1): an update checks which commit the
     # Dashboard workdeck started runs.
     health = {
         "service": dashboard_service.SERVICE_NAME,
@@ -384,7 +384,7 @@ def _cmd_dashboard_open(args: argparse.Namespace) -> dict[str, Any]:
 
 def _cmd_dashboard_restart(args: argparse.Namespace) -> dict[str, Any]:
     home = _home(args)
-    # The hosted service, and the Dashboard workdeck starts with its entry (DN006 §9.8.2 T4).
+    # The hosted service, and the Dashboard workdeck starts with its entry (DN032 T4).
     return workdeck_sync.restart_all(home, os.environ, _dashboard_port(home))
 
 
@@ -396,7 +396,7 @@ def _cmd_dashboard_status(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def _cmd_dashboard_workdeck_manifest(args: argparse.Namespace) -> dict[str, Any]:
-    """The Dashboard's workdeck plugin manifest (DN006 §8.10, CC006 §13; T309): printed, or with
+    """The Dashboard's workdeck plugin manifest (DN018, CC018 §2; T309): printed, or with
     ``--out`` written as UTF-8 without a BOM for ``workdeck plugin add <file>``. A session may
     print it but not write it: ``--out`` is a write the host guard does not see."""
     if args.out:
@@ -437,7 +437,7 @@ def _cmd_dashboard_service(args: argparse.Namespace) -> dict[str, Any]:
             found = product_head()
 
             def watch(app: Any, server: Any) -> None:
-                # The update on closing Claude app (DN006 §9.8.3, T398): after it the server
+                # The update on closing Claude app (DN033, T398): after it the server
                 # ends and Task Scheduler starts the service on the new code.
                 def busy(why: str | None) -> None:
                     app.updating = why
@@ -632,7 +632,7 @@ def _cmd_tool_run(args: argparse.Namespace) -> dict[str, Any]:
     out = run_tool(ledger, config, caller, args.name, payload)  # pyright: ignore[reportUnknownArgumentType]
     archived = review_threads.after_tool(ledger.home, args.name, out)
     if archived is not None:
-        out["review_threads"] = archived  # DN004 §3.5: after the submission is recorded
+        out["review_threads"] = archived  # DN042: after the submission is recorded
     return out
 
 
@@ -655,7 +655,7 @@ def _cmd_host_render(args: argparse.Namespace) -> dict[str, Any]:
     home = _home(args)
     with FsStorage(home).writer():
         written = render_instructions(home)
-        # The commit now rendered: where the next self-update starts (DN006 §9.9).
+        # The commit now rendered: where the next self-update starts (DN030 §2).
         record_render(home, render_record())
     # Keeping the host current is part of rendering for it: the plugin is Claude Code's cached
     # copy, which only Claude Code's own update replaces (T247; idempotent).
@@ -667,7 +667,7 @@ def _cmd_host_render(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def _cmd_host_update_plan(args: argparse.Namespace) -> dict[str, Any]:
-    """Read-only: the self-update's categories and actions (DN006 §9.8, CC006 §11.3)."""
+    """Read-only: the self-update's categories and actions (DN030 §1, CC030 §1.3)."""
     return current_update_plan(
         _home(args),
         _ledger(args),
@@ -692,8 +692,8 @@ def _ask_yes_no(prompt: str, default: bool) -> bool | None:
 
 
 def _cmd_host_update(args: argparse.Namespace) -> dict[str, Any]:
-    """The self-update from a terminal in one command (DN006 §9.8.1, CC006 §11.5; T367), or by
-    the Dashboard service on closing Claude app (``--auto``, DN006 §9.8.3; T398)."""
+    """The self-update from a terminal in one command (DN031, CC031; T367), or by
+    the Dashboard service on closing Claude app (``--auto``, DN033; T398)."""
     direct.require_outside_session(os.environ, "tsw host update ")
     home = _home(args)
     # It writes the ledger and acts on the configuration (port, update modes): refused while the
@@ -701,7 +701,7 @@ def _cmd_host_update(args: argparse.Namespace) -> dict[str, Any]:
     load_config(home).require_valid()
     if args.pulled_from:
         return _host_update(args, home)  # the first process holds the lock
-    # One update at a time: the terminal's and the automatic one (CC006 §11.6).
+    # One update at a time: the terminal's and the automatic one (CC033).
     lock = FileLock(
         auto_update.update_lock_path(os.environ, dashboard_service.home_key(home)), timeout=0
     )
@@ -723,7 +723,7 @@ def _cmd_host_update(args: argparse.Namespace) -> dict[str, Any]:
 def _host_update(args: argparse.Namespace, home: Home) -> dict[str, Any]:
     env = dict(os.environ)
     if args.auto:
-        args.yes = True  # update.auto_on_app_close is the consent (DN006 §9.8.3)
+        args.yes = True  # update.auto_on_app_close is the consent (DN033)
 
     def say(line: str) -> None:
         if not args.json:
@@ -839,7 +839,8 @@ def _cmd_setup_install(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def _setup_interactive(args: argparse.Namespace) -> dict[str, Any]:
-    """The terminal entry's flow (DN009 §4.1, §16): check, ask, show the plan, confirm, install."""
+    """The terminal entry's flow (DN009 §4.1, DN048): check, ask, show the plan, confirm,
+    install."""
     _git_on_path(args)
     return setup_interactive.run(args)
 
@@ -860,7 +861,7 @@ def _cmd_setup_uninstall(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def _cmd_setup_models(args: argparse.Namespace) -> dict[str, Any]:
-    """Read-only: the models of a reviewer for the install's model questions (DN004 §3.4); the
+    """Read-only: the models of a reviewer for the install's model questions (DN041); the
     session entry asks with them."""
     _git_on_path(args)
     claude = claude_install.find_claude(dict(os.environ), args.claude)
@@ -877,7 +878,7 @@ def _cmd_setup_models(args: argparse.Namespace) -> dict[str, Any]:
 
 def _cmd_reviewer_models(args: argparse.Namespace) -> dict[str, Any]:
     """Read-only: the models of the configured (or given) reviewer on this machine, with the
-    configuration (DN004 §3.4)."""
+    configuration (DN041)."""
     config = load_config(_home(args))
     offered = reviewer_models.offer(config.values, args.reviewer)
     if args.json:
@@ -952,7 +953,7 @@ def _picker() -> tuple[reviewer_change.Pick | None, Callable[[], None]]:
 
 def _cmd_reviewer_set(args: argparse.Namespace) -> dict[str, Any]:
     """The user changes the reviewer, its model and effort in a terminal outside any session
-    (DN004 §3.4, DN006 §8.10)."""
+    (DN041, DN022)."""
     direct.require_outside_session(os.environ, "tsw reviewer set ")
     home = _home(args)
     # The file the choice is made against, read first: a change made meanwhile is refused.
@@ -1019,9 +1020,9 @@ def _cmd_review_run(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def _cmd_review_threads(args: argparse.Namespace) -> dict[str, Any]:
-    """List the reviewer's unarchived Codex threads; ``--archive`` archives them (DN004 §3.5)."""
+    """List the reviewer's unarchived Codex threads; ``--archive`` archives them (DN042)."""
     if args.archive:
-        # Archiving is the user's own, in a terminal outside any session (T379, CC008 §5.7): tsw
+        # Archiving is the user's own, in a terminal outside any session (T379, CC030 §2): tsw
         # cannot check a confirmation, and the classifier rightly refuses one relayed from another
         # session. Listing only reads and runs in any session.
         _check_archive_outside_session(args)
@@ -1120,7 +1121,7 @@ def build_parser() -> argparse.ArgumentParser:
         else:
             direct_cmd.add_argument("--note", help="记录的用户原话（可选）")
 
-    pref = sub.add_parser("preference", help="用户的长期偏好（DN007 §6.2）").add_subparsers(
+    pref = sub.add_parser("preference", help="用户的长期偏好（DN044 §1.2）").add_subparsers(
         dest="preference_command", required=True, metavar="<preference command>"
     )
     plist = add(pref, "list", _cmd_preference_list, "列出长期偏好（默认只列现行的）")
@@ -1130,7 +1131,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--all", action="store_true", help="包括已被替代、覆盖或撤销的（候选：已记录与已拒绝的）"
     )
     plist.add_argument(
-        "--candidates", action="store_true", help="列出偏好候选（DN007 §6.3），默认只列未决的"
+        "--candidates", action="store_true", help="列出偏好候选（DN045），默认只列未决的"
     )
     prec = add(
         pref, "record", _cmd_preference_record, "记录或替代一条长期偏好（用户本人在终端运行）"
@@ -1140,7 +1141,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     prec.add_argument("--topic", help="主题词（--candidate 时缺省为候选的主题）")
     prec.add_argument("--text", help="偏好原文（--candidate 时缺省为候选原话）")
-    prec.add_argument("--candidate", help="确认一条偏好候选（PC-…，DN007 §6.3）")
+    prec.add_argument("--candidate", help="确认一条偏好候选（PC-…，DN045）")
     prec.add_argument(
         "--supersedes", action="append", help="被替代的偏好编号（同范围或更宽），可重复"
     )
@@ -1232,7 +1233,7 @@ def build_parser() -> argparse.ArgumentParser:
         host,
         "update-plan",
         _cmd_host_update_plan,
-        "自我更新：按运行中的版本到目标提交的改动列出类别与动作（只读，DN006 §9.8）",
+        "自我更新：按运行中的版本到目标提交的改动列出类别与动作（只读，DN030 §1）",
     )
     plan.add_argument("--to", help="目标提交（默认产品仓库的 HEAD）")
     plan.add_argument("--from", help="明确的起点提交（默认取运行中的最旧版本）")
@@ -1247,7 +1248,7 @@ def build_parser() -> argparse.ArgumentParser:
         "update",
         _cmd_host_update,
         "在会话外的终端一条命令完成自我更新：拉取（CI 门槛）、重跑安装、render、插件副本、"
-        "Dashboard 与 auto 模式规则（DN006 §9.8.1）",
+        "Dashboard 与 auto 模式规则（DN031）",
     )
     update.add_argument(
         "--no-pull", action="store_true", help="不拉取、不做拉取的检查，用检出的现状更新"
@@ -1265,11 +1266,11 @@ def build_parser() -> argparse.ArgumentParser:
     update.add_argument(
         "--running", action="append", metavar="COMMIT", help="已知的会话运行时提交，可重复"
     )
-    # Passed by the first process to the pulled version it runs (DN006 §9.8.1 step 2).
+    # Passed by the first process to the pulled version it runs (DN031 step 2).
     update.add_argument("--restart-confirmed", action="store_true", help=argparse.SUPPRESS)
     update.add_argument("--pulled-from", help=argparse.SUPPRESS)
     update.add_argument("--pulled-ci", help=argparse.SUPPRESS)
-    # The Dashboard service's update on closing Claude app (DN006 §9.8.3, T398).
+    # The Dashboard service's update on closing Claude app (DN033, T398).
     update.add_argument("--auto", action="store_true", help=argparse.SUPPRESS)
     update.add_argument("--rollback-from", help=argparse.SUPPRESS)
 
@@ -1324,7 +1325,7 @@ def build_parser() -> argparse.ArgumentParser:
         command.add_argument("--git", help="git 的完整路径（不在 PATH 中时）")
 
     reviewer_cmd = sub.add_parser(
-        "reviewer", help="评审器、评审模型与推理强度（DN004 §3.4）"
+        "reviewer", help="评审器、评审模型与推理强度（DN041）"
     ).add_subparsers(dest="reviewer_command", required=True, metavar="<reviewer command>")
     reviewer_list = add(
         reviewer_cmd, "models", _cmd_reviewer_models, "只读：评审器在本机可用的模型与当前配置"
@@ -1362,7 +1363,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--repo-head",
         action="append",
         metavar="ID=REV",
-        help="附加仓库评审的 HEAD（可重复；缺省取它的 worktree 的 HEAD，DN004 §3.6）",
+        help="附加仓库评审的 HEAD（可重复；缺省取它的 worktree 的 HEAD，DN039 §2）",
     )
     review_run.add_argument(
         "--repo-base",
@@ -1374,7 +1375,7 @@ def build_parser() -> argparse.ArgumentParser:
         review,
         "threads",
         _cmd_review_threads,
-        "列出评审器留下的未归档 Codex 线程；--archive 归档（DN004 §3.5）",
+        "列出评审器留下的未归档 Codex 线程；--archive 归档（DN042）",
     )
     review_threads_cmd.add_argument(
         "--archive",
@@ -1421,7 +1422,7 @@ def build_parser() -> argparse.ArgumentParser:
     serve_help = (
         "在本机启动 TaskSteward Dashboard 应用：直接读账本，提供验收、退回、取消按钮（Ctrl+C 停止）"
     )
-    # `tsw dashboard` is the same command under the page's name (DN006 §8.10, T273).
+    # `tsw dashboard` is the same command under the page's name (DN022, T273).
     for target, name in ((status, "serve"), (sub, "dashboard")):
         serve_cmd = add(target, name, _cmd_status_serve, serve_help)
         serve_cmd.add_argument("--port", type=int, default=0, help="端口（默认任选空闲端口）")
@@ -1435,7 +1436,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _add_dashboard_service(dashboard: argparse.ArgumentParser, add: Any) -> None:
-    """``tsw dashboard <command>``: the hosted service (DN006 §8.10, CC006 §12; T283). Plain
+    """``tsw dashboard <command>``: the hosted service (DN022, CC022; T283). Plain
     ``tsw dashboard`` still runs the Dashboard in this terminal."""
     service = dashboard.add_subparsers(
         dest="dashboard_command", required=False, metavar="<dashboard command>"
@@ -1510,7 +1511,7 @@ def _session_identity(args: argparse.Namespace) -> Identity | None:
 
 
 def _check_main_session_command(args: argparse.Namespace) -> None:
-    """``host render`` inside a session: the main session only (T282, CC008 §5.7).
+    """``host render`` inside a session: the main session only (T282, CC030 §2).
 
     The role comes from the session ID the host sets, never from the command line. Any other
     session (a worker, the routine session, one opened outside the data directory) is refused, and
@@ -1578,7 +1579,7 @@ def _archive_command(args: argparse.Namespace) -> str:
 
 def _check_archive_outside_session(args: argparse.Namespace) -> None:
     """``review threads --archive``: the user runs it in a terminal; every session is refused,
-    the main session included (T379, DN004 §3.5, CC008 §5.7)."""
+    the main session included (T379, DN042, CC030 §2)."""
     if not direct.in_host_session(os.environ):
         return
     command = _archive_command(args)
@@ -1593,7 +1594,7 @@ def _check_archive_outside_session(args: argparse.Namespace) -> None:
 
 
 def _check_setup_command(args: argparse.Namespace) -> None:
-    """``setup install`` / ``uninstall`` inside a session (DN009 §8, CC008 §5.8).
+    """``setup install`` / ``uninstall`` inside a session (DN009 §8, CC008 §5.7).
 
     A session bound to no data directory (role none: the first install has no data directory
     yet) and the main session may run them; a worker, the routine session, a revoked or a pending
@@ -1622,7 +1623,7 @@ def _check_host_session(args: argparse.Namespace) -> None:
     A session bound to the data directory (orchestrator, worker, or a revoked worker) is
     identified by the MCP server and the hooks; a command line that names its own role could
     claim any of them, so such sessions only get the commands that resolve the caller
-    themselves or only read (DN001 §7.1). Unrelated Claude sessions are not affected.
+    themselves or only read (DN011 §1). Unrelated Claude sessions are not affected.
     """
     if command_path(args) in MAIN_SESSION_CLI_COMMANDS:
         _check_main_session_command(args)

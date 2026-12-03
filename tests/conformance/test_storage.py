@@ -1,4 +1,4 @@
-"""Conformance suite for P4 storage backends (DN006 §5.2, §9.3).
+"""Conformance suite for P4 storage backends (DN006 §5.2, DN015 §3).
 
 Every storage implementation is added to ``BACKENDS`` and must pass the whole suite.
 """

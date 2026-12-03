@@ -1,4 +1,4 @@
-"""Handing the orchestrator over (DN001 §6.4, T254): the holder releases the lease, another
+"""Handing the orchestrator over (DN010 §4, T254): the holder releases the lease, another
 session takes it, the session that gave it up does not take it back by itself, and workers wake
 whichever session holds the lease rather than the one that started them."""
 
@@ -197,7 +197,7 @@ def test_workers_wake_the_session_that_holds_the_lease(h: Harness, tmp_path: Pat
     report = guard(h, session, workdir, prompt="[report] 结论").run("UserPromptSubmit")
     assert "orch-2" in context_of(report)
     # The wake rule is in the worker instructions at the top of the session's prompt; the
-    # session start text points there instead of repeating it (DN006 §6.2).
+    # session start text points there instead of repeating it (DN012 §2).
     start = context_of(guard(h, session, workdir).run("SessionStart"))
     assert "runs/T001/a1/brief.md" in start and "wake.session_id" not in start
     rules = (h.home.root / "roles" / "worker.md").read_text(encoding="utf-8")

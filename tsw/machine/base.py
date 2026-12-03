@@ -1,7 +1,7 @@
 """Shared pieces of the state-machine tools: callers, the tool registry and input helpers.
 
 A tool turns a JSON input and a caller into a :class:`tsw.commands.Command`. The same registry is
-used by the CLI (``tsw tool``) and, later, the MCP server (DN001 §7.2), so both share one
+used by the CLI (``tsw tool``) and, later, the MCP server (DN011 §2), so both share one
 implementation. Orchestrator write tools require the scheduling lease (G-LEASE); worker tools
 require the caller to be the session bound to the task's current attempt.
 """
@@ -19,7 +19,7 @@ from tsw.errors import rejected
 from tsw.lease import require_lease
 from tsw.machine.model import current_attempt, task
 
-# ``user`` is the user acting outside any session (DN006 §8.10); no session resolves to it.
+# ``user`` is the user acting outside any session (DN022); no session resolves to it.
 ROLES = ("orchestrator", "worker", "routine", "system", "user")
 
 
@@ -172,7 +172,7 @@ def check_caller(ctx: CommitContext, env: ToolEnv, spec: Tool) -> None:
 
 
 def check_version(ctx: CommitContext, inp: Mapping[str, Any]) -> None:
-    """Optimistic concurrency (DN001 §7.2): refuse a decision made on an older task version."""
+    """Optimistic concurrency (DN011 §2): refuse a decision made on an older task version."""
     expected = inp.get("expected_version")
     if expected is None:
         return

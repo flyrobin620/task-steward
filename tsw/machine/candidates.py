@@ -1,7 +1,7 @@
 # Tool inputs are untyped JSON checked field by field; unknown-type reports carry no signal.
 # pyright: reportUnknownMemberType=false, reportUnknownArgumentType=false
 # pyright: reportUnknownVariableType=false
-"""Preference candidates collected when a task ends (DN007 §6.3).
+"""Preference candidates collected when a task ends (DN045).
 
 A subagent reads the user's words recorded for a task and proposes what the user said that
 should hold for later; the session that started it records them here. A candidate is not a
@@ -106,7 +106,7 @@ def narrower_or_same(new: str, old: str) -> bool:
 
 def user_channels(env: ToolEnv) -> tuple[str, ...]:
     """The user's own terminal commands record their source on the direct channels; a session
-    quotes the user from a conversation (DN006 §8.10)."""
+    quotes the user from a conversation (DN022)."""
     return guards.DIRECT_CHANNELS if env.caller.role == "user" else guards.USER_CHANNELS
 
 
@@ -205,7 +205,7 @@ def _message_words(messages: Mapping[str, Mapping[str, Any]]) -> list[dict[str, 
             "sequence": int(message["sequence"]),
             "time": None,
             "text": str(message["text"]),
-            # The host said the words came through workdeck: still the user's (DN006 §8.11).
+            # The host said the words came through workdeck: still the user's (DN018 §4).
             **({"via": str(message["via"])} if message.get("via") else {}),
         }
         for message_id, message in messages.items()
@@ -216,7 +216,7 @@ def _message_words(messages: Mapping[str, Mapping[str, Any]]) -> list[dict[str, 
 def materials(
     conn: sqlite3.Connection, events: Iterable[Event], task_id: str
 ) -> list[dict[str, Any]]:
-    """The user's words recorded for the task, in ledger order (DN007 §6.3):
+    """The user's words recorded for the task, in ledger order (DN045):
 
     - ``M-…``: what the user typed in the worker's session, as the hook recorded it;
     - ``E<seq>`` (``E<seq>-<k>`` for a second source in one event): the user's words a task event
@@ -324,7 +324,7 @@ def scan_status(
     task_id: str,
     read: Callable[[int], Iterable[Event]] | None = None,
 ) -> dict[str, Any]:
-    """Whether the task's words were scanned (DN007 §6.3): ``done``, ``stale`` (the user's words
+    """Whether the task's words were scanned (DN045): ``done``, ``stale`` (the user's words
     reached the task after the scan: a message the hook recorded or, when ``read`` gives the
     ledger from a sequence on, a source in any of its events) or ``missing`` (no scan at the
     current revision)."""
@@ -364,7 +364,7 @@ def scan_status(
 
 
 def prompt_text() -> str:
-    """The subagent's instructions: one source, read at each call (CC007 §2)."""
+    """The subagent's instructions: one source, read at each call (CC045 §2)."""
     return PROMPT_FILE.read_text(encoding="utf-8")
 
 
@@ -378,7 +378,7 @@ def sources(
 ) -> dict[str, Any]:
     """What ``preference_sources`` returns: the task's words, the preferences in force for its
     repository and projects (the card's ``project_ids``, read by the caller), the candidates so
-    far, and the prompt for the subagent (DN007 §6.3)."""
+    far, and the prompt for the subagent (DN045)."""
     row = task(conn, task_id)
     repo = str(row["repo"])
     where = (repo, {repo, *projects})
@@ -409,7 +409,7 @@ def sources(
         "repo": repo,
         "revision": int(row["revision"]),
         "report_path": report_path,
-        # ``via`` only where the host said the words came through workdeck (DN006 §8.11).
+        # ``via`` only where the host said the words came through workdeck (DN018 §4).
         "materials": [
             {k: m[k] for k in ("ref", "kind", "channel", "verified", "via", "text") if k in m}
             for m in shown
@@ -431,7 +431,7 @@ def sources(
         "prompt": prompt,
         "next": "用 Agent 工具启动子代理（general-purpose），prompt 原样使用本结果的 prompt；"
         "拿到 JSON 后调用 preference_candidates_record（scanned_through 用本结果的值），"
-        "没有候选也调用一次（CC007 §3）",
+        "没有候选也调用一次（CC045 §3）",
     }
 
 
@@ -557,7 +557,7 @@ def same_as(known: Known, words: str, scope: str) -> str | None:
     "preference_candidates_record",
     "worker",
     "orchestrator",
-    description="记录一次偏好候选的搜集（DN007 §6.3）：子代理按 preference_sources 的材料找出的"
+    description="记录一次偏好候选的搜集（DN045）：子代理按 preference_sources 的材料找出的"
     "候选，每条附原话（从一条材料中原样摘取）、来源编号、建议的范围与主题；没有候选时也调用一次。"
     "候选不是偏好，须经用户确认（preference_record 带 candidate）。worker 只记本任务、用户验收前",
 )
@@ -679,7 +679,7 @@ def preference_candidates_record(inp: Mapping[str, Any], env: ToolEnv) -> Comman
     "preference_candidate_dismiss",
     "orchestrator",
     "user",
-    description="用户不把一条偏好候选记为偏好（DN007 §6.3）：附用户原话，target 为 "
+    description="用户不把一条偏好候选记为偏好（DN045）：附用户原话，target 为 "
     '["preference", <候选编号>, "dismiss"]；只能处理未决的候选',
 )
 def preference_candidate_dismiss(inp: Mapping[str, Any], env: ToolEnv) -> Command:

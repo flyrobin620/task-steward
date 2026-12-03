@@ -1,4 +1,4 @@
-"""A worker's chat watch through the real surfaces (DN006 §8.9.5a, T395): the worker's MCP server
+"""A worker's chat watch through the real surfaces (DN020, T395): the worker's MCP server
 over stdio adds it, the routine session's MCP server lists and runs it, its PostToolUse hook
 process keeps the page fetched, and the notice is addressed to the worker."""
 

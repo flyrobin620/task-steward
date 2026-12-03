@@ -1,5 +1,5 @@
 """The orchestrator changes and reverts the unified configuration through tsw (DN003 §7), and runs
-the data-directory maintenance the user opened to it (DN006 §9.7)."""
+the data-directory maintenance the user opened to it (DN015 §7)."""
 
 from __future__ import annotations
 

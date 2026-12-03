@@ -1,4 +1,4 @@
-"""The rules of review-thread archiving that need no reviewer (DN004 §3.5)."""
+"""The rules of review-thread archiving that need no reviewer (DN042)."""
 
 from __future__ import annotations
 

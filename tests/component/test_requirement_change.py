@@ -1,4 +1,4 @@
-"""A worker records a requirement change the user makes in its own session (DN002 §5.1a, T28).
+"""A worker records a requirement change the user makes in its own session (DN034 §2, T28).
 
 The user's words come from the real ``UserPromptSubmit`` hook; the worker only cites them.
 """
@@ -388,7 +388,7 @@ def test_only_the_workers_change_reaches_the_orchestrators_inbox(home: Home) -> 
 
 # ------------------------------------------------- the orchestrator's change while waiting (T292)
 #
-# DN002 §5.1: a change recorded while the user is being asked does not void the question. A
+# DN034 §1: a change recorded while the user is being asked does not void the question. A
 # change that has nothing to do with it leaves the task waiting; a change that is the answer is
 # recorded as the answer first (input_resolve, T12) and then as the change (E07).
 
@@ -476,7 +476,7 @@ def test_a_handed_off_question_is_still_answered_after_an_unrelated_change(home:
         2,
     )
     # The user replies in the worker's session afterwards: a late answer that prevails over the
-    # orchestrator's (DN006 §8.5), although the question was asked in revision 1.
+    # orchestrator's (DN014 §1), although the question was asked in revision 1.
     late = str(say(h, w, "不，先别确认"))
     assert messages(h)[-1]["request_id"] == request_id
     out = h.run(

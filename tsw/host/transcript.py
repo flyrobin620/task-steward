@@ -4,7 +4,7 @@ A hook's payload carries ``transcript_path`` and ``prompt_id``. The message that
 a ``user`` entry with the same ``promptId`` and the host's ``origin``; a message injected while
 the turn runs is a ``queued_command`` attachment with its ``origin`` and text (``prompt``) but no
 ``promptId`` (T334 probe C1). The entries are written only after ``UserPromptSubmit`` has run, so
-they are read at ``Stop`` (CC001 §6.1, T338). Reading is best effort: any failure means "not
+they are read at ``Stop`` (CC018 §1, T338). Reading is best effort: any failure means "not
 known", and callers keep their old behavior.
 
 Some turn-starting entries carry no ``origin`` but only ``turnOrigin`` (the app's wake-ups, a
@@ -23,7 +23,7 @@ from typing import Any, cast
 from tsw.machine.ask_user import user_words
 
 WORKDECK = "workdeck"
-# The Dashboard delivers answers the same way under its own name (DN006 §8.10, T357).
+# The Dashboard delivers answers the same way under its own name (DN025, T357).
 DASHBOARD_SENDER = "tsw-dashboard"
 DASHBOARD = "dashboard"
 HUMAN = "human"
@@ -117,7 +117,7 @@ def turn_origins(
 def typed_by_user(origin: dict[str, Any] | None) -> bool | None:
     """Whether the user typed the message in the app (``kind: human``); None when not known.
     Everything else, workdeck included, is not: a turn it starts cannot create sessions
-    (CC001 §4, §6.1)."""
+    (CC010 §3, CC018 §1)."""
     if origin is None:
         return None
     kind = origin.get("kind")
@@ -128,7 +128,7 @@ def typed_by_user(origin: dict[str, Any] | None) -> bool | None:
 
 def via(origin: dict[str, Any] | None) -> str | None:
     """``workdeck`` when the host recorded the message as delivered by the workdeck daemon
-    (``origin.kind: peer``, ``origin.from: workdeck``; CC001 §6.1), ``dashboard`` when the
+    (``origin.kind: peer``, ``origin.from: workdeck``; CC018 §1), ``dashboard`` when the
     TaskSteward Dashboard delivered it (``origin.from: tsw-dashboard``, T357); None otherwise."""
     if origin is None:
         return None

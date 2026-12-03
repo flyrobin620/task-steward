@@ -7,7 +7,7 @@ comes from the file named by ``FAKE_CODEX_ANSWERS`` (a JSON list, one entry per 
 
 With ``FAKE_CODEX_THREADS`` (a JSON file ``{id: {originator, cwd, createdAt, updatedAt,
 archived}}``) the stand-in keeps the user's Codex threads across processes, as codex-cli 0.163.0
-did in the T372 probes (CX004 §6): threads it starts are stored with the connection's client name
+did in the T372 probes (CX042): threads it starts are stored with the connection's client name
 as originator; ``thread/list`` pages them by ``archived``; ``thread/archive`` of a thread with no
 unarchived record and ``thread/unarchive`` of one not archived fail; an archived thread cannot be
 resumed. Thread ids in ``FAKE_CODEX_FAIL_ARCHIVE`` (comma separated) fail to archive; archiving

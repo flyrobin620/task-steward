@@ -1,4 +1,4 @@
-"""The spare-session pool (DN002 §5.9, T363) through the real tools, projection, hooks, MCP
+"""The spare-session pool (DN038, T363) through the real tools, projection, hooks, MCP
 server and Dashboard app.
 
 The host's session registry and inboxes are fakes in the test's own ``CLAUDE_CONFIG_DIR``
@@ -53,7 +53,7 @@ def same_machine(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def inboxes() -> Iterator[Callable[[str], FakeInbox]]:
-    """Fake running sessions in the registry the host would publish (CC001 §3.1)."""
+    """Fake running sessions in the registry the host would publish (CC038)."""
     made: list[FakeInbox] = []
 
     def make(session: str) -> FakeInbox:
@@ -351,7 +351,7 @@ def test_a_spare_takes_a_repository_task(
     # Still in the spare's folder: consistent, but only the task's paths are writable.
     assert worker.role == "worker" and worker.cwd_consistent and worker.spare_id == "S1"
     assert not any(str(r).startswith(str(spare_dir)) for r in worker.writable_roots)
-    # The session runs the command it was given; then it records the move (§5.9 step 3).
+    # The session runs the command it was given; then it records the move (DN038 step 3).
     caller = Caller(role="worker", session_id="s-1", machine=MACHINE)
     assert (
         reason_of(lambda: h.run("spare_moved", caller, task_id="T001", outcome="moved"))
@@ -372,7 +372,7 @@ def test_a_spare_takes_a_repository_task(
     assert "目录还没移到" in early["hookSpecificOutput"]["additionalContext"]
     later = hook(h, "s-1", "UserPromptSubmit", worktree, prompt=f"<cross-session-message>{start}")
     assert later is None or "目录还没移到" not in json.dumps(later, ensure_ascii=False)
-    # The session's title is renamed from the spare's to the task's (DN002 §5.8).
+    # The session's title is renamed from the spare's to the task's (DN037).
     titles = h.query("SELECT base, known FROM session_titles WHERE task_id = 'T001'")
     assert titles == [{"base": "T001 任务 T001", "known": "[备用] S1"}]
 

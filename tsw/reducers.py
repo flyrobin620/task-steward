@@ -46,7 +46,7 @@ def _task_registered(conn: sqlite3.Connection, event: Event) -> None:
             data.get("goal", ""),
             json.dumps(data.get("acceptance", []), ensure_ascii=False, sort_keys=True),
             event.time,
-            # The task's extra repositories (DN002 §5.10, T381); none before T381.
+            # The task's extra repositories (DN039 §1, T381); none before T381.
             json.dumps(data.get("extra_repos") or [], ensure_ascii=False),
         ),
     )

@@ -1,4 +1,4 @@
-"""The self-update on real git, ledger and files (DN006 §9.8–§9.9, CC006 §11; T283)."""
+"""The self-update on real git, ledger and files (DN030 §1–§2, CC030 §1; T283)."""
 
 from __future__ import annotations
 

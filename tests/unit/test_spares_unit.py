@@ -1,4 +1,4 @@
-"""The spare-session pool's pure rules (DN002 §5.9, T363): titles, prompts, messages, age."""
+"""The spare-session pool's pure rules (DN038, T363): titles, prompts, messages, age."""
 
 from __future__ import annotations
 

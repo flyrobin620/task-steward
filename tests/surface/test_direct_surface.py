@@ -1,4 +1,4 @@
-"""The user's terminal commands and the Dashboard app as separate processes (DN006 §8.10, §9.1)."""
+"""The user's terminal commands and the Dashboard app as separate processes (DN022, DN015 §1)."""
 
 from __future__ import annotations
 
@@ -777,7 +777,7 @@ def test_a_linked_work_output_is_served_by_the_name_asked_for(h: Harness, dashbo
 def test_a_markdown_file_opened_directly_is_a_page_with_its_images(
     h: Harness, dashboard: App
 ) -> None:
-    """What a link in a session message opens through workdeck (DN006 §8.10, T368): the .md as
+    """What a link in a session message opens through workdeck (DN022, T368): the .md as
     a page, its relative image from beside it, and the plain text on request."""
     h.register("T001")
     folder = h.home.root / "work" / "T001" / "a1"

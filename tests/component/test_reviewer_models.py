@@ -1,5 +1,5 @@
 """Listing each reviewer's models from its command line, and changing the reviewer's model as the
-user's own command (DN004 §3.4, CX004 §5, CP004 §8, CC004 §8).
+user's own command (DN041, CX041, CP041, CC041).
 
 The ``codex``, ``copilot`` and ``claude`` command lines are ``tests/fixtures/fake_model_lists.py``
 (platforms outside this repository; ``codex`` and ``copilot`` are first on every test's ``PATH``,

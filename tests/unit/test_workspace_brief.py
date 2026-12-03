@@ -1,4 +1,4 @@
-"""The brief's "仓库与 worktree" section (CC006 §8)."""
+"""The brief's "仓库与 worktree" section (CC006 §3)."""
 
 from __future__ import annotations
 
@@ -52,7 +52,7 @@ def test_configured_instruction_files_replace_the_defaults() -> None:
 
 
 def test_a_taken_over_worktree_names_the_attempt_and_keeps_the_work() -> None:
-    """DN002 §5.5, CC006 §8.3 (T344): a2 working in the worktree of a1."""
+    """DN002 §5.4, CC006 §3.3 (T344): a2 working in the worktree of a1."""
     skills = [("weekly-update-email", "周报邮件", Path("/data/.claude/skills/w/SKILL.md"))]
     text = brief_section(workspace(taken_over="a1"), skills, "work/T001/a1")
     assert f"会话目录：`{Path('/data/work/T001/a1/demo')}`" in text

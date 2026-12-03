@@ -1,4 +1,4 @@
-"""A scripted console for the arrow-key interface of ``tsw setup`` (DN009 §16, CC009 §11).
+"""A scripted console for the arrow-key interface of ``tsw setup`` (DN048, CC048).
 
 The console is the platform the interface runs on: the tests give it keys and lines from a script
 and keep what it writes. :class:`Screen` replays the written text on a small terminal model (the

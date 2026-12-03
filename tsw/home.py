@@ -1,4 +1,4 @@
-"""The data directory ``TSW_HOME`` (DN001 §8.1, DN006 §9.1–§9.2).
+"""The data directory ``TSW_HOME`` (DN001 §6.1, DN015 §1–§2).
 
 The data directory is separate from the product repository. It is located in this order:
 a data directory that claims the sessions working inside it (``claim_sessions`` in its
@@ -39,7 +39,7 @@ LAYOUT = (
     "cache/checkpoints",
     "locks",
 )
-# Directories that only tsw writes (DN006 §9.4) and that a backup copies (DN006 §9.5).
+# Directories that only tsw writes (DN015 §4) and that a backup copies (DN015 §5).
 BACKED_UP = ("ledger", "runs", "todo", "config", "outbox", "legacy")
 
 
@@ -96,7 +96,7 @@ def locate_home(
     """The data directory and the rule that found it: ``claim_sessions``, ``TSW_HOME``,
     ``.local/tsw-home`` or ``default``."""
     environ = os.environ if env is None else env
-    # The session's directory: the host starts the MCP server and hooks in it (CC001 §5), the
+    # The session's directory: the host starts the MCP server and hooks in it (CC011), the
     # same directory the MCP server resolves the session's identity with.
     claimed = claiming_home((cwd or Path.cwd()).resolve())
     if claimed is not None:
@@ -115,7 +115,7 @@ def locate_home(
 
 def remember_home(repo_root: Path, root: Path) -> Path:
     """Record ``root`` as the product repository's data directory (``tsw init --remember``):
-    a terminal without ``TSW_HOME`` then finds it (DN006 §9.1)."""
+    a terminal without ``TSW_HOME`` then finds it (DN015 §1)."""
     pointer = repo_root / POINTER
     pointer.parent.mkdir(parents=True, exist_ok=True)
     pointer.write_text(f"{root.resolve()}\n", encoding="utf-8")
@@ -172,7 +172,7 @@ def init_home(root: Path) -> tuple[Home, bool]:
     """Create the data directory layout. Returns ``(home, created)``; idempotent.
 
     A data directory without the worker instructions every brief starts with gets them
-    (DN006 §6.2); keeping them current is ``tsw host render``'s job.
+    (DN012 §2); keeping them current is ``tsw host render``'s job.
     """
     from tsw.roles import ensure_roles  # noqa: PLC0415  (roles writes through storage.fs)
 
@@ -207,7 +207,7 @@ def record_product_repo(home: Home, repo: Path) -> None:
 
 
 def record_render(home: Home, rendered: dict[str, Any] | None) -> None:
-    """Remember the product commit ``host render`` last rendered (DN006 §9.9): the self-update's
+    """Remember the product commit ``host render`` last rendered (DN030 §2): the self-update's
     starting point. Optional; an unknown commit (no git) is not recorded."""
     if not rendered:
         return
@@ -218,7 +218,7 @@ def record_render(home: Home, rendered: dict[str, Any] | None) -> None:
 
 
 def record_update(home: Home, updated: dict[str, Any]) -> None:
-    """Remember the last ``tsw host update`` run in a terminal (DN006 §9.8.1, T367): where the
+    """Remember the last ``tsw host update`` run in a terminal (DN031, T367): where the
     main session's verification continues. Optional; ``update-plan`` reports it."""
     path = home.root / MARKER
     marker: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
@@ -227,7 +227,7 @@ def record_update(home: Home, updated: dict[str, Any]) -> None:
 
 
 def record_auto_update(home: Home, outcome: dict[str, Any]) -> None:
-    """Remember the last update on closing the host app (DN006 §9.8.3, T398): its outcome
+    """Remember the last update on closing the host app (DN033, T398): its outcome
     (``updated``, ``skipped``, ``rolled_back``, ``rollback_failed``), and whether the main
     session's SessionStart has told it (``announced_at``). Optional."""
     path = home.root / MARKER
@@ -238,7 +238,7 @@ def record_auto_update(home: Home, outcome: dict[str, Any]) -> None:
 
 def mark_update_verified(home: Home, to: str, sequence: int | None) -> None:
     """The main session verified the update to ``to`` (``update_record``): the terminal
-    update's record, when it is the one to that commit, says so (DN006 §9.8.1, T367)."""
+    update's record, when it is the one to that commit, says so (DN031, T367)."""
     path = home.root / MARKER
     marker: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
     updated: Any = marker.get("updated")

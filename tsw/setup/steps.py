@@ -93,7 +93,7 @@ RESTART = (
 # claude-subagent.
 LEGACY_REVIEWERS: dict[str, str] = {"claude-subagent": "claude-headless"}
 DEMO_PROMPT = "开始示例任务"
-# How the user starts every main session (DN009 §15.2, M-T308-8): the orchestrate skill.
+# How the user starts every main session (DN047 §2, M-T308-8): the orchestrate skill.
 START_COMMAND = "/orchestrate"
 
 
@@ -170,7 +170,7 @@ def context(
     ):
         # Saved by an earlier version that offered a reviewer this version does not have
         # (review r10 F2): the rerun takes its replacement, else the default; an existing data
-        # directory's configuration is not changed by the install (§5 step 3).
+        # directory's configuration is not changed by the install (DN009 §5 step 3).
         instead = LEGACY_REVIEWERS[raw["reviewer"]]
         if instead not in reviewer.choices:
             instead = reviewer.default
@@ -302,7 +302,7 @@ def check(ctx: Context, *, with_questions: bool = False) -> dict[str, Any]:
 def _model_warning(answers: Mapping[str, Any]) -> list[str]:
     """Answers that name a reviewer but no model (an earlier version's, or an answers file
     written without the model questions): a new data directory gets the code's default model,
-    not one checked against this machine's list (DN004 §3.4)."""
+    not one checked against this machine's list (DN041)."""
     reviewer = answers.get("reviewer")
     if reviewer not in reviewer_models.BUILTIN or answers.get("reviewer_model"):
         return []
@@ -594,7 +594,7 @@ def _workdeck_command(env: Mapping[str, str]) -> str | None:
 
 
 def _run_workdeck(command: str, env: Mapping[str, str], *args: str) -> tuple[int, str]:
-    """Run ``workdeck <args>``: its exit code and output (the platform's, CC006 §13)."""
+    """Run ``workdeck <args>``: its exit code and output (the platform's, CC018 §2)."""
     try:
         proc = subprocess.run(
             [command, *args],
@@ -630,7 +630,7 @@ def _tail(output: str, lines: int = 8) -> list[str]:
 
 
 def _workdeck(ctx: Context, apply: bool) -> dict[str, Any]:
-    """Add the Dashboard to the local workdeck portal (DN009 §5 step 7, CC006 §13; T309).
+    """Add the Dashboard to the local workdeck portal (DN009 §5 step 7, CC018 §2; T309).
 
     Skipped when the recorded manifest is the one wanted now. workdeck refusing or failing is
     reported with the command to run by hand; the other steps are not affected.
@@ -781,7 +781,7 @@ def plan(ctx: Context) -> dict[str, Any]:
     }
 
 
-# Called when a step of ``install`` starts (result None) and when it has finished (DN009 §16.5).
+# Called when a step of ``install`` starts (result None) and when it has finished (DN048 §5).
 Progress = Callable[[str, "dict[str, Any] | None"], None]
 
 
@@ -828,7 +828,7 @@ def install(
         out["install_session"] = {
             "session_id": stood_down,
             "note": "本会话（安装会话）记为让出租约：之后它在会话开始时不自动领取调度租约；"
-            "请在数据目录中新建会话作为主会话（DN009 §15.1）",
+            "请在数据目录中新建会话作为主会话（DN047 §1）",
         }
     if not verification["ok"]:
         out["ok"] = False
@@ -837,7 +837,7 @@ def install(
 
 def _installer_session(ctx: Context) -> str | None:
     """The session this install runs in when it is bound to no data directory (role none): it
-    stands down after the install (DN009 §15.1). The main session rerunning the install, and a
+    stands down after the install (DN047 §1). The main session rerunning the install, and a
     terminal, are not recorded."""
     from tsw.host.identity import SESSION_ENV  # noqa: PLC0415
     from tsw.host.identity import resolve as resolve_identity  # noqa: PLC0415
