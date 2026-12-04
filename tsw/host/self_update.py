@@ -327,10 +327,6 @@ def restart_prompt() -> str:
     )
 
 
-# The reference host's text, kept for code that imported it.
-RESTART_PROMPT = restart_prompt()
-
-
 def confirm_restart(ask: Ask, *, yes: bool) -> None:
     """The one confirmation a rebuild needs: restarting Claude app (M-T367-1)."""
     if yes:
@@ -368,11 +364,6 @@ def rebuilt_step() -> str:
         "会话"
         "才能继续写入）"
     )
-
-
-# The reference host's texts, kept for code that imported them.
-RESTART_STEP = restart_step()
-REBUILT_STEP = rebuilt_step()
 
 
 def _session_steps(actions: Mapping[str, Mapping[str, Any]], *, rebuilt: bool) -> list[str]:
@@ -839,3 +830,18 @@ def summary(result: Mapping[str, Any]) -> list[str]:
     lines.append("接下来：")
     lines += [f"  {n}. {s}" for n, s in enumerate(result.get("user_steps") or [], 1)]
     return lines
+
+
+# The reference host's texts under their old names, for code that imported them; made when
+# asked for, in the current host's words (DN049 §3.6), never when the module is imported.
+_LAZY = {
+    "RESTART_PROMPT": restart_prompt,
+    "RESTART_STEP": restart_step,
+    "REBUILT_STEP": rebuilt_step,
+}
+
+
+def __getattr__(name: str) -> str:
+    if name in _LAZY:
+        return _LAZY[name]()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -58,10 +58,6 @@ def fallback_do() -> str:
     )
 
 
-# The reference host's text, kept for code that imported it; tsw uses fallback_do().
-FALLBACK_DO = fallback_do()
-
-
 def watch_time(value: str) -> datetime:
     """A watch's time: tsw's own (whole seconds) or a message's (milliseconds, the precision of
     a Teams message ID). The watermark keeps the milliseconds, or a message created within the
@@ -533,3 +529,14 @@ def status_lines(conn: sqlite3.Connection) -> dict[str, list[dict[str, Any]]]:
     for row in active_watches(conn):
         out.setdefault(str(row["task_id"]), []).append(row)
     return out
+
+
+# The reference host's texts under their old names, for code that imported them; made when
+# asked for, in the current host's words (DN049 §3.6), never when the module is imported.
+_LAZY = {"FALLBACK_DO": fallback_do}
+
+
+def __getattr__(name: str) -> str:
+    if name in _LAZY:
+        return _LAZY[name]()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

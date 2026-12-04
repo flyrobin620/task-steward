@@ -79,15 +79,18 @@ def _registry() -> Any:
 
 
 class _Lazy(MutableMapping[str, V]):
-    """A mapping computed on first use (tests may patch entries, as they did the dict)."""
+    """A mapping computed on first use and again when the registered plugins change
+    (``TSW_PLUGINS``); tests may patch entries, as they did the dict."""
 
     def __init__(self, make: Callable[[], Mapping[str, V]]) -> None:
         self._make = make
         self._value: dict[str, V] | None = None
+        self._key: Any = None
 
     def _get(self) -> dict[str, V]:
-        if self._value is None:
-            self._value = dict(self._make())
+        key = _registry().loaded_key()
+        if self._value is None or key != self._key:
+            self._value, self._key = dict(self._make()), key
         return self._value
 
     def __setitem__(self, key: str, value: V) -> None:
@@ -115,10 +118,12 @@ class _LazyNames(Sequence[str]):
     def __init__(self, make: Callable[[], tuple[str, ...]]) -> None:
         self._make = make
         self._value: tuple[str, ...] | None = None
+        self._key: Any = None
 
     def _get(self) -> tuple[str, ...]:
-        if self._value is None:
-            self._value = self._make()
+        key = _registry().loaded_key()
+        if self._value is None or key != self._key:
+            self._value, self._key = self._make(), key
         return self._value
 
     @overload

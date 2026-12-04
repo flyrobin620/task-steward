@@ -65,6 +65,11 @@ def _load(modules: tuple[str, ...]) -> tuple[Registration, ...]:
     return tuple(found)
 
 
+def loaded_key(env: Mapping[str, str] | None = None) -> tuple[str, ...]:
+    """Which plugins are loaded now: the tables read from them are made again when it changes."""
+    return _modules(os.environ if env is None else env)
+
+
 def registrations(env: Mapping[str, str] | None = None) -> tuple[Registration, ...]:
     return _load(_modules(os.environ if env is None else env))
 

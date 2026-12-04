@@ -45,10 +45,6 @@ def no_spare_hint() -> str:
     )
 
 
-# The reference host's text, kept for code that imported it.
-NO_SPARE_HINT = no_spare_hint()
-
-
 def tagged(command_id: str, text: str) -> str:
     """What the orchestrator receives: the tag on the first line, the user's words after it."""
     return DASHBOARD_TASK_TAG.format(command_id=command_id) + text
@@ -162,3 +158,14 @@ class Requests:
             with contextlib.suppress(TswError, sqlite3.Error, OSError):
                 result = {**result, "pool": pool_status(ledger, config, sessions_dir)}
         return status, result
+
+
+# The reference host's texts under their old names, for code that imported them; made when
+# asked for, in the current host's words (DN049 §3.6), never when the module is imported.
+_LAZY = {"NO_SPARE_HINT": no_spare_hint}
+
+
+def __getattr__(name: str) -> str:
+    if name in _LAZY:
+        return _LAZY[name]()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

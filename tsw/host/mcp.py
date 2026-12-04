@@ -478,6 +478,19 @@ class Server:
 
     # ------------------------------------------------------------------ calls
 
+    def _may_bind(self, who: Identity) -> bool:
+        """A session no role claims yet, or one that resolves as the main session only because
+        it was started in the data directory (a host without ``open_existing_dir``) and does not
+        hold the scheduling lease, may name a binding mark (DN049 §3.3)."""
+        if who.pending:
+            return False
+        if who.role == "none":
+            return True
+        if who.role != "orchestrator":
+            return False
+        with Ledger(self.home, machine=self.machine).view() as conn:
+            return lease.orchestrator_session(conn) != who.session_id
+
     def _bind_mark(self, who: Identity, binding: str) -> Identity:
         """A session names the binding mark its prompt carried (DN049 §3.3): record which
         session it is (``attempt.session_seen``) and treat it as the pending session of that
@@ -570,7 +583,7 @@ class Server:
             raise rejected("当前角色不能使用该工具", reason="role_denied", role=who.role, tool=name)
         if name == "whoami":
             binding = args.get("binding")
-            if isinstance(binding, str) and binding and who.role == "none" and not who.pending:
+            if isinstance(binding, str) and binding and self._may_bind(who):
                 who = self._bind_mark(who, binding)
             self._confirm_deliveries(who)
             with Ledger(self.home, machine=self.machine).view() as conn:

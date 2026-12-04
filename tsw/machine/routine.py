@@ -93,8 +93,6 @@ def disarm_do() -> str:
     )
 
 
-# The reference host's text, kept for code that imported it; tsw uses disarm_do().
-DISARM_DO = disarm_do()
 DISARM_RESULT_CHARS = 500  # how much of the host's answer to CronDelete is kept
 # What the host answers when it deleted the task, by host integration: only this counts as the
 # timer gone (T345, the Claude app's CronDelete: "Cancelled job 5b4b58fd."). Anything else, an
@@ -2084,3 +2082,14 @@ def load_cache(home: Home) -> dict[str, Any]:
     except (OSError, ValueError):
         return {}
     return dict(value) if isinstance(value, dict) else {}
+
+
+# The reference host's texts under their old names, for code that imported them; made when
+# asked for, in the current host's words (DN049 §3.6), never when the module is imported.
+_LAZY = {"DISARM_DO": disarm_do}
+
+
+def __getattr__(name: str) -> str:
+    if name in _LAZY:
+        return _LAZY[name]()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

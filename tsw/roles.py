@@ -41,8 +41,6 @@ def render_hint() -> str:
     )
 
 
-# The reference host's text, kept for code that imported it; tsw uses render_hint().
-RENDER_HINT = render_hint()
 # Which version of the instructions each worker session was given (cache: rebuildable).
 GIVEN_DIR = Path("cache") / "worker-instructions"
 
@@ -181,3 +179,14 @@ def reread_notice(root: Path, session_name: str | None) -> str | None:
         f"{first}：现在完整阅读 {copy}，从这一轮起以它为准（它与会话开始时提示语开头的说明"
         "不同时，以这份为准）。"
     )
+
+
+# The reference host's texts under their old names, for code that imported them; made when
+# asked for, in the current host's words (DN049 §3.6), never when the module is imported.
+_LAZY = {"RENDER_HINT": render_hint}
+
+
+def __getattr__(name: str) -> str:
+    if name in _LAZY:
+        return _LAZY[name]()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

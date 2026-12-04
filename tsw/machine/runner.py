@@ -224,6 +224,8 @@ def _run_tool(
         out.update(command.output)
     if name == "sync":
         out["needs_stop"] = report.get("needs_stop", [])
+        if report.get("unconfirmed_deliveries"):
+            out["unconfirmed_deliveries"] = report["unconfirmed_deliveries"]
     elif spec.sync_after and not result.duplicate:
         # A worker's change runs the system rules as the system (DN034 §2).
         runs_sync = caller if caller.role in SYNC.roles else Caller("system", None, caller.machine)
