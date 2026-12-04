@@ -7,7 +7,7 @@ import os
 import subprocess
 import sys
 import time
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -102,13 +102,15 @@ def test_the_childs_result_and_error_are_its_last_json_lines() -> None:
 def test_the_task_starts_the_service_every_minute_from_its_registration() -> None:
     """A time trigger from the registration repeats every minute (T398 live: a logon trigger's
     repetition only starts at a logon, so a task registered later never repeated)."""
-    when = datetime(2026, 12, 4, 20, 45, 3, 123456)
+    when = datetime(2026, 12, 4, 20, 45, 3, 123456, tzinfo=timezone(timedelta(hours=8)))
     xml = ds.task_xml(
         user=r"D\u", command="pythonw.exe", arguments="-m tsw", workdir=r"C:\p", start=when
     )
     timer = xml[xml.index("<TimeTrigger>") : xml.index("</TimeTrigger>")]
     assert "<Interval>PT1M</Interval>" in timer and "<Duration>" not in timer  # without end
-    assert "<StartBoundary>2026-12-04T20:45:03</StartBoundary>" in timer  # local, no zone
+    # In UTC with its zone: Task Scheduler reads a time without one in the system's zone, which
+    # on a remote desktop with time zone redirection is not the user's (T398 live).
+    assert "<StartBoundary>2026-12-04T12:45:03Z</StartBoundary>" in timer
     # Task Scheduler's schema orders a trigger: Repetition, StartBoundary, ..., Enabled (review
     # r1 F2); a logon trigger's UserId comes last.
     assert timer.index("<Repetition>") < timer.index("<StartBoundary>") < timer.index("<Enabled>")

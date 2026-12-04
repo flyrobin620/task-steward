@@ -19,6 +19,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -27,7 +28,7 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, cast
 from xml.sax.saxutils import escape
@@ -52,6 +53,8 @@ WAIT_ENV = "TSW_DASHBOARD_WAIT_SECONDS"  # tests wait less for a service that ne
 SCHTASKS_TIMEOUT_SECONDS = 60
 # The logon trigger repeats this often: the service restarts itself by ending (T398).
 REPEAT_INTERVAL = "PT1M"
+# A start boundary that names its zone: UTC (Z) or an offset.
+_START_IN_ZONE = re.compile(r"<StartBoundary>[^<]*(Z|[+-]\d\d:\d\d)</StartBoundary>")
 
 
 def _field(value: Any, key: str) -> Any:
@@ -183,12 +186,16 @@ def task_xml(
 ) -> str:
     """The Task Scheduler definition: start at this user's logon, unelevated, never time out,
     one instance, keep running on battery, retry a failed start (CC022). A time trigger from
-    ``start`` (the registration, local time) repeats every minute without end: with one instance
-    a running service ignores it, and a service that ended (after an update on closing Claude
-    app, or a crash) starts again on the product checkout's code within a minute (CC033, T398).
+    ``start`` (the registration, in UTC with ``Z``) repeats every minute without end: with one
+    instance a running service ignores it, and a service that ended (after an update on closing
+    Claude app, or a crash) starts again on the product checkout's code within a minute (CC033).
     Not the logon trigger's repetition: Task Scheduler starts that only when a logon fires the
-    trigger, so a task registered after the user logged on never repeated (T398 live)."""
-    begin = (start or datetime.now()).replace(microsecond=0).isoformat()
+    trigger, so a task registered after the user logged on never repeated (T398 live). The start
+    names its zone: Task Scheduler reads a time without one in the system's zone, which on a
+    remote desktop with time zone redirection is not the user's (UTC against UTC+8 in T398's
+    live, so the trigger began eight hours later)."""
+    when = start or datetime.now(timezone.utc)
+    begin = when.astimezone(timezone.utc).replace(microsecond=0).strftime("%Y-%m-%dT%H:%M:%SZ")
     return f"""<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
@@ -282,9 +289,10 @@ def installed(env: Mapping[str, str], key: str) -> bool:
 
 
 def task_current(env: Mapping[str, str], key: str) -> bool | None:
-    """Whether the registered task has the repeating time trigger (CC033): a task registered
-    before it (none, or only a logon trigger's repetition, which never ran) does not start a
-    service that ended again. None: not registered."""
+    """Whether the registered task has the repeating time trigger with a start that names its
+    zone (CC033): a task registered before it (none, only a logon trigger's repetition, which
+    never ran, or a start in no zone, read in the system's zone) does not start a service that
+    ended again in time. None: not registered."""
     try:
         code, output = schtasks(env, "/Query", "/TN", task_name(key), "/XML")
     except TswError:
@@ -295,7 +303,10 @@ def task_current(env: Mapping[str, str], key: str) -> bool | None:
     if start < 0 or end < start:
         return False
     trigger = output[start:end]
-    return "<Repetition>" in trigger and f"<Interval>{REPEAT_INTERVAL}</Interval>" in trigger
+    zoned = _START_IN_ZONE.search(trigger) is not None
+    return (
+        zoned and "<Repetition>" in trigger and f"<Interval>{REPEAT_INTERVAL}</Interval>" in trigger
+    )
 
 
 def _register(home: Home, env: Mapping[str, str], key: str) -> tuple[int, str]:
