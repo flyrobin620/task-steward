@@ -121,8 +121,8 @@ def output_trace(
         return
     from tests.claude_golden import REPO, normalizer  # noqa: PLC0415
     from tests.machine_harness import ORCH, Harness  # noqa: PLC0415
-    from tsw.host.guard import Guard  # noqa: PLC0415
     from tsw.host.mcp import Server  # noqa: PLC0415
+    from tsw.hosts.claude_code.hooks import Guard  # noqa: PLC0415
     from tsw.machine.base import Caller  # noqa: PLC0415
 
     norm = normalizer((tmp_path, "<TMP>"), (REPO, "<REPO>"), (Path(sys.executable), "<PY>"))

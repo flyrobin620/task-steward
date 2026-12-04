@@ -11,8 +11,8 @@ import pytest
 
 from tsw.config import DEFAULTS
 from tsw.errors import TswError
+from tsw.guard import rules as guard
 from tsw.home import Home
-from tsw.host import guard
 from tsw.review import models
 from tsw.review.models import Model, ModelList
 from tsw.setup import questions as q

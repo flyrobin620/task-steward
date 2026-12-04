@@ -18,9 +18,9 @@ from tsw.config import load_config
 from tsw.errors import TswError
 from tsw.home import Home
 from tsw.host import inbox as inbox_mod
-from tsw.host.guard import START_SESSION, Guard
 from tsw.host.identity import SESSION_ENV, resolve
 from tsw.host.mcp import Server
+from tsw.hosts.claude_code.hooks import START_SESSION, Guard
 from tsw.machine import routine as routine_mod
 from tsw.machine.base import Caller
 

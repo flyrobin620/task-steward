@@ -10,9 +10,9 @@ import pytest
 from tests.machine_harness import Harness
 from tsw.errors import TswError
 from tsw.home import Home, init_home
-from tsw.host.guard import Guard
 from tsw.host.identity import SESSION_ENV
 from tsw.host.mcp import Server
+from tsw.hosts.claude_code.hooks import Guard
 from tsw.hosts.claude_code.integration import render_instructions
 from tsw.ledger import Ledger
 from tsw.roles import worker_copy, worker_source

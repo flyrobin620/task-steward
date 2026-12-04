@@ -12,9 +12,9 @@ import pytest
 
 from tools import docs
 from tsw.errors import TswError
+from tsw.guard.rules import bash_problem
 from tsw.home import Home
 from tsw.host import workdeck
-from tsw.host.guard import bash_problem
 from tsw.host.session_labels import LABELS_PATH
 from tsw.host.status import session_link
 from tsw.host.status_app import SERVED_DIRS, WORK_DIR

@@ -9,8 +9,8 @@ from typing import Any
 import pytest
 
 from tsw.config import DEFAULTS
+from tsw.guard import rules as guard
 from tsw.home import Home
-from tsw.host import guard
 from tsw.host import update_plan as up
 from tsw.hosts.claude_code import install as ci
 from tsw.hosts.claude_code.integration import AUTO_MODE_RULES

@@ -15,9 +15,9 @@ from tests.support import REPO_ROOT
 from tsw import lease
 from tsw.errors import TswError
 from tsw.home import Home
-from tsw.host.guard import WORKDECK_TURN, Guard
 from tsw.host.status import AppView
 from tsw.host.task_view import render_task, timeline
+from tsw.hosts.claude_code.hooks import WORKDECK_TURN, Guard
 from tsw.hosts.claude_code.integration import AUTO_MODE_RULES
 from tsw.machine import candidates
 from tsw.machine.base import Caller

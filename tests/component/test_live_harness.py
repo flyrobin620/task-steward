@@ -879,7 +879,7 @@ def test_change_e2e_checks_pass_on_a_real_change_and_fail_without_it(
 ) -> None:
     """Checks A, M, X, R and I of change-e2e against the ledger the real tools and hook write."""
     from tsw.host import inbox as inbox_mod  # noqa: PLC0415
-    from tsw.host.guard import Guard  # noqa: PLC0415
+    from tsw.hosts.claude_code.hooks import Guard  # noqa: PLC0415
 
     monkeypatch.setattr(lease, "this_machine", lambda: MACHINE)
     h = Harness(home)

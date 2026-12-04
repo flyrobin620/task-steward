@@ -15,7 +15,7 @@ from tsw import lease
 from tsw.errors import TswError
 from tsw.home import Home
 from tsw.host import inbox as inbox_mod
-from tsw.host.guard import Guard
+from tsw.hosts.claude_code.hooks import Guard
 from tsw.machine.base import Caller
 
 pytestmark = pytest.mark.use_case("UC-CHANGE-001")

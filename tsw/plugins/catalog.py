@@ -9,9 +9,8 @@ version.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass
-from types import ModuleType
 from typing import Any, Literal, TypeVar, overload
 
 V = TypeVar("V")
@@ -72,24 +71,30 @@ CHANNELS: dict[str, ChannelCaps] = {
 STORAGE_BACKENDS = ("fs",)
 
 
-def _registry() -> ModuleType:
-    from tsw.plugins import registry  # noqa: PLC0415 - plugins import this module
+def _registry() -> Any:
+    """:mod:`tsw.plugins.registry`, imported on first use: plugins import this module."""
+    import importlib  # noqa: PLC0415
 
-    module: ModuleType = registry
-    return module
+    return importlib.import_module("tsw.plugins.registry")
 
 
-class _Lazy(Mapping[str, V]):
-    """A mapping computed on first use."""
+class _Lazy(MutableMapping[str, V]):
+    """A mapping computed on first use (tests may patch entries, as they did the dict)."""
 
     def __init__(self, make: Callable[[], Mapping[str, V]]) -> None:
         self._make = make
-        self._value: Mapping[str, V] | None = None
+        self._value: dict[str, V] | None = None
 
-    def _get(self) -> Mapping[str, V]:
+    def _get(self) -> dict[str, V]:
         if self._value is None:
             self._value = dict(self._make())
         return self._value
+
+    def __setitem__(self, key: str, value: V) -> None:
+        self._get()[key] = value
+
+    def __delitem__(self, key: str) -> None:
+        del self._get()[key]
 
     def __getitem__(self, key: str) -> V:
         return self._get()[key]
@@ -121,7 +126,9 @@ class _LazyNames(Sequence[str]):
     @overload
     def __getitem__(self, index: slice) -> Sequence[str]: ...
     def __getitem__(self, index: Any) -> Any:
-        return self._get()[index]
+        if isinstance(index, slice):
+            return self._get()[index]
+        return self._get()[int(index)]
 
     def __len__(self) -> int:
         return len(self._get())

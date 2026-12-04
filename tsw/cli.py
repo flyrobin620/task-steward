@@ -41,7 +41,9 @@ from tsw.host import (
     workdeck,
     workdeck_sync,
 )
-from tsw.host.guard import run as run_guard
+from tsw.host.guard import allow as allow_hook
+from tsw.host.guard import events as hook_events
+from tsw.host.guard import run_hook
 from tsw.host.identity import (
     HOST_CLI_COMMANDS,
     MAIN_SESSION_CLI_COMMANDS,
@@ -641,12 +643,15 @@ def _cmd_mcp(args: argparse.Namespace) -> dict[str, Any]:
 
 def _cmd_guard(args: argparse.Namespace) -> dict[str, Any]:
     root = Path(args.home) if args.home else resolve_home(repo_root=REPO_ROOT)
+    host = getattr(args, "host", None)
     if not (root / "tsw-home.json").is_file():
-        return {"_silent": True}  # the plugin is installed but this machine has no data directory
-    output = run_guard(args.event, open_home(root), dict(os.environ), sys.stdin.read())
-    if output:
-        print(output)
-    return {"_silent": True}
+        # The plugin is installed but this machine has no data directory: the host's "allow".
+        output = allow_hook(args.event, host)
+    else:
+        output = run_hook(args.event, open_home(root), dict(os.environ), sys.stdin.read(), host)
+    if output.stdout:
+        print(output.stdout)
+    return {"_silent": True, "_exit": output.exit_code} if output.exit_code else {"_silent": True}
 
 
 def _cmd_host_render(args: argparse.Namespace) -> dict[str, Any]:
@@ -1216,8 +1221,10 @@ def build_parser() -> argparse.ArgumentParser:
     guard = add(
         sub, "guard", _cmd_guard, "Claude Code hooks 入口（由插件调用，从 stdin 读取 payload）"
     )
+    guard.add_argument("event", choices=hook_events())
     guard.add_argument(
-        "event", choices=["SessionStart", "PreToolUse", "PostToolUse", "UserPromptSubmit", "Stop"]
+        "--host",
+        help="宿主集成（缺省 claude-code）：按它的 hook 格式读输入、写输出（DN049 §3.4）",
     )
     host = sub.add_parser("host", help="宿主集成").add_subparsers(
         dest="host_command", required=True, metavar="<host command>"
@@ -1668,6 +1675,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_CODES[exc.code]
     silent = result.pop("_silent", False)
     ok = bool(result.pop("ok", True))
+    # A hook's exit code as the host's hook format asks (DN049 §3.4); 0 for Claude Code.
+    exit_code = result.pop("_exit", None)
+    if silent and isinstance(exit_code, int) and exit_code:
+        return exit_code
     if silent:
         return 0 if ok else EXIT_CODES[ErrorCode.REJECTED]
     if args.json:

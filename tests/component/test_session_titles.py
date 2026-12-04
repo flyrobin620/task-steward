@@ -15,9 +15,9 @@ from tsw.errors import TswError
 from tsw.events import EventDraft
 from tsw.home import Home
 from tsw.host import inbox as inbox_mod
-from tsw.host.guard import Guard
 from tsw.host.identity import SESSION_ENV
 from tsw.host.mcp import Server
+from tsw.hosts.claude_code.hooks import Guard
 from tsw.machine import routine as routine_mod
 from tsw.machine.base import Caller
 

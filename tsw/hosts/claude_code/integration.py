@@ -83,6 +83,39 @@ WORKER_MERGE_ALLOW = ("Bash(gh pr merge:*)",)
 # Product files whose output ``host render`` writes for this host (DN030 §1): this module, at its
 # place before T405 too (an update from an earlier commit compares the old file).
 RENDER_SOURCES = frozenset({"tsw/host/claude_code.py", "tsw/hosts/claude_code/integration.py"})
+# The files no session may write, and why (CC008 §3; DN049 §3.4: the rules ask the host).
+SETTINGS_REASON = "数据目录与执行目录中的 .claude/settings*.json 由 tsw 生成，会话不能修改权限设置"
+MEMORY_REASON = (
+    "worker 不写 Claude Code 的记忆目录：它按会话目录分开，以后的会话读不到，还会成为留给后续会话的"
+    "指令入口。需要以后记住的决定与约定，写进报告的“决定与约定”一节，由主会话验收时转记"
+)
+
+
+def is_memory_file(path: Path) -> bool:
+    """A file in a Claude Code memory directory (``~/.claude/projects/<folder>/memory/``)."""
+    parts = [p.lower() for p in path.parts]
+    return any(
+        parts[i] == ".claude" and parts[i + 1] == "projects" and "memory" in parts[i + 3 : i + 4]
+        for i in range(len(parts) - 3)
+    )
+
+
+def is_settings_file(home: Home, path: Path) -> bool:
+    """A Claude Code settings file in the data directory or an execution directory under it.
+
+    tsw writes the permission rules there (DN012 §3); a session that could edit them would
+    grant itself permissions.
+    """
+    from tsw.host.identity import within  # noqa: PLC0415 - identity imports the plugins
+
+    return (
+        path.parent.name.lower() == ".claude"
+        and path.name.lower().startswith("settings")
+        and path.name.lower().endswith(".json")
+        and within(path, home.root)
+    )
+
+
 CAPABILITIES = {
     "name": "claude-code",
     "enforcement": "enforced",

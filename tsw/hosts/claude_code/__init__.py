@@ -45,6 +45,13 @@ WORDS: dict[str, str] = {
     "teams_fetch": "mcp__workiq__fetch",
     "app": "Claude app",
     "app_session": "Claude 会话",
+    "get_session": "mcp__ccd_session_mgmt__get_session",
+    "detach_session": "mcp__ccd_session_mgmt__detach_session",
+    "get_session_short": "get_session",
+    "detach_session_short": "detach_session",
+    "settings_reason": (
+        "数据目录与执行目录中的 .claude/settings*.json 由 tsw 生成，会话不能修改权限设置"
+    ),
 }
 SESSION_MARKERS = ("CLAUDE_CODE_HOST_SESSION_ID", "CLAUDECODE")
 PERMISSION_NAMES = {

@@ -52,6 +52,8 @@ NOT_IN_MCP = frozenset(
         "tsw/__main__.py",
         "tsw/cli.py",
         "tsw/host/guard.py",
+        "tsw/guard/rules.py",
+        "tsw/hosts/claude_code/hooks.py",
         "tsw/host/status_app.py",
         "tsw/host/update_plan.py",
         "tsw/host/dashboard_service.py",
