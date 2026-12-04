@@ -164,6 +164,12 @@ def tool_call(name: str, args: Mapping[str, Any]) -> ToolCall:
     paths = tuple(str(v) for k, v in args.items() if k == "path" and isinstance(v, str))
     if name == "write_file":
         return ToolCall(kind="write", tool=name, target=str(args.get("path") or ""), paths=paths)
+    if name == "apply_patch":
+        # One call that writes several files (the targets after the first).
+        listed: Any = args.get("paths") or []
+        files = [str(p) for p in cast("list[Any]", listed) if isinstance(p, str)]
+        first, rest = (files[0], tuple(files[1:])) if files else ("", ())
+        return ToolCall(kind="write", tool=name, target=first, targets=rest, paths=tuple(files))
     if name == "shell":
         command = str(args.get("command") or "")
         return ToolCall(kind="run", tool=name, command=command, shell="bash", check_command=True)
@@ -291,6 +297,9 @@ class FakeHost:
     def memory_file(self, path: Path) -> str | None:
         return "worker 不写 fake 的记忆" if ".fake-memory" in path.parts else None
 
+    def skills_dir(self, home: Home) -> Path:
+        return home.root / ".fake" / "skills"
+
     def clear_worker_settings(self, workdir: Path) -> bool:
         del workdir
         return False
@@ -306,7 +315,10 @@ class FakeApp:
         return f"fake://session/{session_ref}"
 
     def check_worktree(self, worktree: Mapping[str, Any]) -> list[str]:
-        return [] if worktree.get("path") else ["fake-app 的回执须带 worktree.path"]
+        if not worktree.get("path"):
+            return ["fake-app 的回执须带 worktree.path"]
+        # The host's own reading of its receipt: it never makes a branch named like this.
+        return ["fake-app 不会建这个分支"] if worktree.get("branch") == "not-ours" else []
 
 
 HOST = FakeHost()

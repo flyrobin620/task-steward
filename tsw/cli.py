@@ -14,7 +14,7 @@ import re
 import shlex
 import sys
 import webbrowser
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, cast
 
@@ -51,6 +51,7 @@ from tsw.host.identity import (
     SESSION_ENV,
     SETUP_CLI_COMMANDS,
     Identity,
+    call_identity,
 )
 from tsw.host.identity import resolve as resolve_identity
 from tsw.host.mcp import serve
@@ -657,12 +658,14 @@ def _cmd_mcp(args: argparse.Namespace) -> dict[str, Any]:
 
 def _cmd_guard(args: argparse.Namespace) -> dict[str, Any]:
     root = Path(args.home) if args.home else resolve_home(repo_root=REPO_ROOT)
-    host = getattr(args, "host", None)
+    host, fallback = getattr(args, "host", None), getattr(args, "fallback", None)
     if not (root / "tsw-home.json").is_file():
         # The plugin is installed but this machine has no data directory: the host's "allow".
-        output = allow_hook(args.event, host)
+        output = allow_hook(args.event, host, fallback)
     else:
-        output = run_hook(args.event, open_home(root), dict(os.environ), sys.stdin.read(), host)
+        stdin = sys.stdin.read()
+        home = open_home(root)
+        output = run_hook(args.event, home, dict(os.environ), stdin, host, fallback=fallback)
     if output.stdout:
         print(output.stdout)
     return {"_silent": True, "_exit": output.exit_code} if output.exit_code else {"_silent": True}
@@ -1007,7 +1010,8 @@ def _cmd_review_run(args: argparse.Namespace) -> dict[str, Any]:
     notes = args.notes
     if args.notes_file:
         notes = Path(args.notes_file).read_text(encoding="utf-8")
-    if not os.environ.get(SESSION_ENV):
+    session_env = _session_env()
+    if session_env is None:
         raise TswError(
             ErrorCode.REJECTED, "需要在绑定任务的 worker 会话中运行", reason="role_denied"
         )
@@ -1029,7 +1033,7 @@ def _cmd_review_run(args: argparse.Namespace) -> dict[str, Any]:
             repos.setdefault(repo.strip(), {})[field] = rev.strip()
     return run_round(
         _home(args),
-        os.environ,
+        session_env,
         Path.cwd(),
         head=args.head,
         base=args.base,
@@ -1537,7 +1541,17 @@ def _session_identity(args: argparse.Namespace) -> Identity | None:
         return None
     home = open_home(root)
     with Ledger(home).view() as conn:
-        return resolve_identity(conn, home, os.environ, Path.cwd())
+        return resolve_identity(conn, home, _session_env() or os.environ, Path.cwd())
+
+
+def _session_env() -> Mapping[str, str] | None:
+    """The environment naming this process's host session (Claude Code's
+    ``CLAUDE_CODE_HOST_SESSION_ID``, or the session another host's plugin reads from the
+    environment, DN049 §3.3), or None outside a session that says which one it is."""
+    if os.environ.get(SESSION_ENV):
+        return os.environ
+    found = call_identity(os.environ, None)
+    return {**os.environ, SESSION_ENV: found.session_id} if found is not None else None
 
 
 def _check_main_session_command(args: argparse.Namespace) -> None:
@@ -1549,7 +1563,7 @@ def _check_main_session_command(args: argparse.Namespace) -> None:
     """
     if not direct.in_host_session(os.environ):
         return
-    who = _session_identity(args) if os.environ.get(SESSION_ENV) else None
+    who = _session_identity(args) if _session_env() is not None else None
     if who is not None and who.role == "orchestrator":
         return
     command = command_path(args)
@@ -1631,7 +1645,7 @@ def _check_setup_command(args: argparse.Namespace) -> None:
     session may not: they must not install or update the host. A process that is in a session
     without saying which one cannot be resolved to any of those and counts as unrelated.
     """
-    if not os.environ.get(SESSION_ENV):
+    if _session_env() is None:
         return
     who = _session_identity(args)
     if who is None or (who.role in ("none", "orchestrator") and not who.pending):
@@ -1661,14 +1675,15 @@ def _check_host_session(args: argparse.Namespace) -> None:
     if command_path(args) in SETUP_CLI_COMMANDS:
         _check_setup_command(args)
         return
-    if not os.environ.get(SESSION_ENV) or command_path(args) in HOST_CLI_COMMANDS:
+    session_env = _session_env()
+    if session_env is None or command_path(args) in HOST_CLI_COMMANDS:
         return
     root = Path(args.home) if args.home else resolve_home(repo_root=REPO_ROOT)
     if not (root / "tsw-home.json").is_file():
         return
     home = open_home(root)
     with Ledger(home).view() as conn:
-        who = resolve_identity(conn, home, os.environ, Path.cwd())
+        who = resolve_identity(conn, home, session_env, Path.cwd())
     if who.role != "none" or who.pending:
         raise TswError(
             ErrorCode.REJECTED,

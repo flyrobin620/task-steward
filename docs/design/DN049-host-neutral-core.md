@@ -284,7 +284,7 @@ Copilot app 的 `create_session` 没有目录参数，只能在已登记的项�
 ### 7.1 接口与注册（§3.1）
 
 - `tsw/plugins/api.py`：`HostIntegration`、`SessionAdapter`、`HostCaps`、`HostVocabulary`、`CallIdentity`、`HookCodec`、`TurnReader`（一轮的来源，§3.6）、`SessionInbox`（投递，§3.9）、`AppProcess`（§3.9）、`Registration`；`PLUGIN_API = 1`。中性的 hook 类型（`ToolCall`、`HookEvent`、`Decision`、`HookOutput`）在 `tsw/guard/actions.py`。
-- `HostIntegration` 在 §3.1 的伪代码之外还有：`render_sources()`、`update_plugin(env)`、`render_restart()`、`installed_copies(env)`、`setup_steps()`（宿主的安装步骤对象，Claude 为 `tsw/hosts/claude_code/install.py`；`tsw/setup/steps.py` 调用它的 `find_claude`、`desired_env`、`plugin_state`、`plugin_actions`、`install_plugin`、`settings_path`、`manual_settings_text`、`read_settings`、`settings_diff`、`settings_ownership`、`RULE_NAMES`、`apply_user_settings`、`remove_plugin`、`remove_user_settings`，`tsw host update-plan` 调用 `user_auto_rules`）、`auto_mode_rules()`、`session_notice(env)`、`turns()`、`session_inbox()`、`app_process()`、`owned_file(home, path)`、`memory_file(path)`、`clear_worker_settings(workdir)`。`render_instructions(home)` 不带 config：宿主自己读。`SessionAdapter` 有 `capabilities()`、`session_href(ref)`、`check_worktree(worktree)`。
+- `HostIntegration` 在 §3.1 的伪代码之外还有：`render_sources()`、`update_plugin(env)`、`render_restart()`、`installed_copies(env)`、`setup_steps()`（宿主的安装步骤对象，Claude 为 `tsw/hosts/claude_code/install.py`；`tsw/setup/steps.py` 调用它的 `find_claude`、`desired_env`、`plugin_state`、`plugin_actions`、`install_plugin`、`settings_path`、`manual_settings_text`、`read_settings`、`settings_diff`、`settings_ownership`、`RULE_NAMES`、`apply_user_settings`、`remove_plugin`、`remove_user_settings`，`tsw host update-plan` 调用 `user_auto_rules`）、`auto_mode_rules()`、`session_notice(env)`、`turns()`、`session_inbox()`、`app_process()`、`owned_file(home, path)`、`memory_file(path)`、`skills_dir(home)`（宿主 render 的 skill 目录，任务书据此列出数据目录的 skill 与 gh-account skill）、`clear_worker_settings(workdir)`。`render_instructions(home)` 不带 config：宿主自己读。`SessionAdapter` 有 `capabilities()`、`session_href(ref)`、`check_worktree(worktree)`。
 - `tsw/plugins/registry.py`：`PLUGINS`（`tsw.hosts.claude_code`、`tsw.hosts.codex`、`tsw.plugins.reviewers`）；环境变量 `TSW_PLUGINS`（以 `os.pathsep` 分隔的模块）追加插件，测试的假宿主用它。`Registration.call_identities` 把 `TSW_HOST` 的取值对应到读 `_meta` 的函数：Codex 没有宿主集成，只有这一项（`tsw/hosts/codex/`）。
 - `catalog.py` 的 `SESSIONS`、`HOST_INTEGRATIONS`、`PERMISSION_NAMES` 在第一次使用时从注册表读取，注册的插件变化（`TSW_PLUGINS`）时重新读取。评审器（`codex-app-server`、`codex-exec`、`copilot-cli`）在 `tsw/plugins/reviewers.py` 登记，实现留在 `tsw/review/`；`claude-headless` 随 Claude 插件登记。
 - 搬到 `tsw/hosts/claude_code/` 的模块：`claude_code.py`（改名 `integration.py`）、`claude_install.py`（`install.py`）、`plugin_copy.py`、`transcript.py`、`session_inbox.py`（§3.9 的投递）。§3.1 表中的 `tsw/host/render.py` 是槽位渲染（§3.5），Claude 的 render 仍在 `integration.py`。
@@ -293,7 +293,7 @@ Copilot app 的 `create_session` 没有目录参数，只能在已登记的项�
 
 - 投影不在 `attempts` 上加列，而是新表 `adopted_worktrees`（task、attempt、仓库、路径、分支、head、来源、序号）：只由新事件写入，旧投影仍有效，不必提升 `REDUCER_VERSION`、不必 `ledger rebuild`（与 DN037 的 `session_titles` 同法）。
 - `attempt_start`：worker 适配器 `host_worktree` 且不能 `open_existing_dir` 时不建主仓库 worktree，结果与事件带 `create`：`repo`、`host_project`、`base`（远程分支）与 `remote`、建议的 `branch`；接手上一个 attempt 时 `base`/`branch` 为它的分支，另带 `base_commit` 与 `takes_over`，它有未提交的改动时以 `takeover_uncommitted` 拒绝并列出改动。没有 `repositories.<id>.host_project` 时以 `host_project_missing` 拒绝；`base_ref` 不是 `<remote>/<分支>` 时以 `base_ref_not_remote` 拒绝（配置校验也检查）。
-- `attempt_reconcile` 新增可选输入 `worktree: {path, branch}`；这类适配器的仓库任务没有它时以 `worktree_missing` 拒绝，校验不过时以 `worktree_rejected` 拒绝并列出原因；其他适配器带它时以 `worktree_unexpected` 拒绝。校验通过时在 `attempt.bound` / `attempt.prestarted` 之前记 `attempt.worktree_adopted`，并在 worktree 的私有 git 目录写 `tsw-claim`。
+- `attempt_reconcile` 新增可选输入 `worktree: {path, branch}`；这类适配器的仓库任务没有它时以 `worktree_missing` 拒绝，校验不过时以 `worktree_rejected` 拒绝并列出原因；其他适配器带它时以 `worktree_unexpected` 拒绝。校验先问适配器（`check_worktree`，宿主自己对回执字段的约定），再由核心检查；通过时在 `attempt.bound` / `attempt.prestarted` 之前记 `attempt.worktree_adopted`，并在 worktree 的私有 git 目录写 `tsw-claim`。任务书的“仓库与 worktree”说明 worktree 由宿主新建、基线，接手时写明先把分支重置到哪个提交。
 - 读 worktree 的地方：`tsw/host/identity.py`（可写路径、`cwd_consistent`、`listing_identity`）、`tsw/review/run.py`（评审目录）先取登记的 worktree。`tsw/machine/worker.py` 的 `worktree_clean` 是 worker 的声明，不读路径；`tsw/guard/rules.py` 的规则按可写路径判断，自动认登记的 worktree，不另改。
 - 归档顺序：`session_check` 在 `close_deletes_dir` 的会话要归档、而登记的 worktree 有未提交的改动或当前提交不在任何远程分支中时，返回 `action: hold` 与原因（新的取值），不给出归档。
 - `tsw-claim` 的有效条件：数据目录声明了 `claim_sessions`；账本是否登记了这个 worktree 由身份解析决定（未登记的 worktree 中的会话不是 worker）。
@@ -301,14 +301,14 @@ Copilot app 的 `create_session` 没有目录参数，只能在已登记的项�
 ### 7.3 身份（§3.3）
 
 - `HostIntegration.call_identity(env, meta)` 或 `Registration.call_identities`；`tsw/host/identity.py` 的 `session_from_meta` 调用它们。hook 的会话 ID 由 `HookCodec.decode` 放进 `HookEvent.session_id`。
-- 绑定标记：`open_existing_dir` 为 false 的 worker 适配器（`attempt_start`）与例行会话适配器（`routine_start`）的 prompt 末尾多一行，事件带 `binding`；`whoami` 的可选参数 `binding` 记 `attempt.session_seen`（例行代次的不带 task）。关联后的会话是待绑定会话，即使会话目录就是数据目录；持有调度租约的主会话不能关联。
+- 绑定标记：`open_existing_dir` 为 false 的 worker 适配器（`attempt_start`）与例行会话适配器（`routine_start`）的 prompt 末尾多一行，事件带 `binding`；`whoami` 的可选参数 `binding` 记 `attempt.session_seen`（例行代次的不带 task）。关联后的会话是待绑定会话，即使会话目录就是数据目录；持有调度租约的主会话不能关联。宿主的 session-start hook 带首条提示时（`HookEvent.prompt`），规则从中找到标记并同样关联（`tsw/host/binding.py`，与 `whoami` 共用）。MCP server 与命令行的会话门禁也认宿主从进程环境给出的会话（`call_identity(env, None)`），`CallIdentity.cwd` 作为本次调用的会话目录。
 - `tools/list` 中 `whoami` 的 `binding` 与 `attempt_reconcile` 的 `worktree` 只对需要的宿主列出（按配置的 worker、例行会话适配器的能力）：工具总接受这两个参数，Claude 的 `tools/list` 与改动前逐字节相同（§4 第 3 条）。
 
 ### 7.4 护栏（§3.4）
 
-- `tsw/guard/rules.py` 的 `Rules` 对 `HookEvent` 判断；`ToolCall.kind` 为 `write`、`run`、`read`、`start_session`、`timer`、`mcp`、`other`。`run` 带 `check_command`：命令规则只检查它为真的调用（Claude 的 `Bash` 为真、`PowerShell` 为假，与原来相同），由 codec 决定。
+- `tsw/guard/rules.py` 的 `Rules` 对 `HookEvent` 判断；`ToolCall.kind` 为 `write`、`run`、`read`、`start_session`、`timer`、`mcp`、`other`；`write` 的 `target` 之外，`targets` 是同一调用还写的文件（一次改多个文件的补丁），写入规则逐个检查。`run` 带 `check_command`：命令规则只检查它为真的调用（Claude 的 `Bash` 为真、`PowerShell` 为假，与原来相同），由 codec 决定。
 - `tsw/hosts/claude_code/hooks.py`：Claude 的 codec，以及测试用的 `Guard(home, env, payload).run(event)`（返回 Claude 的输出字典）。
-- 启动器找不到 tsw 时：不在启动器里按宿主名查表，而由宿主的 hook 注册给出 `--fallback <放行的输出>`，启动器原样输出（§3.4 表中“按 `--host` 输出”的改动：这样第 3 步不改 `plugin/bin/tsw_launch.py`）。`tsw guard` 接受 `--host` 与 `--fallback`；hook 的退出码经 `HookOutput.exit_code` 传出。
+- 启动器找不到 tsw 时：不在启动器里按宿主名查表，而由宿主的 hook 注册给出 `--fallback <放行的输出>`，启动器原样输出（§3.4 表中“按 `--host` 输出”的改动：这样第 3 步不改 `plugin/bin/tsw_launch.py`）。`tsw guard` 接受 `--host` 与 `--fallback`（运行时不认识这个宿主、或数据目录不存在时也输出它）；hook 的退出码经 `HookOutput.exit_code` 传出；事件名的可选值是已注册宿主的 codec 声明的事件。
 
 ### 7.5 槽位（§3.5）
 

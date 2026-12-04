@@ -52,7 +52,6 @@ from tsw.preferences import brief_lines, is_ref, supplied_problems
 from tsw.roles import record_given, worker_instructions, worker_prompt
 from tsw.tasks import TaskSpec, register, render_spec, validate_spec
 from tsw.workspace import (
-    GH_ACCOUNT_SKILL,
     Workspace,
     adopt,
     brief_section,
@@ -629,14 +628,28 @@ def _brief(  # noqa: PLR0917 - the brief is rendered from exactly these inputs
     tasks = [name for name in read_set if not is_ref(name)]
     preferences = [name for name in read_set if is_ref(name)]
     ws = _plan(ctx, config, row, attempt_id, workdir)
-    gh_skill = ctx.home.root / GH_ACCOUNT_SKILL
+    # Where the data directory's host renders its skills (DN049 §3.5).
+    skills_root = registry.configured_host(config).skills_dir(ctx.home)
+    gh_skill = skills_root / "gh-account" / "SKILL.md"
+    caps = _worker_caps(config)
+    host_made = (
+        _host_create(ctx, config, row, ws, attempt_id)
+        if ws is not None
+        and ws.worktree is not None
+        and caps is not None
+        and caps.host_worktree
+        and not caps.open_existing_dir
+        else None
+    )
     repository = (
         brief_section(
             ws,
-            home_skills(ctx.home) if ws.worktree else [],
+            home_skills(ctx.home, skills_root) if ws.worktree else [],
             workdir,
             gh_skill=gh_skill if gh_skill.is_file() else None,
             spare=spare,
+            skills_dir=skills_root.relative_to(ctx.home.root).as_posix() + "/",
+            host_made=host_made,
         )
         if ws
         else ""
@@ -1140,6 +1153,15 @@ def _adopted_receipt(
             "宿主建的 worktree 要在回执中交回（worktree: {path, branch}）",
             reason="worktree_missing",
         )
+    adapter = registry.adapter(str(found["adapter"] or ""))
+    told = adapter.check_worktree(worktree) if adapter is not None else []
+    if told:
+        # The host's own reading of its receipt (its fields, its paths) comes first.
+        raise rejected(
+            "回执的 worktree 不符合宿主的约定：" + "；".join(told),
+            reason="worktree_rejected",
+            problems=told,
+        )
     taken = [
         Path(str(r["path"]))
         for r in ctx.conn.execute(
@@ -1280,7 +1302,7 @@ def attempt_start(inp: Mapping[str, Any], env: ToolEnv) -> Command:
             made = ensure(ws) if ws is not None and ws.worktree is not None else None
         # The task's extra repositories get worktrees beside it (DN039 §1, T381).
         extra_made = _ensure_extras(ctx, env.config, row, attempt_id, str(recorded or workdir))
-        if purpose == "dispatch" and made is not None and current is not None:
+        if purpose == "dispatch" and (made or create) is not None and current is not None:
             _sync_dispatched_brief(ctx, env.config, row, current)
         generation = (int(previous["generation"]) if previous else 0) + 1
         # The title the session is created with, and the base the later titles are made of

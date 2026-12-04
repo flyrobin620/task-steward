@@ -32,12 +32,14 @@ def events() -> list[str]:
     return names
 
 
-def allow(event: str, host: str | None = None) -> HookOutput:
-    """The host's "allow" for ``event``: what a skipped or failed hook prints."""
+def allow(event: str, host: str | None = None, fallback: str | None = None) -> HookOutput:
+    """The host's "allow" for ``event``: what a skipped or failed hook prints. For a host this
+    runtime does not know, the ``fallback`` its hook registration gave (``--fallback``), else
+    nothing, as Claude Code's allow."""
     try:
         return registry.host(host).hook_codec().allow(event)
-    except Exception:  # an unknown host: print nothing, as Claude Code's allow
-        return HookOutput("")
+    except Exception:  # an unknown host
+        return HookOutput(fallback or "")
 
 
 def run(event: str, home: Home, env: Mapping[str, str], stdin: str, host: str | None = None) -> str:
@@ -46,7 +48,13 @@ def run(event: str, home: Home, env: Mapping[str, str], stdin: str, host: str | 
 
 
 def run_hook(
-    event: str, home: Home, env: Mapping[str, str], stdin: str, host: str | None = None
+    event: str,
+    home: Home,
+    env: Mapping[str, str],
+    stdin: str,
+    host: str | None = None,
+    *,
+    fallback: str | None = None,
 ) -> HookOutput:
     """Run one hook: the host's output and exit code."""
     try:
@@ -65,4 +73,4 @@ def run_hook(
         return codec.encode(hook, decision)
     except Exception as exc:  # a broken hook must not break the session
         print(f"tsw guard {event}: {exc}", file=sys.stderr)
-        return allow(event, host)
+        return allow(event, host, fallback)

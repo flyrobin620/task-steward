@@ -26,7 +26,7 @@ import contextlib
 import os
 import shlex
 import subprocess
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
@@ -488,10 +488,11 @@ def _inside(path: Path, root: Path) -> bool:
 # ------------------------------------------------------------------------------------- the brief
 
 
-def home_skills(home: Home) -> list[tuple[str, str, Path]]:
-    """The data directory's skills a worker may use: (name, description, SKILL.md)."""
+def home_skills(home: Home, root: Path | None = None) -> list[tuple[str, str, Path]]:
+    """The data directory's skills a worker may use: (name, description, SKILL.md), from where
+    the host renders them (``root``; Claude Code's ``.claude/skills`` when not given)."""
     found: list[tuple[str, str, Path]] = []
-    root = home.root / ".claude" / "skills"
+    root = root if root is not None else home.root / ".claude" / "skills"
     if not root.is_dir():
         return found
     for skill in sorted(root.glob("*/SKILL.md")):
@@ -525,12 +526,31 @@ def brief_section(
     *,
     gh_skill: Path | None = None,
     spare: tuple[str, str] | None = None,
+    skills_dir: str = ".claude/skills/",
+    host_made: Mapping[str, Any] | None = None,
 ) -> str:
     """The brief's "仓库与 worktree" section; ``gh_skill`` is the rendered gh-account skill;
-    ``spare`` the spare session claimed for the task and the folder it moves to (DN038)."""
+    ``spare`` the spare session claimed for the task and the folder it moves to (DN038);
+    ``skills_dir`` where the host renders the data directory's skills; ``host_made`` what
+    ``attempt_start`` returned for a host that makes the worktree itself (DN049 §3.2)."""
     files = "、".join(f"`{p}`" for p in ws.instructions)
     lines = ["## 仓库与 worktree", ""]
-    if ws.worktree is not None and spare is not None:
+    if ws.worktree is not None and host_made is not None:
+        lines.append(
+            f"- 会话目录：宿主为本会话新建的仓库 {ws.repo_id} 的 git worktree（基线 "
+            f"`{host_made.get('base')}`；主会话登记后，whoami 的 writable_roots 列出它的路径）。"
+            "宿主按仓库自己的配置加载它的 skill 与设置；分支名以 worktree 当前的分支为准，需要时"
+            "自己与主分支同步。不要另建 worktree 或 clone。"
+        )
+        if host_made.get("takes_over"):
+            commit = host_made.get("base_commit")
+            lines.append(
+                f"- 本 attempt 接手 {host_made['takes_over']}（DN002 §5.4）：开始工作前先在自己的"
+                f" worktree 中把分支重置到它的提交 `{commit}`（`git reset --hard {commit}`；"
+                "本地分支在同一仓库的 worktree 间共享，不需要推送），再看 `git log` 了解现场。"
+            )
+        lines.append(f"- 报告草稿与其他非仓库产物写在执行目录 `{workdir}`，不要写进仓库。")
+    elif ws.worktree is not None and spare is not None:
         lines += [
             f"- 会话目录：`{ws.worktree}`，是仓库 {ws.repo_id} 的 git worktree，"
             f"分支 `{ws.branch}`：本任务由备用会话 {spare[0]} 认领，"
@@ -578,7 +598,7 @@ def brief_section(
         lines.append(account_line)
     if ws.worktree is not None and skills:
         lines.append(
-            "- 数据目录的 skill：会话目录在 git 仓库中时，宿主不加载数据目录 `.claude/skills/` 中的"
+            f"- 数据目录的 skill：会话目录在 git 仓库中时，宿主不加载数据目录 `{skills_dir}` 中的"
             " skill。任务需要时直接读对应的 SKILL.md 并照做："
         )
         lines += [f"  - `{name}`：{desc}（`{path}`）" for name, desc, path in skills]

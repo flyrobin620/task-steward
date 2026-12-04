@@ -29,16 +29,16 @@ from tsw.context.index import index_path, read_card
 from tsw.errors import ErrorCode, TswError, rejected
 from tsw.events import EventDraft, utc_now
 from tsw.home import Home, open_home, workdir_path
+from tsw.host import binding as binding_mod
 from tsw.host import inbox as inbox_mod
 from tsw.host.identity import (
     HOST_ENV,
     SESSION_ENV,
     Identity,
-    binding_of,
+    call_identity,
     listing_identity,
     meta_hosts,
     resolve,
-    session_from_meta,
     within,
 )
 from tsw.host.maintenance import Maintenance
@@ -55,6 +55,7 @@ from tsw.machine.model import loads, row_dict, task
 from tsw.machine.runner import run_tool
 from tsw.machine.schemas import SCHEMAS, SOURCE
 from tsw.plugins import registry, words
+from tsw.plugins.api import CallIdentity
 from tsw.plugins.words import w
 from tsw.review import models as reviewer_models
 from tsw.review import threads as review_threads
@@ -421,18 +422,39 @@ class Server:
             machine=self.machine,
         )
 
+    def _env_identity(self) -> CallIdentity | None:
+        """The session the host names in this server's own environment (a host whose plugin
+        reads it, DN049 §3.3: Copilot's ``COPILOT_AGENT_SESSION_ID``), if any."""
+        return call_identity(self.env, None)
+
     def caller_env(self) -> Mapping[str, str]:
-        """The environment identity is resolved from: the server's own, or with the session a
-        meta host named in the current call (T369, CX011)."""
-        return getattr(self._caller, "env", None) or self.env
+        """The environment identity is resolved from: with the session the host named in the
+        current call (T369, CX011) or in the server's environment, else the server's own."""
+        per_call = getattr(self._caller, "env", None)
+        if per_call:
+            return per_call
+        found = self._env_identity()
+        return {**self.env, SESSION_ENV: found.session_id} if found is not None else self.env
+
+    def caller_cwd(self) -> Path:
+        """The session's directory: the one the host names for the call, else the server's."""
+        per_call = getattr(self._caller, "cwd", None)
+        if per_call is not None:
+            return per_call
+        found = self._env_identity()
+        return found.cwd if found is not None and found.cwd is not None else self.cwd
 
     def meta_host(self) -> bool:
         """Registered for a host that names the session per call, and started without one."""
-        return not self.env.get(SESSION_ENV) and self.env.get(HOST_ENV) in meta_hosts()
+        return (
+            not self.env.get(SESSION_ENV)
+            and self.env.get(HOST_ENV) in meta_hosts()
+            and self._env_identity() is None
+        )
 
     def identity(self) -> Identity:
         with Ledger(self.home, machine=self.machine).view() as conn:
-            return resolve(conn, self.home, self.caller_env(), self.cwd)
+            return resolve(conn, self.home, self.caller_env(), self.caller_cwd())
 
     def listed_identity(self) -> Identity:
         """Who the tool list is for: as :meth:`identity`, but a meta host's list follows the
@@ -492,46 +514,11 @@ class Server:
             return lease.orchestrator_session(conn) != who.session_id
 
     def _bind_mark(self, who: Identity, binding: str) -> Identity:
-        """A session names the binding mark its prompt carried (DN049 §3.3): record which
-        session it is (``attempt.session_seen``) and treat it as the pending session of that
-        attempt or routine generation until the main session registers it. A mark that names
-        no session being started, or one another session named, is refused."""
+        """A session names the binding mark its prompt carried (``tsw.host.binding``)."""
         session = who.session_id
         if not session:
             raise rejected("没有会话 ID，不能关联绑定标记", reason="no_session")
-
-        def build(ctx: CommitContext) -> list[EventDraft]:
-            found = binding_of(ctx.conn, binding)
-            if found is None:
-                raise rejected("没有这个绑定标记", reason="unknown_binding", binding=binding)
-            if found["session_id"] and found["session_id"] != session:
-                raise rejected(
-                    "这个绑定标记已由另一个会话关联", reason="binding_taken", binding=binding
-                )
-            data: dict[str, Any] = {
-                "binding": binding,
-                "session_id": session,
-                "kind": found["kind"],
-                "generation": found["generation"],
-            }
-            if found["kind"] == "routine":
-                return [EventDraft(type="attempt.session_seen", data=data)]
-            return [
-                EventDraft(
-                    type="attempt.session_seen",
-                    task_id=str(found["task_id"]),
-                    attempt=str(found["attempt"]),
-                    data={**data, "attempt": found["attempt"]},
-                )
-            ]
-
-        Ledger(self.home, machine=self.machine).commit(
-            Command(
-                actor={"role": "none", "session_id": session},
-                input={"op": "whoami_binding", "binding": binding},
-                build=build,
-            )
-        )
+        binding_mod.name(Ledger(self.home, machine=self.machine), session, binding, "whoami")
         return self.identity()
 
     def _confirm_deliveries(self, who: Identity) -> None:
@@ -625,7 +612,7 @@ class Server:
             return run_round(
                 self.home,
                 self.caller_env(),
-                self.cwd,
+                self.caller_cwd(),
                 head=_opt_str(args, "head"),
                 base=_opt_str(args, "base"),
                 notes=_opt_str(args, "notes"),
@@ -1432,13 +1419,15 @@ class Server:
         return [{"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}]
 
     def _tool_result(self, name: str, args: Mapping[str, Any], meta: Any = None) -> dict[str, Any]:
-        session = session_from_meta(self.env, meta)
-        self._caller.env = {**self.env, SESSION_ENV: session} if session else None
+        found = call_identity(self.env, meta)
+        self._caller.env = {**self.env, SESSION_ENV: found.session_id} if found else None
+        self._caller.cwd = found.cwd if found is not None else None
         try:
             with words.using_config(self._config()):
                 return self._result_of(name, args)
         finally:
             self._caller.env = None
+            self._caller.cwd = None
 
     def _result_of(self, name: str, args: Mapping[str, Any]) -> dict[str, Any]:
         try:

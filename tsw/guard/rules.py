@@ -28,10 +28,12 @@ from typing import Any, cast
 from tsw import lease
 from tsw.commands import Command, CommitContext
 from tsw.config import EffectiveConfig, lease_minutes, load_config, resolve_repository
+from tsw.errors import TswError
 from tsw.events import EventDraft, utc_now
 from tsw.guard.actions import Decision, HookEvent, ToolCall
 from tsw.home import Home, workdir_path
 from tsw.host import auto_update, shell
+from tsw.host import binding as binding_mod
 from tsw.host import inbox as inbox_mod
 from tsw.host.dashboard_service import SECRET_DIR
 from tsw.host.identity import (
@@ -784,6 +786,26 @@ class Rules:
         with using(self.host):
             return self._run(hook.kind)
 
+    def _name_binding(self, who: Identity) -> Identity:
+        """A host whose session-start hook sees the first prompt: a binding mark in it ties the
+        session to its attempt or routine generation before its first tool call (DN049 §3.3),
+        so a session started in the data directory is not taken for the main session. Only a
+        session no role claims yet, or one resolved as the main session that does not hold the
+        scheduling lease."""
+        mark = binding_mod.find(self.hook.prompt)
+        if mark is None or who.session_id is None or who.role not in ("none", "orchestrator"):
+            return who
+        if who.role == "orchestrator":
+            with self.ledger.view() as conn:
+                if lease.orchestrator_session(conn) == who.session_id:
+                    return who
+        try:
+            binding_mod.name(self.ledger, who.session_id, mark, self.hook.name)
+        except TswError as exc:  # a mark that is not ours: the session is whoever it was
+            print(f"tsw guard: binding not recorded: {exc}", file=sys.stderr)
+            return who
+        return self.identity()
+
     def _writes(self) -> bool:
         """A tool call a session that may not act yet (pending, revoked, routine) is refused."""
         call = self.hook.tool
@@ -791,6 +813,8 @@ class Rules:
 
     def _run(self, event: str) -> Decision | None:
         who = self.identity()
+        if event == "session_start" and who.session_id and not who.pending:
+            who = self._name_binding(who)
         if who.role == "spare" or (who.pending and who.pending_role == "spare"):
             return self._spare(event, who)
         if who.role == "none":
@@ -1011,22 +1035,11 @@ class Rules:
                     f"{'、'.join(str(p) for p in who.writable_roots)}",
                 )
         if call.kind == "write":
-            target = Path(call.target or "")
-            if not target.is_absolute():
-                target = self.cwd / target
-            top = owned_top(self.home, target)
-            if top is not None:
-                return deny("PreToolUse", owned_reason(top))
-            if who.role == "worker" and not any(
-                within(target, root) for root in who.writable_roots
-            ):
-                memory = current_host().memory_file(target)
-                if memory is not None:
-                    return deny("PreToolUse", memory)
-                return deny(
-                    "PreToolUse",
-                    f"只能写入本任务的可写路径：{'、'.join(str(p) for p in who.writable_roots)}",
-                )
+            # Every file the call writes: the one named, and the further ones a patch changes.
+            for written in (call.target or "", *call.targets):
+                problem = self._write_problem(who, Path(written))
+                if problem is not None:
+                    return deny("PreToolUse", problem)
             return None
         if checked:
             grants: tuple[RepoGrant, ...] = (RepoGrant(repo_id=""),)
@@ -1088,6 +1101,20 @@ class Rules:
                     "再创建会话；"
                     "会话名必须是当前有效代次的名称",
                 )
+        return None
+
+    def _write_problem(self, who: Identity, target: Path) -> str | None:
+        """Why writing ``target`` is refused, if it is (CC008 CC-B1, CC-B2)."""
+        if not target.is_absolute():
+            target = self.cwd / target
+        top = owned_top(self.home, target)
+        if top is not None:
+            return owned_reason(top)
+        if who.role == "worker" and not any(within(target, root) for root in who.writable_roots):
+            memory = current_host().memory_file(target)
+            if memory is not None:
+                return memory
+            return f"只能写入本任务的可写路径：{'、'.join(str(p) for p in who.writable_roots)}"
         return None
 
     def on_post_tool(self, who: Identity) -> Decision | None:

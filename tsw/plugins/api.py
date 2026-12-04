@@ -243,6 +243,11 @@ class HostIntegration(Protocol):
         """Why a worker may not write ``path`` (the host's memory), or None."""
         ...
 
+    def skills_dir(self, home: Home) -> Path:
+        """Where the host's render puts the data directory's skills (a worker's brief lists
+        them, DN049 §3.5)."""
+        ...
+
     def clear_worker_settings(self, workdir: Path) -> bool:
         """Remove settings an earlier tsw wrote into a worker's execution directory."""
         ...

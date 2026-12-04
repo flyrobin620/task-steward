@@ -33,6 +33,9 @@ class ToolCall:
     kind: ToolKind
     tool: str
     target: str | None = None  # ``write``: the file written
+    # ``write``: further files the same call writes (a patch that changes several files); the
+    # write rules check each of them like ``target`` (DN049 §3.4).
+    targets: tuple[str, ...] = ()
     paths: tuple[str, ...] = ()  # every path the call names (the secret check reads them)
     pattern: str | None = None
     command: str | None = None

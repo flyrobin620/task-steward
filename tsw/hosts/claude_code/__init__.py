@@ -197,6 +197,9 @@ class ClaudeCode:
 
         return integration.MEMORY_REASON if integration.is_memory_file(path) else None
 
+    def skills_dir(self, home: Home) -> Path:
+        return home.root / ".claude" / "skills"
+
     def clear_worker_settings(self, workdir: Path) -> bool:
         from tsw.hosts.claude_code import integration  # noqa: PLC0415
 
