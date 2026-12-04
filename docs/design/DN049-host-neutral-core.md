@@ -98,7 +98,7 @@ Copilot app 的 `create_session` 没有目录参数，只能在已登记的项�
 | `tsw/host/identity.py` | worker 的可写路径、会话目录一致性（`cwd_consistent`）与绑定前的 `listing_identity` 都认登记的 worktree |
 | `tsw/review/run.py` | 评审的 worktree 与提交范围从登记的路径取 |
 | `tsw/machine/worker.py`（提交与 `worktree_clean` 核对）、`tsw/host/guard.py` 中按 worktree 判断的规则（CC-B3–CC-B7） | 同上 |
-| `tsw/machine/session_titles.py`（DN037 的 `session_check`） | 第 5 步的归档顺序 |
+| `tsw/machine/session_titles.py`（DN037 的 `session_check`） | 第 7 条的归档顺序 |
 | `tsw/home.py` | 隔离数据目录的查找（`claiming_home`，决定 0003）：会话目录向上找不到数据目录时，再看该 worktree 私有 git 目录中的 `tsw-claim` 文件（`<git-dir>/tsw-claim`，内容为数据目录的路径，只在该数据目录声明了 `claim_sessions` 且账本登记了这个 worktree 时有效）；`adopt()` 写这个文件。它在 worktree 的私有 git 目录里，不进工作区、不会被提交 |
 
 **Claude 不变**：`claude-app` 的 `host_worktree=false`，以上每处都走原路径；`tsw-claim` 只在 `adopt()` 时写，Claude 的 worktree 在数据目录之下，向上查找先命中。component 测试对 Claude 的 `attempt_start`、评审、提交保留原有用例不改；新路径另加用例（假宿主建的 worktree）。
@@ -132,7 +132,9 @@ Copilot app 的 `create_session` 没有目录参数，只能在已登记的项�
 | `tsw/guard/rules.py`、`tsw/guard/actions.py`（新，自 `guard.py` 拆出） | 中性动作与规则 |
 | `tsw/hosts/claude_code/hooks.py`（自 `guard.py` 拆出） | Claude 的 `HookCodec`：现有的解析与输出 |
 | `tsw/host/guard.py` | 只剩入口：选 codec、解析身份（§3.3）、调规则、兜底 |
-| `plugin/hooks/hooks.json` | 不变（命令仍是 `tsw_launch.py guard <事件>`） |
+| `tsw/cli.py`（`guard` 子命令） | 增加 `--host`（缺省 `claude-code`）；事件名不再写死为 Claude 的五个（`choices`），由该宿主的 `HookCodec` 校验；数据目录不存在（没有 `tsw-home.json`）等提前返回的路径也按宿主输出“放行”（Claude 为空输出，Copilot 为 `{}`） |
+| `plugin/bin/tsw_launch.py` | 找不到 tsw 运行时（`ImportError`）时按命令行的 `--host` 输出该宿主的“放行”并退出 0；没有 `--host` 时与现在相同（静默退出 0） |
+| `plugin/hooks/hooks.json` | 不变（命令仍是 `tsw_launch.py guard <事件>`，不带 `--host`，即 Claude） |
 
 **Claude 不变**：把 surface 测试中全部录制的 Claude hook 样本（`tests/fixtures/claude/`）与 component 测试中的护栏用例在拆分前后各跑一次，逐条比较输出字节与退出码；任何差异都算回归。
 
@@ -203,6 +205,23 @@ Copilot app 的 `create_session` 没有目录参数，只能在已登记的项�
 
 **Claude 不变**：移动前后的测试数量与名称一致（gate 结果文件中的用例清单比较），没有改动断言。
 
+### 3.9 其他宿主耦合点
+
+评审（T404 第 1 轮）与逐文件检索（`tsw/` 中提到 Claude 的文件）找到的其余耦合点。做法相同：核心经注册表调用宿主插件，Claude 插件给出现在的行为，宿主没有对应能力时按能力关掉该功能。
+
+| 耦合点 | 文件 | 移到哪里 | 宿主没有对应能力时 |
+| --- | --- | --- | --- |
+| Dashboard 与 workdeck 中的会话链接（`claude://claude.ai/epitaxy/<会话>`） | `tsw/host/status.py`（`SESSION_URLS`、`DEFAULT_ADAPTER`）、`tsw/host/new_task.py`、`tsw/host/accept_dialog.py`（`session_href("claude-app", …)`） | `SessionAdapter.session_href(ref)`；默认适配器取 `roles.orchestrator.session` | 不给链接，只显示会话 ID |
+| Dashboard 把消息投递到运行中的会话（DN025 回答问题、DN026 新建任务），与按宿主的会话登记判断会话是否还在（DN038） | `tsw/host/session_inbox.py`（`~/.claude/sessions`）、`tsw/host/inbox.py` | `HostIntegration.deliver_to_session(...)` 与 `session_alive(...)`，能力 `HostCaps.dashboard_delivery` | Dashboard 的回答与新建任务写进主会话的 inbox（DN026 已有的路径），由主会话下一轮处理；不判断进程是否还在 |
+| 自我更新与更新计划：render、插件副本比较、用户设置中的规则（DN030、DN031） | `tsw/host/self_update.py`、`tsw/host/update_plan.py`（`CLAUDE_CODE`、`.claude/skills/`、`~/.claude/settings.json`、`AUTO_MODE_RULES`） | `HostIntegration` 的 `render_*`、`update_plugin`、`installed_copies()`、`render_sources()`（哪些源文件变化需要重新 render）、`apply_user_settings` | 无（每个宿主都要实现） |
+| 关闭宿主应用时自动更新（DN033） | `tsw/host/auto_update.py`（`APP_IMAGE = "claude.exe"` 与提示语）、`tsw/host/processes.py` | `HostIntegration.app_process()`（宿主应用的进程名与提示语），能力 `HostCaps.update_on_app_close` | 关掉该功能（`auto_on_app_close` 不可开启，配置校验说明原因） |
+| 安装、修复、卸载的宿主步骤（DN009） | `tsw/setup/steps.py`、`questions.py`、`interactive.py`、`record.py` | `HostIntegration.install_plugin`、`apply_user_settings`、`remove` 与 `setup_steps()`（宿主的前提检查与提问） | 无（每个宿主都要实现） |
+| 写给模型或用户的宿主文字（“重启 Claude 会话”等） | `tsw/roles.py`、`tsw/host/self_update.py` 中的提示 | §3.6 的词表 | — |
+
+不在此列：`tsw/review/claude.py`、`tsw/review/models.py` 是评审器 `claude-headless` 的实现（DN013 §4，与主宿主无关），留在原处；`tsw/workspace.py` 中的 `CLAUDE.md` 只是任务书列出的仓库指令文件名（`AGENTS.md`、`CLAUDE.md`、`.github/copilot-instructions.md` 都列），与宿主无关。
+
+**Claude 不变**：§4 的渲染、hook 与 MCP 比对之外，Dashboard 页面的会话链接、`tsw host update-plan` 与 `tsw setup plan` 的输出同样做快照比对。
+
 ## 4. 怎样保证 Claude Code 宿主的行为不变
 
 第 2 步（T405）的 PR 必须附以下证据：
@@ -233,7 +252,7 @@ Copilot app 的 `create_session` 没有目录参数，只能在已登记的项�
 
 ### 5.3 T405（第 2 步）的验收要点
 
-- §3.1–§3.8 每项按本文实现，文件改动与本文的表一致（不一致处先改设计）。
+- §3.1–§3.9 每项按本文实现，文件改动与本文的表一致（不一致处先改设计）。
 - §4 的六项证据齐全：Claude 渲染逐字节相同、hook 与 MCP 表面相同、全部 CI 层级通过、Claude 专属测试只移动、Claude live 场景在最终 head 与合并后通过、契约只增。
 - 假宿主插件（`tests/fixtures/fake_host/`）能走通：render（槽位齐全与缺失两种）、`attempt_start` 不建 worktree、回执登记宿主建的 worktree（`attempt.worktree_adopted`）、按 `_meta` 解析身份（共享进程）、护栏对中性动作判断并在异常时放行、评审取登记的 worktree、归档顺序。
 - `tools/gate.py --host claude-code` 与不带 `--host` 都通过；规则文档（testing-layers、ci）的改动经用户确认。

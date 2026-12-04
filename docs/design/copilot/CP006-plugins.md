@@ -58,7 +58,7 @@ App 退出时 MCP 与 hooks 拉起的子进程全部被结束，不能脱离 App
 
 - hooks 与 MCP 只做检查与记账，不拉起需要活过这一轮的进程。
 - 需要常驻的只有 Dashboard，它已经是操作系统的计划任务服务（DN022 §1，`tsw dashboard install`），与宿主无关，照旧。
-- 自我更新（DN030）中由会话拉起的后台步骤（例如重启 Dashboard）改为交给 Dashboard 服务或 `schtasks`，第 3 步逐项核对 `tsw/host/self_update.py` 与 `auto_update.py` 中会话内的后台调用；DN033（关闭宿主应用时自动更新）检测的是 Claude app 的进程，Copilot 的版本由第 3 步按 App 的进程名实现，能力不足时关掉这一功能。
+- 自我更新（DN030）中由会话拉起的后台步骤（例如重启 Dashboard）已经交给 Dashboard 服务（DN022 §1），核心的这些步骤在第 2 步经宿主接口调用（DN049 §3.9）；第 3 步只实现 Copilot 插件一侧的接口，并在 Copilot live 场景中确认没有依赖会话进程存活的步骤。DN033（关闭宿主应用时自动更新）：第 3 步实现 `app_process()`（App 的进程名）时开启，没有把握识别 App 的退出时声明 `update_on_app_close=false`，功能关掉（DN049 §3.9）。
 
 ## 5. 安装与项目
 
@@ -70,4 +70,4 @@ App 退出时 MCP 与 hooks 拉起的子进程全部被结束，不能脱离 App
 4. 仓库在第一次派发时由主会话 `add_repository` 登记（CP010 §1）；第一个 worker 会话中的仓库信任由用户确认一次（CP010 §3 第 2 条）。
 5. 卸载：移除插件；数据目录项目与仓库项目由用户在 App 中删除（tsw 不删 App 的项目）。
 
-**项目脚本不用**：`.github/github-app.yml` 的 `session.create` / `session.archive` 脚本要改每个目标仓库，并需要用户在 App 中接受，`session.create` 在仓库信任之前不运行（实测）；App 项目设置中的 setup / archive 脚本只在本机，tsw 不依赖它们。worktree 由 tsw 用 `get_session` 登记，证据在执行目录，归档前的检查由 tsw 做（DN049 §3.2 第 5 条）。
+**项目脚本不用**：`.github/github-app.yml` 的 `session.create` / `session.archive` 脚本要改每个目标仓库，并需要用户在 App 中接受，`session.create` 在仓库信任之前不运行（实测）；App 项目设置中的 setup / archive 脚本只在本机，tsw 不依赖它们。worktree 由 tsw 用 `get_session` 登记，证据在执行目录，归档前的检查由 tsw 做（DN049 §3.2 第 7 条）。

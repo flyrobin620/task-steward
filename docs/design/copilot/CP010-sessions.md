@@ -23,7 +23,7 @@
 | `base_branch` | `attempt_start` 给出的基线：通常省略（App 用 `origin/<默认分支>`）；接手上一个 attempt 时为它的分支（CP001 §4 V2） | App 以远程默认分支为基线，本地未推送的提交不在新 worktree 中 |
 | `name` | `txxx-aN-gK` | 与 Claude 相同，用于对账（DN006 §4.1） |
 | `kickoff.prompt` | `attempt_start` 返回的 `prompt`，原样传入 | 与 Claude 相同（DN012 §2） |
-| `kickoff.mode` | `autopilot` | worker 自主运行；问用户经 `ask_user` 与会话内提问（CP012 §2） |
+| `kickoff.mode` | `autopilot` | worker 自主运行；问用户经 tsw 的 `ask_user` 与 App 的会话内提问（CP006 §3） |
 | `kickoff.model` | `roles.worker.model` | 实测生效；实际值以 `get_session` 为准 |
 | `kickoff.permission_mode` | `roles.worker.permission_mode` 的映射（CP013） | 实测 `auto` 生效 |
 | `coordinate_with_creator` | `true` | worker 知道创建者；回报仍发给 tsw 给出的持租主会话（CP013） |

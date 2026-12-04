@@ -39,7 +39,7 @@
 | stop | 没有停止工具；不需要停止时只是不再发消息。取消任务时主会话按 DN037 归档 |
 | observe | `get_session`（`was_interrupted`、`awaiting_user_input`、`repository_trust`）；`get_sessions_status` 看本会话协调的全部会话 |
 | find | `list_sessions_and_chats` 按名称过滤（结果很大，要自己过滤） |
-| close（归档） | `archive_session`：停止会话、删除 App 建的 worktree，保留分支与提交（另写 `refs/copilot/*`，未提交的改动存成 `copilot:dirty-archive` 提交）。只在 DN049 §3.2 第 5 条的条件满足后执行：任务已验收、取消或归档，且分支已合并或已推送、没有未提交改动 |
+| close（归档） | `archive_session`：停止会话、删除 App 建的 worktree，保留分支与提交（另写 `refs/copilot/*`，未提交的改动存成 `copilot:dirty-archive` 提交）。只在 DN049 §3.2 第 7 条的条件满足后执行：任务已验收、取消或归档，且分支已合并或已推送、没有未提交改动 |
 | 改标题（DN037） | `rename_session(title)` |
 | 会话地址（Dashboard 与 workdeck 中的链接） | `ghapp://sessions/<会话 ID>`（`create_session` 返回文本中给出） |
 | 唤醒主会话 | push：worker 用 `send_session_message` 发给 tsw 给出的当前持租主会话（`wake.session_id`）；兜底为 `notify_on_idle` 的 idle 通知（只到创建者） |

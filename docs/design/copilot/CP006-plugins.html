@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="tsw-source-sha256" content="6a087f78cc5be3523ca0173d25cd52e626e86dddb5a569770a6a75f72a539f9d">
+<meta name="tsw-source-sha256" content="0e4790eab40f0633acfc607016a27c5c22c024218c2cfaed546f395730cb203f">
 <title>CP006 Copilot 插件：插件包、render、宿主文字、常驻进程与安装</title>
 <style>
 :root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
@@ -62,11 +62,11 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 <p>词表（DN049 §3.6）给出 <code>routine.py</code>、<code>spares.py</code>、<code>chat_watch.py</code>、工具描述中用到的工具名的 Copilot 写法（同上表）；<code>session_markers</code> 为 <code>COPILOT_AGENT_SESSION_ID</code>（<code>tsw/direct.py</code> 判断“在宿主会话中”）。</p>
 <h2 id="4-不依赖-mcp-与-hooks-拉起的常驻进程">4. 不依赖 MCP 与 hooks 拉起的常驻进程</h2>
 <p>App 退出时 MCP 与 hooks 拉起的子进程全部被结束，不能脱离 App 的 job（CP001 §3.2 第 7 项）。</p>
-<ul><li>hooks 与 MCP 只做检查与记账，不拉起需要活过这一轮的进程。</li><li>需要常驻的只有 Dashboard，它已经是操作系统的计划任务服务（DN022 §1，<code>tsw dashboard install</code>），与宿主无关，照旧。</li><li>自我更新（DN030）中由会话拉起的后台步骤（例如重启 Dashboard）改为交给 Dashboard 服务或 <code>schtasks</code>，第 3 步逐项核对 <code>tsw/host/self_update.py</code> 与 <code>auto_update.py</code> 中会话内的后台调用；DN033（关闭宿主应用时自动更新）检测的是 Claude app 的进程，Copilot 的版本由第 3 步按 App 的进程名实现，能力不足时关掉这一功能。</li></ul>
+<ul><li>hooks 与 MCP 只做检查与记账，不拉起需要活过这一轮的进程。</li><li>需要常驻的只有 Dashboard，它已经是操作系统的计划任务服务（DN022 §1，<code>tsw dashboard install</code>），与宿主无关，照旧。</li><li>自我更新（DN030）中由会话拉起的后台步骤（例如重启 Dashboard）已经交给 Dashboard 服务（DN022 §1），核心的这些步骤在第 2 步经宿主接口调用（DN049 §3.9）；第 3 步只实现 Copilot 插件一侧的接口，并在 Copilot live 场景中确认没有依赖会话进程存活的步骤。DN033（关闭宿主应用时自动更新）：第 3 步实现 <code>app_process()</code>（App 的进程名）时开启，没有把握识别 App 的退出时声明 <code>update_on_app_close=false</code>，功能关掉（DN049 §3.9）。</li></ul>
 <h2 id="5-安装与项目">5. 安装与项目</h2>
 <p><code>tsw setup</code> 的 Copilot 步骤（DN009，第 3 步实现）：</p>
 <ol><li>前提：Copilot app 1.5.0 或更高；CP001 的版本基线以外的版本给出警告。</li><li>安装插件（§1），render 数据目录。</li><li>请用户在 App 中把数据目录添加为<strong>文件夹项目</strong>并信任（一次），在其中开主会话。告知：App 把本地会话镜像到 GitHub 的 Copilot 任务页（CP001 §3.3 第 1 条），每次唤醒按一次请求计费（第 2 条）。</li><li>仓库在第一次派发时由主会话 <code>add_repository</code> 登记（CP010 §1）；第一个 worker 会话中的仓库信任由用户确认一次（CP010 §3 第 2 条）。</li><li>卸载：移除插件；数据目录项目与仓库项目由用户在 App 中删除（tsw 不删 App 的项目）。</li></ol>
-<p><strong>项目脚本不用</strong>：<code>.github/github-app.yml</code> 的 <code>session.create</code> / <code>session.archive</code> 脚本要改每个目标仓库，并需要用户在 App 中接受，<code>session.create</code> 在仓库信任之前不运行（实测）；App 项目设置中的 setup / archive 脚本只在本机，tsw 不依赖它们。worktree 由 tsw 用 <code>get_session</code> 登记，证据在执行目录，归档前的检查由 tsw 做（DN049 §3.2 第 5 条）。</p>
+<p><strong>项目脚本不用</strong>：<code>.github/github-app.yml</code> 的 <code>session.create</code> / <code>session.archive</code> 脚本要改每个目标仓库，并需要用户在 App 中接受，<code>session.create</code> 在仓库信任之前不运行（实测）；App 项目设置中的 setup / archive 脚本只在本机，tsw 不依赖它们。worktree 由 tsw 用 <code>get_session</code> 登记，证据在执行目录，归档前的检查由 tsw 做（DN049 §3.2 第 7 条）。</p>
 <footer>本页由同目录的 <a href="CP006-plugins.md">CP006-plugins.md</a> 生成，内容与 Markdown 版本一致。</footer>
 </main>
 </div>

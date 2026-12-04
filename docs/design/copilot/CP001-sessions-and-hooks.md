@@ -28,7 +28,7 @@
 | hooks：注入、拦截、Stop | `sessionStart`、`userPromptSubmitted` 注入生效；`preToolUse` 拒绝生效；`agentStop`、`sessionEnd`（退出时不可靠）；另有 `preMcpToolCall`、`permissionRequest`、`postToolUse` | 【探针】P1、P5 | CP012 §2、CP008 |
 | worker 用 `send_message` 唤醒主会话 | `send_session_message`（任何会话 ID）与 `notify_on_idle`，主会话在非用户 turn 中处理 | 【探针】P1 第 8 步 | CP013 |
 | 会话内定时（`CronCreate`） | `save_session_automation`（`every_minutes` 等）在同一会话中唤醒 | 【探针】P2 | CP019 |
-| 改名、归档（归档不删目录） | `rename_session`；`archive_session` 删除 App 建的 worktree，保留分支与提交 | 【探针】P6 | DN049 §3.2 第 5 条、CP013 |
+| 改名、归档（归档不删目录） | `rename_session`；`archive_session` 删除 App 建的 worktree，保留分支与提交 | 【探针】P6 | DN049 §3.2 第 7 条、CP013 |
 | MCP / hook 拉起的后台进程 | App 退出时全部被结束，不能脱离 App 的 job | 【探针】第 7 项 | CP006 §4 |
 
 ## 3. 阶段 0 App 探针（T404，F-T403-1）
