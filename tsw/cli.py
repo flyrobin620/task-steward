@@ -1226,6 +1226,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--host",
         help="宿主集成（缺省 claude-code）：按它的 hook 格式读输入、写输出（DN049 §3.4）",
     )
+    guard.add_argument(
+        "--fallback",
+        help="找不到 tsw 运行时时启动器输出的“放行”（由宿主的 hook 注册给出；tsw 自己不用）",
+    )
     host = sub.add_parser("host", help="宿主集成").add_subparsers(
         dest="host_command", required=True, metavar="<host command>"
     )
