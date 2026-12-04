@@ -67,12 +67,20 @@ Launch = Callable[[tuple[str, ...]], Browser]
 
 
 def start(playwright: Playwright, flags: tuple[str, ...]) -> Browser:
-    """The system's Edge (or ``TSW_TEST_BROWSER``) headless, with ``flags`` added."""
+    """The system's Edge (or ``TSW_TEST_BROWSER``) headless, with ``flags`` added.
+
+    The browser gets the test's environment as it is now: Playwright's driver would otherwise
+    pass on the one it started with, before the test changed it.
+    """
     chosen = os.environ.get("TSW_TEST_BROWSER")
     where = {"executable_path": chosen} if chosen else {"channel": CHANNEL}
     try:
         return playwright.chromium.launch(
-            headless=True, args=list(flags), timeout=slack(START_SECONDS) * 1000, **where
+            headless=True,
+            args=list(flags),
+            env=dict(os.environ),
+            timeout=slack(START_SECONDS) * 1000,
+            **where,
         )
     except PlaywrightError as error:
         # Playwright's message has the browser's exit code and its output (``Browser logs``).
