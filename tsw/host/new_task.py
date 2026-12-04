@@ -33,12 +33,20 @@ from tsw.host.status import session_href
 from tsw.hosts.claude_code import session_inbox
 from tsw.ledger import Ledger
 from tsw.machine.ask_user import DASHBOARD_TASK_TAG
+from tsw.plugins.words import w
 
 COMMAND_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")
-NO_SPARE_HINT = (
-    "在 Claude app 中给主会话发一句话（例如“补充备用会话”），"
-    "它会在那一轮补足备用会话并启动待启动的任务。"
-)
+
+
+def no_spare_hint() -> str:
+    return (
+        f"在 {w('app')} 中给主会话发一句话（例如“补充备用会话”），"
+        "它会在那一轮补足备用会话并启动待启动的任务。"
+    )
+
+
+# The reference host's text, kept for code that imported it.
+NO_SPARE_HINT = no_spare_hint()
 
 
 def tagged(command_id: str, text: str) -> str:
@@ -72,7 +80,7 @@ def pool_status(
         "target": int(summary.get("target") or 0),
         "available": available,
         "retire": [{"spare_id": r["spare_id"], "reason": r["reason"]} for r in retire],
-        "hint": NO_SPARE_HINT,
+        "hint": no_spare_hint(),
     }
 
 
@@ -117,7 +125,8 @@ class Requests:
                 return 409, {
                     "ok": False,
                     "code": "no_orchestrator",
-                    "message": "还没有主会话：在 Claude app 中打开数据目录中的会话（主会话）后再试",
+                    "message": f"还没有主会话：在 {w('app')} 中打开数据目录中的会话"
+                    "（主会话）后再试",
                 }
             outcome = session_inbox.deliver(main, tagged(command_id, text), sessions_dir)
             link = {"session_id": main, "href": session_href("claude-app", main)}
@@ -142,7 +151,7 @@ class Requests:
                     "code": "not_running",
                     **link,
                     "message": "主会话不在运行（app 没开，或会话已关闭）："
-                    "在 Claude app 中打开主会话后再试",
+                    f"在 {w('app')} 中打开主会话后再试",
                 }
             # Kept for the process's life, never evicted: a retry of a request that went out
             # (or may have) is never written again (PR #97 review). Small: the words' hash only.

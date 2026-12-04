@@ -42,6 +42,7 @@ from tsw.host.version import REPO_ROOT, commit_of, git, render_record
 from tsw.ledger import Ledger
 from tsw.plugins import registry
 from tsw.plugins.api import HostIntegration
+from tsw.plugins.words import w
 from tsw.storage.fs import FsStorage
 from tsw.winproc import no_window
 
@@ -319,25 +320,30 @@ class Options:
     notes: list[str] = field(default_factory=list[str])
 
 
-RESTART_PROMPT = (
-    "这次更新要重建账本投影：重建之后到重启 Claude app 之前，各会话都写不了账本，"
-    "所以要重启 Claude app（会打断各会话正在进行的一轮）。继续更新"
-)
+def restart_prompt() -> str:
+    return (
+        f"这次更新要重建账本投影：重建之后到重启 {w('app')} 之前，各会话都写不了账本，"
+        f"所以要重启 {w('app')}（会打断各会话正在进行的一轮）。继续更新"
+    )
+
+
+# The reference host's text, kept for code that imported it.
+RESTART_PROMPT = restart_prompt()
 
 
 def confirm_restart(ask: Ask, *, yes: bool) -> None:
     """The one confirmation a rebuild needs: restarting Claude app (M-T367-1)."""
     if yes:
         return
-    answer = ask(f"{RESTART_PROMPT}？", True)
+    answer = ask(f"{restart_prompt()}？", True)
     if answer is None:
         raise rejected(
-            "这次更新要重建账本投影并重启 Claude app，非交互运行没有人确认：加 --yes 再运行，"
+            f"这次更新要重建账本投影并重启 {w('app')}，非交互运行没有人确认：加 --yes 再运行，"
             "什么都没有改",
             reason="not_confirmed",
         )
     if not answer:
-        raise rejected("没有确认重启 Claude app，什么都没有改", reason="not_confirmed")
+        raise rejected(f"没有确认重启 {w('app')}，什么都没有改", reason="not_confirmed")
 
 
 def needs_rebuild(plan: Mapping[str, Any]) -> bool:
@@ -352,17 +358,27 @@ def _rule_names(action: Mapping[str, Any]) -> list[str]:
     ]
 
 
-RESTART_STEP = "完全退出并重新打开 Claude app（新的 tsw 运行时与插件在重新打开后才生效）"
-REBUILT_STEP = (
-    "完全退出并重新打开 Claude app（账本投影已重建：旧的 tsw MCP 读不了新投影，重新打开后各会话"
-    "才能继续写入）"
-)
+def restart_step() -> str:
+    return f"完全退出并重新打开 {w('app')}（新的 tsw 运行时与插件在重新打开后才生效）"
+
+
+def rebuilt_step() -> str:
+    return (
+        f"完全退出并重新打开 {w('app')}（账本投影已重建：旧的 tsw MCP 读不了新投影，重新打开后各"
+        "会话"
+        "才能继续写入）"
+    )
+
+
+# The reference host's texts, kept for code that imported them.
+RESTART_STEP = restart_step()
+REBUILT_STEP = rebuilt_step()
 
 
 def _session_steps(actions: Mapping[str, Mapping[str, Any]], *, rebuilt: bool) -> list[str]:
     """What only the app or the main session can do, in the plan's terms (CC031). After a
     rebuild the app restarts whatever ``update.reload`` says (T367 r1 F3)."""
-    steps: list[str] = [REBUILT_STEP] if rebuilt else []
+    steps: list[str] = [rebuilt_step()] if rebuilt else []
     reload = actions.get("reload")
     instructions = actions.get("instructions")
     for action in (reload, instructions):
@@ -372,8 +388,8 @@ def _session_steps(actions: Mapping[str, Mapping[str, Any]], *, rebuilt: bool) -
         if rebuilt and mode in ("restart_host", "new_session"):
             continue  # the restart above reloads every session
         if mode == "restart_host":
-            if RESTART_STEP not in steps:
-                steps.append(RESTART_STEP)
+            if restart_step() not in steps:
+                steps.append(restart_step())
         elif mode == "new_session":
             steps.append("在主会话中说“已在终端更新 tsw”，主会话创建接班主会话并让出调度租约")
         elif mode == "compact":
@@ -470,7 +486,7 @@ def run(
     if dirty:
         notes.append(
             "产品检出有未提交的改动：render 按工作区生成，改动的分类只按提交计算；"
-            "未提交的改动改了运行时代码时，请自己决定是否重启 Claude app"
+            f"未提交的改动改了运行时代码时，请自己决定是否重启 {w('app')}"
         )
     say(
         f"更新：{str(plan['from'])[:12]} → {target[:12]}；类别 "

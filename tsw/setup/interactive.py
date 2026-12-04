@@ -16,6 +16,7 @@ from collections.abc import Callable
 from typing import Any
 
 from tsw.errors import ErrorCode, TswError
+from tsw.plugins.words import w
 from tsw.review import models as reviewer_models
 from tsw.setup import questions as setup_questions
 from tsw.setup import steps as setup_steps
@@ -32,31 +33,38 @@ from tsw.setup.terminal import (
     open_terminal,
 )
 
-STEP_TITLES = {
-    "machine": "解释器与命令行",
-    "shim": "tsw 命令（垫片）",
-    "path": "用户 PATH",
-    "plugin": "Claude Code 插件",
-    "home": "数据目录",
-    "user_settings": "Claude Code 用户设置",
-    "render": "生成宿主文件（host render）",
-    "dashboard": "Dashboard 常驻服务",
-    "workdeck": "接入 workdeck",
-}
-CHECK_TITLES = {
-    "shims": "tsw 命令（垫片）",
-    "path_persisted": "用户 PATH",
-    "plugin_source": "插件来源指向检出",
-    "user_settings": "Claude Code 用户设置",
-    "home": "数据目录",
-    "config_valid": "配置有效",
-    "runtime_handshake": "tsw 工具服务能启动",
-    "plugin_copy": "插件副本是检出的版本",
-    "dashboard": "Dashboard 常驻服务在运行",
-    "workdeck": "workdeck 插件",
-    "path_effective": "PATH 中的 tsw 是垫片",
-    "update_plan": "没有待做的更新",
-}
+
+def step_titles() -> dict[str, str]:
+    return {
+        "machine": "解释器与命令行",
+        "shim": "tsw 命令（垫片）",
+        "path": "用户 PATH",
+        "plugin": f"{w('plugin_label')}",
+        "home": "数据目录",
+        "user_settings": f"{w('settings_label')}",
+        "render": "生成宿主文件（host render）",
+        "dashboard": "Dashboard 常驻服务",
+        "workdeck": "接入 workdeck",
+    }
+
+
+def check_titles() -> dict[str, str]:
+    return {
+        "shims": "tsw 命令（垫片）",
+        "path_persisted": "用户 PATH",
+        "plugin_source": "插件来源指向检出",
+        "user_settings": f"{w('settings_label')}",
+        "home": "数据目录",
+        "config_valid": "配置有效",
+        "runtime_handshake": "tsw 工具服务能启动",
+        "plugin_copy": "插件副本是检出的版本",
+        "dashboard": "Dashboard 常驻服务在运行",
+        "workdeck": "workdeck 插件",
+        "path_effective": "PATH 中的 tsw 是垫片",
+        "update_plan": "没有待做的更新",
+    }
+
+
 PLAN_STATES = {"ok": "已满足，跳过", "todo": "要做", "skipped": "不做", "manual": "手工"}
 _BACK = object()
 
@@ -469,7 +477,7 @@ def _change_one(
 
 def _step_title(step: dict[str, Any]) -> str:
     name = str(step["step"])
-    return STEP_TITLES.get(name, name)
+    return step_titles().get(name, name)
 
 
 def _show_plan(screen: _Screen, planned: dict[str, Any]) -> None:
@@ -513,10 +521,10 @@ def _install(screen: _Screen, ctx: setup_steps.Context, *, open_browser: bool) -
     current = Block(screen.console)
     running: list[str] = []
 
-    width = max(display_width(title) for title in STEP_TITLES.values())
+    width = max(display_width(title) for title in step_titles().values())
 
     def progress(name: str, result: dict[str, Any] | None) -> None:
-        title = STEP_TITLES.get(name, name)
+        title = step_titles().get(name, name)
         if result is None:
             running[:] = [name]
             current.line(f" {style.mark('doing')} {title}  {style.accent('正在执行…')}")
@@ -544,14 +552,14 @@ def _install(screen: _Screen, ctx: setup_steps.Context, *, open_browser: bool) -
     except TswError as exc:
         if running:
             current.erase()
-            title = STEP_TITLES.get(running[0], running[0])
+            title = step_titles().get(running[0], running[0])
             screen.say(f" {style.mark('bad')} {title}  {style.bad(exc.message)}")
         raise
 
 
 def _check_title(check: dict[str, Any]) -> str:
     name = str(check["check"])
-    return CHECK_TITLES.get(name, name)
+    return check_titles().get(name, name)
 
 
 def _show_result(screen: _Screen, result: dict[str, Any]) -> None:

@@ -22,6 +22,7 @@ from pathlib import Path
 
 from tsw.errors import rejected
 from tsw.host.render import render_file
+from tsw.plugins.words import w
 from tsw.storage.fs import atomic_write
 
 # The product's own copy of the role instructions; not in the Python package, like ``plugin/``
@@ -30,10 +31,18 @@ SOURCE_DIR = Path(__file__).resolve().parent.parent / "plugin" / "roles"
 # Where tsw puts them in the data directory (DN015 §2): written only by tsw.
 RENDERED_DIR = "roles"
 WORKER = "worker.md"
-RENDER_HINT = (
-    "运行 tsw host render（产品仓库更新后都要运行；主会话向用户说明并经用户确认后可以自己运行，"
-    "之后请用户重启 Claude 会话）"
-)
+
+
+def render_hint() -> str:
+    """How to bring the copy up to date, in the host's words (DN049 §3.6)."""
+    return (
+        "运行 tsw host render（产品仓库更新后都要运行；主会话向用户说明并经用户确认后可以自己运行，"
+        f"之后请用户重启 {w('app_session')}）"
+    )
+
+
+# The reference host's text, kept for code that imported it; tsw uses render_hint().
+RENDER_HINT = render_hint()
 # Which version of the instructions each worker session was given (cache: rebuildable).
 GIVEN_DIR = Path("cache") / "worker-instructions"
 
@@ -84,7 +93,7 @@ def worker_instructions(root: Path, slots: Mapping[str, str] | None = None) -> t
     except FileNotFoundError:
         raise rejected(
             f"数据目录中没有 worker 说明 {RENDERED_DIR}/{WORKER}，不能创建 worker 会话："
-            f"{RENDER_HINT}",
+            f"{render_hint()}",
             reason="worker_instructions_missing",
             path=str(copy),
         ) from None
@@ -92,7 +101,7 @@ def worker_instructions(root: Path, slots: Mapping[str, str] | None = None) -> t
     if source.is_file() and rendered_source(slots) != data:
         raise rejected(
             f"数据目录中的 worker 说明 {RENDERED_DIR}/{WORKER} 与产品仓库的 plugin/roles/{WORKER} "
-            f"不一致，不能创建 worker 会话：{RENDER_HINT}",
+            f"不一致，不能创建 worker 会话：{render_hint()}",
             reason="worker_instructions_stale",
             path=str(copy),
             source=str(source),

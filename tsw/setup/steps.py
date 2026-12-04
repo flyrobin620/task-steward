@@ -42,8 +42,9 @@ from tsw.home import (
 )
 from tsw.host import dashboard_service, workdeck
 from tsw.host.version import REPO_ROOT, head, render_record
-from tsw.plugins import registry
+from tsw.plugins import registry, words
 from tsw.plugins.api import HostIntegration
+from tsw.plugins.words import w
 from tsw.review import models as reviewer_models
 from tsw.setup import winenv
 from tsw.setup.questions import (
@@ -80,14 +81,21 @@ WORKDECK_TIMEOUT_SECONDS = 180
 MIN_PYTHON = (3, 10)
 HANDSHAKE_TIMEOUT_SECONDS = 60
 MCP_PROTOCOL = "2025-06-18"
-RESTART = (
-    "1. 完全退出并重新打开 Claude app（新的用户设置与插件在重新打开后才生效）；"
-    "2. 在数据目录 {home} 中新建一个会话，它是主会话；"
-    "3. 在会话中输入 /orchestrate 开始主会话（以后每次开主会话都这样；换主会话时先在旧主会话中交接"
-    "调度租约）；新环境里主会话先给你导览，"
-    "并提议一个示例任务，看 TaskSteward 怎样执行一个任务（可以跳过，之后随时说“开始示例任务”）。"
-    "需要时在主会话或新的终端中运行 tsw setup verify --after-reload 核对重新加载之后的结果"
-)
+
+
+def restart_text() -> str:
+    return (
+        f"1. 完全退出并重新打开 {w('app')}（新的用户设置与插件在重新打开后才生效）；"
+        "2. 在数据目录 {home} 中新建一个会话，它是主会话；"
+        "3. 在会话中输入 /orchestrate 开始主会话（以后每次开主会话都这样；换主会话时先在旧主会话"
+        "中交接"
+        "调度租约）；新环境里主会话先给你导览，"
+        "并提议一个示例任务，看 TaskSteward 怎样执行一个任务（可以跳过，之后随时说“开始示例任务”"
+        "）。"
+        "需要时在主会话或新的终端中运行 tsw setup verify --after-reload 核对重新加载之后的结果"
+    )
+
+
 # Reviewers an earlier version saved as an answer although this one does not offer them, and
 # what a rerun takes instead (the default when that is not offered either). T331 removed
 # claude-subagent.
@@ -210,6 +218,8 @@ def context(
         if isinstance(recorded_claude, str) and Path(recorded_claude).is_file()
         else None
     )
+    # The install speaks in its host's words (DN049 §3.6).
+    words.adopt(_host_of(normalized, record))
     return Context(
         env=environ,
         checkout=checkout,
@@ -498,7 +508,7 @@ def _user_settings(ctx: Context, apply: bool) -> dict[str, Any]:
         }
     data, _ = ctx.host_setup.read_settings(ctx.env)
     if data is None:
-        raise rejected("Claude Code 用户设置不是合法的 JSON，没有修改", path=str(path))
+        raise rejected(f"{w('settings_label')}不是合法的 JSON，没有修改", path=str(path))
     diff = ctx.host_setup.settings_diff(data, values, ctx.rules)
     result: dict[str, Any] = {"state": "todo" if diff else "ok", "file": str(path), "diff": diff}
     if apply and diff:
@@ -831,7 +841,7 @@ def install(
         "steps": results,
         "verify": verification,
         "record": str(ctx.record.path),
-        "next": RESTART.format(home=root),
+        "next": restart_text().format(home=root),
         "start_command": START_COMMAND,
         "demo_prompt": DEMO_PROMPT,
         "warnings": checked["warnings"],
@@ -1141,7 +1151,7 @@ def uninstall(ctx: Context) -> dict[str, Any]:
         },
         "note": "数据目录不会被删除（账本是你的数据）：需要"
         "时先 tsw backup <空目录> 备份；产品检出由你"
-        "自己删除。重启 Claude app 后插件与规则不再生效",
+        f"自己删除。重启 {w('app')} 后插件与规则不再生效",
     }
 
 
@@ -1203,7 +1213,7 @@ def manual_steps(home_text: str) -> list[str]:
         "6. 可选：tsw dashboard install，再 tsw dashboard open",
         "7. 可选（本机有 workdeck 时）：workdeck plugin add http://127.0.0.1:<Dashboard 端口>/，"
         "或 tsw dashboard workdeck-manifest --out <文件> 后 workdeck plugin add <文件>",
-        f"8. 重启 Claude app，在数据目录 {home_text} 中打开一个会话作为主会话",
+        f"8. 重启 {w('app')}，在数据目录 {home_text} 中打开一个会话作为主会话",
     ]
 
 

@@ -30,6 +30,7 @@ from tsw.host.version import REPO_ROOT, commit_of, git
 from tsw.machine import routine as routine_mod
 from tsw.plugins import registry
 from tsw.plugins.api import HostIntegration
+from tsw.plugins.words import w
 
 # Categories in the order their actions run (DN030 §1).
 CATEGORIES = (
@@ -301,7 +302,7 @@ def actions(
                 "impact": "blocking",
                 "who": "user",
                 "how": "投影版本变了：新的命令行与 hooks 拒绝旧投影，旧的 MCP 拒绝重建后的投影，"
-                "重建之后必须重启 Claude app。请用户在会话外的终端运行 "
+                f"重建之后必须重启 {w('app')}。请用户在会话外的终端运行 "
                 f"{TERMINAL_COMMAND}（它确认重启后重建投影并做完终端能做的其余步骤），"
                 "重启 app 后由新的 MCP 验证（DN031）",
                 # Done once this (new) code reads the projection; unknown counts as not done.
@@ -463,7 +464,7 @@ def actions(
                 "impact": "session",
                 "who": "user" if reload_mode == "restart_host" else "orchestrator",
                 "how": (
-                    "请用户重启 Claude app（会打断各会话正在进行的一轮；先报告执行中的会话）"
+                    f"请用户重启 {w('app')}（会打断各会话正在进行的一轮；先报告执行中的会话）"
                     if reload_mode == "restart_host"
                     else "创建接班主会话并让出调度租约（CC030 §1.4）"
                 ),
@@ -476,7 +477,7 @@ def actions(
         how = {
             "compact": "更新的最后一步，请用户在主会话输入 /compact",
             "clear": "记账后调用 clear_session(self)，本轮结束后清空",
-            "restart_host": "请用户重启 Claude app",
+            "restart_host": f"请用户重启 {w('app')}",
             "new_session": "创建接班主会话并让出调度租约（CC030 §1.4）",
         }[mode]
         out.append(

@@ -51,7 +51,9 @@ from tsw.machine import chat_watch, session_titles
 from tsw.machine.ask_user import handed_off_event, handoff_due
 from tsw.machine.base import ToolEnv, flag, integer, opt_text, text, tool
 from tsw.machine.model import row_dict, task
+from tsw.plugins import registry
 from tsw.plugins.catalog import PERMISSION_NAMES, SESSIONS
+from tsw.plugins.words import w
 from tsw.storage.fs import atomic_write
 
 WORKDIR = "routine"  # the routine session's directory, relative to the data directory
@@ -75,13 +77,23 @@ START_BACKGROUND = (
     "告诉主会话哪些 worker 会话的标题还没跟上任务状态），"
     "把脚本给出的消息原样转给主会话。它不改代码、不运行命令、不建会话，也不作任何判断。"
 )
+
+
 # What a routine session does with ``disarm`` (DN019 §7, T345). The maintenance item carries
 # it, so a routine session started before ``disarm`` existed does it too.
-DISARM_DO = (
-    "CronDelete 删除 job_ref 这个定时任务；然后调用 routine_disarmed（job_ref，result 为 "
-    "CronDelete 返回的原文；任务已不存在或删除失败时同样登记）；结果中 forward.send 为 true 时用 "
-    "mcp__ccd_session_mgmt__send_message 把 message 原样发给 session_id。不执行例行项，结束这一轮。"
-)
+def disarm_do() -> str:
+    """The step, in the host's words."""
+    return (
+        f"{w('timer_delete')} 删除 job_ref 这个定时任务；然后调用 routine_disarmed（job_ref，"
+        f"result 为 {w('timer_delete')} 返回的原文；任务已不存在或删除失败时同样登记）；结果中 "
+        f"forward.send 为 true 时用 {w('send_message')} 把 message 原样发给 session_id。不执行例"
+        "行项，"
+        "结束这一轮。"
+    )
+
+
+# The reference host's text, kept for code that imported it; tsw uses disarm_do().
+DISARM_DO = disarm_do()
 DISARM_RESULT_CHARS = 500  # how much of the host's answer to CronDelete is kept
 # What the host answers when it deleted the task, by host integration: only this counts as the
 # timer gone (T345, the Claude app's CronDelete: "Cancelled job 5b4b58fd."). Anything else, an
@@ -109,12 +121,20 @@ def disarm_tried(cache: Mapping[str, Any], generation: int, job_ref: str) -> boo
 
 
 RECENT_RUNS = 24  # run times kept in cache/routine.json (DN019 §3)
-# Host tools for the data a job fetches before its script runs, by host integration (CC019).
-# Teams chats are read with WorkIQ (T253): the Teams MCP tools answered "Session not found" in the
-# orchestrator while WorkIQ worked, and WorkIQ is the tool the cards are sent with.
-FETCH_TOOLS: dict[str, dict[str, str]] = {
-    "claude-code": {"teams.read_chat": "mcp__workiq__fetch"},
-}
+# Host tools for the data a job fetches before its script runs (CC019): the host's word for each
+# need (DN049 §3.6). Teams chats are read with WorkIQ (T253): the Teams MCP tools answered
+# "Session not found" in the orchestrator while WorkIQ worked, and WorkIQ is the tool the cards
+# are sent with.
+FETCH_WORDS = {"teams.read_chat": "teams_fetch"}
+
+
+def fetch_tool(host: str, need: str) -> str | None:
+    """The tool of host integration ``host`` that fetches ``need``, if it has one."""
+    found = registry.host_integrations().get(host)
+    key = FETCH_WORDS.get(need)
+    return None if found is None or key is None else found.vocabulary().words.get(key)
+
+
 # One page of a chat at a time: a page has to fit in one host tool result (a self chat holds
 # long notes; 50 messages did not fit in the T243 live run). Paging reads the rest (DN019 §6).
 TEAMS_READ_TOP = 10
@@ -292,7 +312,7 @@ def disarmed_text(row: Mapping[str, Any], *, deleted: bool = True) -> str:
         f"[TaskSteward 例行会话] routine-g{generation}（{row['session_ref']}）{done}"
         "（routine.enabled=false）。先确认 attention 的 routine 仍为 retiring、step 为 archive、"
         f"generation 为 {generation}（重新打开了例行会话就不归档），再归档它："
-        f"mcp__ccd_session_mgmt__archive_session(session_id={row['session_ref']})，成功后 "
+        f"{w('archive_session')}(session_id={row['session_ref']})，成功后 "
         f"routine_archived（generation: {generation}，result 为返回原文）；仍被拒时请用户在侧栏"
         "归档，读回后同样登记（note 写明）。"
     )
@@ -351,7 +371,7 @@ def board(
                 "note": "配置关闭了例行会话（routine.enabled=false）：按 disarm 删除定时任务，"
                 "不执行例行项，结束这一轮",
                 "maintenance": [
-                    {"action": "disarm", "job_ref": current["armed_ref"], "do": DISARM_DO}
+                    {"action": "disarm", "job_ref": current["armed_ref"], "do": disarm_do()}
                 ],
                 "jobs": [],
                 "orchestrator_session": orchestrator_session(conn, now),
@@ -417,7 +437,7 @@ def board(
                     "kind": "teams.read_chat",
                     "chat_id": teams["chat_id"],
                     "since": since,
-                    "tool": FETCH_TOOLS.get(host, {}).get("teams.read_chat"),
+                    "tool": fetch_tool(host, "teams.read_chat"),
                     "arguments": read_arguments(teams["chat_id"]),
                     # What was fetched reaches tsw through the routine session's PostToolUse hook
                     # (T286): the session does not copy it into routine_run.
@@ -490,7 +510,7 @@ def watch_rows(
                     "kind": "teams.list_chat",
                     "chat_id": row["chat_id"],
                     "since": row["watermark_at"],
-                    "tool": FETCH_TOOLS.get(host, {}).get("teams.read_chat"),
+                    "tool": fetch_tool(host, "teams.read_chat"),
                     "arguments": step["arguments"],
                     "then": (
                         "取数后用 run 调用 routine_run，不用传 fetched："
@@ -514,7 +534,7 @@ def watch_next(watch_id: str, step: Mapping[str, Any] | None, host: str) -> dict
     if step is None:
         return None
     return {
-        "tool": FETCH_TOOLS.get(host, {}).get("teams.read_chat"),
+        "tool": fetch_tool(host, "teams.read_chat"),
         "arguments": step["arguments"],
         "run": {"job_id": chat_watch.CHAT_WATCH, "watch_id": watch_id},
     }
@@ -635,7 +655,12 @@ def body_arguments(chat_id: str, ids: Sequence[str]) -> dict[str, Any]:
 
 def capture_tools() -> set[str]:
     """The host tools whose results the routine session's PostToolUse hook keeps."""
-    return {tool for tools in FETCH_TOOLS.values() for tool in tools.values()}
+    return {
+        tool
+        for host in registry.host_integrations().values()
+        for key in FETCH_WORDS.values()
+        if (tool := host.vocabulary().words.get(key))
+    }
 
 
 def full_text_path(chat_id: str, message_id: str) -> str:
@@ -1528,7 +1553,7 @@ def run_next(chat_id: str, step: Mapping[str, Any] | None, host: str) -> dict[st
     if step is None:
         return None
     return {
-        "tool": FETCH_TOOLS.get(host, {}).get("teams.read_chat"),
+        "tool": fetch_tool(host, "teams.read_chat"),
         "arguments": step["arguments"],
         "run": {"job_id": TEAMS_REPLIES, "chat_id": chat_id},
     }
@@ -1608,7 +1633,7 @@ def session_scan_text(items: Sequence[Mapping[str, Any]]) -> str:
         "TaskSteward 例行项 session-scan：以下 worker 会话的标题或归档还没跟上任务状态"
         "（例如用户在终端或 STATUS 应用中验收、取消了任务，或任务已自动归档）。"
         "按 orchestrate skill 逐个处理："
-        "get_session → session_check → 按返回改名或归档 → session_record；"
+        f"{w('get_session_short')} → session_check → 按返回改名或归档 → session_record；"
         "用户改过的标题 session_check 会直接跳过。"
     )
     return "\n".join([head, *lines])

@@ -22,7 +22,6 @@ import re
 import sqlite3
 import sys
 from collections.abc import Mapping, Sequence
-from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, cast
 
@@ -63,23 +62,14 @@ from tsw.machine.guards import extra_repo_ids, merge_authorized, repo_delivery
 from tsw.machine.model import row_dict
 from tsw.plugins import registry
 from tsw.plugins.api import HostIntegration, HostVocabulary
+from tsw.plugins.words import current as current_host
+from tsw.plugins.words import using, w
 from tsw.roles import RENDERED_DIR, WORKER, reread_notice
 from tsw.storage.fs import atomic_write
 
 SESSION_ACTIONS = {"title": "改标题", "archive": "归档"}  # DN037
 # The tag every scheduled prompt of a session carries.
 SCHEDULED_TAG = "<scheduled-task"
-# The host whose words the rules use while they decide (set by Rules.run).
-_HOST: ContextVar[HostIntegration | None] = ContextVar("tsw_guard_host", default=None)
-
-
-def current_host() -> HostIntegration:
-    return _HOST.get() or registry.host()
-
-
-def w(key: str) -> str:
-    """The current host's word for ``key`` (DN049 §3.6): a tool name or a phrase."""
-    return current_host().vocabulary().word(key)
 
 
 def workdeck_turn(vocabulary: HostVocabulary | None = None) -> str:
@@ -791,11 +781,8 @@ class Rules:
     def run(self, hook: HookEvent) -> Decision | None:
         """The decision on ``hook``; None allows it with nothing to add."""
         self.hook, self.cwd = hook, hook.cwd
-        token = _HOST.set(self.host)
-        try:
+        with using(self.host):
             return self._run(hook.kind)
-        finally:
-            _HOST.reset(token)
 
     def _writes(self) -> bool:
         """A tool call a session that may not act yet (pending, revoked, routine) is refused."""

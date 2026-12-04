@@ -23,9 +23,19 @@ from tsw.ledger import Ledger
 from tsw.machine.base import Caller
 from tsw.machine.model import task
 from tsw.machine.runner import run_tool
+from tsw.plugins import registry
 
 # Claude Code sets these in every session's processes (CC008 §5.5); either one means a session.
-SESSION_MARKERS = ("CLAUDE_CODE_HOST_SESSION_ID", "CLAUDECODE")
+# The environment variables that mark a host session: every registered host's (DN049 §3.6).
+SESSION_MARKERS: tuple[str, ...] = ("CLAUDE_CODE_HOST_SESSION_ID", "CLAUDECODE")
+
+
+def session_markers() -> tuple[str, ...]:
+    found: list[str] = []
+    for host in registry.host_integrations().values():
+        found.extend(m for m in host.vocabulary().session_markers if m not in found)
+    return tuple(found)
+
 
 # action -> (tool, decision kind of the G-USER target, label)
 ACTIONS: dict[str, tuple[str, str, str]] = {
@@ -48,7 +58,7 @@ ACTIVE_PHASES = ("starting", "standby", "live")
 
 
 def in_host_session(env: Mapping[str, str]) -> bool:
-    return any(env.get(name) for name in SESSION_MARKERS)
+    return any(env.get(name) for name in session_markers())
 
 
 def require_outside_session(env: Mapping[str, str], what: str) -> None:

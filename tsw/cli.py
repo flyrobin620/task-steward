@@ -66,7 +66,9 @@ from tsw.machine import candidates as candidates_mod
 from tsw.machine.base import REGISTRY, Caller
 from tsw.machine.config_tools import CONFIG_TOOLS
 from tsw.machine.runner import run_tool
+from tsw.plugins import words
 from tsw.plugins.registry import configured_host
+from tsw.plugins.words import w
 from tsw.review import change as reviewer_change
 from tsw.review import models as reviewer_models
 from tsw.review import threads as review_threads
@@ -606,7 +608,7 @@ def _cmd_lease_takeover(args: argparse.Namespace) -> dict[str, Any]:
 def _cmd_tool_list(args: argparse.Namespace) -> dict[str, Any]:
     return {
         "tools": [
-            {"name": name, "roles": list(spec.roles), "description": spec.description}
+            {"name": name, "roles": list(spec.roles), "description": words.fill(spec.description)}
             for name, spec in sorted(REGISTRY.tools.items())
         ]
         + [{"name": "sync", "roles": ["orchestrator", "system"], "description": "系统规则"}]
@@ -714,7 +716,7 @@ def _cmd_host_update(args: argparse.Namespace) -> dict[str, Any]:
     except TswError as exc:
         raise TswError(
             ErrorCode.REJECTED,
-            "另一个 tsw 更新正在进行（终端的 tsw host update 或关闭 Claude app 时的自动更新），"
+            f"另一个 tsw 更新正在进行（终端的 tsw host update 或关闭 {w('app')} 时的自动更新），"
             "等它结束后再运行",
             reason="update_running",
         ) from exc
@@ -1270,7 +1272,7 @@ def build_parser() -> argparse.ArgumentParser:
     update.add_argument(
         "--yes",
         action="store_true",
-        help="非交互运行时同意改 auto 模式规则与重建投影（需要重启 Claude app）",
+        help=f"非交互运行时同意改 auto 模式规则与重建投影（需要重启 {w('app')}）",
     )
     update.add_argument("--no-rules", action="store_true", help="不改用户设置中的 auto 模式规则")
     update.add_argument("--gh-user", help="读 CI 结论用的 gh 账号（默认与仓库 owner 同名的账号）")
@@ -1653,10 +1655,21 @@ def _check_host_session(args: argparse.Namespace) -> None:
     if who.role != "none" or who.pending:
         raise TswError(
             ErrorCode.REJECTED,
-            "Claude Code 会话中不能用命令行执行该操作，请使用 tsw MCP 工具",
+            f"{w('host_session_label')}中不能用命令行执行该操作，请使用 tsw MCP 工具",
             reason="host_session_cli",
             command=command_path(args),
         )
+
+
+def _adopt_host(args: argparse.Namespace) -> None:
+    """Use the data directory's host's words in this command (DN049 §3.6); the default host's
+    when there is no data directory or it cannot be read."""
+    try:
+        root = Path(args.home) if getattr(args, "home", None) else resolve_home(repo_root=REPO_ROOT)
+        if (root / "tsw-home.json").is_file():
+            words.adopt_config(load_config(open_home(root)))
+    except Exception:  # the default host's words
+        return
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -1667,6 +1680,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     handler: Handler = args.handler
+    _adopt_host(args)
     try:
         _check_host_session(args)
         result = handler(args)

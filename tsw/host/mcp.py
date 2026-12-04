@@ -50,7 +50,8 @@ from tsw.machine.config_tools import CONFIG_TOOLS
 from tsw.machine.model import loads, row_dict, task
 from tsw.machine.runner import run_tool
 from tsw.machine.schemas import SCHEMAS, SOURCE
-from tsw.plugins import registry
+from tsw.plugins import registry, words
+from tsw.plugins.words import w
 from tsw.review import models as reviewer_models
 from tsw.review import threads as review_threads
 from tsw.review.run import run_round
@@ -441,6 +442,10 @@ class Server:
         # A session started for an attempt that is not bound yet sees the worker's tools from
         # its first listing (hosts may never ask again); calls still wait for the binding.
         role = (who.pending_role or "worker") if who.pending else who.role
+        with words.using_config(self._config()):
+            return words.fill_all(self._listed(role))
+
+    def _listed(self, role: str) -> list[dict[str, Any]]:
         listed: list[dict[str, Any]] = []
         for name, (roles, description, schema) in HOST_TOOLS.items():
             if role in roles:
@@ -1141,7 +1146,8 @@ class Server:
             return {
                 **offered,
                 "file_sha256": confedit.text_sha(text),
-                "how": "把 models 交给用户选（Claude app 中用 wrap_up 的按钮，多时列出编号），"
+                "how": f"把 models 交给用户选（{w('app')} 中用 {w('ask_box')} 的按钮，"
+                "多时列出编号），"
                 "不替用户选；推理强度只能是所选模型的 efforts 之一。再调用 config_change："
                 "ops 用 example_ops 的形式换成用户选的值，roles.reviewer 是权限类键，"
                 "user_source 为用户选择时的原话，target 为 "
@@ -1320,7 +1326,8 @@ class Server:
         session = session_from_meta(self.env, meta)
         self._caller.env = {**self.env, SESSION_ENV: session} if session else None
         try:
-            return self._result_of(name, args)
+            with words.using_config(self._config()):
+                return self._result_of(name, args)
         finally:
             self._caller.env = None
 
@@ -1359,6 +1366,7 @@ def serve(
 ) -> int:
     environ = env if env is not None else os.environ
     server = Server(opener(home_root), environ, cwd or Path.cwd())
+    words.adopt_config(server._config())  # pyright: ignore[reportPrivateUsage]
     reader = stdin or sys.stdin
     writer = stdout or sys.stdout
     interval = poll_seconds or float(environ.get(POLL_ENV) or POLL_SECONDS)

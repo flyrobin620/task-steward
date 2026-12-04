@@ -31,6 +31,7 @@ from tsw.lease import format_time, parse_time
 from tsw.machine import routine as routine_mod  # the Teams reading helpers (cyclic, by name)
 from tsw.machine.base import ToolEnv, items, opt_text, strings, text, tool, worker_attempt
 from tsw.machine.model import current_attempt, next_item_id, row_dict, task
+from tsw.plugins.words import w
 
 CHAT_WATCH = "chat-watch"
 WATCHES_PER_TASK = 3  # active watches a task may hold (DN020)
@@ -45,12 +46,20 @@ ENDED = ("accepted", "cancelled", "archived")
 ENDED_PHASES = ("replaced", "closed")
 # Where the worker can take a message: its session exists and is bound.
 REACHABLE_PHASES = ("live", "standby")
+
+
 # What a routine session does when the message to the worker could not be sent: carried by the
 # forward itself, so a routine session started before ``fallback`` existed does it too.
-FALLBACK_DO = (
-    "发给 session_id 失败（工具报错、会话不存在或被拒）时，用 mcp__ccd_session_mgmt__send_message "
-    "把 fallback.message 原样发给 fallback.session_id；不作判断"
-)
+def fallback_do() -> str:
+    """The step, in the host's words."""
+    return (
+        f"发给 session_id 失败（工具报错、会话不存在或被拒）时，用 {w('send_message')} "
+        "把 fallback.message 原样发给 fallback.session_id；不作判断"
+    )
+
+
+# The reference host's text, kept for code that imported it; tsw uses fallback_do().
+FALLBACK_DO = fallback_do()
 
 
 def watch_time(value: str) -> datetime:
@@ -481,7 +490,7 @@ def forward_for(
         out["fallback"] = {
             "session_id": orchestrator,
             "message": fallback_text(row, data),
-            "do": FALLBACK_DO,
+            "do": fallback_do(),
         }
     return out
 
@@ -510,7 +519,7 @@ def alert_forward(
             out["fallback"] = {
                 "session_id": orchestrator,
                 "message": f"通知没能发到 {row['task_id']} 的 worker 会话，转给主会话：{message}",
-                "do": FALLBACK_DO,
+                "do": fallback_do(),
             }
         return out
     if orchestrator is None:

@@ -19,6 +19,7 @@ from typing import Any
 
 from tsw.config import DEFAULTS, EFFORTS, MODEL_ID, VERSION
 from tsw.plugins.catalog import CHANNELS, HOST_INTEGRATIONS
+from tsw.plugins.words import w
 from tsw.review import models as reviewer_models
 from tsw.review.models import ModelList
 
@@ -46,20 +47,23 @@ CHOICE_LABELS: dict[str, str] = {
     "teams-chat": "另加 Teams 自聊",
     "claude-code": "Claude Code",
 }
-SHORT_NAMES: dict[str, str] = {
-    "home": "数据目录",
-    "checkout": "产品检出",
-    "language": "交流语言",
-    "reviewer": "评审器",
-    "reviewer_model": "评审模型",
-    "reviewer_effort": "推理强度",
-    "human_channels": "怎样找到你",
-    "host": "宿主",
-    "dashboard": "Dashboard 常驻服务",
-    "dashboard_port": "Dashboard 端口",
-    "workdeck": "接入 workdeck",
-    "user_settings": "维护 Claude Code 用户设置",
-}
+
+
+def short_names() -> dict[str, str]:
+    return {
+        "home": "数据目录",
+        "checkout": "产品检出",
+        "language": "交流语言",
+        "reviewer": "评审器",
+        "reviewer_model": "评审模型",
+        "reviewer_effort": "推理强度",
+        "human_channels": "怎样找到你",
+        "host": "宿主",
+        "dashboard": "Dashboard 常驻服务",
+        "dashboard_port": "Dashboard 端口",
+        "workdeck": "接入 workdeck",
+        "user_settings": f"维护 {w('settings_label')}",
+    }
 
 
 @dataclass(frozen=True)
@@ -78,7 +82,7 @@ class Question:
     @property
     def short(self) -> str:
         """The question's name on the line it collapses to once answered (DN048 §3)."""
-        return SHORT_NAMES.get(self.id, self.id)
+        return short_names().get(self.id, self.id)
 
     @property
     def labels(self) -> dict[str, str]:
@@ -240,7 +244,7 @@ def questions(env: Mapping[str, str], checkout: Path) -> list[Question]:
             "home",
             "数据目录位置（账本、任务书与报告都放在这里；给出新目录，或已有的数据目录以复用）",
             "path",
-            "tsw init --home、Claude Code 用户设置的 env.TSW_HOME",
+            f"tsw init --home、{w('settings_label')}的 env.TSW_HOME",
             required=True,
             note="必填，没有默认值；不要放在产品检出或其他 git 仓库中",
         ),
@@ -337,7 +341,7 @@ def questions(env: Mapping[str, str], checkout: Path) -> list[Question]:
         ),
         Question(
             "user_settings",
-            "是否允许安装脚本维护 Claude Code 用户设置（先备份，"
+            f"是否允许安装脚本维护 {w('settings_label')}（先备份，"
             "只改 env.TSW_HOME、env.TSW_PYTHON 与"
             "tsw 的 auto 模式规则）",
             "bool",

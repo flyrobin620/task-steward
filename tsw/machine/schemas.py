@@ -145,7 +145,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         session_title={
             **S,
             "description": "会话的简短基准标题（不给时为“<任务> <任务标题>”）；结果中的 "
-            "session_title 原样作为 start_session 的 title（DN037）",
+            "session_title 原样作为 {w:start_session} 的 title（DN037）",
         },
         spare={
             **S,
@@ -185,7 +185,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         action={"enum": ["title", "archive"]},
         title={**S, "description": "action 为 title 时：session_check 给出的新标题"},
         ok={**B, "description": "工具是否成功（改名或归档已生效）"},
-        result={**S, "description": "set_session_title / archive_session 的返回原文"},
+        result={**S, "description": "{w:set_title_short} / {w:archive_session_short} 的返回原文"},
     ),
     "attempt_deliver": schema(["task_id"], task_id=S),
     "attempt_continue": schema(
@@ -404,7 +404,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         options={
             **STRS,
             "description": "可选：问题的选项（至多 6 项，每项 1–80 个字符、互不相同），"
-            "与 app 提问框（wrap_up 的 actions）中的按钮相同；Dashboard 据此显示选项按钮"
+            "与 app 提问框（{w:ask_box} 的 actions）中的按钮相同；Dashboard 据此显示选项按钮"
             "（DN025）",
         },
     ),
@@ -532,18 +532,19 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         ["spare_id", "outcome"],
         spare_id={**S, "description": "spare_start 返回的编号（S<n>）"},
         outcome={"enum": ["created", "not_created"]},
-        session_ref={**S, "description": "start_session 返回的会话 ID（created 时必填）"},
+        session_ref={**S, "description": "{w:start_session} 返回的会话 ID（created 时必填）"},
     ),
     "spare_close": schema(
         ["spare_id", "outcome"],
         spare_id={**S, "description": "attention.spares.retire 中的编号"},
         outcome={
             "enum": ["archived", "missing", "failed"],
-            "description": "archive_session 成功为 archived；会话已不存在或已归档为 missing；"
+            "description": "{w:archive_session_short} 成功为 archived；"
+            "会话已不存在或已归档为 missing；"
             "宿主拒绝归档为 failed（之后不再认领它）",
         },
         reason={**S, "description": "退役原因：attention.spares.retire 给出的 reason"},
-        result={**S, "description": "archive_session 返回的原文"},
+        result={**S, "description": "{w:archive_session_short} 返回的原文"},
     ),
     "spare_check": schema(
         ["spare_id", "outcome"],
@@ -578,7 +579,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
     "routine_bind": schema(
         ["generation", "session_id"],
         generation={**INT, "description": "routine_start 返回的代次"},
-        session_id={**S, "description": "start_session 返回的会话 ID"},
+        session_id={**S, "description": "{w:start_session} 返回的会话 ID"},
     ),
     "routine_detached": schema(
         ["generation"],
@@ -590,7 +591,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
     ),
     "routine_armed": schema(
         ["job_ref", "cron", "interval_minutes"],
-        job_ref={**S, "description": "宿主定时工具返回的任务引用（如 CronCreate 的 job ID）"},
+        job_ref={**S, "description": "宿主定时工具返回的任务引用（如 {w:timer_create} 的 job ID）"},
         cron=S,
         interval_minutes=INT,
     ),
@@ -602,7 +603,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
     "routine_archived": schema(
         ["generation"],
         generation={**INT, "description": "已归档的例行会话代次（attention 的 routine 中给出）"},
-        result={**S, "description": "archive_session 返回的原文"},
+        result={**S, "description": "{w:archive_session_short} 返回的原文"},
         note={**S, "description": "可选：例如用户在侧栏归档、由 get_session 读回"},
     ),
     "routine_run": schema(

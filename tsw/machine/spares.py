@@ -35,6 +35,7 @@ from tsw.machine import guards
 from tsw.machine.base import ToolEnv, flag, opt_text, text, tool, worker_attempt
 from tsw.machine.model import row_dict
 from tsw.plugins.catalog import PERMISSION_NAMES, SESSIONS
+from tsw.plugins.words import w
 from tsw.winproc import no_window
 
 SPARE_DIR = "spares"  # relative to the data directory; one empty folder per spare session
@@ -69,7 +70,7 @@ def spare_prompt(sid: str) -> str:
         f"- 主会话发来的、以 `{CLAIM_TAG}` 开头的消息派你做一个任务：严格按消息中的步骤做"
         "（建目录、移动、登记），然后结束那一轮；之后主会话会发开始的消息。\n"
         "- 其他消息就是用户要和你对话（经 workdeck、Dashboard 或在 app 中直接输入）：先用 "
-        "mcp__ccd_session_mgmt__set_session_title 把本会话的标题改成这条消息的简短概括（至多 30 "
+        f"{w('set_title')} 把本会话的标题改成这条消息的简短概括（至多 30 "
         f"字，session_id 为你自己的会话 ID），再照常回答。你不是 TaskSteward 的 worker，"
         "不按任务书工作。"
     )
@@ -223,7 +224,7 @@ def remove_folder(home: Home, recorded: str) -> bool:
     "orchestrator",
     description=(
         "补充一个备用会话（spare.start_requested，DN038）：只在用户本人的 turn；返回 "
-        "start_session 用的 cwd、name、title、prompt 与 background，原样传入"
+        "{w:start_session} 用的 cwd、name、title、prompt 与 background，原样传入"
     ),
 )
 def spare_start(inp: Mapping[str, Any], env: ToolEnv) -> Command:
@@ -373,7 +374,7 @@ def spare_close(inp: Mapping[str, Any], env: ToolEnv) -> Command:
     "spare_check",
     "orchestrator",
     description=(
-        "记录对进程不在的备用会话的核对（attention.spares.verify，DN038）：get_session "
+        "记录对进程不在的备用会话的核对（attention.spares.verify，DN038）：{w:get_session_short} "
         "返回它且未归档为 present（spare.checked，保留，仍可认领）；isArchived 为 true 为 "
         "archived、找不到为 missing（spare.closed，退役）"
     ),
@@ -520,7 +521,7 @@ def claim_message(task_id: str, attempt_id: str, sid: str, command: str, target:
         f"{CLAIM_TAG} 你是 TaskSteward 任务 {task_id} 的 worker（attempt {attempt_id}），"
         f"由备用会话 {sid} 认领。这一轮只做三步，不做别的：\n"
         f"1. 用 Bash 运行：`{command}`\n"
-        "2. 调用 `mcp__ccd_directory__change_directory`，"
+        f"2. 调用 `{w('change_directory')}`，"
         f"path 为 `{target}`（第 1 步刚建的目录）。\n"
         "3. 调用 tsw 的 `spare_moved`（outcome: moved；第 1 或第 2 步失败或被拒时 outcome: "
         "failed，detail 写结果原文），按返回的 wake 把 message 原样发给 session_id，然后结束"

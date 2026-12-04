@@ -320,7 +320,8 @@ def session_check(inp: Mapping[str, Any], env: ToolEnv) -> Command:
     "session_record",
     "orchestrator",
     description=(
-        "记录 set_session_title / archive_session 的结果（DN037）：改名成功或失败、归档成功"
+        "记录 {w:set_title_short} / {w:archive_session_short} 的结果（DN037）："
+        "改名成功或失败、归档成功"
         "（attempt.closed）或失败；不改变任务状态"
     ),
 )

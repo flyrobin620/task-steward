@@ -1032,7 +1032,7 @@ def _host_slots(config: EffectiveConfig) -> Mapping[str, str] | None:
     "attempt_start",
     "orchestrator",
     description=(
-        "请求创建会话（attempt.start_requested，含预启动）；返回 start_session 用的 cwd 与 "
+        "请求创建会话（attempt.start_requested，含预启动）；返回 {w:start_session} 用的 cwd 与 "
         "prompt（worker 说明加短指令或待命说明），原样传入"
     ),
 )

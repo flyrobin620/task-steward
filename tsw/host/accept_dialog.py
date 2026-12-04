@@ -32,6 +32,7 @@ from tsw.hosts.claude_code import session_inbox
 from tsw.ledger import Ledger
 from tsw.machine.ask_user import DASHBOARD_ACCEPT_TAG
 from tsw.machine.model import loads
+from tsw.plugins.words import w
 
 DECISIONS = {"convert": "转任务", "dismiss": "驳回", "defer": "暂不处理"}
 KINDS = {"remaining": "未完成", "out_of_scope": "范围外", "idea": "建议"}
@@ -371,7 +372,7 @@ class Accepts:
                 known["message"] = {
                     "state": "not_sent",
                     "code": "no_orchestrator",
-                    "reason": "还没有主会话：在 Claude app 中打开数据目录中的会话"
+                    "reason": f"还没有主会话：在 {w('app')} 中打开数据目录中的会话"
                     "（主会话）后再发送",
                 }
             else:
@@ -396,7 +397,7 @@ class Accepts:
                         "code": "not_running",
                         **link,
                         "reason": "主会话不在运行（app 没开，或会话已关闭）："
-                        "在 Claude app 中打开主会话后点「重新发送」",
+                        f"在 {w('app')} 中打开主会话后点「重新发送」",
                     }
         return 200, {
             "ok": True,

@@ -26,6 +26,7 @@ from tsw.machine.ask_user import handed_off_event, handoff_due
 from tsw.machine.base import REGISTRY, Caller, Tool, ToolEnv, check_caller, check_version
 from tsw.machine.guards import dependency_problems, invalidated, topological
 from tsw.machine.model import OCCUPYING, loads, next_item_id
+from tsw.plugins import words
 
 # Importing the tool modules registers their tools.
 TOOL_MODULES = (
@@ -149,6 +150,18 @@ def sync_command(env: ToolEnv, report: dict[str, Any] | None = None) -> Command:
 
 
 def run_tool(
+    ledger: Ledger,
+    config: EffectiveConfig,
+    caller: Caller,
+    name: str,
+    inp: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Run one machine tool; what it tells the sessions is in the configured host's words."""
+    with words.using_config(config):
+        return _run_tool(ledger, config, caller, name, inp)
+
+
+def _run_tool(
     ledger: Ledger,
     config: EffectiveConfig,
     caller: Caller,
