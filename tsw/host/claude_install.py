@@ -29,6 +29,7 @@ from tsw.events import utc_now
 from tsw.host.claude_code import AUTO_MODE_RULES
 from tsw.host.plugin_copy import PLUGIN_ID, installed_copies, plugins_root
 from tsw.storage.fs import atomic_write
+from tsw.winproc import no_window
 
 MARKETPLACE = "task-steward"
 CLAUDE_TIMEOUT_SECONDS = 300
@@ -78,6 +79,7 @@ def run_claude(claude: str, env: Mapping[str, str], *args: str) -> dict[str, Any
             errors="replace",
             env=dict(env),
             timeout=CLAUDE_TIMEOUT_SECONDS,
+            creationflags=no_window(),
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:

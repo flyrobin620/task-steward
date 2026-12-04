@@ -22,11 +22,12 @@ from collections.abc import Sequence
 from typing import Any
 
 from tsw.errors import ErrorCode, TswError
+from tsw.winproc import CREATE_NO_WINDOW
 
 # CREATE_NO_WINDOW: a console program started from a process without a console (an MCP server
 # under a desktop app) otherwise gets a console window of its own that flashes on the screen
 # (Windows only; T371).
-NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
+NO_WINDOW = CREATE_NO_WINDOW if sys.platform == "win32" else 0
 
 if sys.platform == "win32":
     import ctypes

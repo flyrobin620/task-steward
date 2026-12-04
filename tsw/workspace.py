@@ -32,6 +32,7 @@ from typing import Any, cast
 from tsw.config import EffectiveConfig, resolve_path, resolve_repository
 from tsw.errors import rejected
 from tsw.home import Home, workdir_path
+from tsw.winproc import no_window
 
 DEFAULT_INSTRUCTIONS = ("AGENTS.md", "CLAUDE.md", ".github/copilot-instructions.md")
 # Where the work starts when the repository names no base_ref (the first that resolves).
@@ -343,6 +344,7 @@ def _git(directory: Path, *args: str) -> tuple[int, str, str]:
             encoding="utf-8",
             errors="replace",
             timeout=GIT_TIMEOUT,
+            creationflags=no_window(),
             check=False,
             env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
         )

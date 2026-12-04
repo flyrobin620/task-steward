@@ -36,6 +36,7 @@ from tsw.events import utc_now
 from tsw.home import Home
 from tsw.host.version import REPO_ROOT, head
 from tsw.locks import FileLock
+from tsw.winproc import no_window
 
 SECRET_DIR = "tsw-dashboard-secret"  # CC008 CC-B12 refuses a session's tools on this name
 MAX_TOKENS = 8  # sign-ins kept: browsers and the PWA opened with the latest `open` runs
@@ -257,6 +258,7 @@ def schtasks(env: Mapping[str, str], *args: str) -> tuple[int, str]:
             errors="replace",
             env=dict(env),
             timeout=SCHTASKS_TIMEOUT_SECONDS,
+            creationflags=no_window(),
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:

@@ -38,6 +38,7 @@ from tsw.host import dashboard_service, processes
 from tsw.host.processes import Proc
 from tsw.host.version import REPO_ROOT, commit_of, git
 from tsw.locks import FileLock
+from tsw.winproc import CREATE_NO_WINDOW
 
 APP_IMAGE = "claude.exe"
 PYTHON_IMAGES = ("python.exe", "pythonw.exe", "python3.exe", "python")
@@ -54,7 +55,6 @@ FATAL = frozenset({"ledger_rebuild", "reinstall", "render"})
 WORKER_SCRIPTS = ("tools/gate.py", "tools/live.py")
 REOPEN_STEP = "请再完全退出并重新打开一次 Claude app：有会话在更新完成之前已经启动"
 _MCP = re.compile(r"tsw_launch\.py[\"']?\s+mcp(\s|$)")
-_CREATE_NO_WINDOW = 0x08000000
 
 
 def _seconds(env: Mapping[str, str], name: str, default: float) -> float:
@@ -531,7 +531,7 @@ class Watcher:
                     stdout=out,
                     stderr=err,
                     stdin=subprocess.DEVNULL,
-                    creationflags=_CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+                    creationflags=CREATE_NO_WINDOW if sys.platform == "win32" else 0,
                 )
                 try:
                     code = proc.wait(timeout=limit)
@@ -565,7 +565,7 @@ def _end_tree(proc: subprocess.Popen[Any]) -> None:
                 capture_output=True,
                 stdin=subprocess.DEVNULL,
                 timeout=60,
-                creationflags=_CREATE_NO_WINDOW,
+                creationflags=CREATE_NO_WINDOW,
                 check=False,
             )
     if proc.poll() is None:

@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from tsw.host.claude_code import PLUGIN_DIR
+from tsw.winproc import no_window
 
 PLUGIN_ID = "task-steward@task-steward"
 UPDATE_COMMAND = f"claude plugin update {PLUGIN_ID}"
@@ -152,6 +153,7 @@ def update(env: Mapping[str, str]) -> dict[str, Any]:
             errors="replace",
             env=dict(env),
             timeout=UPDATE_TIMEOUT_SECONDS,
+            creationflags=no_window(),
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:

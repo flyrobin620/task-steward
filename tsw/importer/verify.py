@@ -22,6 +22,7 @@ from typing import Any
 
 from tsw.home import Home
 from tsw.ledger import Ledger
+from tsw.winproc import no_window
 
 
 @dataclass
@@ -125,6 +126,7 @@ def _git(directory: Path, *args: str) -> tuple[int, str, str]:
             encoding="utf-8",
             errors="replace",
             timeout=30,
+            creationflags=no_window(),
             check=False,
             env={**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0"},
         )

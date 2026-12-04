@@ -44,6 +44,7 @@ from tsw.host.plugin_copy import update as update_plugin
 from tsw.host.version import REPO_ROOT, commit_of, git, render_record
 from tsw.ledger import Ledger
 from tsw.storage.fs import FsStorage
+from tsw.winproc import no_window
 
 MAIN_BRANCH = "main"
 REMOTE = "origin"
@@ -92,6 +93,7 @@ def _run(command: Sequence[str], env: Mapping[str, str]) -> tuple[int, str, str]
             errors="replace",
             env=dict(env),
             timeout=GH_TIMEOUT_SECONDS,
+            creationflags=no_window(),
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
@@ -290,7 +292,9 @@ def rerun_command(home: Path, forwarded: Sequence[str]) -> list[str]:
 
 
 def rerun(repo: Path, env: Mapping[str, str], command: Sequence[str]) -> int:
-    return subprocess.run(list(command), cwd=str(repo), env=dict(env), check=False).returncode
+    return subprocess.run(
+        list(command), cwd=str(repo), env=dict(env), creationflags=no_window(), check=False
+    ).returncode
 
 
 # ---------------------------------------------------------------------- the update

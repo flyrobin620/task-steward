@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from tsw.events import utc_now
+from tsw.winproc import no_window
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 GIT_TIMEOUT_SECONDS = 30
@@ -28,6 +29,7 @@ def git(repo: Path, *args: str) -> str | None:
             encoding="utf-8",
             errors="replace",
             timeout=GIT_TIMEOUT_SECONDS,
+            creationflags=no_window(),
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired):

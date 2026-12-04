@@ -32,6 +32,7 @@ from urllib.parse import urlsplit
 from tsw.home import Home
 from tsw.host import dashboard_service, workdeck
 from tsw.host.version import REPO_ROOT, head
+from tsw.winproc import no_window
 
 # What a workdeck daemon says it can do (workdeck DN005 §11.4, DN032 W1–W3).
 RESTART = "plugin-restart"
@@ -87,6 +88,7 @@ def run(program: str, env: Mapping[str, str], *args: str) -> tuple[int, str, str
             errors="replace",
             env=dict(env),
             timeout=TIMEOUT_SECONDS,
+            creationflags=no_window(),
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
