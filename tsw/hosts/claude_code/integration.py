@@ -80,6 +80,9 @@ ORCHESTRATOR_ALLOW = (
 # holding nothing else is tsw's own and is removed (``clear_worker_settings``).
 WORKER_ALLOW = (TSW_TOOLS, *SEND_MESSAGE)
 WORKER_MERGE_ALLOW = ("Bash(gh pr merge:*)",)
+# Product files whose output ``host render`` writes for this host (DN030 §1): this module, at its
+# place before T405 too (an update from an earlier commit compares the old file).
+RENDER_SOURCES = frozenset({"tsw/host/claude_code.py", "tsw/hosts/claude_code/integration.py"})
 CAPABILITIES = {
     "name": "claude-code",
     "enforcement": "enforced",

@@ -29,17 +29,16 @@ from tsw.home import Home, open_home, workdir_path
 from tsw.host import inbox as inbox_mod
 from tsw.host.identity import (
     HOST_ENV,
-    META_HOSTS,
     SESSION_ENV,
     Identity,
     listing_identity,
+    meta_hosts,
     resolve,
     session_from_meta,
     within,
 )
 from tsw.host.maintenance import Maintenance
 from tsw.host.version import runtime as runtime_info
-from tsw.hosts.claude_code.integration import clear_worker_settings
 from tsw.ledger import Ledger
 from tsw.machine import candidates as candidates_mod
 from tsw.machine import chat_watch as watch_mod
@@ -51,6 +50,7 @@ from tsw.machine.config_tools import CONFIG_TOOLS
 from tsw.machine.model import loads, row_dict, task
 from tsw.machine.runner import run_tool
 from tsw.machine.schemas import SCHEMAS, SOURCE
+from tsw.plugins import registry
 from tsw.review import models as reviewer_models
 from tsw.review import threads as review_threads
 from tsw.review.run import run_round
@@ -423,7 +423,7 @@ class Server:
 
     def meta_host(self) -> bool:
         """Registered for a host that names the session per call, and started without one."""
-        return not self.env.get(SESSION_ENV) and self.env.get(HOST_ENV) in META_HOSTS
+        return not self.env.get(SESSION_ENV) and self.env.get(HOST_ENV) in meta_hosts()
 
     def identity(self) -> Identity:
         with Ledger(self.home, machine=self.machine).view() as conn:
@@ -1038,7 +1038,7 @@ class Server:
         workdir = workdir_path(self.home, str(recorded))
         # attempt_start has created the directory (wherever it is).
         if within(workdir, self.home.root / "work") and workdir.is_dir():
-            clear_worker_settings(workdir)
+            registry.configured_host(self._config()).clear_worker_settings(workdir)
         # A repository task's session is created in the worktree attempt_start made inside the
         # execution directory, so the host loads the repository's own configuration (CC006 §3).
         worktree = events[0]["data"].get("worktree") or {}

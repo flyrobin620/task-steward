@@ -1,0 +1,89 @@
+"""Neutral hook events, tool calls and decisions (DN049 §3.4).
+
+A host's hook codec (:class:`tsw.plugins.api.HookCodec`) turns its hook input into a
+:class:`HookEvent` whose tool call is a :class:`ToolCall`; the rules (:mod:`tsw.guard.rules`)
+decide on these alone and return a :class:`Decision`, which the codec writes in the host's
+format. Nothing here knows a host's tool or event names.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Literal
+
+ToolKind = Literal["write", "run", "read", "start_session", "timer", "mcp", "other"]
+
+
+@dataclass(frozen=True)
+class ToolCall:
+    """A tool call as the guard rules see it (DN049 §3.4), whatever the host calls the tool.
+
+    ``write``: ``target`` is the file written; ``run``: ``command`` in ``shell`` (``bash`` or
+    ``powershell``), whose words the command rules check only with ``check_command`` (the
+    codec decides, as the host's shell tool allows: Claude Code's ``Bash`` is checked, its
+    ``PowerShell`` is not, CC008 §5); ``read``: ``paths`` read (``pattern`` for a file
+    search); ``start_session``: ``name`` and ``cwd`` of the session to create; ``timer``: the
+    scheduled ``prompt``; ``mcp``: ``server`` and ``mcp_tool``; ``other``: anything else.
+    ``tool`` is the host's own name, kept for messages and for host-specific checks such as the
+    routine session's fetch tools.
+    """
+
+    kind: ToolKind
+    tool: str
+    target: str | None = None  # ``write``: the file written
+    paths: tuple[str, ...] = ()  # every path the call names (the secret check reads them)
+    pattern: str | None = None
+    command: str | None = None
+    shell: str | None = None
+    check_command: bool = False
+    name: str | None = None
+    cwd: str | None = None
+    prompt: str | None = None
+    server: str | None = None
+    mcp_tool: str | None = None
+    arguments: Mapping[str, Any] = field(default_factory=dict[str, Any])
+
+    @property
+    def writes(self) -> bool:
+        """A call a session that may not act yet (pending, revoked, routine) is refused."""
+        return self.kind in ("write", "run", "start_session")
+
+
+HookKind = Literal["session_start", "prompt", "pre_tool", "post_tool", "stop", "other"]
+
+
+@dataclass(frozen=True)
+class HookEvent:
+    """One hook call in neutral terms."""
+
+    kind: HookKind
+    name: str  # the host's event name, as the host's output must repeat it
+    cwd: Path
+    session_id: str | None = None  # from the hook input; None: the process environment's
+    tool: ToolCall | None = None
+    tool_response: Any = None
+    prompt: str | None = None
+    prompt_id: str | None = None
+    transcript: str | None = None
+    stop_again: bool = False  # the session is stopping again after a Stop that blocked
+    raw: Mapping[str, Any] = field(default_factory=dict[str, Any])
+
+
+@dataclass(frozen=True)
+class Decision:
+    """What the rules decided: allow, deny with a reason, or add context for the model."""
+
+    kind: Literal["allow", "deny", "context", "block"]
+    text: str = ""
+
+    @staticmethod
+    def allow() -> Decision:
+        return Decision("allow")
+
+
+@dataclass(frozen=True)
+class HookOutput:
+    stdout: str
+    exit_code: int = 0

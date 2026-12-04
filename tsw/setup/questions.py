@@ -306,7 +306,7 @@ def questions(env: Mapping[str, str], checkout: Path) -> list[Question]:
             "choice",
             "plugins.host_integration、plugins.sessions",
             default=HOST_INTEGRATIONS[0],
-            choices=HOST_INTEGRATIONS,
+            choices=tuple(HOST_INTEGRATIONS),
             note="只有一个已实现的宿主时直接选定，不必问",
         ),
         Question(

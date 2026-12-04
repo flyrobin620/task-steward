@@ -1,13 +1,20 @@
 """Capability declarations of the plugin implementations this version ships (DN013 §3, DN014 §2).
 
 Configuration validation (DN003 §4 rule 4 and 8) decides from these declarations, never from a
-host name. Implementations not listed here are not available in this version.
+host name. The session adapters, host integrations and permission names come from the plugins
+registered in :mod:`tsw.plugins.registry` (DN049 §3.1), read on first use: a plugin's package
+imports :class:`SessionCaps` from here. Implementations not registered are not available in this
+version.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Literal
+from types import ModuleType
+from typing import Any, Literal, TypeVar, overload
+
+V = TypeVar("V")
 
 
 @dataclass(frozen=True)
@@ -31,6 +38,16 @@ class SessionCaps:
     detach: bool = False
     # tsw can archive the one-shot threads it started, when the worker submits (DN042).
     oneshot_archive: bool = False
+    # DN049 §3.2: the host makes a worktree for the session and can read back its path and
+    # branch (tsw then registers it instead of making one; needs ``open_existing_dir`` false).
+    host_worktree: bool = False
+    # Archiving or closing the session deletes its worktree (DN049 §3.2 item 7).
+    close_deletes_dir: bool = False
+    # The session can move itself into another folder: the spare pool's premise (DN038).
+    move_into_dir: bool = False
+    # A message the host accepted reaches the session even when the host restarts; without it
+    # tsw keeps every delivery until the session confirms it (DN049 §3.9).
+    durable_delivery: bool = True
 
 
 @dataclass(frozen=True)
@@ -40,85 +57,6 @@ class ChannelCaps:
     collect: Literal["push", "poll", "none"]
     execution: Literal["direct", "delegated"]
 
-
-SESSIONS: dict[str, SessionCaps] = {
-    "claude-app": SessionCaps(
-        host="claude-code",
-        execution="delegated",
-        interactive=True,
-        oneshot=False,
-        read_only_enforced=False,
-        incremental=False,
-        user_direct_chat=True,
-        wake="push",
-        dispatch_window=True,
-        prestart=True,
-        reuse_session=True,
-        open_existing_dir=True,
-        timer=True,  # CronCreate in the session (CC019)
-        timer_days=7,  # recurring CronCreate tasks expire after seven days
-        detach=True,  # side-sessions-event on every turn; detach_session (CC019 §1)
-    ),
-    # ``claude -p`` started by tsw with only read-only tools (CC004).
-    "claude-headless": SessionCaps(
-        host="claude-code",
-        execution="direct",
-        interactive=False,  # not verified for workers yet (DN013 §3)
-        oneshot=True,
-        read_only_enforced=True,  # --tools Read,Grep,Glob, dontAsk
-        incremental=True,
-        user_direct_chat=False,
-        wake="none",
-        dispatch_window=False,
-        prestart=False,
-        reuse_session=True,
-        open_existing_dir=True,
-    ),
-    "codex-app-server": SessionCaps(
-        host="codex",
-        execution="direct",
-        interactive=False,  # B7: threads cannot be found again in time; reviewer only
-        oneshot=True,
-        read_only_enforced=True,
-        incremental=True,
-        user_direct_chat=True,
-        wake="push",
-        dispatch_window=False,
-        prestart=False,
-        reuse_session=True,
-        open_existing_dir=True,
-        oneshot_archive=True,  # thread/archive (CX042)
-    ),
-    "codex-exec": SessionCaps(
-        host="codex",
-        execution="direct",
-        interactive=False,
-        oneshot=True,
-        read_only_enforced=True,
-        incremental=False,
-        user_direct_chat=False,
-        wake="none",
-        dispatch_window=False,
-        prestart=False,
-        reuse_session=False,
-        open_existing_dir=True,
-    ),
-    # ``copilot -p`` with only read-only tools available (CP004).
-    "copilot-cli": SessionCaps(
-        host="copilot",
-        execution="direct",
-        interactive=False,
-        oneshot=True,
-        read_only_enforced=True,
-        incremental=True,  # --resume
-        user_direct_chat=False,
-        wake="none",
-        dispatch_window=False,
-        prestart=False,
-        reuse_session=True,
-        open_existing_dir=True,
-    ),
-}
 
 CHANNELS: dict[str, ChannelCaps] = {
     "in-session": ChannelCaps(
@@ -131,14 +69,72 @@ CHANNELS: dict[str, ChannelCaps] = {
     ),
 }
 
-HOST_INTEGRATIONS = ("claude-code",)
-# Neutral permission modes (DN003 §3.1) as each host names them (CC013).
-PERMISSION_NAMES: dict[str, dict[str, str]] = {
-    "claude-code": {
-        "ask": "default",
-        "edits": "acceptEdits",
-        "auto": "auto",
-        "full": "bypassPermissions",
-    },
-}
 STORAGE_BACKENDS = ("fs",)
+
+
+def _registry() -> ModuleType:
+    from tsw.plugins import registry  # noqa: PLC0415 - plugins import this module
+
+    module: ModuleType = registry
+    return module
+
+
+class _Lazy(Mapping[str, V]):
+    """A mapping computed on first use."""
+
+    def __init__(self, make: Callable[[], Mapping[str, V]]) -> None:
+        self._make = make
+        self._value: Mapping[str, V] | None = None
+
+    def _get(self) -> Mapping[str, V]:
+        if self._value is None:
+            self._value = dict(self._make())
+        return self._value
+
+    def __getitem__(self, key: str) -> V:
+        return self._get()[key]
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self._get())
+
+    def __len__(self) -> int:
+        return len(self._get())
+
+    def __repr__(self) -> str:
+        return repr(self._get())
+
+
+class _LazyNames(Sequence[str]):
+    """A tuple of names computed on first use."""
+
+    def __init__(self, make: Callable[[], tuple[str, ...]]) -> None:
+        self._make = make
+        self._value: tuple[str, ...] | None = None
+
+    def _get(self) -> tuple[str, ...]:
+        if self._value is None:
+            self._value = self._make()
+        return self._value
+
+    @overload
+    def __getitem__(self, index: int) -> str: ...
+    @overload
+    def __getitem__(self, index: slice) -> Sequence[str]: ...
+    def __getitem__(self, index: Any) -> Any:
+        return self._get()[index]
+
+    def __len__(self) -> int:
+        return len(self._get())
+
+    def __repr__(self) -> str:
+        return repr(self._get())
+
+
+# Read from the registered plugins (DN049 §3.1): the configuration's checks and the core read
+# these tables, never a host's name.
+SESSIONS: Mapping[str, SessionCaps] = _Lazy(
+    lambda: {name: a.capabilities() for name, a in _registry().session_adapters().items()}
+)
+HOST_INTEGRATIONS: Sequence[str] = _LazyNames(lambda: tuple(_registry().host_integrations()))
+# Neutral permission modes (DN003 §3.1) as each host names them (CC013).
+PERMISSION_NAMES: Mapping[str, dict[str, str]] = _Lazy(lambda: _registry().permission_names())

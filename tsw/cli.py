@@ -56,9 +56,6 @@ from tsw.host.update_plan import current as current_update_plan
 from tsw.host.version import head as product_head
 from tsw.host.version import render_record
 from tsw.hosts.claude_code import install as claude_install
-from tsw.hosts.claude_code.integration import install_hint, render_instructions
-from tsw.hosts.claude_code.plugin_copy import RENDER_RESTART
-from tsw.hosts.claude_code.plugin_copy import update as update_plugin
 from tsw.importer import renumber
 from tsw.importer.orchestrator_agent import run_import as run_import_orchestrator_agent
 from tsw.ledger import Ledger
@@ -67,6 +64,7 @@ from tsw.machine import candidates as candidates_mod
 from tsw.machine.base import REGISTRY, Caller
 from tsw.machine.config_tools import CONFIG_TOOLS
 from tsw.machine.runner import run_tool
+from tsw.plugins.registry import configured_host
 from tsw.review import change as reviewer_change
 from tsw.review import models as reviewer_models
 from tsw.review import threads as review_threads
@@ -654,15 +652,16 @@ def _cmd_guard(args: argparse.Namespace) -> dict[str, Any]:
 def _cmd_host_render(args: argparse.Namespace) -> dict[str, Any]:
     home = _home(args)
     with FsStorage(home).writer():
-        written = render_instructions(home)
+        host = configured_host(load_config(home))
+        written = host.render_instructions(home)
         # The commit now rendered: where the next self-update starts (DN030 §2).
         record_render(home, render_record())
     # Keeping the host current is part of rendering for it: the plugin is Claude Code's cached
     # copy, which only Claude Code's own update replaces (T247; idempotent).
     return {
         "written": [str(p) for p in written],
-        "plugin": update_plugin(os.environ),
-        "restart": RENDER_RESTART,
+        "plugin": host.update_plugin(os.environ),
+        "restart": host.render_restart(),
     }
 
 
@@ -790,7 +789,8 @@ def _host_update(args: argparse.Namespace, home: Home) -> dict[str, Any]:
 
 
 def _cmd_host_install_hint(args: argparse.Namespace) -> dict[str, Any]:
-    return {"hint": install_hint(_home(args))}
+    home = _home(args)
+    return {"hint": configured_host(load_config(home)).install_hint(home)}
 
 
 def _git_on_path(args: argparse.Namespace) -> None:

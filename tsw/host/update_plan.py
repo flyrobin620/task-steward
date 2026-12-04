@@ -27,9 +27,9 @@ from tsw.errors import TswError, rejected
 from tsw.home import Home, read_marker
 from tsw.host import dashboard_service, workdeck, workdeck_sync
 from tsw.host.version import REPO_ROOT, commit_of, git
-from tsw.hosts.claude_code.integration import AUTO_MODE_RULES
-from tsw.hosts.claude_code.plugin_copy import installed_copies
 from tsw.machine import routine as routine_mod
+from tsw.plugins import registry
+from tsw.plugins.api import HostIntegration
 
 # Categories in the order their actions run (DN030 §1).
 CATEGORIES = (
@@ -62,9 +62,19 @@ NOT_IN_MCP = frozenset(
     }
 )
 # Files whose output ``host render`` writes into the data directory or the plugin copy.
-RENDER_SOURCES = frozenset(
-    {"tsw/host/claude_code.py", "tsw/hosts/claude_code/integration.py", "tsw/roles.py"}
-)
+# The core's own render source (the worker instructions' copy); each host plugin adds its own
+# (``HostIntegration.render_sources``, DN049 §3.9).
+RENDER_SOURCES = frozenset({"tsw/roles.py"})
+
+
+def render_sources() -> frozenset[str]:
+    """Files whose output ``host render`` writes: the core's and every registered host's."""
+    found = set(RENDER_SOURCES)
+    for host in registry.host_integrations().values():
+        found |= host.render_sources()
+    return frozenset(found)
+
+
 # Where the CLAUDE_MD template is: moved to the Claude Code plugin by T405 (DN049 §3.1); an
 # update from an earlier commit still compares the old file.
 CLAUDE_CODE = frozenset({"tsw/host/claude_code.py", "tsw/hosts/claude_code/integration.py"})
@@ -115,7 +125,7 @@ def classify(path: str) -> list[str]:
     if top == "tsw":
         if path in SKILLS or path.endswith("_skill.md"):
             return ["rendered"]
-        if path in RENDER_SOURCES:
+        if path in render_sources():
             found.append("rendered")
         found.append("runtime")
         found.append("dashboard")
@@ -529,19 +539,12 @@ def _active_sessions(conn: sqlite3.Connection) -> dict[str, Any]:
     }
 
 
-def user_auto_rules(env: Mapping[str, str]) -> list[str] | None:
-    """``autoMode.allow`` in the user's Claude Code settings, or None when unreadable. No file
-    means no rules: every rule is missing (T367 r1 F5)."""
-    config = env.get("CLAUDE_CONFIG_DIR")
-    path = (Path(config).expanduser() if config else Path.home() / ".claude") / "settings.json"
-    if not path.exists():
-        return []
-    try:
-        data: Any = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    allow: Any = _field(_field(data, "autoMode"), "allow")
-    return [str(x) for x in cast("list[Any]", allow)] if isinstance(allow, list) else []
+def user_auto_rules(
+    env: Mapping[str, str], host: HostIntegration | None = None
+) -> list[str] | None:
+    """The standing rules in the user's host settings (Claude Code: ``autoMode.allow``), or None
+    when unreadable. No file means no rules: every rule is missing (T367 r1 F5)."""
+    return (host or registry.host()).setup_steps().user_auto_rules(env)
 
 
 def build(
@@ -569,7 +572,8 @@ def build(
     marker = read_marker(home.root)
     rendered: Any = marker.get("rendered")
     render_commit = _field(rendered, "commit")
-    copies = installed_copies(env)
+    host = registry.configured_host(load_config(home))
+    copies = host.installed_copies(env)
     sources: list[dict[str, str]] = []
     unresolved: list[str] = []
     if start:
@@ -617,7 +621,7 @@ def build(
         }
         for task in task_ids(subjects)
     ]
-    allowed = user_auto_rules(env)
+    allowed = user_auto_rules(env, host)
     from tsw.setup.record import InstallRecord  # noqa: PLC0415  (command line only)
 
     record = InstallRecord.load(env)
@@ -628,7 +632,7 @@ def build(
         "completed_at": record.get("completed_at"),
         "workdeck_stale": workdeck_stale(record, home.root, connect=workdeck_wanted(env)),
     }
-    rules = [] if allowed is None else missing_rules(allowed, AUTO_MODE_RULES)
+    rules = [] if allowed is None else missing_rules(allowed, host.auto_mode_rules())
     state: dict[str, Any] = {
         "render": rendered if isinstance(rendered, dict) else None,
         "plugin": {

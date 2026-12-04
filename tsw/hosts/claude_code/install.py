@@ -436,3 +436,19 @@ def manual_settings_text(env_values: Mapping[str, str], rules: Sequence[str]) ->
         ensure_ascii=False,
         indent=2,
     )
+
+
+def user_auto_rules(env: Mapping[str, str]) -> list[str] | None:
+    """``autoMode.allow`` in the user's Claude Code settings, or None when unreadable. No file
+    means no rules: every rule is missing (T367 r1 F5)."""
+    config = env.get("CLAUDE_CONFIG_DIR")
+    path = (Path(config).expanduser() if config else Path.home() / ".claude") / "settings.json"
+    if not path.exists():
+        return []
+    try:
+        data: Any = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    auto: Any = cast("dict[str, Any]", data).get("autoMode") if isinstance(data, dict) else None
+    allow: Any = cast("dict[str, Any]", auto).get("allow") if isinstance(auto, dict) else None
+    return [str(x) for x in cast("list[Any]", allow)] if isinstance(allow, list) else []

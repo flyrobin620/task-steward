@@ -39,11 +39,9 @@ from tsw.events import EventDraft, utc_now
 from tsw.home import Home, read_marker, record_render, record_update
 from tsw.host import dashboard_service, update_plan, workdeck_sync
 from tsw.host.version import REPO_ROOT, commit_of, git, render_record
-from tsw.hosts.claude_code import install as claude_install
-from tsw.hosts.claude_code.integration import AUTO_MODE_RULES, render_instructions
-from tsw.hosts.claude_code.plugin_copy import installed_copies
-from tsw.hosts.claude_code.plugin_copy import update as update_plugin
 from tsw.ledger import Ledger
+from tsw.plugins import registry
+from tsw.plugins.api import HostIntegration
 from tsw.storage.fs import FsStorage
 from tsw.winproc import no_window
 
@@ -391,10 +389,16 @@ def _session_steps(actions: Mapping[str, Mapping[str, Any]], *, rebuilt: bool) -
 
 def _render(home: Home, env: Mapping[str, str], repo: Path) -> dict[str, Any]:
     """What ``tsw host render`` does (DN012 §2, DN030 §2)."""
+    host = _host(home)
     with FsStorage(home).writer():
-        written = render_instructions(home)
+        written = host.render_instructions(home)
         record_render(home, render_record(repo))
-    return {"written": len(written), "plugin": update_plugin(env)}
+    return {"written": len(written), "plugin": host.update_plugin(env)}
+
+
+def _host(home: Home) -> HostIntegration:
+    """The data directory's host (DN049 §3.7)."""
+    return registry.configured_host(load_config(home))
 
 
 def _render_current(home: Home, env: Mapping[str, str], target: str, *, dirty: bool) -> bool:
@@ -405,7 +409,7 @@ def _render_current(home: Home, env: Mapping[str, str], target: str, *, dirty: b
         return False
     rendered: Any = read_marker(home.root).get("rendered")
     found = cast("dict[str, Any]", rendered) if isinstance(rendered, dict) else {}
-    copies = installed_copies(env)
+    copies = _host(home).installed_copies(env)
     return (
         found.get("commit") == target
         and not found.get("dirty")
@@ -493,7 +497,7 @@ def run(
         )
     elif rules is not None and not setup_managed:
         names = "、".join(_rule_names(rules))
-        settings = claude_install.settings_path(env)
+        settings = _host(home).setup_steps().settings_path(env)
         if not options.rules:
             steps.append(
                 f"更新用户设置中的 auto 模式规则（{names}）：不加 --no-rules 运行 tsw host update"
@@ -609,7 +613,11 @@ def run(
         backups = dashboard_service.state_dir(env) / "backups"
         attempt(
             "host_rules",
-            lambda: claude_install.apply_user_settings(env, {}, AUTO_MODE_RULES, backups),
+            lambda: (
+                _host(home)
+                .setup_steps()
+                .apply_user_settings(env, {}, _host(home).auto_mode_rules(), backups)
+            ),
             "更新用户设置中的 auto 模式规则：修正 settings.json 后再运行 tsw host update",
         )
 

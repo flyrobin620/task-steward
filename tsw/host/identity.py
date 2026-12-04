@@ -21,18 +21,27 @@ import sqlite3
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 from tsw.home import Home, workdir_path
 from tsw.machine.model import row_dict
+from tsw.plugins import registry
+from tsw.plugins.api import CallIdentity
 
 SESSION_ENV = "CLAUDE_CODE_HOST_SESSION_ID"
 # Hosts that name the calling session in every MCP call instead of in the server's environment
-# (T369 prototype, CX011): the Codex app-server puts the thread in each ``tools/call``'s
-# ``_meta`` and starts MCP servers without it. Set ``TSW_HOST`` to one of these in the MCP
-# registration; without it the server keeps reading ``SESSION_ENV`` only.
+# (T369 prototype, CX011; DN049 §3.3): the Codex app-server puts the thread in each
+# ``tools/call``'s ``_meta`` and starts MCP servers without it. Set ``TSW_HOST`` to one of these
+# in the MCP registration; without it the server keeps reading ``SESSION_ENV`` only. Which values
+# there are, and how each reads ``_meta``, is the host plugins' (``tsw.plugins.registry``).
 HOST_ENV = "TSW_HOST"
-META_HOSTS = frozenset({"codex"})
+
+
+def meta_hosts() -> frozenset[str]:
+    """The ``TSW_HOST`` values a plugin reads the calling session for."""
+    return frozenset(registry.identity_readers())
+
+
 WORKER_PHASES = frozenset({"live", "standby", "stopped"})
 # The only ``tsw`` commands a host session may run on the command line; everything that writes
 # the ledger goes through the MCP server, where the caller is the session itself (DN011 §1).
@@ -255,25 +264,24 @@ def resolve(conn: sqlite3.Connection, home: Home, env: Mapping[str, str], cwd: P
     return Identity(role="none", session_id=session, cwd=cwd)
 
 
-def session_from_meta(env: Mapping[str, str], meta: Any) -> str | None:
-    """The calling session a host names in an MCP call's ``_meta`` (T369, CX011).
+def call_identity(env: Mapping[str, str], meta: Any) -> CallIdentity | None:
+    """The calling session a host names for one MCP call (T369, CX011; DN049 §3.3).
 
-    Only for a server registered with ``TSW_HOST=codex`` and started without ``SESSION_ENV``:
-    Codex puts the thread id in ``_meta.threadId`` (and in ``x-codex-turn-metadata.thread_id``)
-    of every ``tools/call``. The host writes ``_meta``, not the model, so it is as trustworthy as
-    the environment variable is for Claude Code. Anything else yields ``None``.
+    Only for a server registered with ``TSW_HOST=<host>`` and started without ``SESSION_ENV``:
+    the plugin of that host reads the call's ``_meta`` (Codex: ``threadId``). The host writes
+    ``_meta``, not the model, so it is as trustworthy as the environment variable is for Claude
+    Code. Anything else yields ``None``.
     """
-    if env.get(SESSION_ENV) or env.get(HOST_ENV) not in META_HOSTS or not isinstance(meta, dict):
+    if env.get(SESSION_ENV):
         return None
-    fields = cast("dict[str, Any]", meta)
-    candidates: list[Any] = [fields.get("threadId")]
-    turn: Any = fields.get("x-codex-turn-metadata")
-    if isinstance(turn, dict):
-        candidates.append(cast("dict[str, Any]", turn).get("thread_id"))
-    for value in candidates:
-        if isinstance(value, str) and value.strip() and len(value) <= 128:
-            return value.strip()
-    return None
+    reader = registry.identity_readers().get(str(env.get(HOST_ENV) or ""))
+    return None if reader is None else reader(env, meta)
+
+
+def session_from_meta(env: Mapping[str, str], meta: Any) -> str | None:
+    """The session :func:`call_identity` names, or None."""
+    found = call_identity(env, meta)
+    return None if found is None else found.session_id
 
 
 def listing_identity(conn: sqlite3.Connection, home: Home, cwd: Path) -> Identity:

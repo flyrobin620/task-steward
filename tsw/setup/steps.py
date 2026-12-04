@@ -42,9 +42,8 @@ from tsw.home import (
 )
 from tsw.host import dashboard_service, workdeck
 from tsw.host.version import REPO_ROOT, head, render_record
-from tsw.hosts.claude_code import install as claude_install
-from tsw.hosts.claude_code.integration import AUTO_MODE_RULES, render_instructions
-from tsw.hosts.claude_code.plugin_copy import update as update_plugin
+from tsw.plugins import registry
+from tsw.plugins.api import HostIntegration
 from tsw.review import models as reviewer_models
 from tsw.setup import winenv
 from tsw.setup.questions import (
@@ -128,7 +127,21 @@ class Context:
 
     def desired_env(self) -> dict[str, str]:
         root = self.home_root
-        return claude_install.desired_env(root or Path(), self.python)
+        return self.host_setup.desired_env(root or Path(), self.python)
+
+    @property
+    def host(self) -> HostIntegration:
+        """The host the install is for (the answer ``host``, else the recorded one)."""
+        return _host_of(self.answers, self.record)
+
+    @property
+    def host_setup(self) -> Any:
+        """The host's part of the install (DN049 §3.9, ``HostIntegration.setup_steps``)."""
+        return self.host.setup_steps()
+
+    @property
+    def rules(self) -> tuple[str, ...]:
+        return self.host.auto_mode_rules()
 
 
 def context(
@@ -192,7 +205,7 @@ def context(
         )
     chosen_python = python or sys.executable
     recorded_claude = record.get("claude")
-    found_claude = claude_install.find_claude(environ, claude) or (
+    found_claude = _host_of(normalized, record).setup_steps().find_claude(environ, claude) or (
         recorded_claude
         if isinstance(recorded_claude, str) and Path(recorded_claude).is_file()
         else None
@@ -264,7 +277,7 @@ def check(ctx: Context, *, with_questions: bool = False) -> dict[str, Any]:
         problems.append("home：还没有给出数据目录位置（必填，没有默认值）")
     if root is not None and _inside(root, ctx.checkout):
         problems.append("home：数据目录不能放在产品检出之中")
-    plugin = claude_install.plugin_state(ctx.env, ctx.checkout)
+    plugin = ctx.host_setup.plugin_state(ctx.env, ctx.checkout)
     value, _ = _user_path(ctx.env)
     result: dict[str, Any] = {
         "checkout": {
@@ -384,8 +397,8 @@ def _path(ctx: Context, apply: bool) -> dict[str, Any]:
 
 
 def _plugin(ctx: Context, apply: bool) -> dict[str, Any]:
-    state = claude_install.plugin_state(ctx.env, ctx.checkout)
-    planned = claude_install.plugin_actions(state, ctx.checkout)
+    state = ctx.host_setup.plugin_state(ctx.env, ctx.checkout)
+    planned = ctx.host_setup.plugin_actions(state, ctx.checkout)
     result: dict[str, Any] = {
         "state": "todo" if planned else "ok",
         "actions": planned,
@@ -406,7 +419,7 @@ def _plugin(ctx: Context, apply: bool) -> dict[str, Any]:
     if apply and planned:
         if ctx.claude is None:
             raise rejected("找不到 claude 命令行，不能安装插件", reason="claude_missing")
-        report = claude_install.install_plugin(ctx.env, ctx.claude, ctx.checkout)
+        report = ctx.host_setup.install_plugin(ctx.env, ctx.claude, ctx.checkout)
         if not report["ok"]:
             raise rejected(
                 "插件没有装好：市场没有指向检出或插件没有安装",
@@ -474,25 +487,25 @@ def _home(ctx: Context, apply: bool) -> dict[str, Any]:
 
 def _user_settings(ctx: Context, apply: bool) -> dict[str, Any]:
     values = ctx.desired_env()
-    path = claude_install.settings_path(ctx.env)
+    path = ctx.host_setup.settings_path(ctx.env)
     if not ctx.answers.get("user_settings", True):
         return {
             "state": "manual",
             "file": str(path),
-            "manual": claude_install.manual_settings_text(values, AUTO_MODE_RULES),
+            "manual": ctx.host_setup.manual_settings_text(values, ctx.rules),
             "note": "你选择了不由安装脚本维护用户设置：把这段 JSON 合并进上面的文件（与已有的 env、"
             "autoMode.allow 合并）",
         }
-    data, _ = claude_install.read_settings(ctx.env)
+    data, _ = ctx.host_setup.read_settings(ctx.env)
     if data is None:
         raise rejected("Claude Code 用户设置不是合法的 JSON，没有修改", path=str(path))
-    diff = claude_install.settings_diff(data, values, AUTO_MODE_RULES)
+    diff = ctx.host_setup.settings_diff(data, values, ctx.rules)
     result: dict[str, Any] = {"state": "todo" if diff else "ok", "file": str(path), "diff": diff}
     if apply and diff:
-        ownership = claude_install.settings_ownership(ctx.env)
+        ownership = ctx.host_setup.settings_ownership(ctx.env)
         ctx.record.begin(
             "user_settings",
-            {**ownership, "rules": list(claude_install.RULE_NAMES)},
+            {**ownership, "rules": list(ctx.host_setup.RULE_NAMES)},
         )
         # What this run writes: a removal only takes back values still equal to it.
         entry = ctx.record.step("user_settings")
@@ -501,7 +514,7 @@ def _user_settings(ctx: Context, apply: bool) -> dict[str, Any]:
         # user already had it: ``begin`` keeps the first install's lists as they were.
         recorded: Any = entry.get("rules")
         owned = [str(n) for n in cast("list[Any]", recorded)] if isinstance(recorded, list) else []
-        added = [n for n in claude_install.RULE_NAMES if n not in owned]
+        added = [n for n in ctx.host_setup.RULE_NAMES if n not in owned]
         if added:
             entry["rules"] = owned + added
             had = set(cast("list[str]", ownership["rules_before"]))
@@ -511,7 +524,7 @@ def _user_settings(ctx: Context, apply: bool) -> dict[str, Any]:
             )
             entry["rules_before"] = sorted(before | {n for n in added if n in had})
         ctx.record.save()
-        report = claude_install.apply_user_settings(ctx.env, values, AUTO_MODE_RULES, ctx.backups)
+        report = ctx.host_setup.apply_user_settings(ctx.env, values, ctx.rules, ctx.backups)
         backups = [*ctx.record.step("user_settings").get("backups", []), report["backup"]]
         ctx.record.finish("user_settings", backups=[b for b in backups if b])
         result["report"] = report
@@ -528,15 +541,15 @@ def _render(ctx: Context, apply: bool) -> dict[str, Any]:
         cast("dict[str, Any]", rendered).get("commit") if isinstance(rendered, dict) else None
     )
     files_ok = root is not None and (root / "CLAUDE.md").is_file()
-    plugin = claude_install.plugin_state(ctx.env, ctx.checkout)
+    plugin = ctx.host_setup.plugin_state(ctx.env, ctx.checkout)
     todo = bool(not files_ok or commit != (found or {}).get("commit") or not plugin["current"])
     result: dict[str, Any] = {"state": "todo" if todo else "ok", "rendered": commit}
     if apply and todo and root is not None:
         home = open_home(root)
         with FsStorage(home).writer():
-            written = render_instructions(home)
+            written = ctx.host.render_instructions(home)
             record_render(home, render_record(ctx.checkout))
-        report = update_plugin(ctx.env)
+        report = ctx.host.update_plugin(ctx.env)
         result["written"] = len(written)
         result["plugin"] = {
             k: report.get(k) for k in ("update", "next", "note") if report.get(k) is not None
@@ -948,7 +961,7 @@ def verify(
     checks.append(_check("shims", all(s == "ok" for s in states.values()), states))
     value, _ = _user_path(ctx.env)
     checks.append(_check("path_persisted", winenv.has_entry(value, ctx.shims), str(ctx.shims)))
-    plugin = claude_install.plugin_state(ctx.env, ctx.checkout)
+    plugin = ctx.host_setup.plugin_state(ctx.env, ctx.checkout)
     checks.append(_check("plugin_source", plugin["points_at_checkout"], plugin["marketplace"]))
     checks.append(
         _check(
@@ -974,8 +987,8 @@ def verify(
         config = load_config(open_home(root))
         checks.append(_check("config_valid", config.valid, config.problems or None))
         if ctx.answers.get("user_settings", ctx.record.step("user_settings") != {}):
-            data, _ = claude_install.read_settings(ctx.env)
-            diff = claude_install.settings_diff(data or {}, ctx.desired_env(), AUTO_MODE_RULES)
+            data, _ = ctx.host_setup.read_settings(ctx.env)
+            diff = ctx.host_setup.settings_diff(data or {}, ctx.desired_env(), ctx.rules)
             checks.append(_check("user_settings", not diff, diff or None))
         else:
             checks.append(_check("user_settings", None, "由你手工维护（未核对）"))
@@ -1093,7 +1106,7 @@ def uninstall(ctx: Context) -> dict[str, Any]:
     if not plugin:
         done["plugin"] = {"ok": True, "note": "安装没有动过插件，保留"}
     elif ctx.claude is not None:
-        done["plugin"] = claude_install.remove_plugin(ctx.env, ctx.claude, plugin)
+        done["plugin"] = ctx.host_setup.remove_plugin(ctx.env, ctx.claude, plugin)
     else:
         done["plugin"] = {"ok": False, "note": "找不到 claude 命令行，插件没有卸载"}
     if not done["plugin"].get("ok"):
@@ -1109,7 +1122,7 @@ def uninstall(ctx: Context) -> dict[str, Any]:
         )
     owned = ctx.record.step("user_settings")
     if owned:
-        done["user_settings"] = claude_install.remove_user_settings(ctx.env, owned, ctx.backups)
+        done["user_settings"] = ctx.host_setup.remove_user_settings(ctx.env, owned, ctx.backups)
     shims = Path(str(ctx.record.step("shim").get("dir") or ctx.shims))
     done["shims"] = winenv.remove_shims(shims, ctx.env)
     path_entry = ctx.record.step("path")
@@ -1196,3 +1209,10 @@ def manual_steps(home_text: str) -> list[str]:
 
 def is_windows() -> bool:
     return sys.platform == "win32"
+
+
+def _host_of(answers: Mapping[str, Any], record: InstallRecord) -> HostIntegration:
+    """The host integration an install is for: the answers' ``host``, else the recorded one,
+    else the default (DN049 §3.7)."""
+    chosen = answers.get("host") or record.get("host")
+    return registry.host(str(chosen) if isinstance(chosen, str) and chosen else None)
