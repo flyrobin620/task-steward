@@ -292,8 +292,12 @@ def rerun_command(home: Path, forwarded: Sequence[str]) -> list[str]:
 
 
 def rerun(repo: Path, env: Mapping[str, str], command: Sequence[str]) -> int:
+    """The pulled version in this process's console, with this process's input and output (the
+    terminal's prompts and result, or the files the Dashboard service reads): never a console of
+    its own, where they would be lost. This process always has one: a terminal, or the hidden
+    console of the service's child (CC033)."""
     return subprocess.run(
-        list(command), cwd=str(repo), env=dict(env), creationflags=no_window(), check=False
+        list(command), cwd=str(repo), env=dict(env), creationflags=0, check=False
     ).returncode
 
 
