@@ -72,15 +72,16 @@ def start(playwright: Playwright, flags: tuple[str, ...]) -> Browser:
     The browser gets the test's environment as it is now: Playwright's driver would otherwise
     pass on the one it started with, before the test changed it.
     """
-    chosen = os.environ.get("TSW_TEST_BROWSER")
-    where = {"executable_path": chosen} if chosen else {"channel": CHANNEL}
+    chosen = os.environ.get("TSW_TEST_BROWSER") or None
+    where = f"TSW_TEST_BROWSER={chosen}" if chosen else f"channel {CHANNEL}"
     try:
         return playwright.chromium.launch(
+            executable_path=chosen,
+            channel=None if chosen else CHANNEL,
             headless=True,
             args=list(flags),
             env=dict(os.environ),
             timeout=slack(START_SECONDS) * 1000,
-            **where,
         )
     except PlaywrightError as error:
         # Playwright's message has the browser's exit code and its output (``Browser logs``).
