@@ -6,7 +6,7 @@ coverage==7.16.2
 greenlet==3.5.6  # required by playwright
 iniconfig==2.3.1
 nodeenv==1.12.0
-packaging==26.3
+packaging==26.4
 playwright==1.65.2  # drives the installed Edge in the browser tests; downloads no browser
 pluggy==1.7.0
 Pygments==2.21.0
