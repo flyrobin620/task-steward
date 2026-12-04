@@ -52,7 +52,7 @@ from tsw.context.index import index_path, read_card
 from tsw.errors import TswError, rejected
 from tsw.events import Event, utc_now
 from tsw.home import Home
-from tsw.host import accept_dialog, new_task, pwa, session_inbox, workdeck
+from tsw.host import accept_dialog, new_task, pwa, workdeck
 from tsw.host import answer as answering
 from tsw.host.markdown import MAX_SOURCE_CHARS, render_markdown, render_page
 from tsw.host.preference_view import parse_filter, render_preferences
@@ -60,6 +60,7 @@ from tsw.host.session_labels import LABELS_PATH, MAX_LABELS_BODY, answer, reques
 from tsw.host.status import AppView, Revision, render, work_parts
 from tsw.host.task_view import card_state, not_found, render_task, timeline
 from tsw.host.version import REPO_ROOT
+from tsw.hosts.claude_code import session_inbox
 from tsw.ledger import Ledger
 from tsw.machine.ask_user import dashboard_tagged
 from tsw.projection import REDUCER_VERSION, stored_version

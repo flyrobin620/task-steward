@@ -9,7 +9,7 @@ each change), ``verify`` (two phases) and ``uninstall``.
 Modules: :mod:`.record` (``install.json`` and the answers file), :mod:`.questions` (the one
 question list), :mod:`.winenv` (the ``tsw`` shims and the user-level ``Path``), :mod:`.steps`
 (the steps themselves). The host's part (registering the plugin source, the user settings) is
-the host integration's, :mod:`tsw.host.claude_install`.
+the host integration's, :mod:`tsw.hosts.claude_code.install`.
 
 Only the command line imports this package; the MCP server never does (``update-plan`` counts a
 change here as ``install``, not as a runtime change that needs a session reload).

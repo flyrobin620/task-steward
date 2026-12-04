@@ -31,7 +31,7 @@ from tests.setup_harness import (
 )
 from tests.support import child_env, slack
 from tsw.host import update_plan as up
-from tsw.host.claude_code import AUTO_MODE_RULES
+from tsw.hosts.claude_code.integration import AUTO_MODE_RULES
 
 UC = "UC-HOST-010"
 SLUG = "https://github.com/acme/task-steward.git"

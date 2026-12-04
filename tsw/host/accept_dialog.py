@@ -27,8 +27,8 @@ from typing import Any
 from tsw import lease
 from tsw.config import EffectiveConfig
 from tsw.errors import TswError
-from tsw.host import session_inbox
 from tsw.host.status import session_href
+from tsw.hosts.claude_code import session_inbox
 from tsw.ledger import Ledger
 from tsw.machine.ask_user import DASHBOARD_ACCEPT_TAG
 from tsw.machine.model import loads

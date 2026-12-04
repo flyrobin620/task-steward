@@ -21,7 +21,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, cast
 
-from tsw.host.claude_code import PLUGIN_DIR
+from tsw.hosts.claude_code.integration import PLUGIN_DIR
 from tsw.winproc import no_window
 
 PLUGIN_ID = "task-steward@task-steward"

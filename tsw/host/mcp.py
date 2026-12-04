@@ -27,7 +27,6 @@ from tsw.errors import ErrorCode, TswError, rejected
 from tsw.events import utc_now
 from tsw.home import Home, open_home, workdir_path
 from tsw.host import inbox as inbox_mod
-from tsw.host.claude_code import clear_worker_settings
 from tsw.host.identity import (
     HOST_ENV,
     META_HOSTS,
@@ -40,6 +39,7 @@ from tsw.host.identity import (
 )
 from tsw.host.maintenance import Maintenance
 from tsw.host.version import runtime as runtime_info
+from tsw.hosts.claude_code.integration import clear_worker_settings
 from tsw.ledger import Ledger
 from tsw.machine import candidates as candidates_mod
 from tsw.machine import chat_watch as watch_mod

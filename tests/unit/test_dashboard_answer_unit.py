@@ -9,7 +9,8 @@ from pathlib import Path
 import pytest
 
 from tsw.errors import TswError
-from tsw.host import answer, session_inbox, transcript
+from tsw.host import answer
+from tsw.hosts.claude_code import session_inbox, transcript
 from tsw.machine.ask_user import MESSAGE_VIA, dashboard_answer, dashboard_tagged, options
 
 pytestmark = pytest.mark.use_case("UC-DIRECT-013")

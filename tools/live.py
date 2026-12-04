@@ -372,10 +372,10 @@ def clean_env(run: Run, **extra: str) -> dict[str, str]:
     """A child environment that can only reach this run's data directory and its tsw.
 
     ``tsw host render`` also runs Claude Code's update of the installed plugin
-    (``tsw.host.plugin_copy.update``). The plugin cache directory points into the run, where
-    no install is recorded, so a run never updates the user's installed plugin. The run's own
-    tsw calls write no byte code into the build: what is there afterwards was written by the
-    sessions' hooks and MCP servers (check B2).
+    (``tsw.hosts.claude_code.plugin_copy.update``). The plugin cache directory points into the
+    run, where no install is recorded, so a run never updates the user's installed plugin. The
+    run's own tsw calls write no byte code into the build: what is there afterwards was written
+    by the sessions' hooks and MCP servers (check B2).
     """
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith(STRIP_PREFIXES)}
     env.pop("TSW_REPO", None)

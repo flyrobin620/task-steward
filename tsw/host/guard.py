@@ -36,9 +36,9 @@ from tsw.host.identity import (
     resolve,
     within,
 )
-from tsw.host.plugin_copy import session_hint
-from tsw.host.transcript import prompt_origin, turn_origins, typed_by_user
-from tsw.host.transcript import via as origin_via
+from tsw.hosts.claude_code.plugin_copy import session_hint
+from tsw.hosts.claude_code.transcript import prompt_origin, turn_origins, typed_by_user
+from tsw.hosts.claude_code.transcript import via as origin_via
 from tsw.ledger import Ledger
 from tsw.machine import routine as routine_mod
 from tsw.machine import session_titles as session_titles_mod

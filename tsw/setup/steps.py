@@ -40,10 +40,11 @@ from tsw.home import (
     record_render,
     remember_home,
 )
-from tsw.host import claude_install, dashboard_service, workdeck
-from tsw.host.claude_code import AUTO_MODE_RULES, render_instructions
-from tsw.host.plugin_copy import update as update_plugin
+from tsw.host import dashboard_service, workdeck
 from tsw.host.version import REPO_ROOT, head, render_record
+from tsw.hosts.claude_code import install as claude_install
+from tsw.hosts.claude_code.integration import AUTO_MODE_RULES, render_instructions
+from tsw.hosts.claude_code.plugin_copy import update as update_plugin
 from tsw.review import models as reviewer_models
 from tsw.setup import winenv
 from tsw.setup.questions import (

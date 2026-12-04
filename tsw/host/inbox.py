@@ -222,7 +222,7 @@ def spare_running(session_ref: str | None, directory: Any = None) -> bool:
     Code: ``~/.claude/sessions``, CC038). Read-only."""
     if not session_ref:
         return False
-    from tsw.host import session_inbox  # noqa: PLC0415 - host specific, read only here
+    from tsw.hosts.claude_code import session_inbox  # noqa: PLC0415 - host specific, read only here
 
     return bool(session_inbox.targets(session_ref, directory))
 

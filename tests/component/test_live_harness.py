@@ -28,7 +28,7 @@ from tools import live, live_drive
 from tsw import lease
 from tsw.errors import TswError
 from tsw.home import Home, init_home
-from tsw.host import plugin_copy
+from tsw.hosts.claude_code import plugin_copy
 from tsw.machine.base import Caller
 
 STUB = Path(live.LIVE / "gh_stub.py")

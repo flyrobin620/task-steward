@@ -26,9 +26,9 @@ from tsw.config import get as config_get
 from tsw.errors import TswError, rejected
 from tsw.home import Home, read_marker
 from tsw.host import dashboard_service, workdeck, workdeck_sync
-from tsw.host.claude_code import AUTO_MODE_RULES
-from tsw.host.plugin_copy import installed_copies
 from tsw.host.version import REPO_ROOT, commit_of, git
+from tsw.hosts.claude_code.integration import AUTO_MODE_RULES
+from tsw.hosts.claude_code.plugin_copy import installed_copies
 from tsw.machine import routine as routine_mod
 
 # Categories in the order their actions run (DN030 §1).
@@ -62,8 +62,12 @@ NOT_IN_MCP = frozenset(
     }
 )
 # Files whose output ``host render`` writes into the data directory or the plugin copy.
-RENDER_SOURCES = frozenset({"tsw/host/claude_code.py", "tsw/roles.py"})
-CLAUDE_CODE = "tsw/host/claude_code.py"
+RENDER_SOURCES = frozenset(
+    {"tsw/host/claude_code.py", "tsw/hosts/claude_code/integration.py", "tsw/roles.py"}
+)
+# Where the CLAUDE_MD template is: moved to the Claude Code plugin by T405 (DN049 §3.1); an
+# update from an earlier commit still compares the old file.
+CLAUDE_CODE = frozenset({"tsw/host/claude_code.py", "tsw/hosts/claude_code/integration.py"})
 # The install script and its entries (DN009 §10): a change reruns ``tsw setup install``. The
 # MCP server never imports ``tsw/setup/`` (checked with NOT_IN_MCP's test), so no reload.
 INSTALL_FILES = frozenset({"pyproject.toml", "setup.ps1"})
@@ -128,7 +132,7 @@ def constant(text: str | None, name: str) -> str | None:
 
 
 def claude_md_template(text: str | None) -> str | None:
-    """The ``CLAUDE_MD`` template in ``tsw/host/claude_code.py``, or None."""
+    """The ``CLAUDE_MD`` template in the Claude Code integration module, or None."""
     if text is None:
         return None
     match = re.search(r'^CLAUDE_MD = """(.*?)"""', text, re.MULTILINE | re.DOTALL)
@@ -136,7 +140,8 @@ def claude_md_template(text: str | None) -> str | None:
 
 
 def without_template(text: str | None) -> str | None:
-    """``tsw/host/claude_code.py`` without its ``CLAUDE_MD`` template: what the MCP server runs."""
+    """The Claude Code integration module without its ``CLAUDE_MD`` template: what the MCP
+    server runs."""
     if text is None:
         return None
     return re.sub(r'^CLAUDE_MD = """.*?"""', "", text, count=1, flags=re.MULTILINE | re.DOTALL)
@@ -164,7 +169,7 @@ def categorize(
             show("to", path), "SCHEMA_VERSION"
         ):
             add("index", path)
-        if path == CLAUDE_CODE:
+        if path in CLAUDE_CODE:
             before, after = show("from", path), show("to", path)
             if claude_md_template(before) != claude_md_template(after):
                 add("instructions", path)

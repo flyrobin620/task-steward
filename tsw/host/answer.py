@@ -1,11 +1,11 @@
 """Answering a worker's question from the Dashboard (DN025 "在 Dashboard 中回答问题", T357).
 
 The Dashboard records nothing: it delivers the words the user confirmed to the worker's session
-as the user's message (:mod:`tsw.host.session_inbox`), where the hook records them and the worker
-registers the answer, as if the user had typed them there. This module decides from the
-projection whether a question can be answered that way and follows the answer through the ledger:
-delivered, received by the worker's session (the hook recorded the same words for the question),
-registered (the question was answered by that message).
+as the user's message (:mod:`tsw.hosts.claude_code.session_inbox`), where the hook records them
+and the worker registers the answer, as if the user had typed them there. This module decides
+from the projection whether a question can be answered that way and follows the answer through
+the ledger: delivered, received by the worker's session (the hook recorded the same words for
+the question), registered (the question was answered by that message).
 """
 
 from __future__ import annotations

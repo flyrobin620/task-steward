@@ -25,7 +25,6 @@ from tsw import lease
 from tsw.errors import TswError
 from tsw.home import Home
 from tsw.host import inbox as inbox_mod
-from tsw.host import session_inbox
 from tsw.host.guard import Guard
 from tsw.host.identity import SESSION_ENV, resolve
 from tsw.host.mcp import Server
@@ -33,6 +32,7 @@ from tsw.host.new_task import tagged
 from tsw.host.session_labels import all_labels
 from tsw.host.status import render as status_render
 from tsw.host.status_app import StatusApp
+from tsw.hosts.claude_code import session_inbox
 from tsw.machine import spares as spares_mod
 from tsw.machine.base import Caller
 

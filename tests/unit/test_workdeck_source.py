@@ -10,7 +10,7 @@ import pytest
 
 from tests.support import REPO_ROOT
 from tsw.errors import TswError
-from tsw.host import transcript
+from tsw.hosts.claude_code import transcript
 from tsw.machine import guards
 from tsw.machine.ask_user import AUTOMATED_PREFIXES, is_automated
 

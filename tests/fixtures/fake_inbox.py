@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from tests.support import slack
-from tsw.host.session_inbox import key_file
+from tsw.hosts.claude_code.session_inbox import key_file
 
 TOKEN = "test-peer-token-not-a-secret"
 

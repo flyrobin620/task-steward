@@ -26,8 +26,8 @@ from pathlib import Path
 from typing import Any, cast
 
 from tsw.events import utc_now
-from tsw.host.claude_code import AUTO_MODE_RULES
-from tsw.host.plugin_copy import PLUGIN_ID, installed_copies, plugins_root
+from tsw.hosts.claude_code.integration import AUTO_MODE_RULES
+from tsw.hosts.claude_code.plugin_copy import PLUGIN_ID, installed_copies, plugins_root
 from tsw.storage.fs import atomic_write
 from tsw.winproc import no_window
 

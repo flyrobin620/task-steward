@@ -61,9 +61,9 @@ def _json(value: Any) -> str:
 def collect(home: Home, tmp: Path, monkeypatch: Any) -> dict[str, bytes]:
     """Every golden output, keyed by its file name under ``GOLDEN``."""
     from tsw.host import status  # noqa: PLC0415
-    from tsw.host.claude_code import install_hint, render_instructions  # noqa: PLC0415
     from tsw.host.identity import resolve  # noqa: PLC0415
     from tsw.host.mcp import Server  # noqa: PLC0415
+    from tsw.hosts.claude_code.integration import install_hint, render_instructions  # noqa: PLC0415
     from tsw.setup.steps import manual_steps  # noqa: PLC0415
 
     monkeypatch.setattr(lease, "this_machine", lambda: MACHINE)

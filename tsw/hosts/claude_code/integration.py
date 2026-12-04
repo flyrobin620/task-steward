@@ -19,7 +19,8 @@ the orchestrator. A worker's execution directory gets no settings file: a folder
 own permission rules asks for trust again even under a trusted data directory, so a worker relies
 on the user's auto-mode rules instead (decision 0003). It explains how to install the plugin
 (``install-hint``, the same steps as ``tsw setup``) and never changes global settings by itself:
-the install script does, through :mod:`tsw.host.claude_install`, when the user agrees (DN009 §7).
+the install script does, through :mod:`tsw.hosts.claude_code.install`, when the user agrees
+(DN009 §7).
 """
 
 from __future__ import annotations
@@ -35,26 +36,28 @@ from tsw.home import Home
 from tsw.roles import render_roles
 from tsw.storage.fs import atomic_write
 
-PLUGIN_DIR = Path(__file__).resolve().parent.parent.parent / "plugin"
-ORCHESTRATE_SKILL = Path(__file__).resolve().parent / "orchestrate_skill.md"
+PLUGIN_DIR = Path(__file__).resolve().parents[3] / "plugin"
+# The skill sources, shared by every host (DN049 §3.5).
+SOURCES = Path(__file__).resolve().parents[2] / "host"
+ORCHESTRATE_SKILL = SOURCES / "orchestrate_skill.md"
 SKILL_PATH = Path(".claude") / "skills" / "orchestrate" / "SKILL.md"
-HANDLE_INPUT_SKILL = Path(__file__).resolve().parent / "handle_input_skill.md"
+HANDLE_INPUT_SKILL = SOURCES / "handle_input_skill.md"
 HANDLE_INPUT_PATH = Path(".claude") / "skills" / "handle-input" / "SKILL.md"
 # The main session's intake rules (CC006 §4.2) and the gh account skill every session may use
 # (CC006 §4.1). Both are Claude Code only: other hosts would distribute them their own way.
-TASK_INTAKE_SKILL = Path(__file__).resolve().parent / "task_intake_skill.md"
+TASK_INTAKE_SKILL = SOURCES / "task_intake_skill.md"
 TASK_INTAKE_PATH = Path(".claude") / "skills" / "task-intake" / "SKILL.md"
-GH_ACCOUNT_SKILL = Path(__file__).resolve().parent / "gh_account_skill.md"
+GH_ACCOUNT_SKILL = SOURCES / "gh_account_skill.md"
 GH_ACCOUNT_PATH = Path(".claude") / "skills" / "gh-account" / "SKILL.md"
 # The main session's self-update procedure (CC030 §1.3, T283); its source in the product
 # repository is read again after pulling (DN030 §1 principle 1).
-UPDATE_SKILL = Path(__file__).resolve().parent / "update_skill.md"
+UPDATE_SKILL = SOURCES / "update_skill.md"
 UPDATE_SKILL_PATH = Path(".claude") / "skills" / "tsw-update" / "SKILL.md"
 # The human channels' own skills (P3, CC014 §2): how the main session sends through a channel
 # and registers what comes back. handle-input names the channel; its skill has the details.
-CHANNEL_SKILLS = {"teams-chat": Path(__file__).resolve().parent / "teams_chat_skill.md"}
+CHANNEL_SKILLS = {"teams-chat": SOURCES / "teams_chat_skill.md"}
 # The example task the main session runs when the user says so after the install (DN047 §3).
-DEMO_SKILL = Path(__file__).resolve().parent / "demo_skill.md"
+DEMO_SKILL = SOURCES / "demo_skill.md"
 DEMO_SKILL_PATH = Path(".claude") / "skills" / "tsw-demo" / "SKILL.md"
 SETTINGS_PATH = Path(".claude") / "settings.json"
 WORKER_SETTINGS_PATH = Path(".claude") / "settings.local.json"

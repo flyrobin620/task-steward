@@ -36,13 +36,11 @@ from tsw.home import (
 )
 from tsw.host import (
     auto_update,
-    claude_install,
     dashboard_service,
     self_update,
     workdeck,
     workdeck_sync,
 )
-from tsw.host.claude_code import install_hint, render_instructions
 from tsw.host.guard import run as run_guard
 from tsw.host.identity import (
     HOST_CLI_COMMANDS,
@@ -53,12 +51,14 @@ from tsw.host.identity import (
 )
 from tsw.host.identity import resolve as resolve_identity
 from tsw.host.mcp import serve
-from tsw.host.plugin_copy import RENDER_RESTART
-from tsw.host.plugin_copy import update as update_plugin
 from tsw.host.status_app import serve_hosted, serve_status
 from tsw.host.update_plan import current as current_update_plan
 from tsw.host.version import head as product_head
 from tsw.host.version import render_record
+from tsw.hosts.claude_code import install as claude_install
+from tsw.hosts.claude_code.integration import install_hint, render_instructions
+from tsw.hosts.claude_code.plugin_copy import RENDER_RESTART
+from tsw.hosts.claude_code.plugin_copy import update as update_plugin
 from tsw.importer import renumber
 from tsw.importer.orchestrator_agent import run_import as run_import_orchestrator_agent
 from tsw.ledger import Ledger

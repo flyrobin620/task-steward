@@ -37,11 +37,12 @@ from tsw.config import DEFAULTS, load_config
 from tsw.errors import TswError, rejected
 from tsw.events import EventDraft, utc_now
 from tsw.home import Home, read_marker, record_render, record_update
-from tsw.host import claude_install, dashboard_service, update_plan, workdeck_sync
-from tsw.host.claude_code import AUTO_MODE_RULES, render_instructions
-from tsw.host.plugin_copy import installed_copies
-from tsw.host.plugin_copy import update as update_plugin
+from tsw.host import dashboard_service, update_plan, workdeck_sync
 from tsw.host.version import REPO_ROOT, commit_of, git, render_record
+from tsw.hosts.claude_code import install as claude_install
+from tsw.hosts.claude_code.integration import AUTO_MODE_RULES, render_instructions
+from tsw.hosts.claude_code.plugin_copy import installed_copies
+from tsw.hosts.claude_code.plugin_copy import update as update_plugin
 from tsw.ledger import Ledger
 from tsw.storage.fs import FsStorage
 from tsw.winproc import no_window
