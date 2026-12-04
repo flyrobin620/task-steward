@@ -17,6 +17,26 @@
     }
     return test();
   }
+  // Closing the dialog after a result reloads the page (status_app.js): the check saves what it
+  // saw, the reloaded page runs it again, and it goes on from the step it saved (T396).
+  const KEY = `accept-check-${mode}`;
+  const saved = JSON.parse(sessionStorage.getItem(KEY) || "null");
+  sessionStorage.removeItem(KEY);
+  if (saved) {
+    checks.push(...saved.checks);
+    Object.assign(sizes, saved.sizes);
+    const navigation = performance.getEntriesByType("navigation")[0];
+    check(`reload: closing the dialog reloads the page (before ${saved.then})`,
+      navigation && navigation.type === "reload", navigation && navigation.type);
+  }
+  async function reloads(then) {
+    sessionStorage.setItem(KEY, JSON.stringify({checks, sizes, then}));
+    document.getElementById("accept-dialog").close();
+    // The page is replaced before this ends; the check goes on here only if it is not.
+    await pause(5000);
+    sessionStorage.removeItem(KEY);
+    check(`reload: closing the dialog reloads the page (before ${then})`, false, "the page stayed");
+  }
   const replies = JSON.parse(document.getElementById("check-replies").textContent);
   const posted = [];
   // What the next POST gets: the real app's reply (and its status), or a lost connection.
@@ -172,11 +192,10 @@
   async function restarted() {
     // The app restarted after the first submission: the retry is refused with the words, which
     // may be long; the button to send them stays in the fixed footer (review r1 F2).
-    const dialog = document.getElementById("accept-dialog");
-    dialog.close();
-    await pause(50);
     click(acceptOf("T003"));
-    const ready = await until(() => dialog.open && dialog.querySelectorAll(".acc-fu").length > 0, 3000);
+    const opened = () => document.getElementById("accept-dialog");
+    const ready = await until(() => opened() && opened().open && opened().querySelectorAll(".acc-fu").length > 0, 3000);
+    const dialog = opened();
     check("restart: the dialog lists the follow-ups", ready);
     if (!ready) return;
     next = {reply: replies.restart, status: 409};
@@ -197,9 +216,15 @@
     // The app's script starts on DOMContentLoaded; this check is parsed before that.
     if (document.readyState === "loading") await new Promise(resolve => document.addEventListener("DOMContentLoaded", resolve));
     await pause(50);
-    await plain();
-    await many();
-    await restarted();
+    if (!saved) {
+      await plain();
+      await many();
+      await reloads("restarted");
+    }
+    if (!saved || saved.then === "restarted") {
+      await restarted();
+      await reloads("stale");
+    }
     await stale();
   }
 
@@ -207,11 +232,10 @@
     // The Dashboard started again while the dialog was open: the page token is refused. The
     // notice with its reload button is inside the modal dialog, where it can be tapped (T382,
     // PR #116 review); the page behind the dialog cannot be reached.
-    const dialog = document.getElementById("accept-dialog");
-    dialog.close();
-    await pause(50);
     click(acceptOf("T001"));
-    const ready = await until(() => dialog.open && dialog.querySelectorAll(".acc-fu").length > 0, 3000);
+    const opened = () => document.getElementById("accept-dialog");
+    const ready = await until(() => opened() && opened().open && opened().querySelectorAll(".acc-fu").length > 0, 3000);
+    const dialog = opened();
     check("stale: the dialog is open", ready);
     if (!ready) return;
     next = {reply: {ok: false, message: "令牌无效：Dashboard 可能已重启，请刷新页面", reason: "token_invalid"}, status: 403};
