@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="tsw-source-sha256" content="cb13a3ed978ca8e3bbbb2761e2c2ade0bc57955284aed6c3d1214b1498bafbc3">
+<meta name="tsw-source-sha256" content="4b3834cb23bd9c042271978cde38651e1f477e70c991d49a580c09765b81d8aa">
 <title>CP008 Copilot app 上的护栏</title>
 <style>
 :root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
@@ -49,7 +49,7 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 <h2 id="1-目标">1. 目标</h2>
 <p>规则与 Claude 宿主相同：CC008 §3 的 block list（CC-B1–CC-B12）与 §4 的提醒（CC-S*）由第 2 步改写为对中性动作的规则（DN049 §3.4），Copilot 只提供解析与输出（<code>HookCodec</code>）。本文写 Copilot 的工具名、hook 输入与输出、失败方式，以及 Copilot 没有对应物的部分。规则编号沿用 CC 编号，拒绝信息与 escape 的做法相同（CC008 §3 末尾）。</p>
 <h2 id="2-失败方式">2. 失败方式</h2>
-<ul><li>Copilot 的 <code>preToolUse</code> 出错时拦下工具（fail-closed，T403 H7）。DN008 §8 第 2 条要求护栏出错时放行，所以核心入口捕获一切异常并让 codec 输出“放行”（DN049 §3.4），启动器找不到 Python 或 tsw 时同样输出放行（CP006 §1）。</li><li>超时：App 按 hook 定义的 <code>timeoutSec</code> 处理，超时放行（T403 H7）；tsw 的 hook 注册 20 秒。</li><li>规则强度：hooks 实测能拒绝（CP001 §3.2 第 3 项），但在项目信任之前启动的运行实例中项目 hooks 没有运行；用户级插件的 hooks 是否受影响待第 3 步实测（CP001 §4 V1），不成立时声明 <code>advisory</code>，G-ACCEPT 增加写入范围核对（DN006 §7）。</li></ul>
+<ul><li>Copilot 的 <code>preToolUse</code> 出错时拦下工具（fail-closed，T403 H7）。DN008 §8 第 2 条要求护栏出错时放行，所以核心入口捕获一切异常并让 codec 输出“放行”（DN049 §3.4），Python 不存在或无法启动时由包装脚本 <code>tsw-hook.ps1</code> 输出放行，找不到 tsw 运行时由启动器输出放行（CP006 §1）。</li><li>超时：App 按 hook 定义的 <code>timeoutSec</code> 处理，超时放行（T403 H7）；tsw 的 hook 注册 20 秒。</li><li>规则强度：hooks 实测能拒绝（CP001 §3.2 第 3 项），但在项目信任之前启动的运行实例中项目 hooks 没有运行；用户级插件的 hooks 是否受影响待第 3 步实测（CP001 §4 V1），不成立时声明 <code>advisory</code>，G-ACCEPT 增加写入范围核对（DN006 §7）。</li></ul>
 <h2 id="3-解析copilot-的工具与-hook-输入">3. 解析：Copilot 的工具与 hook 输入</h2>
 <p><code>preToolUse</code> 的输入有两种形状，codec 都要解析（CP001 §3.3 第 5 条）：</p>
 <ul><li>逐个调用：<code>{sessionId, cwd, timestamp, toolCallId, toolName, toolArgs, traceparent}</code>；</li><li>一批调用：<code>{sessionId, cwd, toolCalls: [{id, name, args}, …]}</code>：逐个判断，任何一个被拒就整批拒绝，拒绝信息写明是哪个调用。</li></ul>

@@ -14,10 +14,11 @@ tsw 的 Copilot 插件提供 MCP 注册与 hooks，**用户级**安装，对 App
 | --- | --- |
 | `copilot/plugin/plugin.json` | 插件清单：名称 `task-steward`、版本为产品提交、指向下面两个文件 |
 | `copilot/plugin/.mcp.json` | MCP server `tsw`：`<python> -X utf8 <检出>/plugin/bin/tsw_launch.py mcp`，环境 `TSW_HOST=copilot`、`TSW_REPO=<检出>`、`TSW_HOME=<数据目录>` |
-| `copilot/plugin/hooks/hooks.json` | CP012 §2.1 注册的事件，命令 `<python> -X utf8 <检出>/plugin/bin/tsw_launch.py guard <事件> --host copilot` |
+| `copilot/plugin/hooks/hooks.json` | CP012 §2.1 注册的事件，命令为下一行的包装脚本（不直接启动 Python） |
+| `copilot/plugin/hooks/tsw-hook.ps1` | 用系统自带的 PowerShell 运行：启动 `<python> -X utf8 <检出>/plugin/bin/tsw_launch.py guard <事件> --host copilot`，把 hook 输入原样交给它；Python 不存在、无法启动、非零退出或没有输出时，输出 `{}` 并退出 0（放行） |
 
 - **安装**：`install_plugin` 把 `copilot/plugin/` 安装为用户级插件；`update_plugin` 在 render 后让 App 运行的副本跟上（与 CC012 §1 同一职责）。Copilot 插件的安装命令、App 是否加载用户级插件、加载时机都在第 3 步实测（CP001 §4 V1）。实测不成立时的备选：写用户级配置（`COPILOT_HOME` 下的 hooks 与 MCP 配置，T403 在 CLI 中实测无需信任即运行），安装前向用户说明并备份（DN009 §7）。
-- **静默放行**：启动器找不到 Python 或 tsw 运行时时，hooks 输出“放行”并退出 0；MCP 报错退出（DN049 §3.4）。Copilot 的 `preToolUse` 出错会拦下工具（fail-closed），所以这条比 Claude 更重要，第 3 步为它写专门的 surface 测试。
+- **静默放行**：Python 被删除或移动时 `tsw_launch.py` 根本不会运行，所以 hooks 的放行由不依赖它的包装脚本 `tsw-hook.ps1` 兜底；Python 能启动但找不到 tsw 运行时时由启动器输出放行（DN049 §3.4）；两种情况都输出 `{}` 并退出 0。MCP 启动失败照旧报错退出（会话中看得到 tsw 工具不可用）。Copilot 的 `preToolUse` 出错会拦下工具（fail-closed），所以这条比 Claude 更重要，第 3 步为它写专门的 surface 测试。
 
 ## 2. render 生成的说明
 

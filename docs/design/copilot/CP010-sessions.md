@@ -32,7 +32,7 @@
 创建后：
 
 1. 从返回文本 `Created session "<name>" (id: <会话 ID>) …` 取会话 ID；返回异常或结果不明时按会话名对账（`list_sessions_and_chats` 过滤名称，DN006 §4.1）。
-2. `get_session(<会话 ID>)` 读出 `path` 与 `branch`，连同会话 ID 在 `attempt_reconcile` 的回执中交给 tsw；tsw 校验后记 `attempt.worktree_adopted`（DN049 §3.2）。worker 的第一轮在回执之前就可能开始，所以 worker 的 `whoami` 在登记之前返回待绑定（与 Claude 相同），worker 等主会话的消息再开始。
+2. `get_session(<会话 ID>)` 读出 `path` 与 `branch`，连同会话 ID 在 `attempt_reconcile` 的回执中交给 tsw；tsw 校验后记 `attempt.worktree_adopted`（DN049 §3.2）。worker 的第一轮在回执之前就可能开始：prompt 带绑定标记，worker 先 `whoami(binding=…)`，在登记之前得到待绑定（DN049 §3.3“登记之前的身份”，与 Claude 的待绑定相同），等主会话的消息再开始。
 3. 分支名：App 起 `<分支前缀>-<随机名>`，并会提示子会话用 `rename_branch` 改名（CP001 §3.2 第 2 项）。worker 说明要求改为 `<任务>-<attempt>`（如 `t404-a1`，App 保留前缀）；tsw 不把分支名当作身份，需要时从登记的 worktree 中读当前分支。
 4. 仓库第一次被使用时，子会话中出现仓库信任卡片，只有用户能确认（§3 第 2 条）。主会话在派发结果中提醒用户打开新会话确认；确认前会话不开始。
 
@@ -45,7 +45,7 @@
 1. **建会话没有时机限制**：非用户 turn 中也能建（实测）。G-WINDOW 永远满足。
 2. **仓库信任**：新仓库第一次被会话使用时要用户在子会话中确认，主会话与消息都不能代答（App 的提示原文：“Only the user can decide this…”）。每个仓库一次（CP001 §4 V5 待确认）。安装时可以先为每个常用仓库建一个探测会话完成信任（CP006 §5）。
 3. **hooks 的加载**：在项目信任之前启动的运行实例没有执行项目 hooks（实测）。tsw 的 hooks 由用户级插件提供（CP006 §1），是否同样受影响见 CP001 §4 V1。
-4. **App 重启**：会话恢复，但忙碌中的会话被中断且不自动续跑，待投递的 `send_session_message` 丢失（实测）。主会话在重启后的第一轮（SessionStart `source: "resume"`）运行 `sync`：账本中已记录但会话没有回应的投递按 `operation_id` 重发（重复投递 worker 只确认不重做，DN006 §4.1）；对 `get_session` 显示 `was_interrupted: true` 的 worker 发一条“继续”消息。
+4. **App 重启**：会话恢复，但忙碌中的会话被中断且不自动续跑，待投递的 `send_session_message` 丢失（实测）。`copilot-app` 声明 `durable_delivery=false`，核心记录每次投递是否已被 worker 确认（DN049 §3.9）。主会话在重启后的第一轮（SessionStart `source: "resume"`）运行 `sync`：未确认的投递按原 `operation_id` 重投（重复投递 worker 只确认不重做，DN006 §4.1）；对 `get_session` 显示 `was_interrupted: true` 的 worker 发一条“继续”消息。
 5. **会话会自行 shutdown / resume**：resume 时 MCP 进程重建（实测），tsw 的 MCP server 本来无状态。
 6. **App 退出时结束所有子进程**：hooks 与 MCP 不能拉起需要长期运行的进程（CP006 §4）。
 7. **worktree 在数据目录之外**（`~\.copilot\repos\copilot-worktrees\<仓库>\<随机名>`）：隔离数据目录按 `tsw-claim` 找到（DN049 §3.2）；归档会话会删除它（CP013）。

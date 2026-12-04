@@ -36,7 +36,7 @@
 | create | `create_session`（参数见 CP010 §2）；返回文本中取会话 ID |
 | 登记 worktree | `get_session` 的 `path`、`branch` 交回 tsw（`attempt_reconcile`），tsw 记 `attempt.worktree_adopted`（DN049 §3.2） |
 | deliver_brief / send | `send_session_message`（`session_id` 为会话 ID；“accepted” 只表示进入宿主队列，在对方下一轮边界送达；App 重启会丢，按 CP010 §3 第 4 条补发） |
-| stop | 没有停止工具；不需要停止时只是不再发消息。取消任务时主会话按 DN037 归档 |
+| stop | App 没有给模型的停止工具，归档又会删除 worktree，所以停止与归档分开（DN002 的 T25 等迁移要求“活动 worker 已停”在前，安全归档在后）：① 主会话按落账的停止操作给 worker 发停止消息（结束当前工作、不再调用工具），tsw 同时把这个 attempt 记为停止中：之后该会话的 tsw 写工具被拒、hooks 拒绝它的写入与命令（与已撤销会话相同，CC008 CC-B10），即使它这一轮还在跑也改不了任何东西；② 主会话用 `get_session` 核实它已空闲（没有进行中的一轮），作为停止回执；③ 超过时限仍在运行时，请用户在 App 中停止该会话，再核实。停止后 worktree 保留，取消、暂停或依赖失效照常推进；归档按下面的 close 单独处理 |
 | observe | `get_session`（`was_interrupted`、`awaiting_user_input`、`repository_trust`）；`get_sessions_status` 看本会话协调的全部会话 |
 | find | `list_sessions_and_chats` 按名称过滤（结果很大，要自己过滤） |
 | close（归档） | `archive_session`：停止会话、删除 App 建的 worktree，保留分支与提交（另写 `refs/copilot/*`，未提交的改动存成 `copilot:dirty-archive` 提交）。只在 DN049 §3.2 第 7 条的条件满足后执行：任务已验收、取消或归档，且分支已合并或已推送、没有未提交改动 |

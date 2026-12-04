@@ -10,7 +10,7 @@
 
 ## 2. 失败方式
 
-- Copilot 的 `preToolUse` 出错时拦下工具（fail-closed，T403 H7）。DN008 §8 第 2 条要求护栏出错时放行，所以核心入口捕获一切异常并让 codec 输出“放行”（DN049 §3.4），启动器找不到 Python 或 tsw 时同样输出放行（CP006 §1）。
+- Copilot 的 `preToolUse` 出错时拦下工具（fail-closed，T403 H7）。DN008 §8 第 2 条要求护栏出错时放行，所以核心入口捕获一切异常并让 codec 输出“放行”（DN049 §3.4），Python 不存在或无法启动时由包装脚本 `tsw-hook.ps1` 输出放行，找不到 tsw 运行时由启动器输出放行（CP006 §1）。
 - 超时：App 按 hook 定义的 `timeoutSec` 处理，超时放行（T403 H7）；tsw 的 hook 注册 20 秒。
 - 规则强度：hooks 实测能拒绝（CP001 §3.2 第 3 项），但在项目信任之前启动的运行实例中项目 hooks 没有运行；用户级插件的 hooks 是否受影响待第 3 步实测（CP001 §4 V1），不成立时声明 `advisory`，G-ACCEPT 增加写入范围核对（DN006 §7）。
 

@@ -80,11 +80,11 @@ Copilot app 的 `create_session` 没有目录参数，只能在已登记的项�
 
 **流程**（`open_existing_dir=false` 且 `host_worktree=true` 的 worker 适配器）：
 
-1. `attempt_start` 照旧建执行目录 `work/<任务>/<attempt>/`（报告草稿、评审材料、产出都在这里），但不为主仓库建 worktree；结果的 `create` 中带宿主建 worktree 需要的中性参数：仓库 id、基线分支（`worktrees.base` 或上一个 attempt 的分支，见第 4 条）、会话名、prompt。附加仓库（DN039）照旧由 tsw 在执行目录下建 worktree，worker 按绝对路径工作（它们本来就不是会话目录）。
+1. `attempt_start` 照旧建执行目录 `work/<任务>/<attempt>/`（报告草稿、评审材料、产出都在这里），但不为主仓库建 worktree；结果的 `create` 中带宿主建 worktree 需要的中性参数：仓库 id、基线（仓库现有的 `repositories.<id>.base_ref` 与 `remote`，`tsw/workspace.py` 已按它们取基线；接手时为上一个 attempt 的分支，见第 4 条），由宿主集成映射为宿主的基线参数（Copilot 的 `base_branch`）、会话名、prompt。附加仓库（DN039）照旧由 tsw 在执行目录下建 worktree，worker 按绝对路径工作（它们本来就不是会话目录）。
 2. 主会话用宿主工具创建会话，再读回会话的路径与分支，在回执（`attempt_reconcile` / `operation_receipt`）中交回 `worktree: {path, branch}`。
 3. tsw 校验后记新事件 `attempt.worktree_adopted`（`task_id`、`attempt`、`repo`、`path`、`branch`、`head`、`source: host`）：路径是配置的仓库检出的 worktree（`git rev-parse --git-common-dir` 相同）、顶层就是该路径、在该分支上、不在数据目录的其他执行目录中、没有被其他未结束的 attempt 登记。校验不过时拒绝回执并说明，会话保留，由主会话按 DN002 §5.3 处理。
 4. 新 attempt 接手上一个 attempt（DN002 §5.4）：宿主不能在已有 worktree 中开新会话，所以新会话以上一个 attempt 的分支为基线新建 worktree（Copilot 的 `base_branch` 是否接受本地分支待实测，CP001 §4 V2；不接受时 worker 开工第一步在自己的 worktree 中把分支重置到上一个 attempt 的提交，本地分支在同一仓库的所有 worktree 间共享，不需要推送；`attempt_start` 在任务书中给出这个提交）。上一个 worktree 中未提交的改动不会带过去：`attempt_start` 检查它，有未提交改动时在结果中列出并拒绝，主会话请用户决定（提交成 WIP、放弃或手工处理），不自动处理。
-5. 基线与分支名：宿主可能以远程默认分支为基线（Copilot 实测用 `origin/<默认分支>`），所以 `host_worktree=true` 时 `worktrees.base` 必须是远程分支，本地未推送的提交不会进入 worktree。宿主或会话可能在开始后改分支名（Copilot 实测会提示子会话 `rename_branch`）：账本记录 worktree 的路径，分支名只是登记时的信息，需要分支时（评审范围、提交、护栏）从 worktree 读当前分支。
+5. 基线与分支名：宿主可能以远程默认分支为基线（Copilot 实测用 `origin/<默认分支>`），所以 `host_worktree=true` 时 `repositories.<id>.base_ref` 必须是远程分支（配置校验检查，没有配置时取远程默认分支，与宿主一致），本地未推送的提交不会进入 worktree。宿主或会话可能在开始后改分支名（Copilot 实测会提示子会话 `rename_branch`）：账本记录 worktree 的路径，分支名只是登记时的信息，需要分支时（评审范围、提交、护栏）从 worktree 读当前分支。
 6. 不涉及仓库的任务与例行会话：`open_existing_dir=false` 时会话只能在宿主登记的项目中启动，这类会话的目录是数据目录本身（Copilot 的文件夹项目）。可写路径仍只是执行目录；会话目录一致性检查把“会话目录就是数据目录”视为一致（只对这类适配器）。
 7. 归档顺序（`close_deletes_dir=true`）：会话归档会删除它的 worktree，所以 tsw 在 `session_check`（DN037）与归档提示中只在任务已验收、取消或归档，且分支已合并或已推送、没有未提交改动时才给出归档；否则列为“暂不归档”并写明原因。tsw 自己从不删除或移动登记的 worktree。
 
@@ -110,10 +110,12 @@ Copilot app 的 `create_session` 没有目录参数，只能在已登记的项�
 - `HostIntegration.call_identity(env, meta)` 返回本次调用的会话 ID 与会话目录（`CallIdentity`），或 `None`（照旧读环境）。核心不知道 `_meta` 里的键名：Codex 的 `threadId`、Copilot 的注入键都在插件里。`TSW_HOST` 的取值选择用哪个插件的解析；没有 `TSW_HOST` 时只读 `CLAUDE_CODE_HOST_SESSION_ID`，与现在相同。
 - `tools/list` 在第一次调用之前发生，照旧按会话目录与环境猜身份（`listing_identity`）；Copilot 的 MCP 进程环境中有正确的会话 ID，可以直接解析。会话目录可能在数据目录之外（App 建的 worktree），`listing_identity` 按登记的 worktree 匹配（§3.2）。
 - hooks 的身份按每次 hook 输入中的会话 ID 解析（§3.4 的 `HookCodec` 给出）；`HookCodec` 不给出时（Claude）照旧读 hook 进程的环境。
+- **登记之前的身份**：`open_existing_dir=false` 的宿主上，新会话的第一轮可能在主会话交回回执之前就开始；这时账本中还没有它的会话 ID，会话目录要么是还没登记的 App worktree，要么是数据目录本身（不涉及仓库的 worker、例行会话），现有的 `resolve` 会把后者认成主会话（`tsw/host/identity.py` 中“会话目录就是数据目录 → orchestrator”）。所以不能依赖登记的路径：`attempt_start` 与 `routine_start` 生成的 prompt 带一个一次性的绑定标记（与 `start_requested` 事件一起落账，不是秘密，只用于关联），会话的第一个动作是带着它调用 `whoami(binding=…)`（新增的可选参数）；宿主的 `sessionStart` hook 能拿到首条提示时（Copilot 的 `initialPrompt`）也按它关联。关联后该会话 ID 记为对应 attempt 或例行代次的待绑定会话（与 Claude 的待绑定相同，只开放 `whoami`、hooks 拒绝写入），主会话的回执再完成登记。带标记、尚未关联完成的会话在数据目录中也不认成主会话；没有标记的会话照旧按现有规则解析。Claude 的 prompt 不带标记（`open_existing_dir=true` 时不生成），行为不变。
 
 | 文件 | 改动 |
 | --- | --- |
-| `tsw/host/identity.py` | `session_from_meta` 改为调用宿主插件；`META_HOSTS` 来自注册表；`resolve` 接受 codec 或插件给出的会话 ID |
+| `tsw/host/identity.py` | `session_from_meta` 改为调用宿主插件；`META_HOSTS` 来自注册表；`resolve` 接受 codec 或插件给出的会话 ID；按绑定标记关联的待绑定会话先于“数据目录 → 主会话”判断 |
+| `tsw/machine/orchestrator.py`、`routine.py`、`schemas.py`、`events.py` | `open_existing_dir=false` 时 prompt 带绑定标记并随 `start_requested` 落账；`whoami` 增加可选参数 `binding`；关联记新事件 `attempt.session_seen`（只增） |
 | `tsw/host/mcp.py` | `tools/call` 的身份按上面；`_meta` 原样交给插件 |
 | `tsw/hosts/codex/`（只有身份解析，T371 撤回后留下的部分） | `threadId` 的解析从 `identity.py` 移入 |
 
@@ -216,6 +218,7 @@ Copilot app 的 `create_session` 没有目录参数，只能在已登记的项�
 | 自我更新与更新计划：render、插件副本比较、用户设置中的规则（DN030、DN031） | `tsw/host/self_update.py`、`tsw/host/update_plan.py`（`CLAUDE_CODE`、`.claude/skills/`、`~/.claude/settings.json`、`AUTO_MODE_RULES`） | `HostIntegration` 的 `render_*`、`update_plugin`、`installed_copies()`、`render_sources()`（哪些源文件变化需要重新 render）、`apply_user_settings` | 无（每个宿主都要实现） |
 | 关闭宿主应用时自动更新（DN033） | `tsw/host/auto_update.py`（`APP_IMAGE = "claude.exe"` 与提示语）、`tsw/host/processes.py` | `HostIntegration.app_process()`（宿主应用的进程名与提示语），能力 `HostCaps.update_on_app_close` | 关掉该功能（`auto_on_app_close` 不可开启，配置校验说明原因） |
 | 安装、修复、卸载的宿主步骤（DN009） | `tsw/setup/steps.py`、`questions.py`、`interactive.py`、`record.py` | `HostIntegration.install_plugin`、`apply_user_settings`、`remove` 与 `setup_steps()`（宿主的前提检查与提问） | 无（每个宿主都要实现） |
+| 投递的确认与重投：宿主接受消息不等于 worker 收到（Copilot 实测 App 重启会丢失已接受、待送达的消息，CP001 §3.2 第 6 项），而 `sync` 现在没有重投（`tsw/machine/runner.py` 的 `sync_command`），DN006 §4.1 的 brief 回执也只证明宿主接受 | `tsw/machine/runner.py`、`orchestrator.py`、`worker.py`、`schemas.py` | 能力 `HostCaps.durable_delivery`；为 false 时：每次投递（brief、任务书更新通知、答复转达、继续）按 `operation_id` 记为待确认；worker 之后的任何 tsw 调用（`whoami` 带 `brief_revision`、其他工具）即确认；`sync` 列出超过时限仍未确认的投递，主会话按原 `operation_id` 重投（worker 对重复投递只确认不重做，DN006 §4.1），`attention` 中提示 | Claude 为 true：不记待确认，`sync` 输出不变 |
 | 写给模型或用户的宿主文字（“重启 Claude 会话”等） | `tsw/roles.py`、`tsw/host/self_update.py` 中的提示 | §3.6 的词表 | — |
 
 不在此列：`tsw/review/claude.py`、`tsw/review/models.py` 是评审器 `claude-headless` 的实现（DN013 §4，与主宿主无关），留在原处；`tsw/workspace.py` 中的 `CLAUDE.md` 只是任务书列出的仓库指令文件名（`AGENTS.md`、`CLAUDE.md`、`.github/copilot-instructions.md` 都列），与宿主无关。
