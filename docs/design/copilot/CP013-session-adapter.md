@@ -1,0 +1,47 @@
+# CP013 Copilot app 会话适配器
+
+- 状态：设计草案（T404，待用户确认）
+- 实现：[DN013 会话适配器](../DN013-session-adapters.md)
+- 相关：[CP010 会话](CP010-sessions.md) · Claude Code 的对应文档 [CC013](../claude-code/CC013-session-adapter.md)
+
+| 适配器 | 用途 | 做法 |
+| --- | --- | --- |
+| `copilot-app` | 主会话与 worker（interactive、delegated） | 主会话用 App 给模型的会话工具执行 tsw 落账的操作（DN006 §4）；创建参数与平台约束见 [CP010 §2–§3](CP010-sessions.md)；中性权限映射见下 |
+| `copilot-cli` | 评审器（oneshot、direct） | 不变，见 [CP004](CP004-reviewer.md) |
+
+**能力声明**（DN013 §1，DN049 §3.2 的新字段）：
+
+| 字段 | `copilot-app` | 依据 |
+| --- | --- | --- |
+| `execution` | `delegated` | 会话工具只有模型能调用 |
+| `interactive` / `user_direct_chat` | 是 / 是 | 子会话是 App 中可直接对话的会话 |
+| `oneshot` / `read_only_enforced` | 否 / 否 | 评审用 direct 适配器 |
+| `wake` | `push` | `send_session_message` 与 idle 通知（CP001 §3.2 第 4 项） |
+| `dispatch_window` | 否 | 非用户 turn 中能建会话（第 1 项） |
+| `prestart` | 否 | 不需要（CP010 §2） |
+| `reuse_session` | 是 | 会话停止后可以继续发消息 |
+| `open_existing_dir` | 否 | `create_session` 没有目录参数 |
+| `host_worktree` | 是 | `workspace_type: "worktree"` 与 `get_session` 的 `path`、`branch`（第 2 项） |
+| `close_deletes_dir` | 是 | `archive_session` 删除 worktree（第 2 项） |
+| `move_into_dir` | 否 | 会话不能换目录 |
+| `timer` / `timer_days` | 是 / 无限制 | `save_session_automation`（第 5 项）；没有看到过期规则 |
+| `detach` | 否 | 没有解除创建关系的工具；例行会话不用它（CP019） |
+
+**中性权限映射**：`ask` → `kickoff.mode: "interactive"`、不传 `permission_mode`；`edits` 与 `auto` → `kickoff.mode: "autopilot"`、`kickoff.permission_mode: "auto"`；`full` → 同 `auto`（App 没有更高的一级）。写入范围由 tsw 的护栏负责（CP008），不依赖权限模式。
+
+**interactive 动作**：
+
+| 动作 | `copilot-app` |
+| --- | --- |
+| create | `create_session`（参数见 CP010 §2）；返回文本中取会话 ID |
+| 登记 worktree | `get_session` 的 `path`、`branch` 交回 tsw（`attempt_reconcile`），tsw 记 `attempt.worktree_adopted`（DN049 §3.2） |
+| deliver_brief / send | `send_session_message`（`session_id` 为会话 ID；“accepted” 只表示进入宿主队列，在对方下一轮边界送达；App 重启会丢，按 CP010 §3 第 4 条补发） |
+| stop | 没有停止工具；不需要停止时只是不再发消息。取消任务时主会话按 DN037 归档 |
+| observe | `get_session`（`was_interrupted`、`awaiting_user_input`、`repository_trust`）；`get_sessions_status` 看本会话协调的全部会话 |
+| find | `list_sessions_and_chats` 按名称过滤（结果很大，要自己过滤） |
+| close（归档） | `archive_session`：停止会话、删除 App 建的 worktree，保留分支与提交（另写 `refs/copilot/*`，未提交的改动存成 `copilot:dirty-archive` 提交）。只在 DN049 §3.2 第 5 条的条件满足后执行：任务已验收、取消或归档，且分支已合并或已推送、没有未提交改动 |
+| 改标题（DN037） | `rename_session(title)` |
+| 会话地址（Dashboard 与 workdeck 中的链接） | `ghapp://sessions/<会话 ID>`（`create_session` 返回文本中给出） |
+| 唤醒主会话 | push：worker 用 `send_session_message` 发给 tsw 给出的当前持租主会话（`wake.session_id`）；兜底为 `notify_on_idle` 的 idle 通知（只到创建者） |
+
+**消息来源的识别**（DN016 §2、CC018 §1 的 Copilot 版本，`turn_origin`，DN049 §3.6）：用户在 App 中输入的消息是用户的 turn；以 `<cross_session_message>` 包裹的是其他会话的消息，`<system_notification>` 开头的是 idle 等 App 通知，`<session_automation>` 包裹的是定时触发，都不是用户的话。hook 只记录用户的 turn 中的消息（CP012 §2）。

@@ -242,6 +242,7 @@ runs/Txxx/aN/
 | [DN046 resume](DN046-resume.md) | resume 资料包、各状态的 resume 方式 |
 | [DN047 安装之后：第一个主会话与示例任务](DN047-first-session-and-example-task.md) | 安装之后：第一个主会话与示例任务 |
 | [DN048 终端入口的交互](DN048-terminal-interaction.md) | 终端入口的交互：交互规范、启用与回退、安装进度 |
+| [DN049 宿主无关的核心](DN049-host-neutral-core.md) | 接入第二个宿主之前的核心改造：接口进代码、宿主建的 worktree 的接管、按调用取身份、护栏与宿主解析分离、按宿主渲染、测试按宿主拆分；第 2 步与第 3 步的分界 |
 
 宿主相关的实现放在 `docs/design/<宿主>/` 下，编号与所实现的 DN 相同：
 
@@ -279,5 +280,12 @@ runs/Txxx/aN/
 | [CX018 Codex 上 worker 的聚合显示与 workdeck](codex/CX018-workdeck-aggregation.md) | 没有父子会话时 worker 的聚合显示与 workdeck |
 | [CX041 Codex 评审器的模型列表](codex/CX041-reviewer-models.md) | `codex-app-server` 评审器的模型列表 |
 | [CX042 Codex 评审线程的归档与续用](codex/CX042-reviewer-thread-archive.md) | 评审线程的归档与续用 |
+| [CP001 GitHub Copilot app 宿主](copilot/CP001-sessions-and-hooks.md) | Copilot app 作主宿主的范围、能力对照、阶段 0 App 探针结果与待验证项 |
 | [CP004 Copilot CLI 评审器](copilot/CP004-reviewer.md) | `copilot-cli`：`copilot -p` 一次性只读评审 |
+| [CP006 Copilot 插件](copilot/CP006-plugins.md) | 用户级插件包、render 生成的说明、宿主文字的槽位与词表、常驻进程、安装与项目 |
+| [CP008 Copilot app 上的护栏](copilot/CP008-guardrails.md) | 失败方式、Copilot 工具与 hook 输入的解析、输出与放行 |
+| [CP010 Copilot app 上的会话](copilot/CP010-sessions.md) | 主会话与仓库登记、worker 的创建参数（App 建 worktree）、平台约束 |
+| [CP012 Copilot app 宿主集成与 hooks](copilot/CP012-host-integration-and-hooks.md) | 宿主集成 `copilot`、hook 事件与身份 |
+| [CP013 Copilot app 会话适配器](copilot/CP013-session-adapter.md) | `copilot-app` 的能力声明、权限映射与 interactive 动作 |
+| [CP019 Copilot app 上的例行会话](copilot/CP019-routine.md) | 例行会话的启动、定时与关闭 |
 | [CP041 Copilot CLI 评审器的模型列表](copilot/CP041-reviewer-models.md) | `copilot-cli` 评审器的模型列表 |
