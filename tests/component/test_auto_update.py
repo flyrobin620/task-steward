@@ -483,3 +483,35 @@ def test_the_marker_is_read_and_replaced_while_another_process_has_it_open(home:
     finally:
         released.join()
     assert last(home) == {"outcome": "skipped", "announced_at": None}
+
+
+@pytest.mark.use_case(UC)
+def test_writers_and_readers_of_the_marker_at_once(home: Home) -> None:
+    """Review r4 F8: the watcher's thread and commands read and replace tsw-home.json at once;
+    each writer has a temporary file of its own and none is left behind."""
+    errors: list[BaseException] = []
+
+    def write(n: int) -> None:
+        try:
+            for i in range(20):
+                record_auto_update(home, {"outcome": "skipped", "n": n, "i": i})
+        except BaseException as exc:  # collected for the assertion
+            errors.append(exc)
+
+    def read() -> None:
+        try:
+            for _ in range(60):
+                read_marker(home.root)
+        except BaseException as exc:  # collected for the assertion
+            errors.append(exc)
+
+    threads = [threading.Thread(target=write, args=(n,)) for n in range(3)]
+    threads += [threading.Thread(target=read) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(slack(60))
+    assert errors == []
+    found = last(home)
+    assert found is not None and found["i"] == 19
+    assert sorted(p.name for p in home.root.glob("tsw-home.json.*")) == []

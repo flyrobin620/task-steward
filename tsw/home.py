@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -72,7 +73,7 @@ def claiming_home(start: Path) -> Path | None:
     for folder in (start, *start.parents):
         marker = folder / MARKER
         try:
-            raw: Any = json.loads(marker.read_text(encoding="utf-8"))
+            raw: Any = json.loads(_read_text_when_free(marker))
         except (OSError, ValueError):
             continue
         if isinstance(raw, dict) and cast("dict[str, Any]", raw).get("claim_sessions") is True:
@@ -217,7 +218,7 @@ def init_home(root: Path) -> tuple[Home, bool]:
 def record_product_repo(home: Home, repo: Path) -> None:
     """Remember where the product repository is, for a plugin launched from Claude's cache."""
     path = home.root / MARKER
-    marker: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    marker: dict[str, Any] = json.loads(_read_text_when_free(path))
     value = str(repo.resolve())
     if marker.get("product_repo") != value:
         marker["product_repo"] = value
@@ -230,7 +231,7 @@ def record_render(home: Home, rendered: dict[str, Any] | None) -> None:
     if not rendered:
         return
     path = home.root / MARKER
-    marker: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    marker: dict[str, Any] = json.loads(_read_text_when_free(path))
     marker["rendered"] = rendered
     _write_marker(home.root, marker)
 
@@ -239,7 +240,7 @@ def record_update(home: Home, updated: dict[str, Any]) -> None:
     """Remember the last ``tsw host update`` run in a terminal (DN031, T367): where the
     main session's verification continues. Optional; ``update-plan`` reports it."""
     path = home.root / MARKER
-    marker: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    marker: dict[str, Any] = json.loads(_read_text_when_free(path))
     marker["updated"] = updated
     _write_marker(home.root, marker)
 
@@ -249,7 +250,7 @@ def record_auto_update(home: Home, outcome: dict[str, Any]) -> None:
     (``updated``, ``skipped``, ``rolled_back``, ``rollback_failed``), and whether the main
     session's SessionStart has told it (``announced_at``). Optional."""
     path = home.root / MARKER
-    marker: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    marker: dict[str, Any] = json.loads(_read_text_when_free(path))
     marker["auto_update"] = outcome
     _write_marker(home.root, marker)
 
@@ -258,7 +259,7 @@ def mark_update_verified(home: Home, to: str, sequence: int | None) -> None:
     """The main session verified the update to ``to`` (``update_record``): the terminal
     update's record, when it is the one to that commit, says so (DN031, T367)."""
     path = home.root / MARKER
-    marker: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    marker: dict[str, Any] = json.loads(_read_text_when_free(path))
     updated: Any = marker.get("updated")
     if not isinstance(updated, dict):
         return
@@ -274,21 +275,25 @@ def mark_update_verified(home: Home, to: str, sequence: int | None) -> None:
 def claim_sessions(home: Home) -> None:
     """Let every session working inside this data directory use it (``claiming_home``)."""
     path = home.root / MARKER
-    marker: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    marker: dict[str, Any] = json.loads(_read_text_when_free(path))
     if marker.get("claim_sessions") is not True:
         marker["claim_sessions"] = True
         _write_marker(home.root, marker)
 
 
 def _write_marker(root: Path, marker: dict[str, Any]) -> None:
-    tmp = root / (MARKER + ".tmp")
+    # A temporary file of this writer's own: the service's watcher and a command can write at once.
+    tmp = root / f"{MARKER}.{os.getpid()}.{threading.get_ident()}.tmp"
     tmp.write_text(json.dumps(marker, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     deadline = time.monotonic() + _MARKER_WAIT_SECONDS
-    while True:
-        try:
-            tmp.replace(root / MARKER)
-            return
-        except PermissionError:
-            if time.monotonic() >= deadline:
-                raise
-            time.sleep(0.02)
+    try:
+        while True:
+            try:
+                tmp.replace(root / MARKER)
+                return
+            except PermissionError:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.02)
+    finally:
+        tmp.unlink(missing_ok=True)
