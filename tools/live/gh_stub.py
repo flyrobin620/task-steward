@@ -151,7 +151,8 @@ def create(values: dict[str, str], words: list[str], state: dict[str, Any]) -> i
     if not head:
         raise SystemExit("gh (live stub): pr create needs --head <branch> (push the branch first)")
     base = values.get("-B") or values.get("--base") or "main"
-    sha = git("rev-parse", f"refs/heads/{head}", cwd=ORIGIN)
+    # --git-dir: a host may set safe.bareRepository=explicit for its sessions' git.
+    sha = git(f"--git-dir={ORIGIN}", "rev-parse", f"refs/heads/{head}")
     number = len(state["pulls"]) + 1
     state["pulls"].append(
         {
@@ -173,7 +174,7 @@ def create(values: dict[str, str], words: list[str], state: dict[str, Any]) -> i
 
 def refresh(pr: dict[str, Any]) -> None:
     if pr["state"] == "OPEN":
-        pr["head_sha"] = git("rev-parse", f"refs/heads/{pr['head']}", cwd=ORIGIN)
+        pr["head_sha"] = git(f"--git-dir={ORIGIN}", "rev-parse", f"refs/heads/{pr['head']}")
 
 
 def view(values: dict[str, str], words: list[str], state: dict[str, Any]) -> int:

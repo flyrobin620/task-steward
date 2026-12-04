@@ -105,9 +105,9 @@ def test_gh_stub_squash_merges_into_the_bare_origin(tmp_path: Path) -> None:
     pr = state["pulls"][0]
     assert pr["state"] == "MERGED"
     assert pr["merged_head"] == head
-    main = git(run / "origin.git", "log", "--format=%H", "main").split()
+    main = git(run, "--git-dir=origin.git", "log", "--format=%H", "main").split()
     assert pr["merge_commit"] == main[0]
-    assert git(run / "origin.git", "show", "main:b.txt") == "b"
+    assert git(run, "--git-dir=origin.git", "show", "main:b.txt") == "b"
     view = gh(run, "pr", "view", "https://github.com/live/live-repo/pull/1", "--json", "state")
     assert json.loads(view.stdout)["mergeCommit"]["oid"] == pr["merge_commit"]
     again = gh(run, "pr", "merge", "1", "-R", "live/live-repo", "--squash")

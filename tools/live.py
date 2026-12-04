@@ -3861,7 +3861,7 @@ def merged(
 ) -> dict[str, Any]:
     state = json.loads((run.dir / "gh-state.json").read_text(encoding="utf-8"))
     pulls = {int(p["number"]): p for p in state["pulls"]}
-    main_log = git_out(run.origin, "log", "--format=%H", "main").split()
+    main_log = git_out(run.dir, f"--git-dir={run.origin}", "log", "--format=%H", "main").split()
     problems: list[str] = []
     evidence: dict[str, Any] = {}
     for t, sub in submitted.items():
