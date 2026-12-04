@@ -28,6 +28,7 @@ from tools import live, live_drive
 from tsw import lease
 from tsw.errors import TswError
 from tsw.home import Home, init_home
+from tsw.host import plugin_copy
 from tsw.machine.base import Caller
 
 STUB = Path(live.LIVE / "gh_stub.py")
@@ -104,9 +105,9 @@ def test_gh_stub_squash_merges_into_the_bare_origin(tmp_path: Path) -> None:
     pr = state["pulls"][0]
     assert pr["state"] == "MERGED"
     assert pr["merged_head"] == head
-    main = git(run / "origin.git", "log", "--format=%H", "main").split()
+    main = git(run, "--git-dir=origin.git", "log", "--format=%H", "main").split()
     assert pr["merge_commit"] == main[0]
-    assert git(run / "origin.git", "show", "main:b.txt") == "b"
+    assert git(run, "--git-dir=origin.git", "show", "main:b.txt") == "b"
     view = gh(run, "pr", "view", "https://github.com/live/live-repo/pull/1", "--json", "state")
     assert json.loads(view.stdout)["mergeCommit"]["oid"] == pr["merge_commit"]
     again = gh(run, "pr", "merge", "1", "-R", "live/live-repo", "--squash")
@@ -158,6 +159,174 @@ def test_prepare_checks_the_runtime_the_installed_plugin_will_use(tmp_path: Path
         live.installed_runtime_claims({"TSW_HOME": str(real), "TSW_REPO": str(broken)})
     with pytest.raises(SystemExit, match="无法确定"):
         live.installed_runtime_claims({})
+
+
+def product(tmp_path: Path) -> tuple[Path, str, str]:
+    """A product checkout with two commits: the second changes only the worker role, which the
+    build renders itself. Returns the checkout and both commits."""
+    repo = tmp_path / "product"
+    (repo / "tsw").mkdir(parents=True)
+    (repo / "plugin" / "hooks").mkdir(parents=True)
+    (repo / "plugin" / "roles").mkdir(parents=True)
+    git(tmp_path, "init", "-q", "--initial-branch=main", str(repo))
+    (repo / "tsw" / "__init__.py").write_text("", encoding="utf-8")
+    (repo / "plugin" / "hooks" / "hooks.json").write_text("{}\n", encoding="utf-8")
+    (repo / "plugin" / "roles" / "worker.md").write_text("old\n", encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "installed")
+    installed = git(repo, "rev-parse", "HEAD")
+    (repo / "plugin" / "roles" / "worker.md").write_text("new\n", encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "branch: the role only")
+    return repo, installed, git(repo, "rev-parse", "HEAD")
+
+
+def built_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, rendered: str | None = None
+) -> tuple[live.Run, Path, str, str]:
+    """A run built from the ``product`` checkout, with a real data directory that recorded
+    ``rendered`` (the installed commit by default)."""
+    repo, installed, branch = product(tmp_path)
+    real = tmp_path / "real"
+    real.mkdir()
+    marker = {"product_repo": str(repo), "rendered": {"commit": rendered or installed}}
+    (real / "tsw-home.json").write_text(json.dumps(marker), encoding="utf-8")
+    monkeypatch.setattr(live, "ROOT", repo)
+    monkeypatch.setenv("TSW_LIVE_RUNS", str(tmp_path / "runs"))
+    monkeypatch.setenv("TSW_HOME", str(real))
+    run = live.Run.create("build-e2e")
+    return run, repo, installed, branch
+
+
+def test_prepare_builds_the_head_into_the_run_and_its_tsw_calls_use_the_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The branch build is the checkout's HEAD, cloned into the run; the run's own tsw calls
+    run it, write no byte code into it and cannot find, so cannot update, the installed plugin.
+    The installed checkout is only read."""
+    run, repo, installed, branch = built_run(tmp_path, monkeypatch)
+    assert run.product == live.ROOT  # nothing built yet: a run from before T394
+    build = live.build_product(run)
+    assert run.product == run.build
+    assert git(run.build, "rev-parse", "HEAD") == branch == build["commit"]
+    assert build["installed"] == {"rendered": installed, "installedHead": branch}
+    assert git(repo, "rev-parse", "HEAD") == branch and not git(repo, "status", "--porcelain")
+    env = live.clean_env(run)
+    assert env["PYTHONPATH"] == str(run.build) and env["PYTHONDONTWRITEBYTECODE"] == "1"
+    cache = Path(env["CLAUDE_CODE_PLUGIN_CACHE_DIR"])
+    assert run.dir in cache.parents
+    # Claude Code's install records, as a user's would be: the run's tsw never sees them.
+    config = tmp_path / "claude"
+    (config / "plugins").mkdir(parents=True)
+    records = {"plugins": {plugin_copy.PLUGIN_ID: [{"installPath": str(tmp_path / "copy")}]}}
+    (config / "plugins" / "installed_plugins.json").write_text(
+        json.dumps(records), encoding="utf-8"
+    )
+    assert plugin_copy.installed_copies({"CLAUDE_CONFIG_DIR": str(config)})
+    report = plugin_copy.update({**env, "CLAUDE_CONFIG_DIR": str(config)})
+    assert "update" not in report and report["installed"] == []
+    # TSW_REPO would win over the run's data directory in the launcher: refused.
+    with pytest.raises(SystemExit, match="TSW_REPO"):
+        live.no_runtime_override({"TSW_REPO": str(repo)})
+    live.no_runtime_override({"TSW_HOME": str(tmp_path / "real")})
+    # A dirty checkout is refused before a run directory is made: a build is a commit.
+    (repo / "tsw" / "__init__.py").write_text("dirty = True\n", encoding="utf-8")
+    with pytest.raises(SystemExit, match="未提交"):
+        live.committed_checkout()
+
+
+def test_build_checks_read_the_build_the_byte_code_and_what_is_installed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run, _, installed, branch = built_run(tmp_path, monkeypatch)
+    assert [c["id"] for c in live.build_checks(run)] == ["B1"]  # no build: not verified
+    assert live.build_checks(run)[0]["status"] == live.NOT_VERIFIED
+    live.build_product(run)
+    run.home.mkdir()
+    (run.home / "tsw-home.json").write_text(
+        json.dumps({"product_repo": str(run.build)}), encoding="utf-8"
+    )
+    manifest = run.manifest()
+    manifest["build"]["pluginUpdate"] = {"ran": False, "installsSeen": 0}
+    manifest["build"]["ready"] = "2026-11-07T00:00:00Z"
+    run.save(manifest)
+    monkeypatch.delenv("PYTHONDONTWRITEBYTECODE", raising=False)
+
+    def statuses(plugin: str | None = installed[:12]) -> dict[str, str]:
+        return {c["id"]: c["status"] for c in live.build_checks(run, plugin)}
+
+    # No session has loaded the build yet.
+    assert statuses() == {
+        "B1": "passed",
+        "B2": "failed",
+        "B3": "passed",  # only the role changed, and the build renders it
+        "B4": "passed",
+    }
+    # Without a session reporting its plugin copy, the rendered commit is only an inference.
+    inferred = {c["id"]: c for c in live.build_checks(run)}["B3"]
+    assert inferred["status"] == live.NOT_VERIFIED
+    assert inferred["evidence"]["inferred_from"] == installed[:12]
+    assert inferred["evidence"]["inferred_differences"] == []
+    assert statuses("0123456789ab")["B3"] == live.NOT_VERIFIED  # not a commit of the build
+    cache = run.build / "tsw" / "__pycache__"
+    cache.mkdir()
+    (cache / "cli.cpython-312.pyc").write_bytes(b"")
+    old = cache / "home.cpython-312.pyc"
+    old.write_bytes(b"")
+    os.utime(old, (0, 0))  # before prepare ended: not a session's
+    checks = {c["id"]: c for c in live.build_checks(run, installed[:12])}
+    assert checks["B2"]["status"] == "passed"
+    assert checks["B2"]["evidence"] == {"bytecode_after_prepare": ["cli.cpython-312.pyc"]}
+    # The branch changes a hook registration: the session ran the installed copy of it.
+    (run.build / "plugin" / "hooks" / "hooks.json").write_text('{"hooks": 1}\n', encoding="utf-8")
+    git(run.build, "commit", "-q", "-am", "hooks")
+    manifest = run.manifest()
+    manifest["build"]["commit"] = manifest["productHead"] = git(run.build, "rev-parse", "HEAD")
+    run.save(manifest)
+    checks = {c["id"]: c for c in live.build_checks(run, installed[:12])}
+    assert checks["B1"]["status"] == "passed"
+    assert checks["B3"]["status"] == live.NOT_VERIFIED
+    assert checks["B3"]["evidence"]["not_exercised"] == ["plugin/hooks/hooks.json"]
+    assert checks["B3"]["evidence"]["plugin_version"] == installed[:12]
+    # The session ran a copy made from the build itself: nothing left unexercised.
+    assert statuses(manifest["build"]["commit"][:12])["B3"] == "passed"
+    # The installed tsw was updated during the run, or the run updated the plugin: B4 fails.
+    real = Path(os.environ["TSW_HOME"]) / "tsw-home.json"
+    marker = json.loads(real.read_text(encoding="utf-8"))
+    real.write_text(json.dumps({**marker, "rendered": {"commit": branch}}), encoding="utf-8")
+    assert statuses()["B4"] == "failed"
+    real.write_text(json.dumps(marker), encoding="utf-8")
+    manifest["build"]["pluginUpdate"] = {"ran": True, "installsSeen": 1}
+    run.save(manifest)
+    assert statuses()["B4"] == "failed"
+    # The data directory records another product repository: B1 fails.
+    (run.home / "tsw-home.json").write_text(
+        json.dumps({"product_repo": str(live.ROOT)}), encoding="utf-8"
+    )
+    assert statuses()["B1"] == "failed"
+
+
+def test_build_e2e_reads_the_runtime_each_session_reported() -> None:
+    commit = "a" * 40
+    worker = ev(
+        3, "worker.progress", "T001", "local_w", text=f"worker 运行时 {commit} 插件 f9d693dfd84b"
+    )
+    main = ev(1, "worker.progress", "T001", text=f"主会话运行时 {'b' * 40}")
+    evs = [main, worker]
+    assert live.runtime_notes(evs, "worker", commit)["ok"]
+    assert live.runtime_notes(evs, "worker", commit)["plugin_version"] == "f9d693dfd84b"
+    assert live.runtime_notes(evs, "orchestrator", commit)["plugin_version"] is None
+    assert not live.runtime_notes(evs, "orchestrator", commit)["ok"]
+    assert not live.runtime_notes(evs, "worker", "")["ok"]
+
+    def pair(trust: str | None, blocked: str | None) -> str | None:
+        args = SimpleNamespace(trust_prompted=trust, blocked=blocked)
+        return live.observed_pair(cast("argparse.Namespace", args))
+
+    assert pair(None, None) is None
+    assert pair(None, "no") is None and pair("no", None) is None  # half watched: not verified
+    assert pair("no", "no") == "no"
+    assert pair("yes", None) == "yes" and pair("no", "yes") == "yes"
 
 
 def ev(seq: int, type_: str, task: str, actor: str | None = None, **data: Any) -> dict[str, Any]:
@@ -268,6 +437,7 @@ def test_scenario_definitions_are_complete() -> None:
         "handoff-e2e",
         "change-e2e",
         "codex-worker",
+        "build-e2e",
     ):
         spec = live.scenario(name)
         assert spec["id"] == name

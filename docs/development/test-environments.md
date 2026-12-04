@@ -30,6 +30,7 @@
   可以用 `--runs-dir` 或 `TSW_LIVE_RUNS` 放到别处，但不能放在启动它的会话的数据目录（`TSW_HOME`）之中：
   在那里打开的会话会读到该数据目录的 `CLAUDE.md`，就不再隔离（`live.py` 拒绝这样的位置）。运行目录中放：
   - `home/`：本次运行专用的数据目录；
+  - `build/`：本次运行的分支构建，是启动它的检出在 HEAD 的克隆（下面“分支构建”一条）；
   - `repo/` 与 `origin.git/`：本次运行专用的临时目标仓库，唯一的远端是同一运行目录中的裸仓库；
   - `bin/gh`：GitHub CLI 的替身（`tools/live/gh_stub.py`），在 `origin.git` 上模拟 PR 与 squash 合并，
     状态在 `gh-state.json`，调用记录在 `gh-log.jsonl`。经替身得到的 PR 与合并是模拟证据；
@@ -53,6 +54,30 @@
   设置里的 `env.PATH` 到不了会话的 shell，所以任务书用完整路径调用 `bin/gh`（hooks 仍按程序名 `gh`
   检查合并授权与目标仓库）；替身还模拟主分支上合并提交的 CI（`gh run list --commit`，结论为
   `success`，模拟证据）。
+- 分支构建（T394）：`prepare` 先拒绝已跟踪文件有未提交改动的检出（构建的是提交）与设置了 `TSW_REPO`
+  的环境（启动器先用它，会话就会绕过构建），再把 HEAD 克隆到
+  `build/`，并用它运行 `tsw init --claim-sessions` 与 `tsw host render`：运行的数据目录记下的
+  `product_repo` 就是 `build/`。已安装插件的启动器（`plugin/bin/tsw_launch.py`）先找认领会话目录的数据
+  目录，再载入它的 `product_repo`，所以运行中每个会话（主会话、worker、例行会话）的 hooks 与 MCP 都运行
+  分支，用户的数据目录、已安装的检出与插件不变。`tsw host render` 平常还会运行 Claude Code 的插件更新；
+  live 给 tsw 的子进程把插件缓存目录（`CLAUDE_CODE_PLUGIN_CACHE_DIR`）指到运行目录中，在那里找不到安装
+  记录，就不会更新用户已安装的插件。插件包本身（`plugin/` 中的 hooks 注册、`.mcp.json`、插件清单、启动器
+  与插件 skill）仍是已安装的副本；`plugin/roles/worker.md` 由 render 从构建写进运行的数据目录，不受影响。
+  各场景的 `verify` 都核对：
+  - B1：运行的数据目录的 `product_repo` 是 `build/`，它的 HEAD 是准备时检出的 HEAD；
+  - B2：`build/` 中有准备之后生成的 tsw 字节码，即会话的 hooks 或 MCP 从构建载入了 tsw（live 自己的 tsw
+    子进程不写字节码；本环境设置了 `PYTHONDONTWRITEBYTECODE` 时记为未验证）；
+  - B3：构建的 `plugin/`（角色说明除外）与会话所用的已安装插件副本相同。副本目录以它的来源提交命名，
+    会话的 `whoami` 把目录名报告为 `runtime.plugin_version`；live 工具不读 `~/.claude` 去看副本本身。
+    有会话的报告（`build-e2e`）时按它比较，不同时把没有经本运行验证的文件列为未验证；没有报告时只能按
+    真实数据目录 `tsw-home.json` 的 `rendered` 提交推断（render 在尝试更新插件之前就记下它），记为未验证
+    并列出推断不同的文件；
+  - B4：准备时的 `host render` 没有运行插件更新、没有看到任何安装记录，真实数据目录的 `rendered` 提交与
+    已安装检出的 HEAD 在准备与 `verify` 时相同。
+
+  `build-e2e` 另外让主会话与 worker 各自调用 `whoami`，把 MCP 返回的 `runtime.commit` 与
+  `runtime.plugin_version` 记进 `progress_note`，`verify` 核对运行时就是构建的提交（检查 M1、W1），
+  B3 用报告的插件副本。用户终端运行的 tsw 命令带 `-B`，不往构建里写字节码。`discard` 删除运行目录时一并删除构建。
 - 先写清单再创建：每个会话或线程在请求创建前以“可能已提交”状态写入清单，拿到回执后更新。结果未知时
   按清单中的会话名或线程名对账，不重复创建。
 - 运行结束时（包括失败）清理清单中的条目：归档本次创建的 Claude 会话与 Codex 线程，并用

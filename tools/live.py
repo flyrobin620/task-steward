@@ -13,6 +13,8 @@
                                                     worker session titles (DN037)
     python tools/live.py spare-e2e prepare | verify RUN_ID [--observed yes|no]
                                                     the spare-session pool (DN038)
+    python tools/live.py build-e2e prepare | verify RUN_ID [--trust-prompted ...] [--blocked ...]
+                                                    the run's sessions run its branch build
     python tools/live.py setup-e2e run --path terminal|session      both install paths (T308)
     python tools/live.py <scenario> open RUN_ID LINK                open a session by deep link
     python tools/live.py <scenario> drive RUN_ID                    send the user's messages
@@ -27,8 +29,11 @@ directory ``home/``, its own target repository ``repo/`` whose only remote is th
 ``origin.git`` next to it, ``manifest.json`` listing every session, thread and directory the run
 creates (written before each is created), and ``result.json`` / ``evidence.md`` with the checks.
 
-What is real and what is not: the Claude app, its hooks and MCP server, the tsw runtime of this
-checkout and the reviewers are real. GitHub is not: ``origin.git`` and ``bin/gh`` (a stand-in
+What is real and what is not: the Claude app, its hooks and MCP server, the tsw runtime and the
+reviewers are real. ``prepare`` builds this checkout's HEAD into ``build/`` and the run's data
+directory records it as its product repository, so every session of the run runs the branch
+(T394); the installed plugin, the installed checkout and the user's data directory are left as
+they are (checks B1–B4). GitHub is not: ``origin.git`` and ``bin/gh`` (a stand-in
 for the GitHub CLI, ``tools/live/gh_stub.py``) play it, so nothing leaves the machine; evidence
 about pull requests and merges is simulated and reported as such.
 
@@ -172,6 +177,82 @@ def installed_runtime_claims(env: Mapping[str, str] | None = None) -> Path:
     return chosen
 
 
+def installed_state(env: Mapping[str, str] | None = None) -> dict[str, Any]:
+    """What is installed, read only: the commit the user's data directory last rendered and the
+    HEAD of the installed checkout it records (``tsw-home.json``: ``rendered``, ``product_repo``).
+
+    ``tsw host render`` also updates the installed plugin from its marketplace, so ``rendered``
+    is the commit the installed plugin package was copied from (check B3). ``prepare`` and
+    ``verify`` both read it: a run leaves both unchanged (check B4).
+    """
+    environ = os.environ if env is None else env
+    real = environ.get("TSW_HOME")
+    marker = Path(real).expanduser() / "tsw-home.json" if real else None
+    if marker is None or not marker.is_file():
+        return {"rendered": None, "installedHead": None}
+    data = json.loads(marker.read_text(encoding="utf-8"))
+    rendered = data.get("rendered")
+    commit = rendered.get("commit") if isinstance(rendered, dict) else None
+    repo = data.get("product_repo")
+    head = None
+    if isinstance(repo, str) and repo and Path(repo).is_dir():
+        proc = subprocess.run(
+            ["git", "-C", repo, "rev-parse", "HEAD"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+        head = proc.stdout.strip() if proc.returncode == 0 else None
+    return {"rendered": str(commit) if commit else None, "installedHead": head}
+
+
+def no_runtime_override(env: Mapping[str, str] | None = None) -> None:
+    """Refuse ``TSW_REPO``: the installed plugin's launcher takes it before the data directory that
+    claims the session, so the run's sessions would bypass the build (``plugin/bin/tsw_launch.py``).
+    """
+    environ = os.environ if env is None else env
+    if environ.get("TSW_REPO"):
+        raise SystemExit(
+            "live: 设置了 TSW_REPO；已安装插件的启动器先用它，运行中的会话就不会运行 "
+            "build/ 中的分支构建。先在用户环境中去掉 TSW_REPO，再准备运行"
+        )
+
+
+def committed_checkout() -> None:
+    """A branch build is a commit: refuse a checkout whose tracked files have changes."""
+    if git_out(ROOT, "status", "--porcelain", "--untracked-files=no"):
+        raise SystemExit(
+            "live: 检出有未提交的改动；live 在最终 head 上用分支构建运行，先提交再准备运行"
+        )
+
+
+def build_product(run: Run) -> dict[str, Any]:
+    """Build this checkout's HEAD into the run (``build/``), the tsw every session of the run uses.
+
+    The run's data directory records the build as ``product_repo`` and claims the sessions
+    working inside it, so the installed plugin's launcher loads the build's runtime for the main
+    session, the workers and the routine session alike (``plugin/bin/tsw_launch.py``): their hooks
+    and MCP servers run the branch, while the user's data directory, the installed checkout and
+    the installed plugin are left as they are. A build is a commit: uncommitted changes would not
+    be in it, so a dirty checkout is refused. The plugin package itself (``plugin/``: hook
+    registrations, ``.mcp.json``, the manifest and the launcher) is Claude Code's installed copy;
+    ``installed`` records what is installed for checks B3 and B4.
+    """
+    committed_checkout()
+    head = str(run.manifest()["productHead"])
+    run.record("dir", "build", ref=str(run.build), commit=head)
+    git_out(run.dir, "clone", "-q", "--no-checkout", str(ROOT), str(run.build))
+    git_out(run.build, "checkout", "-q", "--detach", head)
+    build = {"path": str(run.build), "commit": head, "installed": installed_state()}
+    run.record("dir", "build", state="created", ref=str(run.build), commit=head)
+    manifest = run.manifest()
+    manifest["build"] = build
+    run.save(manifest)
+    return build
+
+
 def utc() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -196,7 +277,14 @@ class Run:
         self.repo = self.dir / "repo"
         self.origin = self.dir / "origin.git"
         self.bin = self.dir / "bin"
+        self.build = self.dir / "build"
         self.manifest_path = self.dir / "manifest.json"
+
+    @property
+    def product(self) -> Path:
+        """The tsw this run's data directory and sessions use: the branch build ``prepare``
+        made in ``build/``, or this checkout for runs without one (made before T394)."""
+        return self.build if (self.build / "tsw" / "__init__.py").is_file() else ROOT
 
     def check_inside(self, path: Path) -> None:
         """Every path a run writes is in its own run directory, never anywhere else."""
@@ -281,12 +369,21 @@ class Run:
 
 
 def clean_env(run: Run, **extra: str) -> dict[str, str]:
-    """A child environment that can only reach this run's data directory."""
+    """A child environment that can only reach this run's data directory and its tsw.
+
+    ``tsw host render`` also runs Claude Code's update of the installed plugin
+    (``tsw.host.plugin_copy.update``). The plugin cache directory points into the run, where
+    no install is recorded, so a run never updates the user's installed plugin. The run's own
+    tsw calls write no byte code into the build: what is there afterwards was written by the
+    sessions' hooks and MCP servers (check B2).
+    """
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith(STRIP_PREFIXES)}
     env.pop("TSW_REPO", None)
     env["TSW_HOME"] = str(run.home)
     env["PYTHONUTF8"] = "1"
-    env["PYTHONPATH"] = str(ROOT)
+    env["PYTHONPATH"] = str(run.product)
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
+    env["CLAUDE_CODE_PLUGIN_CACHE_DIR"] = str(run.dir / "no-plugins")
     env.update(extra)
     return env
 
@@ -307,10 +404,10 @@ def git_out(cwd: Path, *args: str) -> str:
 
 
 def tsw(run: Run, *args: str, env: Mapping[str, str] | None = None, cwd: Path | None = None) -> Any:
-    """Run this checkout's ``tsw`` against the run's data directory; returns its JSON output."""
+    """Run the run's ``tsw`` (its branch build) against its data directory; returns the JSON."""
     proc = subprocess.run(
         [sys.executable, "-X", "utf8", "-m", "tsw", "--home", str(run.home), "--json", *args],
-        cwd=cwd or ROOT,
+        cwd=cwd or run.product,
         env=dict(env) if env is not None else clean_env(run),
         capture_output=True,
         text=True,
@@ -1276,8 +1373,8 @@ def session_settings(run: Run, directory: Path) -> None:
         }
     ]
     # The installed plugin is a cached copy; until it is updated, its hooks do not see the
-    # scheduling tools this checkout guards. Run this checkout's guard for them.
-    launcher = ROOT / "plugin" / "bin" / "tsw_launch.py"
+    # scheduling tools the build guards. Run the build's guard for them.
+    launcher = run.product / "plugin" / "bin" / "tsw_launch.py"
     hooks["PreToolUse"] = [
         {
             "matcher": "CronCreate|ScheduleWakeup",
@@ -1318,12 +1415,23 @@ def prepare(name: str, args: argparse.Namespace) -> int:
     spec = scenario(name)
     tasks = selected(spec, (getattr(args, "tasks", None) or "").split(","))
     installed_runtime_claims()
+    no_runtime_override()
+    committed_checkout()
     run = Run.create(name)
     manifest = run.manifest()
     manifest["tasks"] = [str(t["task_id"]) for t in tasks]
     run.save(manifest)
+    build_product(run)
     tsw(run, "init", "--claim-sessions")
-    tsw(run, "host", "render")
+    rendered = tsw(run, "host", "render") or {}
+    plugin = rendered.get("plugin") or {}
+    manifest = run.manifest()
+    # The plugin cache points into the run (clean_env): no install found, no update run (B4).
+    manifest["build"]["pluginUpdate"] = {
+        "ran": bool((plugin.get("update") or {}).get("ran")),
+        "installsSeen": len(plugin.get("installed") or []),
+    }
+    run.save(manifest)
     probe = run.home / ".claude" / "skills" / "live-home-probe" / "SKILL.md"
     probe.parent.mkdir(parents=True, exist_ok=True)
     probe.write_text(
@@ -1359,7 +1467,8 @@ def prepare(name: str, args: argparse.Namespace) -> int:
         "repo": str(run.repo),
         "interval": str((spec["config"].get("routine") or {}).get("interval_minutes", 10)),
         # The user's own terminal runs this checkout's tsw against the run's data directory.
-        "tsw_cmd": f'cd "{ROOT}" && python -X utf8 -m tsw --home "{run.home}"',
+        # -B: the user's terminal writes no byte code into the build, which B2 reads.
+        "tsw_cmd": f'cd "{run.product}" && python -B -X utf8 -m tsw --home "{run.home}"',
     }
     session_settings(run, run.home)
     for task in tasks:
@@ -1393,6 +1502,9 @@ def prepare(name: str, args: argparse.Namespace) -> int:
     text = operator_markdown(name, spec, run, plan)
     (run.dir / "OPERATOR.md").write_text(text, encoding="utf-8")
     run.record("claude-session", "main", note="用户在 app 中于 home/ 新建；verify 时补记会话 ID")
+    manifest = run.manifest()
+    manifest["build"]["ready"] = utc()  # byte code in the build after this is the sessions' (B2)
+    run.save(manifest)
     print(text)
     print(f"run {run.id}: {run.dir}")
     return 0
@@ -1874,7 +1986,7 @@ def host_verify(args: argparse.Namespace) -> int:
         check(
             "H1",
             "隔离：数据目录与产品仓库指向本运行，主会话在其中操作",
-            Path(marker.get("product_repo", "")).resolve() == ROOT.resolve() and bool(orch),
+            Path(marker.get("product_repo", "")).resolve() == run.product.resolve() and bool(orch),
             f"product_repo=<repo>; 主会话 {main_sessions}; 主会话事件 {len(orch)} 条",
         )
     )
@@ -1966,6 +2078,7 @@ def host_verify(args: argparse.Namespace) -> int:
     notes.append(
         "GitHub（push 目标、PR、合并）由运行目录内的 origin.git 与 gh 替身模拟，相关证据为模拟证据"
     )
+    checks[1:1] = build_checks(run)  # after H1
     return 0 if write_results(run, "host-e2e", checks, notes) else 1
 
 
@@ -1984,7 +2097,7 @@ def routine_verify(args: argparse.Namespace) -> int:
         check(
             "H1",
             "隔离：数据目录与产品仓库指向本运行，主会话在其中操作",
-            Path(marker.get("product_repo", "")).resolve() == ROOT.resolve() and bool(orch),
+            Path(marker.get("product_repo", "")).resolve() == run.product.resolve() and bool(orch),
             f"product_repo=<repo>; 主会话事件 {len(orch)} 条",
         ),
         routine_started(run, evs),
@@ -2017,6 +2130,7 @@ def routine_verify(args: argparse.Namespace) -> int:
         "清空上下文（context_reset_hours，最短 1 小时）不在本场景的时长内，"
         "CC019 §4 的 R2 未在本次运行中验证",
     ]
+    checks[1:1] = build_checks(run)  # after H1
     return 0 if write_results(run, "routine-e2e", checks, notes) else 1
 
 
@@ -2114,7 +2228,7 @@ def spare_verify(args: argparse.Namespace) -> int:
         check(
             "H1",
             "隔离：数据目录与产品仓库指向本运行，主会话在其中操作",
-            Path(marker.get("product_repo", "")).resolve() == ROOT.resolve() and bool(orch),
+            Path(marker.get("product_repo", "")).resolve() == run.product.resolve() and bool(orch),
             f"product_repo=<repo>; 主会话事件 {len(orch)} 条",
         ),
         *spare_checks(run, evs, drive_log(run)),
@@ -2132,6 +2246,7 @@ def spare_verify(args: argparse.Namespace) -> int:
         "「新建任务」由用户在本运行的 Dashboard 中点击，请求交给主会话；"
         "drive 经本机 workdeck 替用户发“派发 T001”",
     ]
+    checks[1:1] = build_checks(run)  # after H1
     return 0 if write_results(run, "spare-e2e", checks, notes) else 1
 
 
@@ -2246,7 +2361,8 @@ def handoff_verify(args: argparse.Namespace) -> int:
         check(
             "H1",
             "隔离：数据目录与产品仓库指向本运行，两个主会话都在其中操作",
-            Path(marker.get("product_repo", "")).resolve() == ROOT.resolve() and len(mains) >= 2,
+            Path(marker.get("product_repo", "")).resolve() == run.product.resolve()
+            and len(mains) >= 2,
             f"product_repo=<repo>; 主会话 {len(mains)} 个，事件 {len(orch)} 条",
         ),
         handed,
@@ -2259,6 +2375,7 @@ def handoff_verify(args: argparse.Namespace) -> int:
         "会话恢复时运行，本场景不重启会话）",
         "GitHub 不参与本场景",
     ]
+    checks[1:1] = build_checks(run)  # after H1
     return 0 if write_results(run, "handoff-e2e", checks, notes) else 1
 
 
@@ -2283,7 +2400,7 @@ def change_verify(args: argparse.Namespace) -> int:
         check(
             "H1",
             "隔离：数据目录与产品仓库指向本运行，主会话在其中操作",
-            Path(marker.get("product_repo", "")).resolve() == ROOT.resolve() and bool(orch),
+            Path(marker.get("product_repo", "")).resolve() == run.product.resolve() and bool(orch),
             f"product_repo=<repo>; 主会话事件 {len(orch)} 条",
         ),
         *requirement_change_checks(evs),
@@ -2299,6 +2416,7 @@ def change_verify(args: argparse.Namespace) -> int:
         hook_summary(run),
         "GitHub（push 目标、PR、合并）由运行目录内的 origin.git 与 gh 替身模拟，相关证据为模拟证据",
     ]
+    checks[1:1] = build_checks(run)  # after H1
     return 0 if write_results(run, "change-e2e", checks, notes) else 1
 
 
@@ -2324,7 +2442,7 @@ def title_verify(args: argparse.Namespace) -> int:
         check(
             "H1",
             "隔离：数据目录与产品仓库指向本运行，主会话在其中操作",
-            Path(marker.get("product_repo", "")).resolve() == ROOT.resolve() and bool(orch),
+            Path(marker.get("product_repo", "")).resolve() == run.product.resolve() and bool(orch),
             f"product_repo=<repo>; 主会话事件 {len(orch)} 条",
         ),
         *title_checks(run, evs),
@@ -2341,6 +2459,7 @@ def title_verify(args: argparse.Namespace) -> int:
         "GitHub（push 目标、PR、合并）由运行目录内的 origin.git 与 gh 替身模拟，相关证据为模拟"
         "证据；会话标题由真实 app 的 set_session_title 修改，结果原文记在账本中",
     ]
+    checks[1:1] = build_checks(run)  # after H1
     return 0 if write_results(run, "title-e2e", checks, notes) else 1
 
 
@@ -3281,6 +3400,227 @@ def main_mode(run: Run, mains: Iterable[str]) -> dict[str, Any]:
     )
 
 
+def unverified(cid: str, title: str, evidence: Any) -> dict[str, Any]:
+    return {**check(cid, title, False, evidence), "status": NOT_VERIFIED}
+
+
+def git_lines(repo: Path, *args: str) -> list[str] | None:
+    """``git <args>`` output lines in ``repo``, or None when git fails."""
+    proc = subprocess.run(
+        ["git", *GIT_ID, *args],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    return [line for line in proc.stdout.splitlines() if line] if proc.returncode == 0 else None
+
+
+# The plugin package a session runs is Claude Code's installed copy; only these parts of
+# ``plugin/`` reach the sessions from the build: ``tsw host render`` writes the worker role into
+# the run's data directory.
+RENDERED_FROM_BUILD = ("plugin/roles/",)
+
+
+def build_checks(run: Run, plugin_version: str | None = None) -> list[dict[str, Any]]:
+    """B1–B4: the run's sessions ran the branch build and left what is installed alone (T394).
+
+    B2 reads byte code: the run's own tsw calls write none (``clean_env``), so a ``tsw`` byte code
+    file in the build newer than the end of ``prepare`` was written by a session's hook or MCP
+    server that the installed plugin's launcher pointed at the build. Not verified when there is
+    none and Python may not write any (``PYTHONDONTWRITEBYTECODE`` in this environment)."""
+    build = run.manifest().get("build")
+    if not isinstance(build, dict):
+        return [unverified("B1", "分支构建", "本运行没有分支构建（T394 之前准备的运行）")]
+    commit = str(build.get("commit") or "")
+    checks: list[dict[str, Any]] = []
+    marker = read_json(run.home / "tsw-home.json")
+    recorded = Path(str(marker.get("product_repo") or "")).resolve()
+    built = git_lines(run.build, "rev-parse", "HEAD") if run.build.is_dir() else None
+    checks.append(
+        check(
+            "B1",
+            "分支构建：隔离数据目录的 product_repo 是运行目录中的 build/，它是准备时检出的 HEAD",
+            recorded == run.build.resolve()
+            and built == [commit]
+            and commit == run.manifest().get("productHead"),
+            {"build": commit[:12], "build_head": (built or ["?"])[0][:12]},
+        )
+    )
+    ready = str(build.get("ready") or "")
+    since = (
+        datetime.strptime(ready, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+        if ready
+        else None
+    )
+    cache = run.build / "tsw" / "__pycache__"
+    fresh = sorted(
+        p.name
+        for p in (cache.glob("*.pyc") if cache.is_dir() else [])
+        if since is not None and p.stat().st_mtime > since
+    )
+    title = "会话进程（已安装插件的启动器启动的 hooks 与 MCP）从 build/ 载入 tsw"
+    if fresh:
+        checks.append(check("B2", title, True, {"bytecode_after_prepare": fresh[:5]}))
+    elif os.environ.get("PYTHONDONTWRITEBYTECODE"):
+        checks.append(
+            unverified("B2", title, "本环境设置了 PYTHONDONTWRITEBYTECODE，没有字节码可查")
+        )
+    else:
+        checks.append(check("B2", title, False, "build/ 中没有准备之后生成的 tsw 字节码"))
+    installed = build.get("installed") or {}
+    checks.append(plugin_package(run, commit, plugin_version, installed.get("rendered")))
+    update = build.get("pluginUpdate") or {}
+    now = installed_state()
+    checks.append(
+        check(
+            "B4",
+            "不碰用户的数据目录与已安装的 tsw：准备时没有运行插件更新，rendered 与已安装检出未变",
+            update.get("ran") is False and update.get("installsSeen") == 0 and now == installed,
+            {
+                "plugin_update_ran": update.get("ran"),
+                "installs_seen": update.get("installsSeen"),
+                "installed_unchanged": now == installed,
+            },
+        )
+    )
+    return checks
+
+
+def plugin_package(
+    run: Run, commit: str, plugin_version: str | None, rendered: str | None
+) -> dict[str, Any]:
+    """B3: the build's ``plugin/`` (but what render writes from the build) against the installed
+    copy the sessions ran. Claude Code names that copy's directory after the commit it was made
+    from, and ``whoami`` reports the name as ``runtime.plugin_version`` (``CLAUDE_PLUGIN_ROOT``);
+    live tools never read ``~/.claude`` to look at the copy itself. Without a session's report
+    the source can only be inferred from the real data directory's ``rendered`` commit, which
+    ``tsw host render`` records before it tries the plugin update: not verified, with the files
+    that inference says differ."""
+    title = "插件包：build/ 的 plugin/ 与会话所用的已安装副本相同（角色说明由 render 写入，除外）"
+    exclude = [f":(exclude){p}" for p in RENDERED_FROM_BUILD]
+
+    def changed(source: str) -> list[str] | None:
+        if not run.build.is_dir():
+            return None
+        resolved = git_lines(run.build, "rev-parse", "--verify", "--quiet", f"{source}^{{commit}}")
+        if not resolved:
+            return None
+        return git_lines(
+            run.build, "diff", "--name-only", resolved[0], commit, "--", "plugin/", *exclude
+        )
+
+    if not plugin_version:
+        inferred = changed(rendered) if rendered else None
+        return unverified(
+            "B3",
+            title,
+            {
+                "why": "没有会话报告它所用的插件副本（whoami 的 runtime.plugin_version）；"
+                "按真实数据目录的 rendered 提交推断",
+                "inferred_from": str(rendered or "没有记录")[:12],
+                "inferred_differences": inferred,
+            },
+        )
+    found = changed(plugin_version)
+    if found is None:
+        return unverified("B3", title, f"会话报告的插件副本 {plugin_version} 不是构建中的提交")
+    if found:
+        return unverified(
+            "B3",
+            title,
+            {
+                "plugin_version": plugin_version,
+                "not_exercised": found,
+                "why": "会话中运行的是已安装副本中的这些文件，本运行没有验证它们",
+            },
+        )
+    return check("B3", title, True, {"plugin_version": plugin_version})
+
+
+PLUGIN_VERSION = re.compile(r"插件\s*([0-9a-f]{7,40})")
+
+
+def runtime_notes(evs: list[dict[str, Any]], role: str, commit: str) -> dict[str, Any]:
+    """The ``worker.progress`` notes T001's ``role`` session wrote, whether one names the build's
+    commit (the ``runtime.commit`` ``whoami`` returned from that session's MCP server), and the
+    plugin copy it reported (``runtime.plugin_version``)."""
+    said = [
+        str(e["data"].get("text") or "")
+        for e in evs
+        if e["type"] == "worker.progress"
+        and e["task_id"] == "T001"
+        and (e.get("actor") or {}).get("role") == role
+    ]
+    versions = [m.group(1) for s in said for m in [PLUGIN_VERSION.search(s)] if m]
+    return {
+        "ok": bool(commit) and any(commit in s for s in said),
+        "plugin_version": versions[0] if versions else None,
+        "notes": said[:3],
+    }
+
+
+def build_prepare(args: argparse.Namespace) -> int:
+    return prepare("build-e2e", args)
+
+
+def build_verify(args: argparse.Namespace) -> int:
+    """The main session and a worker run the run's branch build (T394)."""
+    run = Run.open(args.run_id)
+    evs = events(run)
+    marker = read_json(run.home / "tsw-home.json")
+    orch = [
+        e for e in evs if e["actor"].get("role") == "orchestrator" and e["actor"].get("session_id")
+    ]
+    mains = sorted({str(e["actor"]["session_id"]) for e in orch})
+    for sid in mains:
+        run.bind_main(sid)
+    reconcile_sessions(run, evs)  # the worker, for cleanup
+    commit = str((run.manifest().get("build") or {}).get("commit") or "")
+    main_note = runtime_notes(evs, "orchestrator", commit)
+    worker_note = runtime_notes(evs, "worker", commit)
+    checks = [
+        check(
+            "H1",
+            "隔离：数据目录指向本运行，主会话在其中操作",
+            Path(str(marker.get("product_repo") or "")).resolve() == run.product.resolve()
+            and bool(orch),
+            f"主会话 {mains}; 主会话事件 {len(orch)} 条",
+        ),
+        main_mode(run, mains),
+        *build_checks(run, worker_note["plugin_version"] or main_note["plugin_version"]),
+        check(
+            "M1",
+            "主会话的 MCP 运行分支构建：whoami 的 runtime.commit 是构建的提交",
+            main_note["ok"],
+            main_note,
+        ),
+        check(
+            "W1",
+            "worker 的 MCP 运行分支构建：whoami 的 runtime.commit 是构建的提交",
+            worker_note["ok"],
+            worker_note,
+        ),
+        unwatched("O", "操作者观察：worker 会话没有信任确认、没有被拦", observed_pair(args), "no"),
+    ]
+    notes = [
+        hook_summary(run),
+        "GitHub 不参与本场景；任务只走到 worker 记录运行时，随后由 drive 取消",
+    ]
+    return 0 if write_results(run, "build-e2e", checks, notes) else 1
+
+
+def observed_pair(args: argparse.Namespace) -> str | None:
+    """``--trust-prompted`` and ``--blocked`` together: ``yes`` when either was seen, ``no`` only
+    when both are ``no``, and None (not verified) when only one was recorded."""
+    seen = (args.trust_prompted, args.blocked)
+    if "yes" in seen:
+        return "yes"
+    return "no" if seen == ("no", "no") else None
+
+
 def permission_rules(run: Run, tasks: list[dict[str, Any]]) -> dict[str, Any]:
     """The permission rules of the run's sessions (CC008 §6): the main session's are generated
     in the data directory; execution directories carry none (decision 0003)."""
@@ -3521,7 +3861,7 @@ def merged(
 ) -> dict[str, Any]:
     state = json.loads((run.dir / "gh-state.json").read_text(encoding="utf-8"))
     pulls = {int(p["number"]): p for p in state["pulls"]}
-    main_log = git_out(run.origin, "log", "--format=%H", "main").split()
+    main_log = git_out(run.dir, f"--git-dir={run.origin}", "log", "--format=%H", "main").split()
     problems: list[str] = []
     evidence: dict[str, Any] = {}
     for t, sub in submitted.items():
@@ -3786,6 +4126,21 @@ def main(argv: list[str] | None = None) -> int:
         help="操作者观察：T001 的会话改为任务标题，Dashboard 开始的会话改了标题并回答",
     )
     spared_ver.set_defaults(handler=spare_verify)
+    built = sub.add_parser(
+        "build-e2e",
+        help="分支构建：主会话与 worker 的 hooks 与 MCP 运行本运行的构建（需要用户在场）",
+    )
+    built_steps = built.add_subparsers(dest="step", required=True)
+    operator_commands(built_steps)
+    built_steps.add_parser("prepare").set_defaults(handler=build_prepare)
+    built_ver = built_steps.add_parser("verify")
+    built_ver.add_argument("run_id")
+    for flag, text in (
+        ("--trust-prompted", "创建 worker 会话时 app 是否要求信任执行目录"),
+        ("--blocked", "worker 的 tsw 工具或发给主会话的消息是否出现权限确认或分类器拒绝"),
+    ):
+        built_ver.add_argument(flag, choices=("yes", "no"), help=f"操作者观察：{text}")
+    built_ver.set_defaults(handler=build_verify)
     setup = sub.add_parser("setup-e2e", help="两条安装路径在干净的用户环境中从零安装（无人值守）")
     setup_steps = setup.add_subparsers(dest="step", required=True)
     setup_run = setup_steps.add_parser("run")
