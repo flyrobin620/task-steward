@@ -4,9 +4,9 @@
 
 主会话和 worker 都是某个宿主（Claude Code、Codex、Copilot）里的模型会话。要让它们按这套流程工作，宿主里必须先有三样东西，而每个宿主放这三样东西的方式都不同：
 
-1. **流程说明**：主会话该怎么规划、派发、验收；worker 该怎么执行、自评审、提交。Claude 读 skill 与 `CLAUDE.md`，Codex 读 `AGENTS.md` 与 agent 定义，Copilot 读 `.github/agents`。
-2. **工具注册**：把 tsw 的 MCP 工具面挂进宿主。三个宿主都支持 MCP，但注册方式不同（`.mcp.json`、`codex mcp add`、Copilot 的 MCP 配置）。
-3. **规则执行**：把“只能写自己的执行目录”“未授权不能 push”“不能直接改账本”等规则交给宿主自己的强制机制。Claude 用 hooks，Codex 用沙箱可写根和命令审批，Copilot 用权限模式和工具白名单。这样规则不靠模型自觉。
+1. **流程说明**：主会话该怎么规划、派发、验收；worker 该怎么执行、自评审、提交。Claude 读 skill 与 `CLAUDE.md`，Codex 读 `AGENTS.md` 与 agent 定义，Copilot 读 `AGENTS.md` 与 `.github/skills/`。
+2. **工具注册**：把 tsw 的 MCP 工具面挂进宿主。三个宿主都支持 MCP，但注册方式不同（`.mcp.json`、`codex mcp add`、Copilot 的插件）。
+3. **规则执行**：把“只能写自己的执行目录”“未授权不能 push”“不能直接改账本”等规则交给宿主自己的强制机制。Claude 用 hooks，Codex 用沙箱可写根和命令审批，Copilot 也用 hooks（`preToolUse` 拒绝）。这样规则不靠模型自觉。
 
 P1 就是负责为某个宿主**生成**这三样东西的插件。它在安装和配置变更时运行，生成文件后，运行时由宿主自己读取和执行；P1 自己不参与每一步调度。
 
@@ -46,9 +46,9 @@ class HostIntegration(Protocol):
 | --- | --- | --- | --- |
 | `claude-code` | 插件：`.claude-plugin/plugin.json`、`.mcp.json`；数据目录：`CLAUDE.md`、主会话入口 skill `.claude/skills/orchestrate/SKILL.md`、主会话的 `handle-input`、`task-intake`（受理与写任务书）与渠道 skill、主会话与 worker 共用的 `gh-account`（按仓库选 gh 账号，CC006 §4），以及 worker 说明 `roles/worker.md`（`tsw host render` 生成） | PreToolUse / Stop / SessionStart hooks 调用 `tsw guard` | enforced |
 | `codex` | `AGENTS.md`、`.agents/skills/orchestrate`、Codex 插件（`.codex-plugin/plugin.json`，MCP 条目带 `TSW_HOST=codex`）（[CX001 §4](codex/CX001-sessions-and-hosts.md)） | Codex hooks（接受 Claude 格式的 `hooks.json`，须用户信任后才运行）；`workspace-write` 沙箱的可写根 | 当前 advisory（T369）：hooks 未实际运行过，升级为 enforced 需按 CX001 §4 实测身份字段、工具拒绝与 Stop |
-| `copilot` | `.github/agents/task-worker.agent.md`、skill、Copilot MCP 配置 | 会话权限模式与允许的工具集 | advisory（待验证） |
+| `copilot` | 数据目录：`AGENTS.md`、`.github/skills/` 下的主会话 skill、worker 说明 `roles/worker.md` 的 Copilot 渲染；用户级的 tsw Copilot 插件（MCP 注册与 hooks，`tsw host render` 生成到数据目录 `copilot/plugin/`）（[CP006](copilot/CP006-plugins.md)、[CP012](copilot/CP012-host-integration-and-hooks.md)） | `preToolUse` 等 hooks 调用 `tsw guard`（[CP008](copilot/CP008-guardrails.md)） | enforced（T404 阶段 0 在 App 中实测 `preToolUse` 拒绝生效，[CP001 §3](copilot/CP001-sessions-and-hooks.md)）；用户级插件的 hooks 在仓库信任之前的会话中是否运行待第 3 步实测（CP001 §4 V1），不成立时为 advisory |
 | `remote-hub` | 远程会话中枢的 controller 意图与 worker 指派模板 | 依所选会话宿主 | 依宿主 |
 
 宿主声明为 `advisory` 时，Dashboard 页面和任务报告标注“规则为提示级”，并要求主会话在 G-ACCEPT 中额外核对写入范围（`git status` 与 diff 范围检查）。
 
-各宿主集成的具体做法见实现文档：Claude Code 见 [CC012 §1](claude-code/CC012-host-integration-and-hooks.md)，它的护栏与权限规则见 [CC008](claude-code/CC008-guardrails.md)。规则强度描述的是机械检查覆盖的程度，不是安全强度（DN008）：`enforced` 表示宿主上有确定性的护栏，`advisory` 表示只能靠指令与事后核对。
+各宿主集成的具体做法见实现文档：Claude Code 见 [CC012 §1](claude-code/CC012-host-integration-and-hooks.md)，它的护栏与权限规则见 [CC008](claude-code/CC008-guardrails.md)；GitHub Copilot app 见 [CP012](copilot/CP012-host-integration-and-hooks.md) 与 [CP008](copilot/CP008-guardrails.md)。接口在代码中的形式与宿主无关的核心改造见 [DN049](DN049-host-neutral-core.md)。规则强度描述的是机械检查覆盖的程度，不是安全强度（DN008）：`enforced` 表示宿主上有确定性的护栏，`advisory` 表示只能靠指令与事后核对。

@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="tsw-source-sha256" content="4b3834cb23bd9c042271978cde38651e1f477e70c991d49a580c09765b81d8aa">
+<title>CP008 Copilot app 上的护栏</title>
+<style>
+:root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.7 "Segoe UI","Microsoft YaHei",sans-serif;color:var(--fg);background:#fff}
+.layout{display:grid;grid-template-columns:260px minmax(0,1fr);max-width:1400px;margin:0 auto}
+nav.toc{position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;padding:28px 18px;border-right:1px solid var(--line);font-size:13px}
+nav.toc h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 8px}
+nav.toc a{display:block;color:var(--fg);text-decoration:none;padding:2px 0}
+nav.toc a.l3{padding-left:14px;color:var(--muted)}
+nav.toc a:hover{color:var(--accent)}
+main{padding:32px 48px 64px;min-width:0}
+h1{font-size:28px;margin:0 0 16px;border-bottom:3px solid var(--accent);padding-bottom:10px}
+h2{font-size:21px;margin:36px 0 12px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+h3{font-size:17px;margin:26px 0 10px}
+h4{font-size:15px;margin:20px 0 8px}
+a{color:var(--accent)}
+code{font-family:Consolas,"Cascadia Mono",monospace;font-size:13px;background:var(--code);padding:1px 5px;border-radius:4px}
+pre{background:#1e2230;color:#e8eaf2;padding:14px 16px;border-radius:8px;overflow:auto;line-height:1.5}
+pre code{background:none;padding:0;color:inherit}
+table{border-collapse:collapse;width:100%;margin:12px 0 18px;font-size:13.5px;display:block;overflow-x:auto}
+th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+th{background:var(--bg-soft);white-space:nowrap}
+tr:nth-child(even) td{background:#fbfcfe}
+blockquote{margin:12px 0;padding:8px 16px;border-left:4px solid var(--accent);background:var(--bg-soft)}
+figure{margin:18px 0 8px;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fff}
+figure svg{display:block;width:100%;height:auto;max-height:none}
+figcaption{font-size:13px;color:var(--muted);margin-top:6px;display:flex;justify-content:space-between;gap:12px}
+.meta{color:var(--muted);font-size:13px}
+footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid var(--line);padding-top:10px}
+@media (max-width:900px){.layout{grid-template-columns:1fr}nav.toc{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line)}main{padding:20px}}
+@media print{nav.toc{display:none}.layout{display:block}main{padding:0}a{color:inherit;text-decoration:none}
+ pre{white-space:pre-wrap;background:#f3f4f8;color:#111}figure,table,pre{break-inside:avoid}h2,h3{break-after:avoid}
+ body{font-size:11pt}@page{margin:16mm 14mm}}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc"><h2>目录</h2><a class="l2" href="#1-目标">1. 目标</a><a class="l2" href="#2-失败方式">2. 失败方式</a><a class="l2" href="#3-解析copilot-的工具与-hook-输入">3. 解析：Copilot 的工具与 hook 输入</a><a class="l2" href="#4-输出与放行">4. 输出与放行</a></nav>
+<main>
+<h1>CP008 Copilot app 上的护栏</h1>
+<ul><li>状态：设计草案（T404，待用户确认）</li><li>实现：<a href="../DN008-guardrails.html">DN008 校验原则</a> · 宿主无关的核心改造：<a href="../DN049-host-neutral-core.html">DN049 §3.4</a></li><li>相关：<a href="CP012-host-integration-and-hooks.html">CP012 宿主集成与 hooks</a> · Claude Code 的对应文档 <a href="../claude-code/CC008-guardrails.html">CC008</a></li></ul>
+<h2 id="1-目标">1. 目标</h2>
+<p>规则与 Claude 宿主相同：CC008 §3 的 block list（CC-B1–CC-B12）与 §4 的提醒（CC-S*）由第 2 步改写为对中性动作的规则（DN049 §3.4），Copilot 只提供解析与输出（<code>HookCodec</code>）。本文写 Copilot 的工具名、hook 输入与输出、失败方式，以及 Copilot 没有对应物的部分。规则编号沿用 CC 编号，拒绝信息与 escape 的做法相同（CC008 §3 末尾）。</p>
+<h2 id="2-失败方式">2. 失败方式</h2>
+<ul><li>Copilot 的 <code>preToolUse</code> 出错时拦下工具（fail-closed，T403 H7）。DN008 §8 第 2 条要求护栏出错时放行，所以核心入口捕获一切异常并让 codec 输出“放行”（DN049 §3.4），Python 不存在或无法启动时由包装脚本 <code>tsw-hook.ps1</code> 输出放行，找不到 tsw 运行时由启动器输出放行（CP006 §1）。</li><li>超时：App 按 hook 定义的 <code>timeoutSec</code> 处理，超时放行（T403 H7）；tsw 的 hook 注册 20 秒。</li><li>规则强度：hooks 实测能拒绝（CP001 §3.2 第 3 项），但在项目信任之前启动的运行实例中项目 hooks 没有运行；用户级插件的 hooks 是否受影响待第 3 步实测（CP001 §4 V1），不成立时声明 <code>advisory</code>，G-ACCEPT 增加写入范围核对（DN006 §7）。</li></ul>
+<h2 id="3-解析copilot-的工具与-hook-输入">3. 解析：Copilot 的工具与 hook 输入</h2>
+<p><code>preToolUse</code> 的输入有两种形状，codec 都要解析（CP001 §3.3 第 5 条）：</p>
+<ul><li>逐个调用：<code>{sessionId, cwd, timestamp, toolCallId, toolName, toolArgs, traceparent}</code>；</li><li>一批调用：<code>{sessionId, cwd, toolCalls: [{id, name, args}, …]}</code>：逐个判断，任何一个被拒就整批拒绝，拒绝信息写明是哪个调用。</li></ul>
+<p>工具到中性动作（DN049 §3.4）：</p>
+<table><thead><tr><th>Copilot 工具（<code>preToolUse</code> 中的名字）</th><th>中性动作</th><th>取目标</th></tr></thead><tbody><tr><td><code>create</code>、<code>edit</code></td><td><code>WriteFile</code></td><td><code>toolArgs.path</code></td></tr><tr><td><code>apply_patch</code></td><td><code>WriteFile</code></td><td>补丁正文中每个 <code>*** Add File:</code>、<code>*** Update File:</code>、<code>*** Delete File:</code>、<code>*** Move to:</code> 后的路径（相对路径按会话目录解析）</td></tr><tr><td><code>powershell</code>（以及运行时提供的其他 shell 工具）</td><td><code>RunCommand</code></td><td><code>toolArgs.command</code>，按 PowerShell 分词（与 CC008 的 Bash / PowerShell 规则相同的分词，见 <code>tsw/host/shell.py</code>）</td></tr><tr><td><code>view</code>、<code>grep</code>、<code>glob</code></td><td><code>ReadFile</code></td><td>路径（只用于 CC-B12：Dashboard 令牌目录）</td></tr><tr><td><code>create_session</code></td><td><code>StartSession</code></td><td><code>project_id</code>、<code>name</code>、<code>workspace_type</code>（CC-B9 的 Copilot 版本：会话名必须是已落账、代次有效的 attempt 或例行会话代次）</td></tr><tr><td><code>save_session_automation</code></td><td><code>ScheduleTimer</code></td><td>提示正文（CC-B8 的 Copilot 版本：见下）</td></tr><tr><td><code>&lt;server&gt;-&lt;tool&gt;</code>（MCP 工具）</td><td><code>McpCall</code></td><td>服务器与工具名（tsw 自己的工具由 <code>mcp-gate</code> 把关，护栏不重复）</td></tr><tr><td>其他</td><td><code>Other</code></td><td>放行</td></tr></tbody></table>
+<ul><li><strong>只看解析出的目标</strong>：hook 能看到完整的工具参数（实测 <code>create_session</code> 的 prompt 中出现标记字符串也被探针拦下）。规则只对上表解析出的路径与命令判断，不对整段参数文本匹配，否则任务书或 prompt 中提到的命令会让建会话被误拦。</li><li><strong>路径</strong>：去掉 <code>\\?\</code> 前缀后规范化；App 建的 worktree 在数据目录之外，CC-B3–CC-B7 中“任务的 worktree”取登记的 worktree（DN049 §3.2）。</li><li><strong>CC-B8 的 Copilot 版本</strong>：App 已经给定时触发的提示加 <code>&lt;session_automation&gt;</code> 包裹（实测），能与用户消息区分，所以不要求提示以 <code>&lt;scheduled-task&gt;</code> 开头；规则改为只检查 worker 不建定时（worker 的唤醒由主会话与例行会话负责）。</li><li><strong>CC-B2 的 Copilot 版本</strong>：保护的是 render 生成的 <code>copilot/plugin/**</code>、<code>AGENTS.md</code> 与 <code>.github/skills/**</code>（数据目录中），而不是 <code>.claude/settings*.json</code>。</li></ul>
+<h2 id="4-输出与放行">4. 输出与放行</h2>
+<ul><li>拒绝：<code>{&quot;permissionDecision&quot;: &quot;deny&quot;, &quot;permissionDecisionReason&quot;: &quot;&lt;规则编号&gt;：&lt;正确做法&gt;&quot;}</code>，模型收到 <code>Denied by preToolUse hook: &lt;理由&gt;</code>（实测）。</li><li>放行：输出 <code>{}</code>（不改变 App 的权限判断）。</li><li>注入：<code>additionalContext</code>（CC-S* 的提醒在 <code>agentStop</code> 中给出，与 CC012 §2 相同）。</li><li><strong>没有 auto 模式规则</strong>：Claude 宿主中 tsw 已把关的动作（worker 合并、例行会话的工具）靠用户设置中的 auto 模式规则放行（CC008 §6）。Copilot 的 worker 以 <code>kickoff.permission_mode: &quot;auto&quot;</code> 运行（CP013），App 不再逐次批准，tsw 不写任何 App 设置；被 tsw 规则允许的动作由 App 的权限模式决定，tsw 不在 <code>preToolUse</code> 中返回 <code>allow</code> 去越过 App 的批准（不放宽 tsw 不检查的动作，与 CC008 §6 同一原则）。</li><li><code>permissionRequest</code> hook 不注册：它在每次需要批准时触发，tsw 不替用户批准。</li></ul>
+<footer>本页由同目录的 <a href="CP008-guardrails.md">CP008-guardrails.md</a> 生成，内容与 Markdown 版本一致。</footer>
+</main>
+</div>
+</body>
+</html>

@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="tsw-source-sha256" content="9c3466a2744e1a80084401a5115bcda795368991a8954c9f54674c8336a9e10a">
+<title>CP001 GitHub Copilot app 宿主：范围、能力对照与阶段 0 探针</title>
+<style>
+:root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.7 "Segoe UI","Microsoft YaHei",sans-serif;color:var(--fg);background:#fff}
+.layout{display:grid;grid-template-columns:260px minmax(0,1fr);max-width:1400px;margin:0 auto}
+nav.toc{position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;padding:28px 18px;border-right:1px solid var(--line);font-size:13px}
+nav.toc h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 8px}
+nav.toc a{display:block;color:var(--fg);text-decoration:none;padding:2px 0}
+nav.toc a.l3{padding-left:14px;color:var(--muted)}
+nav.toc a:hover{color:var(--accent)}
+main{padding:32px 48px 64px;min-width:0}
+h1{font-size:28px;margin:0 0 16px;border-bottom:3px solid var(--accent);padding-bottom:10px}
+h2{font-size:21px;margin:36px 0 12px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+h3{font-size:17px;margin:26px 0 10px}
+h4{font-size:15px;margin:20px 0 8px}
+a{color:var(--accent)}
+code{font-family:Consolas,"Cascadia Mono",monospace;font-size:13px;background:var(--code);padding:1px 5px;border-radius:4px}
+pre{background:#1e2230;color:#e8eaf2;padding:14px 16px;border-radius:8px;overflow:auto;line-height:1.5}
+pre code{background:none;padding:0;color:inherit}
+table{border-collapse:collapse;width:100%;margin:12px 0 18px;font-size:13.5px;display:block;overflow-x:auto}
+th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+th{background:var(--bg-soft);white-space:nowrap}
+tr:nth-child(even) td{background:#fbfcfe}
+blockquote{margin:12px 0;padding:8px 16px;border-left:4px solid var(--accent);background:var(--bg-soft)}
+figure{margin:18px 0 8px;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fff}
+figure svg{display:block;width:100%;height:auto;max-height:none}
+figcaption{font-size:13px;color:var(--muted);margin-top:6px;display:flex;justify-content:space-between;gap:12px}
+.meta{color:var(--muted);font-size:13px}
+footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid var(--line);padding-top:10px}
+@media (max-width:900px){.layout{grid-template-columns:1fr}nav.toc{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line)}main{padding:20px}}
+@media print{nav.toc{display:none}.layout{display:block}main{padding:0}a{color:inherit;text-decoration:none}
+ pre{white-space:pre-wrap;background:#f3f4f8;color:#111}figure,table,pre{break-inside:avoid}h2,h3{break-after:avoid}
+ body{font-size:11pt}@page{margin:16mm 14mm}}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc"><h2>目录</h2><a class="l2" href="#1-范围">1. 范围</a><a class="l2" href="#2-能力对照">2. 能力对照</a><a class="l2" href="#3-阶段-0-app-探针t404f-t403-1">3. 阶段 0 App 探针（T404，F-T403-1）</a><a class="l3" href="#31-环境">3.1 环境</a><a class="l3" href="#32-结果">3.2 结果</a><a class="l3" href="#33-与设计相关的其他观察">3.3 与设计相关的其他观察</a><a class="l3" href="#34-清理">3.4 清理</a><a class="l2" href="#4-待验证第-3-步-live-场景中实测">4. 待验证（第 3 步 live 场景中实测）</a></nav>
+<main>
+<h1>CP001 GitHub Copilot app 宿主：范围、能力对照与阶段 0 探针</h1>
+<ul><li>状态：设计草案（T404，待用户确认）；实现：第 2 步核心改造（T405，<a href="../DN049-host-neutral-core.html">DN049</a>），第 3 步 Copilot 插件（T406）</li><li>日期：2026-12-04</li><li>实现：<a href="../DN001-architecture.html">DN001 总体架构</a> · <a href="../DN006-plugin-layer.html">DN006 插件层</a></li><li>相关：<a href="CP006-plugins.html">CP006 插件与 render</a> · <a href="CP008-guardrails.html">CP008 护栏</a> · <a href="CP010-sessions.html">CP010 会话</a> · <a href="CP012-host-integration-and-hooks.html">CP012 宿主集成与 hooks</a> · <a href="CP013-session-adapter.html">CP013 会话适配器</a> · <a href="CP019-routine.html">CP019 例行会话</a> · <a href="CP004-reviewer.html">CP004 Copilot CLI 评审器</a> · Claude Code 的对应文档 <a href="../claude-code/CC001-sessions-and-hooks.html">CC001</a></li></ul>
+<h2 id="1-范围">1. 范围</h2>
+<p>本组文档（CP001、CP006、CP008、CP010、CP012、CP013、CP019）是 GitHub Copilot 桌面 app（下称 App）作为主宿主时的实现设计：主会话在 App 中打开数据目录，worker 是 App 的子会话，hooks 与 tsw 的 MCP 由 tsw 的 Copilot 插件提供。评审器不在本组范围内（仍是 direct 的一次性会话，可以选 <code>copilot-cli</code>，见 <a href="CP004-reviewer.html">CP004</a>）。</p>
+<p>宿主无关的部分（接口、宿主建的 worktree 的接管、按调用取身份、护栏与宿主解析的分离、按宿主渲染、测试按宿主拆分）在 <a href="../DN049-host-neutral-core.html">DN049</a>，由第 2 步实现；本组文档只写 Copilot 插件要做的事，由第 3 步实现，只改 DN049 §5.1 列出的目录。</p>
+<p>依据：T403 报告（App 1.5.0 的静态文本、App 数据库的只读查询、Copilot CLI 1.0.117-2 的实测）与本文 §3 的阶段 0 App 探针。</p>
+<h2 id="2-能力对照">2. 能力对照</h2>
+<p>按 Claude app 宿主实际用到的能力（CC010、CC012、CC013、CC019）逐项对照。证据：【探针】为 §3 的 App 实测，【T403】为 T403 报告的静态或 CLI 证据。</p>
+<table><thead><tr><th>Claude app 宿主的做法</th><th>Copilot app</th><th>证据</th><th>设计中的处理</th></tr></thead><tbody><tr><td>主会话在数据目录打开，读 <code>CLAUDE.md</code> 与项目 skill</td><td>数据目录登记为文件夹项目，主会话是其中的会话；读 <code>AGENTS.md</code>、<code>.github/copilot-instructions.md</code> 与项目 skill</td><td>【探针】<code>home</code> 项目；【T403】H1</td><td>CP010 §1、CP006 §2</td></tr><tr><td><code>start_session</code>（cwd、名称、模型、权限、prompt）</td><td><code>create_session</code>：<code>project_id</code>、<code>name</code>、<code>workspace_type</code>、<code>kickoff.prompt</code> / <code>mode</code> / <code>model</code> / <code>permission_mode</code>、<code>coordinate_with_creator</code>、<code>notify_on_idle</code>；<strong>没有目录参数</strong></td><td>【探针】P1、P6</td><td>CP010 §2</td></tr><tr><td>worker 在 tsw 建的 worktree 中启动</td><td>不能指定目录；仓库项目用 <code>workspace_type: &quot;worktree&quot;</code> 由 App 建 worktree，<code>get_session</code> 返回路径与分支，tsw 登记（方案 B）</td><td>【探针】P6</td><td>DN049 §3.2、CP010 §2</td></tr><tr><td>只有用户本人的 turn 能建会话（<code>dispatch_window</code>）</td><td>非用户 turn（子会话消息唤醒的一轮）中 <code>create_session</code> 成功</td><td>【探针】P1 第 8 步</td><td><code>dispatch_window=false</code>：不需要预启动</td></tr><tr><td>新目录第一次使用要用户确认信任</td><td>新仓库第一次被会话使用时，子会话中出现仓库信任卡片，只有用户能确认，确认前 kickoff 挂起</td><td>【探针】P6</td><td>CP010 §3</td></tr><tr><td>会话 ID 在 MCP 进程环境（<code>CLAUDE_CODE_HOST_SESSION_ID</code>）</td><td>MCP：每个会话一个进程，环境 <code>COPILOT_AGENT_SESSION_ID</code> 正确；<code>preMcpToolCall</code> 的 <code>metaToUse</code> 可注入 <code>_meta</code>。hooks：只能用输入中的 <code>sessionId</code>（hook 进程环境中的会话 ID 不对）</td><td>【探针】P1、P3</td><td>CP012 §2</td></tr><tr><td>hooks：注入、拦截、Stop</td><td><code>sessionStart</code>、<code>userPromptSubmitted</code> 注入生效；<code>preToolUse</code> 拒绝生效；<code>agentStop</code>、<code>sessionEnd</code>（退出时不可靠）；另有 <code>preMcpToolCall</code>、<code>permissionRequest</code>、<code>postToolUse</code></td><td>【探针】P1、P5</td><td>CP012 §2、CP008</td></tr><tr><td>worker 用 <code>send_message</code> 唤醒主会话</td><td><code>send_session_message</code>（任何会话 ID）与 <code>notify_on_idle</code>，主会话在非用户 turn 中处理</td><td>【探针】P1 第 8 步</td><td>CP013</td></tr><tr><td>会话内定时（<code>CronCreate</code>）</td><td><code>save_session_automation</code>（<code>every_minutes</code> 等）在同一会话中唤醒</td><td>【探针】P2</td><td>CP019</td></tr><tr><td>改名、归档（归档不删目录）</td><td><code>rename_session</code>；<code>archive_session</code> 删除 App 建的 worktree，保留分支与提交</td><td>【探针】P6</td><td>DN049 §3.2 第 7 条、CP013</td></tr><tr><td>MCP / hook 拉起的后台进程</td><td>App 退出时全部被结束，不能脱离 App 的 job</td><td>【探针】第 7 项</td><td>CP006 §4</td></tr></tbody></table>
+<h2 id="3-阶段-0-app-探针t404f-t403-1">3. 阶段 0 App 探针（T404，F-T403-1）</h2>
+<h3 id="31-环境">3.1 环境</h3>
+<ul><li>Copilot app 1.5.0；会话运行时 <code>copilot-agent</code> 1.0.115-7，补测期间 App 升级为 1.0.119-3（子会话 t404-wb3）；Windows 11；主会话模型 <code>gemini-4-neon</code>（服务端选择），子会话按 <code>kickoff.model</code> 为 <code>gpt-6.1-sol</code>。</li><li>隔离：只在任务执行目录 <code>work/T404/a1/probe/</code> 中进行：<code>home</code>（模拟数据目录的文件夹项目）、<code>repo</code> 与 <code>repo2</code>（临时 git 仓库，只在本机，没有远程）、<code>wt-c</code>（手工建的 worktree，方案 C）。两个项目各带只对自己生效的 <code>.github/hooks/probe.json</code>、<code>.mcp.json</code>（探针 MCP <code>tswprobe</code>）与 <code>.github/github-app.yml</code>（记录脚本）。没有改用户的 <code>~/.copilot</code> 设置、tsw 数据目录与真实仓库。</li><li>用户在 App 中添加 <code>home</code> 项目、开会话并粘贴提示语（P1–P4，2026-12-04 10:19–11:08）；补测 P5、P6（12:54–13:38）由主会话自己用 <code>add_repository</code> 登记仓库，用户只在子会话中确认了一次仓库信任。</li><li>证据在执行目录（不进仓库）：<code>probe/RESULTS.md</code>（逐项证据与日志行号）、<code>probe/logs/</code>、<code>probe/app-transcripts/</code>、<code>probe/GUIDE.md</code>（全部提示语）。</li></ul>
+<h3 id="32-结果">3.2 结果</h3>
+<table><thead><tr><th>#</th><th>探针项（F-T403-1）</th><th>结果</th><th>结论与证据</th></tr></thead><tbody><tr><td>1</td><td>主会话在 folder 项目中 <code>create_session</code> 建 worker；非用户 turn 中也能建；返回值与找回</td><td><strong>通过</strong></td><td>返回值是文本，带会话 ID（<code>Created session &#x27;t404-w1&#x27; (id: …) … Link to it with ghapp://sessions/&lt;id&gt;</code>）；子会话消息唤醒的一轮中建出 t404-w2；<code>list_sessions_and_chats</code> 能按名称找到（全部会话约 100 KB，要自己过滤）。folder 项目不能传 <code>workspace_type: &quot;folder&quot;</code>（报错），要省略</td></tr><tr><td>2</td><td>B1：方案 B 与方案 C；<code>kickoff</code> 的 <code>permission_mode</code>、<code>model</code></td><td><strong>通过</strong></td><td>方案 B：<code>add_repository(path)</code> 直接登记本地仓库（不弹确认）；<code>create_session</code>（<code>workspace_type: &quot;worktree&quot;</code>）建 worktree，<code>get_session</code> 返回 <code>path</code> 与 <code>branch</code>；归档删除 worktree，保留分支、提交与 <code>refs/copilot/*</code>。方案 C：folder 项目中的会话按绝对路径写入另一 worktree、运行 git，无批准。<code>kickoff.model</code> 与 <code>kickoff.permission_mode: &quot;auto&quot;</code> 都生效。注意：基线是 <code>origin/&lt;默认分支&gt;</code>，不是本地分支；子会话会按 App 的提示调用 <code>rename_branch</code> 改分支名；新仓库要用户确认一次信任；仓库已属于另一个持久 Project 时不能用（“belongs to another Project”）</td></tr><tr><td>3</td><td>hooks（拒绝、注入）与 MCP；两个会话同时调用同一 MCP 时的身份</td><td><strong>通过，有限制</strong></td><td>注入与 <code>preToolUse</code> 拒绝生效（<code>Denied by preToolUse hook: …</code>）；每个会话一个 MCP 进程，环境中的会话 ID 正确，<code>preMcpToolCall</code> 注入的 <code>_meta</code> 各自正确；hook 进程环境的会话 ID 不对，只能用输入的 <code>sessionId</code>。<strong>限制</strong>：在项目信任之前启动的运行实例没有执行项目 hooks（第一次主会话、t404-wb3），resume 后才执行；hook 对整段工具参数可见（<code>create_session</code> 的 prompt 中出现标记也被拦）</td></tr><tr><td>4</td><td><code>coordinate_with_creator</code> + <code>notify_on_idle</code> 回报，主会话在非用户 turn 中继续派发</td><td><strong>通过</strong></td><td>子会话消息以 <code>&lt;cross_session_message&gt;</code> 包裹（带 <code>from_session_id</code>、名称、分支），idle 通知为系统消息（“…is idle…; either id resolves”）；主会话在这一轮中建了下一个会话</td></tr><tr><td>5</td><td><code>save_session_automation</code> 每 10 分钟唤醒同一会话</td><td><strong>通过</strong></td><td>两次触发进入同一会话（10:44:20、10:55:55），提示以 <code>&lt;session_automation&gt;</code> 包裹；之后用 <code>{&quot;clear&quot;: true}</code> 清除并核实</td></tr><tr><td>6</td><td>App 重启后的恢复与待投递消息</td><td><strong>部分</strong></td><td>会话、hooks、MCP 恢复（MCP 换新进程，会话也会自己 shutdown / resume）；忙碌中的子会话被中断（<code>was_interrupted: true</code>）、不自动续跑，排队给它的 <code>send_session_message</code> 丢失</td></tr><tr><td>7</td><td>MCP / hook 拉起的子进程能否在会话结束、App 退出后存活</td><td><strong>不通过</strong>（符合预期）</td><td>会话空闲后子进程仍在，App 退出时全部被结束；<code>CREATE_BREAKAWAY_FROM_JOB</code> 报 <code>WinError 5</code>。与 CLI 1.0.117-2 相同</td></tr></tbody></table>
+<p>第 1、2 项通过，结论维持 T403 的“可行”，按方案 B 设计（CP010 §2）。</p>
+<h3 id="33-与设计相关的其他观察">3.3 与设计相关的其他观察</h3>
+<ol><li><strong>本地会话镜像到 GitHub</strong>：每个会话都有 “Read-only remote session” 与 <code>github.com/copilot/tasks/&lt;id&gt;</code> 链接，文件夹项目也如此。数据目录的账本不在会话内容中，但会话的对话（任务书摘要、报告片段）会出现在镜像中；安装时告知用户（CP006 §5）。</li><li><strong>每次唤醒按一次请求计费</strong>：子会话消息、idle 通知与定时触发都开始一轮，各计一次 premium request。例行会话的间隔与 Claude 相同（DN019），安装时写明费用。</li><li><strong>路径前缀</strong>：hook 输入的 <code>cwd</code>、<code>COPILOT_SESSION_CWD</code> 与 <code>_meta</code> 中有 <code>\\?\</code> 前缀，<code>get_session.path</code> 没有；比较前规范化（CP012 §2）。</li><li><strong>同一工具在不同 hook 中名字不同</strong>：MCP 工具在 <code>preToolUse</code> 中是 <code>&lt;server&gt;-&lt;tool&gt;</code>，在 <code>permissionRequest</code> 中是 <code>&lt;server&gt;/&lt;tool&gt;</code>，在 <code>preMcpToolCall</code> 中是 <code>toolName</code> 加 <code>serverName</code>；文件新建在 <code>preToolUse</code> 中是 <code>create</code>、编辑是 <code>edit</code> / <code>apply_patch</code>；shell 是 <code>powershell</code>（CP008 §3）。</li><li>**<code>preToolUse</code> 有两种输入形状**：逐个调用的 <code>{toolName, toolArgs, toolCallId}</code>（项目 hooks），与一次给出一批调用的 <code>{toolCalls: [{id, name, args}]}</code>（首个运行实例中观察到，不是探针自己的 hook 输出的）；codec 两种都要解析（CP008 §3）。</li><li><strong>凭据在 App 环境中</strong>：App 的环境里有按 GitHub 主机与账号命名的变量保存凭据（名字中没有 TOKEN 字样）。tsw 的 hooks 与 MCP 不记录环境变量；需要记录时只用白名单（第一次探针按黑名单过滤，凭据被写进了探针日志，已在本地涂掉）。</li></ol>
+<h3 id="34-清理">3.4 清理</h3>
+<ul><li>用户在 App 中删除临时项目 <code>home</code>、<code>repo</code>、<code>repo2</code> 与探针会话（T404 probe session、t404-w1、t404-w2、t404-w3；t404-wb3 已归档）。探针目录随执行目录保留到任务归档；<code>repo2</code> 中 App 留下的 <code>copilot-prewarm-*</code> worktree 与 <code>refs/copilot/*</code> 只在这个临时仓库中。</li><li>定时已清除；没有改用户设置；临时仓库没有远程，分支没有推送。</li></ul>
+<h2 id="4-待验证第-3-步-live-场景中实测">4. 待验证（第 3 步 live 场景中实测）</h2>
+<table><thead><tr><th>编号</th><th>假设</th><th>不成立时</th></tr></thead><tbody><tr><td>V1</td><td>用户级安装的 tsw 插件的 hooks 与 MCP 在 App 的所有会话中生效，包括仓库信任之前启动的运行实例（探针只测了项目级 hooks；首个运行实例中观察到非项目来源的 hook 在运行，见 §3.3 第 5 条）</td><td>规则强度降为 advisory，G-ACCEPT 增加写入范围核对（DN006 §7）；whoami 报告 <code>hooks: unseen</code> 时 worker 说明要求先结束一轮再继续（resume 后加载）</td></tr><tr><td>V2</td><td><code>create_session</code> 的 <code>base_branch</code> 接受本地分支（新 attempt 接手上一个 attempt 的分支）</td><td>worker 开工第一步在自己的 worktree 中 <code>git reset --hard &lt;上一个分支&gt;</code>（本地分支在所有 worktree 间共享），由 <code>attempt_start</code> 在任务书中给出</td></tr><tr><td>V3</td><td><code>notify_on_idle</code> 可以关掉（例行会话每轮结束不唤醒主会话）</td><td>例行会话用 <code>coordinate_with_creator: false</code> 创建；仍被唤醒时主会话忽略 <code>routine</code> 会话的 idle 通知（CP019）</td></tr><tr><td>V4</td><td>Markdown 中指向执行目录文件的链接在 App 中能打开</td><td>报告与提问中只给 Dashboard 的产出链接（DN029），不给相对路径链接（CP006 §3）</td></tr><tr><td>V5</td><td>用户确认过一次信任的仓库，之后新建的 worker 会话不再弹信任卡片，且首个运行实例就执行 hooks</td><td>每次派发后主会话提醒用户查看新会话；V1 的处理照旧</td></tr></tbody></table>
+<footer>本页由同目录的 <a href="CP001-sessions-and-hooks.md">CP001-sessions-and-hooks.md</a> 生成，内容与 Markdown 版本一致。</footer>
+</main>
+</div>
+</body>
+</html>
