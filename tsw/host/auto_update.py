@@ -229,8 +229,11 @@ class Watcher:
                 self.log(f"Claude app 已退出；自动更新已关闭（{CONFIG_KEY}），不更新")
                 continue
             self.log("Claude app 已退出")
-            if self.after_close():
-                return True
+            try:
+                if self.after_close():
+                    return True
+            except Exception as exc:  # one close's failure never ends the watch
+                self.log(f"处理这次关闭时出错：{type(exc).__name__}: {exc}；继续守候")
         return False
 
     # -------------------------------------------------------------- after the app exits

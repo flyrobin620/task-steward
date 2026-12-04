@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -142,10 +143,27 @@ class Home:
         return self.root / "cache"
 
 
+# Windows refuses to open a file while another process replaces it, and to replace a file another
+# process has open: both last a moment (the Dashboard service writes tsw-home.json while a hook
+# reads it, T398), so both wait that long.
+_MARKER_WAIT_SECONDS = 5.0
+
+
+def _read_text_when_free(path: Path) -> str:
+    deadline = time.monotonic() + _MARKER_WAIT_SECONDS
+    while True:
+        try:
+            return path.read_text(encoding="utf-8")
+        except PermissionError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.02)
+
+
 def read_marker(root: Path) -> dict[str, Any]:
     marker = root / MARKER
     try:
-        raw = json.loads(marker.read_text(encoding="utf-8"))
+        raw = json.loads(_read_text_when_free(marker))
     except FileNotFoundError as exc:
         raise rejected("不是 TaskSteward 数据目录（缺少 tsw-home.json）", path=str(root)) from exc
     except json.JSONDecodeError as exc:
@@ -265,4 +283,12 @@ def claim_sessions(home: Home) -> None:
 def _write_marker(root: Path, marker: dict[str, Any]) -> None:
     tmp = root / (MARKER + ".tmp")
     tmp.write_text(json.dumps(marker, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    tmp.replace(root / MARKER)
+    deadline = time.monotonic() + _MARKER_WAIT_SECONDS
+    while True:
+        try:
+            tmp.replace(root / MARKER)
+            return
+        except PermissionError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.02)

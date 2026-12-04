@@ -64,6 +64,13 @@ def config(home: Home, **update: Any) -> None:
 
 
 def last(home: Home) -> dict[str, Any] | None:
+    """The recorded outcome. A test polling it while the watcher's thread replaces the file can
+    meet the moment Windows refuses to open a file being replaced: read again."""
+    for _ in range(100):
+        try:
+            return read_marker(home.root).get("auto_update")
+        except PermissionError:
+            time.sleep(0.02)
     return read_marker(home.root).get("auto_update")
 
 
@@ -427,3 +434,52 @@ def test_a_rollback_does_not_move_the_checkout_under_another_update(
     # The phase is written before the reset is tried; update() and resume(), which call this,
     # drop the marker afterwards: a failed rollback is not tried again (DN033).
     assert marker["phase"] == "rollback"
+
+
+@pytest.mark.use_case(UC)
+def test_a_close_that_fails_does_not_end_the_watch(
+    watcher: au.Watcher, env: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A run through the watcher's own code that raises (the marker file locked past the wait,
+    say) is logged, and the next close is still watched."""
+    calls: list[int] = []
+
+    def failing() -> bool:
+        calls.append(1)
+        raise PermissionError("tsw-home.json")
+
+    monkeypatch.setattr(watcher, "after_close", failing)
+    thread = threading.Thread(target=watcher.run, daemon=True)
+    thread.start()
+    try:
+        deadline = time.monotonic() + slack(10)
+        lines: list[str] = watcher.lines  # type: ignore[attr-defined]
+        for opened in (1, 2):
+            table(env, app_main())
+            while sum("守候 Claude app" in line for line in lines) < opened:
+                assert time.monotonic() < deadline, lines
+                time.sleep(0.05)
+            table(env)  # the app exits
+            while len(calls) < opened:
+                assert time.monotonic() < deadline, lines
+                time.sleep(0.05)
+        assert sum("继续守候" in line for line in watcher.lines) == 2  # type: ignore[attr-defined]
+        assert thread.is_alive()
+    finally:
+        watcher.stop.set()
+        thread.join(slack(10))
+
+
+@pytest.mark.use_case(UC)
+def test_the_marker_is_read_and_replaced_while_another_process_has_it_open(home: Home) -> None:
+    """Windows refuses both for a moment; tsw waits for that moment (the hook reads the file the
+    service writes)."""
+    holder = home.root / "tsw-home.json"
+    stream = holder.open("rb")  # another reader, as the SessionStart hook
+    released = threading.Timer(0.3, stream.close)
+    released.start()
+    try:
+        record_auto_update(home, {"outcome": "skipped", "announced_at": None})
+    finally:
+        released.join()
+    assert last(home) == {"outcome": "skipped", "announced_at": None}
