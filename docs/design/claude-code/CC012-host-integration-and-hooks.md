@@ -23,7 +23,7 @@ worker 的说明不是 skill，也不在插件里加载（Claude Code 不加载�
 
 | hook | 角色 | 行为 |
 | --- | --- | --- |
-| SessionStart | 全部 | 按会话 ID 与目录识别角色；主会话尝试领取租约（让出过租约的会话不领取，只注入只读说明，DN010 §4），并注入未读 inbox 数与 attention 摘要；worker 只注入本会话特有的信息：任务 ID、attempt、brief 路径、可写路径，并指向会话提示语开头的 worker 说明与数据目录副本 `roles/worker.md`（DN012 §2），不重复其中的规则（T276 前这里另有一份精简规则，与 `plugin/roles/worker.md` 各自漂移）；会话得到的说明版本与当前副本不同（或会话创建时还没有附上说明）时，提示完整重读副本，每个版本一次（UserPromptSubmit 同样检查）；待命会话还提示可以先读任务书、等派发后再开始，任务书更新时重读；还没有任务书时只提示等待投递；待绑定会话提示等待绑定，绑定后 `phase` 为 `standby` 时只读任务书、等派发，为 `live` 时开始 |
+| SessionStart | 全部 | 按会话 ID 与目录识别角色；主会话尝试领取租约（让出过租约的会话不领取，只注入只读说明，DN010 §4），并注入未读 inbox 数与 attention 摘要；worker 只注入本会话特有的信息：任务 ID、attempt、brief 路径、可写路径，并指向会话提示语开头的 worker 说明与数据目录副本 `roles/worker.md`（DN012 §2），不重复其中的规则（T276 前这里另有一份精简规则，与 `plugin/roles/worker.md` 各自漂移）；会话得到的说明版本与当前副本不同（或会话创建时还没有附上说明）时，提示完整重读副本，每个版本一次（UserPromptSubmit 同样检查）；待命会话还提示可以先读任务书、等派发后再开始，任务书更新时重读；还没有任务书时只提示等待投递；hook 输入的 `source` 为 `compact` 或 `clear` 时（上下文压缩或清空之后），worker 的提示另外要求先完整重读 `roles/worker.md` 与任务书再继续（DN012 §2，T409；`resume` 与 `startup` 不要求）；待绑定会话提示等待绑定，绑定后 `phase` 为 `standby` 时只读任务书、等派发，为 `live` 时开始 |
 | PreToolUse | 已登记会话 | block list 护栏，见 [CC008 §3](CC008-guardrails.md) |
 | UserPromptSubmit | worker | 检测用户消息中的 `[report]`（注入消息中出现的不算，CC018 §1；T332），注入回传协议提示；live worker 的任务不是 `accepted` / `cancelled` / `archived` 时，把用户消息原文记为 `input.session_message`（带 payload 的 `prompt_id`）并告诉 worker 消息编号：回答了待答问题时用 `user_answer` 登记，修改了任务需求时用 `requirement_change` 登记（注入的其他会话消息不记，DN016 §2、DN034 §2；T262 前只在有未获用户答复的会话内问题时记录） |
 | SessionStart | routine | 注入例行会话的指令：调用 `routine_board`，逐行执行例行项并原样转发结果，不作判断，不做其他事（CC019） |
