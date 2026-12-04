@@ -65,12 +65,24 @@ HINT = (
 
 Launch = Callable[[tuple[str, ...]], Browser]
 
+# The user's folders as they were before the test environment pointed them at the test directory
+# (tests/conftest.py; read when this module is imported, before any test runs). Edge allows the
+# debugging pipe Playwright drives it through only when the profile is not its default one, and on
+# the CI runner it cannot tell its default without these (T396: "DevTools remote debugging requires
+# a non-default data directory"). The browser's profile is still Playwright's temporary directory.
+FOLDERS = {
+    key: os.environ[key]
+    for key in ("HOME", "USERPROFILE", "LOCALAPPDATA", "ProgramFiles")
+    if key in os.environ
+}
+
 
 def start(playwright: Playwright, flags: tuple[str, ...]) -> Browser:
     """The system's Edge (or ``TSW_TEST_BROWSER``) headless, with ``flags`` added.
 
-    The browser gets the test's environment as it is now: Playwright's driver would otherwise
-    pass on the one it started with, before the test changed it.
+    The browser gets the test's environment as it is now (Playwright's driver would otherwise
+    pass on the one it started with, before the test changed it), with the user's
+    :data:`FOLDERS`.
     """
     chosen = os.environ.get("TSW_TEST_BROWSER") or None
     where = f"TSW_TEST_BROWSER={chosen}" if chosen else f"channel {CHANNEL}"
@@ -80,7 +92,7 @@ def start(playwright: Playwright, flags: tuple[str, ...]) -> Browser:
             channel=None if chosen else CHANNEL,
             headless=True,
             args=list(flags),
-            env=dict(os.environ),
+            env={**os.environ, **FOLDERS},
             timeout=slack(START_SECONDS) * 1000,
         )
     except PlaywrightError as error:

@@ -26,6 +26,10 @@
 - `tests/surface/test_dashboard_browser.py` 经 Playwright for Python 启动本机的 Edge（channel `msedge`）：
   不运行 `playwright install`，不下载浏览器；CI 的 Windows runner 自带 Edge。`TSW_TEST_BROWSER` 指定
   其他 Chromium 浏览器的可执行文件时用它。Playwright 只是开发依赖（`requirements-dev.txt`），`tsw/` 不导入它。
+- 浏览器的 profile 在 Playwright 的临时目录中；它的环境是测试的环境，只有 `HOME`、`USERPROFILE`、
+  `LOCALAPPDATA`、`ProgramFiles` 用测试改动之前的值：Edge 只在 profile 不是它的默认目录时允许 Playwright
+  的调试管道，而 CI runner 上这些变量指向测试目录时它判断不了默认目录，以“DevTools remote debugging
+  requires a non-default data directory”退出。
 - 浏览器启动不了时，测试输出 Playwright 的报错：浏览器的退出码与它的输出（`Browser logs`）；页面抛出的
   错误、检查脚本在时限内没有写出结果时，输出页面错误与最后的控制台消息。
 - Claude 会话的 shell 中可以直接运行 `python tools/gate.py`。进程环境带有 Windows 兼容层变量
