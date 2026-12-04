@@ -162,8 +162,8 @@ def test_prepare_checks_the_runtime_the_installed_plugin_will_use(tmp_path: Path
 
 
 def product(tmp_path: Path) -> tuple[Path, str, str]:
-    """A product checkout with two commits: the second changes a hook registration and the
-    worker role. Returns the checkout and both commits."""
+    """A product checkout with two commits: the second changes only the worker role, which the
+    build renders itself. Returns the checkout and both commits."""
     repo = tmp_path / "product"
     (repo / "tsw").mkdir(parents=True)
     (repo / "plugin" / "hooks").mkdir(parents=True)
@@ -225,6 +225,10 @@ def test_prepare_builds_the_head_into_the_run_and_its_tsw_calls_use_the_build(
     assert plugin_copy.installed_copies({"CLAUDE_CONFIG_DIR": str(config)})
     report = plugin_copy.update({**env, "CLAUDE_CONFIG_DIR": str(config)})
     assert "update" not in report and report["installed"] == []
+    # TSW_REPO would win over the run's data directory in the launcher: refused.
+    with pytest.raises(SystemExit, match="TSW_REPO"):
+        live.no_runtime_override({"TSW_REPO": str(repo)})
+    live.no_runtime_override({"TSW_HOME": str(tmp_path / "real")})
     # A dirty checkout is refused before a run directory is made: a build is a commit.
     (repo / "tsw" / "__init__.py").write_text("dirty = True\n", encoding="utf-8")
     with pytest.raises(SystemExit, match="未提交"):
@@ -302,12 +306,15 @@ def test_build_e2e_reads_the_runtime_each_session_reported() -> None:
     assert live.runtime_notes(evs, "worker", commit)["ok"]
     assert not live.runtime_notes(evs, "orchestrator", commit)["ok"]
     assert not live.runtime_notes(evs, "worker", "")["ok"]
-    args = SimpleNamespace(trust_prompted=None, blocked=None)
-    assert live.observed_pair(cast("argparse.Namespace", args)) is None
-    args.blocked = "no"
-    assert live.observed_pair(cast("argparse.Namespace", args)) == "no"
-    args.trust_prompted = "yes"
-    assert live.observed_pair(cast("argparse.Namespace", args)) == "yes"
+
+    def pair(trust: str | None, blocked: str | None) -> str | None:
+        args = SimpleNamespace(trust_prompted=trust, blocked=blocked)
+        return live.observed_pair(cast("argparse.Namespace", args))
+
+    assert pair(None, None) is None
+    assert pair(None, "no") is None and pair("no", None) is None  # half watched: not verified
+    assert pair("no", "no") == "no"
+    assert pair("yes", None) == "yes" and pair("no", "yes") == "yes"
 
 
 def ev(seq: int, type_: str, task: str, actor: str | None = None, **data: Any) -> dict[str, Any]:

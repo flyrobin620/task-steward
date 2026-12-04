@@ -54,7 +54,8 @@
   设置里的 `env.PATH` 到不了会话的 shell，所以任务书用完整路径调用 `bin/gh`（hooks 仍按程序名 `gh`
   检查合并授权与目标仓库）；替身还模拟主分支上合并提交的 CI（`gh run list --commit`，结论为
   `success`，模拟证据）。
-- 分支构建（T394）：`prepare` 先拒绝已跟踪文件有未提交改动的检出（构建的是提交），再把 HEAD 克隆到
+- 分支构建（T394）：`prepare` 先拒绝已跟踪文件有未提交改动的检出（构建的是提交）与设置了 `TSW_REPO`
+  的环境（启动器先用它，会话就会绕过构建），再把 HEAD 克隆到
   `build/`，并用它运行 `tsw init --claim-sessions` 与 `tsw host render`：运行的数据目录记下的
   `product_repo` 就是 `build/`。已安装插件的启动器（`plugin/bin/tsw_launch.py`）先找认领会话目录的数据
   目录，再载入它的 `product_repo`，所以运行中每个会话（主会话、worker、例行会话）的 hooks 与 MCP 都运行

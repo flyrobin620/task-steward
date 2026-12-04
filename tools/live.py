@@ -208,6 +208,18 @@ def installed_state(env: Mapping[str, str] | None = None) -> dict[str, Any]:
     return {"rendered": str(commit) if commit else None, "installedHead": head}
 
 
+def no_runtime_override(env: Mapping[str, str] | None = None) -> None:
+    """Refuse ``TSW_REPO``: the installed plugin's launcher takes it before the data directory that
+    claims the session, so the run's sessions would bypass the build (``plugin/bin/tsw_launch.py``).
+    """
+    environ = os.environ if env is None else env
+    if environ.get("TSW_REPO"):
+        raise SystemExit(
+            "live: 设置了 TSW_REPO；已安装插件的启动器先用它，运行中的会话就不会运行 "
+            "build/ 中的分支构建。先在用户环境中去掉 TSW_REPO，再准备运行"
+        )
+
+
 def committed_checkout() -> None:
     """A branch build is a commit: refuse a checkout whose tracked files have changes."""
     if git_out(ROOT, "status", "--porcelain", "--untracked-files=no"):
@@ -1403,6 +1415,7 @@ def prepare(name: str, args: argparse.Namespace) -> int:
     spec = scenario(name)
     tasks = selected(spec, (getattr(args, "tasks", None) or "").split(","))
     installed_runtime_claims()
+    no_runtime_override()
     committed_checkout()
     run = Run.create(name)
     manifest = run.manifest()
@@ -3568,11 +3581,12 @@ def build_verify(args: argparse.Namespace) -> int:
 
 
 def observed_pair(args: argparse.Namespace) -> str | None:
-    """``--trust-prompted`` and ``--blocked`` together: ``no`` only when both are ``no``."""
-    seen = [v for v in (args.trust_prompted, args.blocked) if v is not None]
-    if not seen:
-        return None
-    return "no" if all(v == "no" for v in seen) else "yes"
+    """``--trust-prompted`` and ``--blocked`` together: ``yes`` when either was seen, ``no`` only
+    when both are ``no``, and None (not verified) when only one was recorded."""
+    seen = (args.trust_prompted, args.blocked)
+    if "yes" in seen:
+        return "yes"
+    return "no" if seen == ("no", "no") else None
 
 
 def permission_rules(run: Run, tasks: list[dict[str, Any]]) -> dict[str, Any]:
