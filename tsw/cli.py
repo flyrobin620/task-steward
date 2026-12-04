@@ -29,6 +29,7 @@ from tsw.home import (
     init_home,
     locate_home,
     open_home,
+    record_host,
     record_product_repo,
     record_render,
     remember_home,
@@ -68,6 +69,7 @@ from tsw.machine.config_tools import CONFIG_TOOLS
 from tsw.machine.runner import run_tool
 from tsw.plugins import words
 from tsw.plugins.registry import configured_host
+from tsw.plugins.registry import host as registry_host
 from tsw.plugins.words import w
 from tsw.review import change as reviewer_change
 from tsw.review import models as reviewer_models
@@ -118,7 +120,17 @@ def _writer(args: argparse.Namespace) -> tuple[Ledger, EffectiveConfig]:
 
 def _cmd_init(args: argparse.Namespace) -> dict[str, Any]:
     root = Path(args.home) if args.home else resolve_home(repo_root=REPO_ROOT)
-    home, created = init_home(root)
+    chosen = getattr(args, "host", None)
+    # One main host per data directory (DN049 §3.7): a new data directory records the host
+    # chosen here; switching later is a configuration change and a render (DN030).
+    host = (
+        configured_host(load_config(open_home(root)))
+        if not chosen and (root / "tsw-home.json").is_file()
+        else registry_host(chosen)
+    )
+    home, created = init_home(root, host.text_slots())
+    if chosen and created:
+        record_host(home, host.name)
     record_product_repo(home, REPO_ROOT)
     claimed = bool(getattr(args, "claim_sessions", False))
     if claimed:
@@ -1092,6 +1104,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--remember",
         action="store_true",
         help="把它记为本产品仓库的数据目录（写入 .local/tsw-home），终端不必再设 TSW_HOME",
+    )
+    init.add_argument(
+        "--host",
+        help="数据目录的主宿主（缺省 claude-code）：新数据目录记入配置 plugins.host_integration，"
+        "worker 说明按它渲染（DN049 §3.7）",
     )
     add(sub, "home", _cmd_home, "显示数据目录位置与定位依据")
 

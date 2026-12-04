@@ -123,9 +123,23 @@ def session_line(task_id: str, attempt: str, purpose: str) -> str:
     )
 
 
-def worker_prompt(instructions: str, task_id: str, attempt: str, purpose: str) -> str:
-    """A worker session's prompt: the instructions, then the line for this session."""
-    return f"{instructions.rstrip()}\n\n---\n\n{session_line(task_id, attempt, purpose)}\n"
+def worker_prompt(
+    instructions: str, task_id: str, attempt: str, purpose: str, binding: str | None = None
+) -> str:
+    """A worker session's prompt: the instructions, then the line for this session (with the
+    binding mark when the host may start it before it is registered, DN049 §3.3)."""
+    line = session_line(task_id, attempt, purpose)
+    if binding:
+        line += f"\n{binding_line(binding)}"
+    return f"{instructions.rstrip()}\n\n---\n\n{line}\n"
+
+
+def binding_line(binding: str) -> str:
+    """What a session told to name its binding mark first reads (DN049 §3.3)."""
+    return (
+        f"会话的第一个动作：调用 whoami，参数 binding 为 {binding}（关联本会话与它所属的 "
+        "attempt；主会话登记会话之前，tsw 只开放 whoami）。"
+    )
 
 
 def _given_path(root: Path, session_name: str) -> Path:

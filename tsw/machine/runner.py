@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Mapping
 from datetime import timedelta
 from typing import Any
@@ -144,9 +145,39 @@ def sync_command(env: ToolEnv, report: dict[str, Any] | None = None) -> Command:
         # In-session questions with no reply past their time go to the orchestrator (DN016 §6).
         drafts.extend(handed_off_event(due, "system") for due in handoff_due(ctx.conn, ctx.now))
         out["needs_stop"] = needs_stop
+        # Deliveries a host may have lost (DN049 §3.9): the main session sends them again
+        # under the same operation_id. Only hosts without durable delivery have any.
+        unconfirmed = unconfirmed_deliveries(ctx.conn, ctx.now)
+        if unconfirmed:
+            out["unconfirmed_deliveries"] = unconfirmed
         return drafts
 
     return Command(actor=env.caller.actor(), input={"op": "sync", "at": "now"}, build=build)
+
+
+# How long a delivery may go unconfirmed before sync lists it for sending again (DN049 §3.9).
+DELIVERY_CONFIRM_MINUTES = 10
+
+
+def unconfirmed_deliveries(conn: sqlite3.Connection, now: str) -> list[dict[str, Any]]:
+    """Deliveries to sessions of hosts that may lose them, unconfirmed for longer than
+    ``DELIVERY_CONFIRM_MINUTES``: the main session resends each with its ``operation_id`` (the
+    worker only confirms a repeat, DN006 §4.1)."""
+    try:
+        rows = conn.execute(
+            "SELECT d.* FROM deliveries d JOIN attempts a "
+            "ON a.task_id = d.task_id AND a.attempt = d.attempt "
+            "WHERE d.confirmed_at IS NULL AND a.phase IN ('live', 'standby') "
+            "ORDER BY d.sent_at"
+        ).fetchall()
+    except sqlite3.OperationalError:  # a projection from before deliveries
+        return []
+    limit = parse_time(now).timestamp() - DELIVERY_CONFIRM_MINUTES * 60
+    return [
+        {k: r[k] for k in ("operation_id", "task_id", "attempt", "kind", "sent_at")}
+        for r in rows
+        if parse_time(str(r["sent_at"])).timestamp() <= limit
+    ]
 
 
 def run_tool(

@@ -30,6 +30,7 @@ from tsw.errors import rejected
 from tsw.events import EventDraft
 from tsw.machine.base import ToolEnv, flag, opt_text, text, tool
 from tsw.machine.model import attempt, task
+from tsw.plugins.catalog import SESSIONS
 
 BASE_LIMIT = 50  # characters of a default base title (task id and task title)
 # Attempt phases whose session may still be there and is tsw's to look after.
@@ -85,7 +86,7 @@ def _rows(conn: sqlite3.Connection, where: str = "", args: tuple[Any, ...] = ())
     # its prefix. get_session tells whether it is still there. An archived task's sessions
     # still open are archived, never renamed (T302).
     return conn.execute(
-        "SELECT s.*, a.phase, a.session_ref, t.status, t.revision FROM session_titles s "
+        "SELECT s.*, a.phase, a.session_ref, a.adapter, t.status, t.revision FROM session_titles s "
         "JOIN attempts a ON a.task_id = s.task_id AND a.attempt = s.attempt "
         "JOIN tasks t ON t.task_id = s.task_id "
         f"WHERE a.session_ref IS NOT NULL AND (a.phase IN ({phases}) OR (a.phase = 'closed' "
@@ -277,6 +278,12 @@ def session_check(inp: Mapping[str, Any], env: ToolEnv) -> Command:
                 field="observed",
             )
         if item["action"] == "archive":
+            held = _hold_archive(ctx.conn, env.config, row)
+            if held:
+                # Archiving would delete a worktree the host made that still holds work
+                # (DN049 §3.2 item 7): not yet; it comes up again once that is settled.
+                output.update(action="hold", reasons=held, note="暂不归档：" + "；".join(held))
+                return []
             output.update(action="archive", session_id=row["session_ref"])
             return []
         title, current = str(item["title"]), str(seen["title"])
@@ -399,3 +406,27 @@ def session_record(inp: Mapping[str, Any], env: ToolEnv) -> Command:
         ]
 
     return _cmd(env, "session_record", inp, build)
+
+
+def _hold_archive(
+    conn: sqlite3.Connection, config: EffectiveConfig, row: Mapping[str, Any]
+) -> list[str]:
+    """Why the session may not be archived yet: its host deletes the worktree it made when the
+    session is archived (``close_deletes_dir``) and that worktree still has uncommitted changes
+    or commits that are neither merged nor pushed (DN049 §3.2 item 7). tsw itself never deletes
+    or moves a registered worktree."""
+    caps = SESSIONS.get(str(row.get("adapter") or ""))
+    if caps is None or not caps.close_deletes_dir:
+        return []
+    from tsw.host.identity import adopted_worktrees  # noqa: PLC0415 - identity reads plugins
+    from tsw.workspace import safe_to_close  # noqa: PLC0415
+
+    task = conn.execute("SELECT repo FROM tasks WHERE task_id = ?", (row["task_id"],)).fetchone()
+    repositories: dict[str, Any] = config.get("repositories", {}) or {}
+    remote = str(
+        (repositories.get(str(task["repo"] if task else "")) or {}).get("remote") or "origin"
+    )
+    problems: list[str] = []
+    for path in adopted_worktrees(conn, str(row["task_id"]), str(row["attempt"])):
+        problems.extend(f"{path}：{p}" for p in safe_to_close(path, remote))
+    return problems

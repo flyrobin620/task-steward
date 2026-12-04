@@ -405,6 +405,42 @@ CREATE TABLE IF NOT EXISTS session_titles(
     archive_failed INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY(task_id, attempt)
 );
+-- The worktrees a host made for an attempt's session and tsw adopted (DN049 §3.2). Only
+-- attempt.worktree_adopted writes it, so a projection made before it stays valid: attempts
+-- whose worktree tsw made have no row.
+CREATE TABLE IF NOT EXISTS adopted_worktrees(
+    task_id TEXT NOT NULL,
+    attempt TEXT NOT NULL,
+    repo TEXT NOT NULL,
+    path TEXT NOT NULL,
+    branch TEXT,
+    head TEXT,
+    source TEXT NOT NULL,
+    adopted_seq INTEGER NOT NULL,
+    PRIMARY KEY(task_id, attempt, repo)
+);
+-- The one-time binding marks in the prompts of sessions a host may start before the main
+-- session registers them (DN049 §3.3), and the session that named each (attempt.session_seen).
+-- Only events of hosts that need them write it.
+CREATE TABLE IF NOT EXISTS session_bindings(
+    binding TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    task_id TEXT,
+    attempt TEXT,
+    generation INTEGER NOT NULL,
+    session_id TEXT,
+    seen_seq INTEGER
+);
+-- Deliveries to sessions of hosts that may lose an accepted message (DN049 §3.9,
+-- SessionCaps.durable_delivery false): sent, and confirmed by the worker's next tsw call.
+CREATE TABLE IF NOT EXISTS deliveries(
+    operation_id TEXT PRIMARY KEY,
+    task_id TEXT NOT NULL,
+    attempt TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    sent_at TEXT NOT NULL,
+    confirmed_at TEXT
+);
 CREATE TABLE IF NOT EXISTS leases(
     name TEXT PRIMARY KEY,
     holder_session TEXT,

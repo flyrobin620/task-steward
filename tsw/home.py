@@ -81,6 +81,40 @@ def claiming_home(start: Path) -> Path | None:
         if isinstance(raw, dict) and cast("dict[str, Any]", raw).get("claim_sessions") is True:
             return folder
         return None  # the nearest data directory decides, even when it does not claim
+    return _claimed_worktree(start)
+
+
+CLAIM_FILE = "tsw-claim"
+
+
+def _claimed_worktree(start: Path) -> Path | None:
+    """The data directory a worktree a host made outside it names (DN049 §3.2): tsw writes
+    ``<the worktree's own git directory>/tsw-claim`` when it adopts the worktree. It is outside
+    the working tree and never committed. It counts only when that data directory claims its
+    sessions; the ledger decides who the session is (an unregistered worktree's session is no
+    worker)."""
+    for folder in (start, *start.parents):
+        dot_git = folder / ".git"
+        if dot_git.is_dir():
+            return None  # a main checkout, not a worktree
+        if not dot_git.is_file():
+            continue
+        try:
+            first = dot_git.read_text(encoding="utf-8").splitlines()[0]
+        except (OSError, IndexError, UnicodeDecodeError):
+            return None
+        if not first.startswith("gitdir:"):
+            return None
+        git_dir = Path(first[len("gitdir:") :].strip())
+        if not git_dir.is_absolute():
+            git_dir = folder / git_dir
+        try:
+            named = Path((git_dir / CLAIM_FILE).read_text(encoding="utf-8").strip())
+            raw: Any = json.loads(_read_text_when_free(named / MARKER))
+        except (OSError, ValueError):
+            return None
+        claims = isinstance(raw, dict) and cast("dict[str, Any]", raw).get("claim_sessions")
+        return named if claims is True else None
     return None
 
 
@@ -191,11 +225,12 @@ def open_home(root: Path) -> Home:
     return Home(root)
 
 
-def init_home(root: Path) -> tuple[Home, bool]:
+def init_home(root: Path, slots: Mapping[str, str] | None = None) -> tuple[Home, bool]:
     """Create the data directory layout. Returns ``(home, created)``; idempotent.
 
-    A data directory without the worker instructions every brief starts with gets them
-    (DN012 §2); keeping them current is ``tsw host render``'s job.
+    A data directory without the worker instructions every brief starts with gets them,
+    rendered for its host (``slots``, DN049 §3.5; DN012 §2); keeping them current is
+    ``tsw host render``'s job.
     """
     from tsw.roles import ensure_roles  # noqa: PLC0415  (roles writes through storage.fs)
 
@@ -203,7 +238,7 @@ def init_home(root: Path) -> tuple[Home, bool]:
         home = open_home(root)
         for rel in LAYOUT:
             (root / rel).mkdir(parents=True, exist_ok=True)
-        ensure_roles(root)
+        ensure_roles(root, slots)
         return home, False
     if root.exists() and any(root.iterdir()):
         raise rejected("目录非空且不是 TaskSteward 数据目录，拒绝初始化", path=str(root))
@@ -215,7 +250,7 @@ def init_home(root: Path) -> tuple[Home, bool]:
         "created_by": f"tsw {__version__}",
     }
     _write_marker(root, marker)
-    ensure_roles(root)
+    ensure_roles(root, slots)
     return Home(root), True
 
 
@@ -316,3 +351,15 @@ def _write_marker(root: Path, marker: dict[str, Any]) -> None:
                 time.sleep(0.02)
     finally:
         tmp.unlink(missing_ok=True)
+
+
+def record_host(home: Home, host: str) -> None:
+    """A new data directory's main host (``tsw init --host``, DN049 §3.7): written into its
+    configuration when it has none yet; an existing configuration is left as it is."""
+    path = home.root / "config" / "task-steward.json"
+    if path.exists():
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = {"version": 1, "plugins": {"host_integration": host}}
+    text = json.dumps(data, ensure_ascii=False, indent=2)
+    path.write_text(f"{text}\n", encoding="utf-8")

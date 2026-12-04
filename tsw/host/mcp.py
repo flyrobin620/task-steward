@@ -11,8 +11,10 @@ as ``tsw tool run``; the server adds no rules of its own beyond role and task sc
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import sqlite3
 import sys
 import threading
 from collections.abc import Callable, Mapping
@@ -20,17 +22,19 @@ from pathlib import Path
 from typing import IO, Any, cast
 
 from tsw import __version__, confedit, lease
+from tsw.commands import Command, CommitContext
 from tsw.config import EffectiveConfig, lease_minutes, load_config
 from tsw.context import ContextService, Reader
 from tsw.context.index import index_path, read_card
 from tsw.errors import ErrorCode, TswError, rejected
-from tsw.events import utc_now
+from tsw.events import EventDraft, utc_now
 from tsw.home import Home, open_home, workdir_path
 from tsw.host import inbox as inbox_mod
 from tsw.host.identity import (
     HOST_ENV,
     SESSION_ENV,
     Identity,
+    binding_of,
     listing_identity,
     meta_hosts,
     resolve,
@@ -442,8 +446,10 @@ class Server:
         # A session started for an attempt that is not bound yet sees the worker's tools from
         # its first listing (hosts may never ask again); calls still wait for the binding.
         role = (who.pending_role or "worker") if who.pending else who.role
-        with words.using_config(self._config()):
-            return words.fill_all(self._listed(role))
+        config = self._config()
+        with words.using_config(config):
+            listed = words.fill_all(self._listed(role))
+        return _with_host_fields(listed, config)
 
     def _listed(self, role: str) -> list[dict[str, Any]]:
         listed: list[dict[str, Any]] = []
@@ -472,16 +478,106 @@ class Server:
 
     # ------------------------------------------------------------------ calls
 
+    def _bind_mark(self, who: Identity, binding: str) -> Identity:
+        """A session names the binding mark its prompt carried (DN049 §3.3): record which
+        session it is (``attempt.session_seen``) and treat it as the pending session of that
+        attempt or routine generation until the main session registers it. A mark that names
+        no session being started, or one another session named, is refused."""
+        session = who.session_id
+        if not session:
+            raise rejected("没有会话 ID，不能关联绑定标记", reason="no_session")
+
+        def build(ctx: CommitContext) -> list[EventDraft]:
+            found = binding_of(ctx.conn, binding)
+            if found is None:
+                raise rejected("没有这个绑定标记", reason="unknown_binding", binding=binding)
+            if found["session_id"] and found["session_id"] != session:
+                raise rejected(
+                    "这个绑定标记已由另一个会话关联", reason="binding_taken", binding=binding
+                )
+            data: dict[str, Any] = {
+                "binding": binding,
+                "session_id": session,
+                "kind": found["kind"],
+                "generation": found["generation"],
+            }
+            if found["kind"] == "routine":
+                return [EventDraft(type="attempt.session_seen", data=data)]
+            return [
+                EventDraft(
+                    type="attempt.session_seen",
+                    task_id=str(found["task_id"]),
+                    attempt=str(found["attempt"]),
+                    data={**data, "attempt": found["attempt"]},
+                )
+            ]
+
+        Ledger(self.home, machine=self.machine).commit(
+            Command(
+                actor={"role": "none", "session_id": session},
+                input={"op": "whoami_binding", "binding": binding},
+                build=build,
+            )
+        )
+        return self.identity()
+
+    def _confirm_deliveries(self, who: Identity) -> None:
+        """A worker's call confirms what was delivered to its session (DN049 §3.9): only for
+        hosts that may lose an accepted message, which keep their deliveries until then."""
+        if who.role != "worker" or not who.task_id or not who.attempt:
+            return
+        task_id, attempt_id = who.task_id, who.attempt
+        ledger = Ledger(self.home, machine=self.machine)
+        try:
+            with ledger.view() as conn:
+                open_ops = [
+                    str(r["operation_id"])
+                    for r in conn.execute(
+                        "SELECT operation_id FROM deliveries WHERE task_id = ? AND attempt = ? "
+                        "AND confirmed_at IS NULL",
+                        (task_id, attempt_id),
+                    )
+                ]
+        except sqlite3.OperationalError:  # a projection from before deliveries
+            return
+        if not open_ops:
+            return
+
+        def build(ctx: CommitContext) -> list[EventDraft]:
+            del ctx
+            return [
+                EventDraft(
+                    type="attempt.delivery_confirmed",
+                    task_id=task_id,
+                    attempt=attempt_id,
+                    data={"attempt": attempt_id, "operations": open_ops},
+                )
+            ]
+
+        with contextlib.suppress(TswError):
+            ledger.commit(
+                Command(
+                    actor={"role": "worker", "session_id": who.session_id},
+                    input={"op": "delivery_confirmed", "operations": open_ops},
+                    build=build,
+                )
+            )
+
     def call(self, name: str, args: Mapping[str, Any]) -> Any:
         who = self.identity()
         names = {tool["name"] for tool in self.tools(who)}
         if name not in names:
             raise rejected("当前角色不能使用该工具", reason="role_denied", role=who.role, tool=name)
         if name == "whoami":
+            binding = args.get("binding")
+            if isinstance(binding, str) and binding and who.role == "none" and not who.pending:
+                who = self._bind_mark(who, binding)
+            self._confirm_deliveries(who)
             with Ledger(self.home, machine=self.machine).view() as conn:
                 # Where a worker or the routine session sends its wake-up message (DN010 §3).
                 target = lease.orchestrator_session(conn)
             return {**who.to_dict(), "orchestrator_session": target, "runtime": self.runtime}
+        self._confirm_deliveries(who)
         if who.pending and who.pending_role == "spare":
             raise rejected(
                 "备用会话还没有对账：等主会话 spare_reconcile 后再调用",
@@ -1473,3 +1569,54 @@ def _list_key(who: Identity) -> ListKey:
 
 def tool_names() -> list[str]:
     return sorted(HOST_TOOLS)
+
+
+# Inputs only a host that needs them is offered (DN049 §3.2, §3.3): the binding mark a session
+# names in whoami, and the worktree a receipt hands back. The tools accept them whatever the
+# host; hosts that start sessions where tsw says do not list them, so their lists stay as they
+# were.
+BINDING_FIELD = {
+    "binding": {
+        "type": "string",
+        "description": "提示语给出的绑定标记：会话的第一个动作带它调用 whoami（DN049 §3.3）",
+    }
+}
+WORKTREE_FIELD = {
+    "worktree": {
+        "type": "object",
+        "description": "宿主为会话新建的 worktree：path 与 branch（从宿主读回，DN049 §3.2）",
+        "properties": {"path": {"type": "string"}, "branch": {"type": "string"}},
+        "required": ["path"],
+    }
+}
+
+
+def _with_host_fields(
+    listed: list[dict[str, Any]], config: EffectiveConfig
+) -> list[dict[str, Any]]:
+    from tsw.plugins.catalog import SESSIONS  # noqa: PLC0415
+
+    def caps(role: str) -> Any:
+        try:
+            return SESSIONS.get(str(config.get(f"roles.{role}.session")))
+        except Exception:  # an unreadable configuration lists what every host has
+            return None
+
+    worker = caps("worker")
+    routine = caps("routine")
+    marks = any(c is not None and not c.open_existing_dir for c in (worker, routine))
+    made = worker is not None and worker.host_worktree
+    out: list[dict[str, Any]] = []
+    for listed_tool in listed:
+        extra: dict[str, Any] = {}
+        if listed_tool["name"] == "whoami" and marks:
+            extra = BINDING_FIELD
+        elif listed_tool["name"] == "attempt_reconcile" and made:
+            extra = WORKTREE_FIELD
+        if not extra:
+            out.append(listed_tool)
+            continue
+        schema = dict(listed_tool["inputSchema"])
+        schema["properties"] = {**dict(schema.get("properties") or {}), **extra}
+        out.append({**listed_tool, "inputSchema": schema})
+    return out

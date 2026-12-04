@@ -156,13 +156,19 @@ def resolve(conn: sqlite3.Connection, home: Home, env: Mapping[str, str], cwd: P
             roots = [home.root / "work" / str(row["task_id"]) / str(row["attempt"])]
             if row["workdir"]:
                 roots.insert(0, workdir_path(home, str(row["workdir"])))
+            # A worktree the host made for the session, wherever it is (DN049 §3.2).
+            roots[:0] = adopted_worktrees(conn, str(row["task_id"]), str(row["attempt"]))
             # A worker claimed from the spare pool starts in the spare's folder and its MCP
             # server stays there after the session moves (T363 probes): consistent, not writable.
             spare = _spare_of(conn, session)
             places = [*roots]
             if spare is not None and spare["claimed_as"] == "task":
                 places.append(home.root / str(spare["workdir"]))
-            consistent = any(within(cwd, root) for root in places)
+            consistent = any(within(cwd, root) for root in places) or (
+                # A host that starts sessions only in its own projects starts a worker without a
+                # repository in the data directory itself (DN049 §3.2 item 6).
+                in_home_session(row["adapter"]) and _norm(cwd) == _norm(home.root)
+            )
             return Identity(
                 role="worker",
                 session_id=session,
@@ -202,7 +208,13 @@ def resolve(conn: sqlite3.Connection, home: Home, env: Mapping[str, str], cwd: P
                 cwd=cwd,
                 attempt=gen,
                 phase="live",
-                cwd_consistent=within(cwd, home.root / str(routine["workdir"])),
+                cwd_consistent=within(cwd, home.root / str(routine["workdir"]))
+                # A host that starts sessions only in its own projects runs it in the data
+                # directory; its start carried a binding mark (DN049 §3.2 item 6, §3.3).
+                or (
+                    _norm(cwd) == _norm(home.root)
+                    and _routine_marked(conn, int(routine["generation"]))
+                ),
             )
     spare = _spare_of(conn, session) if session else None
     if spare is not None:
@@ -223,6 +235,30 @@ def resolve(conn: sqlite3.Connection, home: Home, env: Mapping[str, str], cwd: P
             phase=str(spare["status"]),
             spare_id=str(spare["spare_id"]),
             claimed_as=spare["claimed_as"],
+        )
+    # A session that named its binding mark before the main session registered it (DN049
+    # §3.3): pending for that attempt or routine generation, even in the data directory.
+    bound = _named_binding(conn, session) if session else None
+    if bound is not None:
+        if bound["kind"] == "routine":
+            return Identity(
+                role="none",
+                session_id=session,
+                cwd=cwd,
+                attempt=f"routine-g{bound['generation']}",
+                phase="starting",
+                pending=True,
+                pending_role="routine",
+            )
+        return Identity(
+            role="none",
+            session_id=session,
+            cwd=cwd,
+            task_id=str(bound["task_id"]),
+            attempt=str(bound["attempt"]),
+            phase=str(bound["phase"]),
+            pending=True,
+            pending_role="worker",
         )
     if session and _norm(cwd) == _norm(home.root):
         return Identity(role="orchestrator", session_id=session, cwd=cwd)
@@ -303,6 +339,7 @@ def listing_identity(conn: sqlite3.Connection, home: Home, cwd: Path) -> Identit
         roots = [home.root / "work" / str(found["task_id"]) / str(found["attempt"])]
         if found["workdir"]:
             roots.append(workdir_path(home, str(found["workdir"])))
+        roots.extend(adopted_worktrees(conn, str(found["task_id"]), str(found["attempt"])))
         if any(within(cwd, root) for root in roots):
             return Identity(
                 role="none",
@@ -320,6 +357,91 @@ def listing_identity(conn: sqlite3.Connection, home: Home, cwd: Path) -> Identit
     if routine is not None and within(cwd, home.root / str(routine["workdir"])):
         return Identity(role="none", session_id=None, cwd=cwd, pending=True, pending_role="routine")
     return Identity(role="none", session_id=None, cwd=cwd)
+
+
+def adopted_worktrees(conn: sqlite3.Connection, task_id: str, attempt: str) -> list[Path]:
+    """The worktrees a host made for this attempt's session and tsw registered (DN049 §3.2)."""
+    try:
+        rows = conn.execute(
+            "SELECT path FROM adopted_worktrees WHERE task_id = ? AND attempt = ? ORDER BY repo",
+            (task_id, attempt),
+        ).fetchall()
+    except sqlite3.OperationalError:  # a projection from before adopted worktrees
+        return []
+    return [Path(str(r["path"])) for r in rows]
+
+
+def in_home_session(adapter: Any) -> bool:
+    """Whether the adapter starts sessions without a directory of tsw's choosing: a session
+    without a repository runs in the data directory itself (DN049 §3.2 item 6)."""
+    from tsw.plugins.catalog import SESSIONS  # noqa: PLC0415 - plugins import identity
+
+    caps = SESSIONS.get(str(adapter or ""))
+    return caps is not None and not caps.open_existing_dir
+
+
+def _named_binding(conn: sqlite3.Connection, session: str) -> dict[str, Any] | None:
+    """The attempt or routine generation whose binding mark this session named and that has not
+    registered a session yet (DN049 §3.3)."""
+    try:
+        found = row_dict(
+            conn.execute(
+                "SELECT * FROM session_bindings WHERE session_id = ? ORDER BY seen_seq DESC "
+                "LIMIT 1",
+                (session,),
+            ).fetchone()
+        )
+    except sqlite3.OperationalError:  # a projection from before binding marks
+        return None
+    if found is None:
+        return None
+    if found["kind"] == "routine":
+        routine = row_dict(
+            conn.execute(
+                "SELECT status, session_ref FROM routine_sessions WHERE generation = ?",
+                (found["generation"],),
+            ).fetchone()
+        )
+        live = routine is not None and routine["status"] == "starting"
+        return found if live and routine is not None and routine["session_ref"] is None else None
+    row = row_dict(
+        conn.execute(
+            "SELECT phase, generation, generation_valid, session_ref FROM attempts "
+            "WHERE task_id = ? AND attempt = ?",
+            (found["task_id"], found["attempt"]),
+        ).fetchone()
+    )
+    if (
+        row is None
+        or row["phase"] != "starting"
+        or not row["generation_valid"]
+        or int(row["generation"]) != int(found["generation"])
+        or row["session_ref"] is not None
+    ):
+        return None
+    return {**found, "phase": row["phase"]}
+
+
+def _routine_marked(conn: sqlite3.Connection, generation: int) -> bool:
+    try:
+        found = conn.execute(
+            "SELECT 1 FROM session_bindings WHERE kind = 'routine' AND generation = ?",
+            (generation,),
+        ).fetchone()
+    except sqlite3.OperationalError:
+        return False
+    return found is not None
+
+
+def binding_of(conn: sqlite3.Connection, binding: str) -> dict[str, Any] | None:
+    """The unclaimed binding mark ``binding``, if it still names a session being started."""
+    try:
+        found = row_dict(
+            conn.execute("SELECT * FROM session_bindings WHERE binding = ?", (binding,)).fetchone()
+        )
+    except sqlite3.OperationalError:
+        return None
+    return found
 
 
 def _spare_of(conn: sqlite3.Connection, session: str) -> dict[str, Any] | None:

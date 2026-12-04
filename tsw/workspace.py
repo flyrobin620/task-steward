@@ -22,16 +22,19 @@ whatever is uncommitted: nothing is fetched, switched or cleaned (CC006 §3.3, T
 
 from __future__ import annotations
 
+import contextlib
 import os
 import shlex
 import subprocess
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
 from tsw.config import EffectiveConfig, resolve_path, resolve_repository
 from tsw.errors import rejected
-from tsw.home import Home, workdir_path
+from tsw.home import CLAIM_FILE, Home, workdir_path
+from tsw.storage.fs import atomic_write
 from tsw.winproc import no_window
 
 DEFAULT_INSTRUCTIONS = ("AGENTS.md", "CLAUDE.md", ".github/copilot-instructions.md")
@@ -43,6 +46,8 @@ ORCHESTRATOR_SKILLS = ("orchestrate", "handle-input", "task-intake", "teams-chat
 # to the data directory (Claude Code, CC006 §4.1). The brief points at it when it is there.
 GH_ACCOUNT_SKILL = Path(".claude") / "skills" / "gh-account" / "SKILL.md"
 GIT_TIMEOUT = 60
+# The prefix of a Windows long path a host may report (CP012 §2.2).
+LONG_PATH = "\\\\?\\"
 
 
 @dataclass(frozen=True)
@@ -351,6 +356,133 @@ def _git(directory: Path, *args: str) -> tuple[int, str, str]:
     except (OSError, subprocess.TimeoutExpired) as exc:
         return -1, "", str(exc)
     return proc.returncode, proc.stdout.strip(), proc.stderr.strip()
+
+
+# ---------------------------------------------------------------- worktrees the host makes
+
+
+def host_base(ws: Workspace) -> str:
+    """The base a host-made worktree starts from (DN049 §3.2 item 5): the configured
+    ``base_ref``, which must be a remote branch (the host bases worktrees on what the remote
+    has), else the remote's default branch. Refused when it is not a remote branch."""
+    assert ws.checkout is not None
+    if ws.base_ref:
+        if not ws.base_ref.startswith(f"{ws.remote}/"):
+            raise rejected(
+                f"宿主建的 worktree 以远程分支为基线：repositories.{ws.repo_id}.base_ref 须是 "
+                f"{ws.remote}/<分支>（现为 {ws.base_ref}）",
+                reason="base_ref_not_remote",
+                repo=ws.repo_id,
+                base_ref=ws.base_ref,
+            )
+        return ws.base_ref
+    head = _git(ws.checkout, "symbolic-ref", "--quiet", f"refs/remotes/{ws.remote}/HEAD")[1]
+    prefix = "refs/remotes/"
+    return head[len(prefix) :] if head.startswith(prefix) else f"{ws.remote}/main"
+
+
+def adopt(
+    home: Home,
+    ws: Workspace,
+    worktree: Any,
+    *,
+    taken: Iterable[Path] = (),
+    others: Iterable[Path] = (),
+) -> dict[str, Any]:
+    """Check the worktree a host made for an attempt's session and say what is registered
+    (DN049 §3.2 item 3): it is a worktree of the configured repository, its top is the given
+    path, it is on the given branch, it is not inside another execution directory (``others``)
+    and no unfinished attempt registered it (``taken``). Refused otherwise; nothing is written
+    then. On success the worktree's own git directory gets ``tsw-claim`` naming the data
+    directory (``tsw.home.claiming_home``)."""
+    if not isinstance(worktree, dict):
+        raise rejected(
+            "回执的 worktree 须为 {path, branch}", reason="invalid_input", field="worktree"
+        )
+    fields = cast("dict[str, Any]", worktree)
+    raw_path, branch = fields.get("path"), fields.get("branch")
+    if not isinstance(raw_path, str) or not raw_path.strip():
+        raise rejected("回执的 worktree 缺少 path", reason="invalid_input", field="worktree.path")
+    assert ws.checkout is not None
+    path = Path(raw_path.strip().removeprefix(LONG_PATH))
+    problems: list[str] = []
+    if not path.is_dir():
+        problems.append("目录不存在")
+    else:
+        top = _git(path, "rev-parse", "--show-toplevel")[1]
+        if not top or not _same(Path(top), path):
+            problems.append("不是 worktree 的顶层目录")
+        if not _same(_common_dir(path), _common_dir(ws.checkout)):
+            problems.append(f"不是配置的仓库 {ws.repo_id} 的 worktree")
+        current = _git(path, "rev-parse", "--abbrev-ref", "HEAD")[1]
+        if isinstance(branch, str) and branch and current != branch:
+            problems.append(f"不在分支 {branch} 上（当前 {current or '未知'}）")
+        if any(_same(path, t) for t in taken):
+            problems.append("已被另一个未结束的 attempt 登记")
+        if any(_inside(path, o) for o in others):
+            problems.append("在另一个 attempt 的执行目录中")
+    if problems:
+        raise rejected(
+            f"不能登记宿主建的 worktree {path}：{'；'.join(problems)}",
+            reason="worktree_rejected",
+            path=str(path),
+            problems=problems,
+        )
+    head = _git(path, "rev-parse", "HEAD")[1]
+    current = _git(path, "rev-parse", "--abbrev-ref", "HEAD")[1]
+    git_dir = _git(path, "rev-parse", "--path-format=absolute", "--git-dir")[1]
+    if git_dir:
+        with contextlib.suppress(OSError):
+            atomic_write(Path(git_dir) / CLAIM_FILE, str(home.root).encode("utf-8"))
+    return {
+        "repo": ws.repo_id,
+        "path": str(path),
+        "branch": current or branch,
+        "head": head or None,
+        "source": "host",
+    }
+
+
+def current_branch(path: Path) -> str | None:
+    """The branch a worktree is on now (a host may rename it after it was registered)."""
+    code, out, _ = _git(path, "rev-parse", "--abbrev-ref", "HEAD")
+    return out if code == 0 and out and out != "HEAD" else None
+
+
+def head_commit(path: Path) -> str | None:
+    code, out, _ = _git(path, "rev-parse", "HEAD")
+    return out if code == 0 and out else None
+
+
+def uncommitted(path: Path) -> list[str]:
+    """The uncommitted changes of a worktree (``git status --porcelain``), as lines."""
+    code, out, _ = _git(path, "status", "--porcelain")
+    if code != 0:
+        return [f"无法读取 {path} 的状态"]
+    return [line for line in out.splitlines() if line.strip()]
+
+
+def safe_to_close(path: Path, remote: str) -> list[str]:
+    """Why a host-made worktree may not be archived yet (DN049 §3.2 item 7): uncommitted
+    changes, or a head that no remote branch contains (neither merged nor pushed). Empty when
+    it is safe; a worktree that is gone is safe (nothing left to lose)."""
+    if not path.is_dir():
+        return []
+    problems: list[str] = []
+    dirty = uncommitted(path)
+    if dirty:
+        problems.append(f"有 {len(dirty)} 处未提交的改动")
+    code, out, _ = _git(path, "branch", "-r", "--contains", "HEAD")
+    pushed = any(line.strip().startswith(f"{remote}/") for line in out.splitlines())
+    if code != 0 or not pushed:
+        problems.append("当前提交既没有合并也没有推送到远程")
+    return problems
+
+
+def _inside(path: Path, root: Path) -> bool:
+    target = os.path.normcase(os.path.realpath(path))
+    base = os.path.normcase(os.path.realpath(root))
+    return target == base or target.startswith(base.rstrip("\\/") + os.sep)
 
 
 # ------------------------------------------------------------------------------------- the brief

@@ -43,7 +43,7 @@ from urllib.parse import unquote_plus
 from tsw.commands import Command, CommitContext
 from tsw.config import EffectiveConfig
 from tsw.errors import rejected
-from tsw.events import EventDraft
+from tsw.events import EventDraft, digest
 from tsw.home import Home
 from tsw.lease import format_time, parse_time
 from tsw.lease import orchestrator_session as lease_orchestrator
@@ -54,6 +54,7 @@ from tsw.machine.model import row_dict, task
 from tsw.plugins import registry
 from tsw.plugins.catalog import PERMISSION_NAMES, SESSIONS
 from tsw.plugins.words import w
+from tsw.roles import binding_line
 from tsw.storage.fs import atomic_write
 
 WORKDIR = "routine"  # the routine session's directory, relative to the data directory
@@ -1732,6 +1733,14 @@ def routine_start(inp: Mapping[str, Any], env: ToolEnv) -> Command:
             raise rejected("只有用户本人的 turn 能创建例行会话", reason="g_window", adapter=adapter)
         newest = latest(ctx.conn)
         generation = (int(newest["generation"]) if newest else 0) + 1
+        # A host that starts sessions only in its own projects starts the routine session in
+        # the data directory, maybe before it is bound: its prompt carries a binding mark
+        # (DN049 §3.2 item 6, §3.3).
+        binding = (
+            f"tsw-routine-g{generation}-{digest({'g': generation, 'at': ctx.now})[:8]}"
+            if caps is not None and not caps.open_existing_dir
+            else None
+        )
         path = ctx.home.root / WORKDIR
         try:
             path.mkdir(parents=True, exist_ok=True)
@@ -1755,7 +1764,10 @@ def routine_start(inp: Mapping[str, Any], env: ToolEnv) -> Command:
                     "host_permission_mode": PERMISSION_NAMES.get(
                         caps.host if caps is not None else "", {}
                     ).get(str(env.config.get("roles.routine.permission_mode"))),
-                    "prompt": START_PROMPT,
+                    "prompt": f"{START_PROMPT}\n{binding_line(binding)}"
+                    if binding
+                    else START_PROMPT,
+                    **({"binding": binding} if binding else {}),
                     "background": START_BACKGROUND,
                     # Detach the session from the orchestrator right after binding it.
                     "detach": bool(caps is not None and caps.detach),
