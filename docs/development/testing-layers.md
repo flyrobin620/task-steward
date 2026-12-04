@@ -84,6 +84,22 @@ PR 中的 `evidence.md`，并分开标注模拟部分（GitHub 替身）。
 - 故障注入点由核心代码提供，只在测试环境变量开启时生效，关闭时不改变任何行为。
 - 断言 use case 承诺的输出（账本事件、投影、文件、退出码），不只断言“成功”。
 
+## 按宿主组织测试（DN049 §3.8）
+
+- 只测某个宿主的测试放在 `tests/<层级>/hosts/<宿主>/`（宿主名中的 `-` 写作 `_`，如 `claude_code`），
+  录制样本与夹具放在 `tests/fixtures/<宿主>/`；与宿主无关的测试留在 `tests/<层级>/`。
+- 核心为第二个宿主增加的能力，用假宿主插件 `tests/fixtures/fake_host/` 测试（经 `TSW_PLUGINS` 加载，
+  它替代的是宿主平台，核心是真实的）；一致性套件按插件注册表中的每个宿主集成与会话适配器参数化，
+  新插件注册后自动纳入。
+- `tests/fixtures/claude/golden/` 是 Claude 宿主在 T405 之前的输出（render 的文件、安装步骤、
+  `attempt_start`、例行会话与备用会话的指令、各角色的 `tools/list`、会话链接）；
+  `tests/component/hosts/claude_code/test_claude_golden.py` 逐字节比较。核心改造中它不得修改，需要修改即
+  说明 Claude 的行为变了，先说明原因并取得用户确认。
+- `TSW_TEST_TRACE=<目录>` 让每个测试把进程内看到的 hook 输出、工具结果与 MCP 结果写进该目录（路径换成
+  占位符），改动前后各跑一次比较，用来证明某个宿主的行为没有变；默认关闭。
+- live 场景的 JSON 带 `host`（默认 `claude-code`）；`tools/live.py` 加载 `tools/live/hosts/<宿主>.py`，
+  驱动定义了 `run(argv)` 时整个场景由驱动运行。
+
 ## 时间与超时
 
 - 门禁运行时间的指标只看 CI 上的用时。本地门禁慢（机器忙、几个门禁同时运行）不算问题，不为本地

@@ -1,6 +1,6 @@
 # DN049 宿主无关的核心：接入第二个宿主之前的核心改造
 
-- 状态：设计草案（T404，待用户确认）；实现分两步：第 2 步核心改造（T405），第 3 步 Copilot 宿主插件（T406）
+- 状态：已确认（T404，M-T404-11）；第 2 步核心改造已实现（T405，§7），第 3 步 Copilot 宿主插件（T406）
 - 日期：2026-12-04
 - 相关：[DN006 插件层](DN006-plugin-layer.md) · [DN012 宿主集成](DN012-host-integration.md) · [DN013 会话适配器](DN013-session-adapters.md) · [DN008 校验原则](DN008-guardrails.md) · [DN015 存储后端与数据目录](DN015-storage-and-data-directory.md) · Copilot 宿主：[CP001](copilot/CP001-sessions-and-hooks.md) · Claude Code 宿主：[CC012](claude-code/CC012-host-integration-and-hooks.md)
 
@@ -276,3 +276,75 @@ Copilot app 的 `create_session` 没有目录参数，只能在已登记的项�
 - [DN013 §1、§3](DN013-session-adapters.md)：`SessionCaps` 增加 §3.2 的字段；`copilot-app` 一行按 [CP013](copilot/CP013-session-adapter.md) 改写，动作映射移到 CP013。
 - [DN006 §9](DN006-plugin-layer.md) B1：按阶段 0 实测结论改写。
 - DN003（配置键 `repositories.<id>.host_project`、`init --host`）、DN015 §1（宿主建的 worktree 与 `tsw-claim`）、DN037（归档顺序）、DN038（`move_into_dir`）由第 2 步在实现时按本文修订（同一 PR）。
+
+## 7. 第 2 步的实现记录（T405）
+
+本节记录 T405 怎样实现 §3，以及与 §3 的表不一致处（§5.3 第 1 条：不一致处先改设计，这里就是改动）。
+
+### 7.1 接口与注册（§3.1）
+
+- `tsw/plugins/api.py`：`HostIntegration`、`SessionAdapter`、`HostCaps`、`HostVocabulary`、`CallIdentity`、`HookCodec`、`TurnReader`（一轮的来源，§3.6）、`SessionInbox`（投递，§3.9）、`AppProcess`（§3.9）、`Registration`；`PLUGIN_API = 1`。中性的 hook 类型（`ToolCall`、`HookEvent`、`Decision`、`HookOutput`）在 `tsw/guard/actions.py`。
+- `HostIntegration` 在 §3.1 的伪代码之外还有：`render_sources()`、`update_plugin(env)`、`render_restart()`、`installed_copies(env)`、`setup_steps()`（宿主的安装步骤对象，Claude 为 `tsw/hosts/claude_code/install.py`；`tsw/setup/steps.py` 调用它的 `find_claude`、`desired_env`、`plugin_state`、`plugin_actions`、`install_plugin`、`settings_path`、`manual_settings_text`、`read_settings`、`settings_diff`、`settings_ownership`、`RULE_NAMES`、`apply_user_settings`、`remove_plugin`、`remove_user_settings`，`tsw host update-plan` 调用 `user_auto_rules`）、`auto_mode_rules()`、`session_notice(env)`、`turns()`、`session_inbox()`、`app_process()`、`owned_file(home, path)`、`memory_file(path)`、`clear_worker_settings(workdir)`。`render_instructions(home)` 不带 config：宿主自己读。`SessionAdapter` 有 `capabilities()`、`session_href(ref)`、`check_worktree(worktree)`。
+- `tsw/plugins/registry.py`：`PLUGINS`（`tsw.hosts.claude_code`、`tsw.hosts.codex`、`tsw.plugins.reviewers`）；环境变量 `TSW_PLUGINS`（以 `os.pathsep` 分隔的模块）追加插件，测试的假宿主用它。`Registration.call_identities` 把 `TSW_HOST` 的取值对应到读 `_meta` 的函数：Codex 没有宿主集成，只有这一项（`tsw/hosts/codex/`）。
+- `catalog.py` 的 `SESSIONS`、`HOST_INTEGRATIONS`、`PERMISSION_NAMES` 在第一次使用时从注册表读取，注册的插件变化（`TSW_PLUGINS`）时重新读取。评审器（`codex-app-server`、`codex-exec`、`copilot-cli`）在 `tsw/plugins/reviewers.py` 登记，实现留在 `tsw/review/`；`claude-headless` 随 Claude 插件登记。
+- 搬到 `tsw/hosts/claude_code/` 的模块：`claude_code.py`（改名 `integration.py`）、`claude_install.py`（`install.py`）、`plugin_copy.py`、`transcript.py`、`session_inbox.py`（§3.9 的投递）。§3.1 表中的 `tsw/host/render.py` 是槽位渲染（§3.5），Claude 的 render 仍在 `integration.py`。
+
+### 7.2 宿主建的 worktree（§3.2）
+
+- 投影不在 `attempts` 上加列，而是新表 `adopted_worktrees`（task、attempt、仓库、路径、分支、head、来源、序号）：只由新事件写入，旧投影仍有效，不必提升 `REDUCER_VERSION`、不必 `ledger rebuild`（与 DN037 的 `session_titles` 同法）。
+- `attempt_start`：worker 适配器 `host_worktree` 且不能 `open_existing_dir` 时不建主仓库 worktree，结果与事件带 `create`：`repo`、`host_project`、`base`（远程分支）与 `remote`、建议的 `branch`；接手上一个 attempt 时 `base`/`branch` 为它的分支，另带 `base_commit` 与 `takes_over`，它有未提交的改动时以 `takeover_uncommitted` 拒绝并列出改动。没有 `repositories.<id>.host_project` 时以 `host_project_missing` 拒绝；`base_ref` 不是 `<remote>/<分支>` 时以 `base_ref_not_remote` 拒绝（配置校验也检查）。
+- `attempt_reconcile` 新增可选输入 `worktree: {path, branch}`；这类适配器的仓库任务没有它时以 `worktree_missing` 拒绝，校验不过时以 `worktree_rejected` 拒绝并列出原因；其他适配器带它时以 `worktree_unexpected` 拒绝。校验通过时在 `attempt.bound` / `attempt.prestarted` 之前记 `attempt.worktree_adopted`，并在 worktree 的私有 git 目录写 `tsw-claim`。
+- 读 worktree 的地方：`tsw/host/identity.py`（可写路径、`cwd_consistent`、`listing_identity`）、`tsw/review/run.py`（评审目录）先取登记的 worktree。`tsw/machine/worker.py` 的 `worktree_clean` 是 worker 的声明，不读路径；`tsw/guard/rules.py` 的规则按可写路径判断，自动认登记的 worktree，不另改。
+- 归档顺序：`session_check` 在 `close_deletes_dir` 的会话要归档、而登记的 worktree 有未提交的改动或当前提交不在任何远程分支中时，返回 `action: hold` 与原因（新的取值），不给出归档。
+- `tsw-claim` 的有效条件：数据目录声明了 `claim_sessions`；账本是否登记了这个 worktree 由身份解析决定（未登记的 worktree 中的会话不是 worker）。
+
+### 7.3 身份（§3.3）
+
+- `HostIntegration.call_identity(env, meta)` 或 `Registration.call_identities`；`tsw/host/identity.py` 的 `session_from_meta` 调用它们。hook 的会话 ID 由 `HookCodec.decode` 放进 `HookEvent.session_id`。
+- 绑定标记：`open_existing_dir` 为 false 的 worker 适配器（`attempt_start`）与例行会话适配器（`routine_start`）的 prompt 末尾多一行，事件带 `binding`；`whoami` 的可选参数 `binding` 记 `attempt.session_seen`（例行代次的不带 task）。关联后的会话是待绑定会话，即使会话目录就是数据目录；持有调度租约的主会话不能关联。
+- `tools/list` 中 `whoami` 的 `binding` 与 `attempt_reconcile` 的 `worktree` 只对需要的宿主列出（按配置的 worker、例行会话适配器的能力）：工具总接受这两个参数，Claude 的 `tools/list` 与改动前逐字节相同（§4 第 3 条）。
+
+### 7.4 护栏（§3.4）
+
+- `tsw/guard/rules.py` 的 `Rules` 对 `HookEvent` 判断；`ToolCall.kind` 为 `write`、`run`、`read`、`start_session`、`timer`、`mcp`、`other`。`run` 带 `check_command`：命令规则只检查它为真的调用（Claude 的 `Bash` 为真、`PowerShell` 为假，与原来相同），由 codec 决定。
+- `tsw/hosts/claude_code/hooks.py`：Claude 的 codec，以及测试用的 `Guard(home, env, payload).run(event)`（返回 Claude 的输出字典）。
+- 启动器找不到 tsw 时：不在启动器里按宿主名查表，而由宿主的 hook 注册给出 `--fallback <放行的输出>`，启动器原样输出（§3.4 表中“按 `--host` 输出”的改动：这样第 3 步不改 `plugin/bin/tsw_launch.py`）。`tsw guard` 接受 `--host` 与 `--fallback`；hook 的退出码经 `HookOutput.exit_code` 传出。
+
+### 7.5 槽位（§3.5）
+
+- 标记各占一行：`<!-- slot: <名称> -->` 与 `<!-- /slot -->`；不允许嵌套。槽位按来源与序号命名（`worker-1`、`orchestrate-12` 等），连续的宿主相关段落合为一个槽位。清单在 T405 报告中。
+- 来源的副本检查比较“按当前宿主渲染后的来源”与副本：`tsw/roles.py` 的 `rendered_source(slots)`；比较原始来源的两个 Claude 测试改为比较渲染后的来源（§3.5 重新定义了这项检查）。
+
+### 7.6 词表（§3.6）
+
+- `tsw/plugins/words.py`：`w(key)`、`fill(text)`（`{w:key}` 占位，用于工具与 schema 的描述，在 `tools/list` 与 `tsw tool list` 时填入）、`using(host)`（一次调用，`run_tool`、MCP 调用、hook 规则）与 `adopt(host)`（整个进程：命令行、MCP server、安装）。
+- 词表的键：`send_message`、`archive_session`、`set_title`、`clear_session`、`change_directory`、`start_session`、`set_title_short`、`archive_session_short`、`get_session`、`get_session_short`、`detach_session`、`detach_session_short`、`ask_box`、`timer_create`、`timer_delete`、`teams_fetch`、`app`、`app_session`、`host_session_label`、`plugin_label`、`settings_label`、`settings_reason`。一致性套件检查每个宿主都有核心用到的全部键。
+- 例行会话的取数工具（原 `FETCH_TOOLS` 按宿主名的表）改为词表的 `teams_fetch`；`tsw.direct` 的会话标记来自各宿主的 `session_markers`。`DISARM_DO`、`FALLBACK_DO`、`RENDER_HINT`、`RESTART_STEP` 等旧名在访问时按当前宿主生成（模块的 `__getattr__`），导入时不加载插件。
+
+### 7.7 配置与 `tsw init`（§3.7）
+
+- 新键 `repositories.<id>.host_project`；新校验（按能力）：`host_worktree` 适配器的 `base_ref` 须为远程分支；`move_into_dir` 为 false 时开启的备用会话池 `count` 须为 0；宿主没有 `update_on_app_close` 时 `update.auto_on_app_close` 须为 false。
+- `tsw init --host <宿主>`：新数据目录把它写进配置的 `plugins.host_integration`，worker 说明按它渲染；已有配置不改。
+
+### 7.8 测试按宿主（§3.8）
+
+- 只测 Claude 宿主的测试文件移到 `tests/<层级>/hosts/claude_code/`（unit：`test_auto_update`、`test_workdeck_source`、`test_setup_rules`；component：`test_auto_update`、`test_host`、`test_worker_instructions`、`test_setup`、`test_workdeck_source`、`test_claude_golden`（新）；surface：`test_auto_update_surface`、`test_host_surface`、`test_setup_surface`）。
+- 假宿主插件 `tests/fixtures/fake_host/`；核心能力的测试 `tests/component/test_fake_host.py`，一致性套件 `tests/conformance/test_host_plugins.py`（按注册表的每个宿主与适配器参数化）；use case `UC-HOST-014`。
+- Claude 的不变证据：`tests/fixtures/claude/golden/`（§4 第 1 条，在改动前从 main 生成）与 `tests/component/hosts/claude_code/test_claude_golden.py`；`TSW_TEST_TRACE=<目录>` 记录每个测试在进程内看到的 hook 输出、工具结果与 MCP 结果，改动前后各跑一次比较（§4 第 2、3 条）。
+- live：场景 JSON 带 `host`（默认 `claude-code`）；`tools/live.py` 按它加载 `tools/live/hosts/<宿主>.py`，驱动定义了 `run(argv)` 时整个场景交给驱动（第 3 步的 Copilot 驱动这样做），Claude 的驱动不定义，照旧由 `tools/live.py` 运行。
+
+### 7.9 其他耦合点（§3.9）
+
+- 会话链接：`SessionAdapter.session_href`；没有 `adapter` 的旧 attempt 视为 `claude-app`（T405 之前只有它）；主会话的链接用 `roles.orchestrator.session`。
+- 投递：`tsw/host/delivery.py` 取当前宿主的 `session_inbox()`；没有时（`dashboard_delivery` 为 false）不投递，返回 `unsupported` 与原因，用户在会话中直接回答（DN025 第 4 项）。§3.9 表中“写进主会话的 inbox”的退路不实现：DN025 已规定这种情况由用户在会话中回答。
+- 关闭宿主应用时更新：`AppProcess(image, label, is_main)`；文字中的应用名取自它。
+- 投递确认：`durable_delivery` 为 false 的适配器，任务书的投递（`attempt.bound`、`attempt.brief_delivered`）带 `delivery`（`operation_id`、`kind`），投影表 `deliveries`；worker 的任何 tsw 调用记 `attempt.delivery_confirmed`；`sync` 在超过 10 分钟仍未确认时列出 `unconfirmed_deliveries`。答复转达与“继续”的投递是第 3 步按需补充的投递种类（只增字段，不另加事件）。
+
+### 7.10 第 3 步（T406）要实现的接口与槽位
+
+| 位置 | 内容 |
+| --- | --- |
+| `tsw/hosts/copilot/__init__.py` | `register()`：宿主集成 `copilot`、会话适配器 `copilot-app`（`open_existing_dir=false`、`host_worktree`、`close_deletes_dir`、`move_into_dir=false`、`durable_delivery=false` 等）、`permission_names`、`call_identities["copilot"]` |
+| `HostIntegration` 的全部方法（§7.1） | render（`AGENTS.md`、skill、`render_roles(home.root, text_slots())`、插件清单与 hooks：hooks 命令带 `--host copilot --fallback {}`）、`text_slots()`（全部槽位，T405 报告列出）、`vocabulary()`（§7.6 的全部键）、`hook_codec()`（含 `preMcpToolCall` 的 `local`）、`call_identity`、安装与更新、`setup_steps()`、`app_process()`、`session_inbox()` 等 |
+| `tools/live/hosts/copilot.py` | `run(argv)` 与 `tools/live/scenarios/copilot-*.json`（`host: copilot`） |
+| `tsw/plugins/registry.py` | `PLUGINS` 中加一行 `tsw.hosts.copilot` |

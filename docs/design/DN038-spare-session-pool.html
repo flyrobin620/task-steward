@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="tsw-source-sha256" content="2e4c1d8a9e40b7f7b1b3e74c8ebf35f16a19c77e38f9815a2158b3a5b7a4b63d">
+<meta name="tsw-source-sha256" content="b61e0f3b37e5df7922c244752534dc4d8cb076102eeb70b3d49ce759e2b47abb">
 <title>DN038 备用会话池</title>
 <style>
 :root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
@@ -47,6 +47,7 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 <h1>DN038 备用会话池</h1>
 <p>用户 2026-11-26 要求（T363）：“tsw准备空session备用，dashboard可以起新session，workdeck进来的对话如果要起新session就用这些备用session，平时app里对话不用”；目标工作流是“workdeck可以创建session，可以跟session对话，全程不需要我登录devbox”（M-T360-9）。2026-11-29 用户修订（M-T363-9）：Dashboard 的“新建”是“可以新建一个task，正常走tsw的各种state machine和流程的”，不是普通对话（M-T363-10：“确认，不保留对话”）；并且“备用对话池应当可以也由主会话使用创建新task，如果当前turn不是用户的（比如是workdeck发过来的）但是又需要新建task”（M-T363-11）。</p>
 <p>起因：Claude 桌面 app 只在用户亲手输入的一轮中允许 <code>start_session</code>（G-WINDOW，CC010 §3），由 workdeck 消息开始的一轮里 <code>start_session</code> 被拒绝（T360 E-C4），所以用户只在手机上经 workdeck 与主会话对话时，需要新会话的任务停在“待启动”（DN002 §9）。预启动（DN035）只为已登记的任务备好会话。<strong>备用会话</strong>不绑定任务：在用户亲手输入的一轮中预先建好，在自己的空目录中等待；之后在不能新建会话的一轮中被主会话认领，移到任务的目录当 worker；用户在 workdeck 中直接给它发消息时，它成为用户的对话。</p>
+<p>前提：worker 的会话适配器声明 <code>move_into_dir</code>（会话能自己移到另一个目录）。没有这项能力的宿主没有备用会话池：<code>scheduling.spare.enabled</code> 为 true 时 <code>scheduling.spare.count</code> 须为 0（配置校验，DN049 §3.7）。</p>
 <p><strong>备用会话与待命会话</strong></p>
 <table><thead><tr><th></th><th>待命会话（DN035）</th><th>备用会话（本节）</th></tr></thead><tbody><tr><td>绑定</td><td>建时绑定一个任务的 attempt</td><td>不绑定，认领时才决定用途</td></tr><tr><td>会话目录</td><td>该 attempt 的执行目录或仓库 worktree</td><td>等待时为自己的空目录 <code>spares/S&lt;n&gt;</code>；派给任务时由它自己建好任务的 worktree 或执行目录，再移过去</td></tr><tr><td>补充</td><td>用户的 turn 中，为 <code>needs_prestart</code> 中的任务</td><td>用户的 turn 中，补到 <code>scheduling.spare.count</code> 个</td></tr><tr><td>使用</td><td>派发时投递任务书</td><td>不能新建会话的一轮中派发任务（包括这一轮中新受理的任务，例如 workdeck 消息或 Dashboard「新建任务」交给主会话的请求）；用户在 workdeck 中直接给它发消息</td></tr><tr><td>标题</td><td><code>[待命] &lt;基准&gt;</code></td><td><code>[备用] S&lt;n&gt;</code></td></tr></tbody></table>
 <p><strong>目录：在空目录中等待，认领时移过去</strong></p>

@@ -4,6 +4,8 @@
 
 起因：Claude 桌面 app 只在用户亲手输入的一轮中允许 `start_session`（G-WINDOW，CC010 §3），由 workdeck 消息开始的一轮里 `start_session` 被拒绝（T360 E-C4），所以用户只在手机上经 workdeck 与主会话对话时，需要新会话的任务停在“待启动”（DN002 §9）。预启动（DN035）只为已登记的任务备好会话。**备用会话**不绑定任务：在用户亲手输入的一轮中预先建好，在自己的空目录中等待；之后在不能新建会话的一轮中被主会话认领，移到任务的目录当 worker；用户在 workdeck 中直接给它发消息时，它成为用户的对话。
 
+前提：worker 的会话适配器声明 `move_into_dir`（会话能自己移到另一个目录）。没有这项能力的宿主没有备用会话池：`scheduling.spare.enabled` 为 true 时 `scheduling.spare.count` 须为 0（配置校验，DN049 §3.7）。
+
 **备用会话与待命会话**
 
 | | 待命会话（DN035） | 备用会话（本节） |
