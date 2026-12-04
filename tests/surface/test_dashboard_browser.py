@@ -70,10 +70,12 @@ Launch = Callable[[tuple[str, ...]], Browser]
 # debugging pipe Playwright drives it through only when the profile is not its default one, and on
 # the CI runner it cannot tell its default without these (T396: "DevTools remote debugging requires
 # a non-default data directory"). The browser's profile is still Playwright's temporary directory.
+# Keyed as os.environ names them (upper case on Windows), so that they replace, not add to, the
+# test's values when the two are merged.
 FOLDERS = {
-    key: os.environ[key]
-    for key in ("HOME", "USERPROFILE", "LOCALAPPDATA", "ProgramFiles")
-    if key in os.environ
+    key: value
+    for key, value in os.environ.items()
+    if key.upper() in ("HOME", "USERPROFILE", "LOCALAPPDATA", "PROGRAMFILES")
 }
 
 
