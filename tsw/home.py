@@ -9,11 +9,12 @@ session's, is in it; the ``TSW_HOME`` environment variable; the path recorded in
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Generator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
@@ -21,6 +22,7 @@ from typing import Any, cast
 from tsw import __version__
 from tsw.errors import rejected
 from tsw.events import utc_now
+from tsw.locks import FileLock
 
 HOME_VERSION = 1
 MARKER = "tsw-home.json"
@@ -148,6 +150,8 @@ class Home:
 # process has open: both last a moment (the Dashboard service writes tsw-home.json while a hook
 # reads it, T398), so both wait that long.
 _MARKER_WAIT_SECONDS = 5.0
+_MARKER_LOCK_SECONDS = 30.0
+_UNCHANGED = "\0unchanged"
 
 
 def _read_text_when_free(path: Path) -> str:
@@ -215,14 +219,26 @@ def init_home(root: Path) -> tuple[Home, bool]:
     return Home(root), True
 
 
+@contextlib.contextmanager
+def _changing_marker(root: Path) -> Generator[dict[str, Any], None, None]:
+    """Read, change and write ``tsw-home.json`` under a lock across processes: the Dashboard
+    service's watcher and the commands and hooks write it at once (T398 review r4). The caller's
+    changes to the yielded dict are written when it returns normally; ``_UNCHANGED`` in it skips
+    the write."""
+    with FileLock(root / "locks" / "tsw-home.lock", timeout=_MARKER_LOCK_SECONDS):
+        marker: dict[str, Any] = json.loads(_read_text_when_free(root / MARKER))
+        yield marker
+        if not marker.pop(_UNCHANGED, False):
+            _write_marker(root, marker)
+
+
 def record_product_repo(home: Home, repo: Path) -> None:
     """Remember where the product repository is, for a plugin launched from Claude's cache."""
-    path = home.root / MARKER
-    marker: dict[str, Any] = json.loads(_read_text_when_free(path))
     value = str(repo.resolve())
-    if marker.get("product_repo") != value:
+    with _changing_marker(home.root) as marker:
+        if marker.get("product_repo") == value:
+            marker[_UNCHANGED] = True
         marker["product_repo"] = value
-        _write_marker(home.root, marker)
 
 
 def record_render(home: Home, rendered: dict[str, Any] | None) -> None:
@@ -230,55 +246,58 @@ def record_render(home: Home, rendered: dict[str, Any] | None) -> None:
     starting point. Optional; an unknown commit (no git) is not recorded."""
     if not rendered:
         return
-    path = home.root / MARKER
-    marker: dict[str, Any] = json.loads(_read_text_when_free(path))
-    marker["rendered"] = rendered
-    _write_marker(home.root, marker)
+    with _changing_marker(home.root) as marker:
+        marker["rendered"] = rendered
 
 
 def record_update(home: Home, updated: dict[str, Any]) -> None:
     """Remember the last ``tsw host update`` run in a terminal (DN031, T367): where the
     main session's verification continues. Optional; ``update-plan`` reports it."""
-    path = home.root / MARKER
-    marker: dict[str, Any] = json.loads(_read_text_when_free(path))
-    marker["updated"] = updated
-    _write_marker(home.root, marker)
+    with _changing_marker(home.root) as marker:
+        marker["updated"] = updated
 
 
 def record_auto_update(home: Home, outcome: dict[str, Any]) -> None:
     """Remember the last update on closing the host app (DN033, T398): its outcome
     (``updated``, ``skipped``, ``rolled_back``, ``rollback_failed``), and whether the main
     session's SessionStart has told it (``announced_at``). Optional."""
-    path = home.root / MARKER
-    marker: dict[str, Any] = json.loads(_read_text_when_free(path))
-    marker["auto_update"] = outcome
-    _write_marker(home.root, marker)
+    with _changing_marker(home.root) as marker:
+        marker["auto_update"] = outcome
+
+
+def announce_auto_update(home: Home) -> dict[str, Any] | None:
+    """The last update on closing the host app not yet told, marked told in the same step (a new
+    outcome the watcher writes meanwhile is never overwritten); None when there is none."""
+    with _changing_marker(home.root) as marker:
+        found: Any = marker.get("auto_update")
+        if not isinstance(found, dict) or cast("dict[str, Any]", found).get("announced_at"):
+            marker[_UNCHANGED] = True
+            return None
+        last = cast("dict[str, Any]", found)
+        marker["auto_update"] = {**last, "announced_at": utc_now()}
+        return last
 
 
 def mark_update_verified(home: Home, to: str, sequence: int | None) -> None:
     """The main session verified the update to ``to`` (``update_record``): the terminal
     update's record, when it is the one to that commit, says so (DN031, T367)."""
-    path = home.root / MARKER
-    marker: dict[str, Any] = json.loads(_read_text_when_free(path))
-    updated: Any = marker.get("updated")
-    if not isinstance(updated, dict):
-        return
-    record = cast("dict[str, Any]", updated)
-    target = str(record.get("to") or "")
-    if not target or not (target.startswith(to) or to.startswith(target)):
-        return
-    record["verified"] = True
-    record["verified_sequence"] = sequence
-    _write_marker(home.root, marker)
+    with _changing_marker(home.root) as marker:
+        updated: Any = marker.get("updated")
+        record = cast("dict[str, Any]", updated) if isinstance(updated, dict) else {}
+        target = str(record.get("to") or "")
+        if not target or not (target.startswith(to) or to.startswith(target)):
+            marker[_UNCHANGED] = True
+            return
+        record["verified"] = True
+        record["verified_sequence"] = sequence
 
 
 def claim_sessions(home: Home) -> None:
     """Let every session working inside this data directory use it (``claiming_home``)."""
-    path = home.root / MARKER
-    marker: dict[str, Any] = json.loads(_read_text_when_free(path))
-    if marker.get("claim_sessions") is not True:
+    with _changing_marker(home.root) as marker:
+        if marker.get("claim_sessions") is True:
+            marker[_UNCHANGED] = True
         marker["claim_sessions"] = True
-        _write_marker(home.root, marker)
 
 
 def _write_marker(root: Path, marker: dict[str, Any]) -> None:

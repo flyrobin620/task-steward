@@ -33,7 +33,7 @@ from typing import Any, cast
 from tsw.config import load_config
 from tsw.errors import TswError
 from tsw.events import utc_now
-from tsw.home import Home, read_marker, record_auto_update
+from tsw.home import Home, announce_auto_update, record_auto_update
 from tsw.host import dashboard_service, processes
 from tsw.host.processes import Proc
 from tsw.host.version import REPO_ROOT, commit_of, git
@@ -140,15 +140,11 @@ def notice(home: Home) -> str | None:
     """What the main session's SessionStart says about the last outcome not yet told (DN033), and
     marks it told; None when there is nothing to tell."""
     try:
-        found: Any = read_marker(home.root).get("auto_update")
-    except TswError:
+        last = announce_auto_update(home)
+    except (TswError, OSError, ValueError):
         return None
-    if not isinstance(found, dict):
+    if last is None:
         return None
-    last = cast("dict[str, Any]", found)
-    if last.get("announced_at"):
-        return None
-    record_auto_update(home, {**last, "announced_at": utc_now()})
     span = f"{str(last.get('from') or '?')[:12]} → {str(last.get('to') or '?')[:12]}"
     outcome = last.get("outcome")
     reason = f"：{last['reason']}" if last.get("reason") else ""

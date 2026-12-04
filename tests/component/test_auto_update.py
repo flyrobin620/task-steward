@@ -460,7 +460,7 @@ def test_a_close_that_fails_does_not_end_the_watch(
                 assert time.monotonic() < deadline, lines
                 time.sleep(0.05)
             table(env)  # the app exits
-            while len(calls) < opened:
+            while sum("继续守候" in line for line in lines) < opened:  # logged after the call
                 assert time.monotonic() < deadline, lines
                 time.sleep(0.05)
         assert sum("继续守候" in line for line in watcher.lines) == 2  # type: ignore[attr-defined]

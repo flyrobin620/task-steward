@@ -4,9 +4,10 @@ A console program (git, schtasks, gh, python) started from a process that has no
 own gets a new console window, which flashes on the screen: the hosted Dashboard service runs
 under ``pythonw`` (Task Scheduler starts it), and its watcher starts git and ``schtasks`` each time
 Claude app closes (CC033). :func:`no_window` gives the ``creationflags`` for those children:
-``CREATE_NO_WINDOW`` where this process has no console, so the child gets a hidden console its own
-children inherit; ``0`` where it has one (a terminal, a session's command line), so the child
-shares it and its output still reaches the terminal. Elsewhere than Windows, always ``0``.
+``CREATE_NO_WINDOW`` where this process has no console, so the child gets a console without a
+window, which its own children attach to (they open no window either); ``0`` where it has one (a
+terminal, a session's command line, or such a windowless console), so the child shares it and its
+output still reaches the terminal. Elsewhere than Windows, always ``0``.
 """
 
 from __future__ import annotations
@@ -24,8 +25,12 @@ def no_window() -> int:
 
 
 def _has_console() -> bool:
+    """Whether a console is attached to this process. Not ``GetConsoleWindow``: a process started
+    with ``CREATE_NO_WINDOW`` has a console without a window (that call returns 0), and its
+    children attach to that console without opening a window (measured, T398)."""
     if sys.platform != "win32":
         return True
     import ctypes  # noqa: PLC0415  (Windows only)
 
-    return bool(ctypes.WinDLL("kernel32").GetConsoleWindow())
+    attached = (ctypes.c_uint32 * 1)()
+    return ctypes.WinDLL("kernel32").GetConsoleProcessList(attached, 1) > 0
