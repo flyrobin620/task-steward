@@ -1,0 +1,1430 @@
+[
+  {
+    "description": "调用者的角色、任务、attempt 与可写路径",
+    "inputSchema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "whoami"
+  },
+  {
+    "description": "读取任务（worker 只能读授权读取集合中的任务）：含 follow_ups、follow_up_of、preference_candidates 与 preference_scan（任务结束时的偏好候选，DN045）",
+    "inputSchema": {
+      "properties": {
+        "task_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id"
+      ],
+      "type": "object"
+    },
+    "name": "task_read"
+  },
+  {
+    "description": "检索任务卡片（DN043 §2.3）：先在同仓库 / 项目范围查，缺口再扩大到 global；点名任务（task_ids 或查询中的任务 ID）与其硬依赖总在 pinned 中；看 next_offset 判断是否还有更多",
+    "inputSchema": {
+      "properties": {
+        "limit": {
+          "type": "integer"
+        },
+        "offset": {
+          "type": "integer"
+        },
+        "project": {
+          "description": "项目（scope=project）",
+          "type": "string"
+        },
+        "query": {
+          "description": "查询词：模块、接口、现象、方案名等",
+          "type": "string"
+        },
+        "reason": {
+          "description": "global 范围时写明为何扩大",
+          "type": "string"
+        },
+        "repo": {
+          "description": "仓库名或别名（scope=repo）",
+          "type": "string"
+        },
+        "scope": {
+          "enum": [
+            "repo",
+            "project",
+            "global"
+          ]
+        },
+        "task_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "name": "context_catalog"
+  },
+  {
+    "description": "读取入围任务的指定部分（只读，记 context.read）：必须写明理由；超过 context.max_chars 时按 next_offset 分页",
+    "inputSchema": {
+      "properties": {
+        "offset": {
+          "type": "integer"
+        },
+        "part": {
+          "enum": [
+            "spec",
+            "brief",
+            "report",
+            "reviews",
+            "decisions",
+            "outputs",
+            "follow_ups",
+            "requests"
+          ]
+        },
+        "reason": {
+          "description": "为什么需要读这一部分",
+          "type": "string"
+        },
+        "task_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "task_ids",
+        "part",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "name": "context_read"
+  },
+  {
+    "description": "全文检索任务书、报告、决定、评审、follow-up 与问答（FTS5 trigram），返回片段与出处；卡片召回不到时使用（记 context.read）",
+    "inputSchema": {
+      "properties": {
+        "limit": {
+          "type": "integer"
+        },
+        "project": {
+          "type": "string"
+        },
+        "query": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "scope": {
+          "enum": [
+            "repo",
+            "project",
+            "global"
+          ]
+        }
+      },
+      "required": [
+        "query"
+      ],
+      "type": "object"
+    },
+    "name": "context_search"
+  },
+  {
+    "description": "检索用户既有决定与长期偏好（DN044 §1）：每条标出类型、范围、是否已被替代或撤销与能否作为依据；受理与派发前以 kind=standing、scope=repo、不写 query 列全能到达任务的长期偏好（DN044 §1.1）",
+    "inputSchema": {
+      "properties": {
+        "kind": {
+          "description": "只要某一类：standing 长期偏好、task 任务决定、one_time 一次性授权、candidate 偏好候选（不能作为依据，DN045）",
+          "enum": [
+            "standing",
+            "task",
+            "one_time",
+            "candidate"
+          ]
+        },
+        "limit": {
+          "type": "integer"
+        },
+        "offset": {
+          "type": "integer"
+        },
+        "project": {
+          "description": "scope=repo 时一并列出该项目范围的偏好",
+          "type": "string"
+        },
+        "query": {
+          "description": "主题词（不写时列出范围内全部）",
+          "type": "string"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "scope": {
+          "enum": [
+            "global",
+            "repo",
+            "task"
+          ]
+        },
+        "task_id": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "context_decisions"
+  },
+  {
+    "description": "一个任务的完整过程（只读）：attempt、评审轮次与意见、决定、问答、follow-up、产出与事件时间线",
+    "inputSchema": {
+      "properties": {
+        "task_id": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "context_task"
+  },
+  {
+    "description": "任务结束时搜集偏好候选的材料（只读，DN045）：本任务账本中的用户原话（M-…、E<序号>、goal@r<n>）、能到达本仓库的现行偏好、已有候选、搜集状态，以及给子代理的 prompt（原样交给 Agent 工具）；worker 缺省为本任务",
+    "inputSchema": {
+      "properties": {
+        "report_path": {
+          "description": "报告草稿的路径（只作线索，子代理自己读）",
+          "type": "string"
+        },
+        "task_id": {
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "preference_sources"
+  },
+  {
+    "description": "运行一轮自评审（DN004）：记录 review_start，调用配置的评审器，按输出契约记录 review_complete 或 review_fail；可能需要数分钟到半小时。评审器由 tsw 启动，结果由 tsw 读回并记账",
+    "inputSchema": {
+      "properties": {
+        "base": {
+          "description": "评审范围的起点（base..HEAD）",
+          "type": "string"
+        },
+        "head": {
+          "description": "评审的 HEAD；git 执行目录默认取 HEAD",
+          "type": "string"
+        },
+        "notes": {
+          "description": "已执行的验证命令与结果摘要等说明",
+          "type": "string"
+        },
+        "repos": {
+          "additionalProperties": {
+            "properties": {
+              "base": {
+                "type": "string"
+              },
+              "head": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "description": "附加仓库的评审范围（DN039 §2）：{仓库 id: {head, base}}；缺省时每个有 worktree 的附加仓库取它的 HEAD 与分叉点",
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "name": "review_run"
+  },
+  {
+    "description": "在本会话中直接问用户（T11）；超时无回复时转交主会话（DN016 §5）",
+    "inputSchema": {
+      "properties": {
+        "command_id": {
+          "description": "幂等键：同一 ID 重复调用返回原结果",
+          "type": "string"
+        },
+        "expected_version": {
+          "description": "乐观锁：任务版本不一致时拒绝",
+          "type": "integer"
+        },
+        "items": {
+          "description": "同时交给用户的待处理事项（review_exhausted 等记录的编号）",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "options": {
+          "description": "可选：问题的选项（至多 6 项，每项 1–80 个字符、互不相同），与 app 提问框（wrap_up 的 actions）中的按钮相同；Dashboard 据此显示选项按钮（DN025）",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "question": {
+          "description": "问题全文；随后在本会话的回复里原样写给用户",
+          "type": "string"
+        },
+        "reserved": {
+          "description": "只有用户本人能决定（凭据、验收等）：转交后主会话也不能代答",
+          "type": "boolean"
+        },
+        "task_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id",
+        "question"
+      ],
+      "type": "object"
+    },
+    "name": "ask_user"
+  },
+  {
+    "description": "在例行表中为本任务挂一个 Teams chat 监视项（DN020）：例行会话按间隔列出这个 chat 的消息 ID、时间与发送者（不读正文），有他人的新消息时通知本 worker 会话自己去读。在 chat 中等别人回复、回复到了才能继续时用；不要再自己设定时提醒",
+    "inputSchema": {
+      "properties": {
+        "chat_id": {
+          "description": "要监视的 Teams chat ID（发送结果或 chat 链接中 19: 开头的那一段）",
+          "type": "string"
+        },
+        "command_id": {
+          "description": "幂等键：同一 ID 重复调用返回原结果",
+          "type": "string"
+        },
+        "every_minutes": {
+          "description": "可选：检查间隔（分钟），缺省 60，不小于 routine.interval_minutes、不大于 1440",
+          "type": "integer"
+        },
+        "expected_version": {
+          "description": "乐观锁：任务版本不一致时拒绝",
+          "type": "integer"
+        },
+        "ignore_senders": {
+          "description": "可选：另外要忽略的发送者 ID",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "label": {
+          "description": "可选：一行说明，如“等 InfinityDB setup 群的回复”",
+          "type": "string"
+        },
+        "since": {
+          "description": "可选：只看此后创建的消息（ISO 8601，UTC）；缺省为加入的时间",
+          "type": "string"
+        },
+        "task_id": {
+          "type": "string"
+        },
+        "user_id": {
+          "description": "可选：用户本人在 Teams 中的 ID（他的消息不算新消息）；缺省取账本中最近一张 Teams 卡片的发送者，没有时必须给出（例如 WorkIQ fetch /me?$select=id）",
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id",
+        "chat_id"
+      ],
+      "type": "object"
+    },
+    "name": "chat_watch_add"
+  },
+  {
+    "description": "撤下本任务的 Teams chat 监视项（DN020）：回复已经读到、不再需要等时",
+    "inputSchema": {
+      "properties": {
+        "command_id": {
+          "description": "幂等键：同一 ID 重复调用返回原结果",
+          "type": "string"
+        },
+        "expected_version": {
+          "description": "乐观锁：任务版本不一致时拒绝",
+          "type": "integer"
+        },
+        "reason": {
+          "description": "可选：撤下的原因",
+          "type": "string"
+        },
+        "task_id": {
+          "type": "string"
+        },
+        "watch_id": {
+          "description": "要撤下的监视项编号（W-<任务>-<n>）",
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id",
+        "watch_id"
+      ],
+      "type": "object"
+    },
+    "name": "chat_watch_remove"
+  },
+  {
+    "description": "记录任务的 follow-up（执行中发现、本任务不做、将来可能变成任务的事，先停放以免忘记；验收请求、本任务自己的待办、等待中的状态、没有具体问题的设想都不是；DN036 §1）：worker 只记本任务、用户验收前；主会话除已归档外都可以。不改变任务状态",
+    "inputSchema": {
+      "properties": {
+        "command_id": {
+          "description": "幂等键：同一 ID 重复调用返回原结果",
+          "type": "string"
+        },
+        "expected_version": {
+          "description": "乐观锁：任务版本不一致时拒绝",
+          "type": "integer"
+        },
+        "items": {
+          "description": "一条或多条 follow-up：本任务不做、之后可能要做的事",
+          "items": {
+            "properties": {
+              "detail": {
+                "description": "说明：背景、已知信息、建议做法、外部反馈的位置；写到不读原报告也能接手",
+                "type": "string"
+              },
+              "kind": {
+                "description": "remaining 本任务未完成或延后的部分（默认）；out_of_scope 范围外发现；idea 建议",
+                "enum": [
+                  "remaining",
+                  "out_of_scope",
+                  "idea"
+                ]
+              },
+              "severity": {
+                "description": "范围外发现（尤其安全问题）必须给出",
+                "enum": [
+                  "high",
+                  "medium",
+                  "low"
+                ]
+              },
+              "title": {
+                "description": "一行标题",
+                "type": "string"
+              }
+            },
+            "required": [
+              "title",
+              "detail"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "message_ids": {
+          "description": "出于用户原话时：hook 为该任务记录的用户消息编号（M-…）",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "task_id": {
+          "type": "string"
+        },
+        "user_source": {
+          "description": "（主会话）用户在主会话中的原话；target 为 [来源任务, revision, \"follow_up\"]",
+          "properties": {
+            "channel": {
+              "type": "string"
+            },
+            "message_ref": {
+              "type": "string"
+            },
+            "principal": {
+              "type": "string"
+            },
+            "request_id": {
+              "type": "string"
+            },
+            "target": {
+              "description": "[任务 ID, revision, 决定类别]",
+              "type": "array"
+            },
+            "text": {
+              "type": "string"
+            },
+            "via": {
+              "description": "原话经 workdeck 门户发到主会话时为 workdeck，经 Dashboard「新建任务」发到主会话时为 dashboard（只用于 main-session）",
+              "enum": [
+                "workdeck",
+                "dashboard"
+              ]
+            }
+          },
+          "required": [
+            "channel",
+            "principal",
+            "message_ref",
+            "text",
+            "target"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "task_id",
+        "items"
+      ],
+      "type": "object"
+    },
+    "name": "follow_up_record"
+  },
+  {
+    "description": "修改 open 的 follow-up：标题、说明、类别、严重度；主会话还可以记下用户“暂不处理”的决定与复查日期（recheck_after，附用户来源）（DN036 §1）",
+    "inputSchema": {
+      "properties": {
+        "command_id": {
+          "description": "幂等键：同一 ID 重复调用返回原结果",
+          "type": "string"
+        },
+        "detail": {
+          "type": "string"
+        },
+        "expected_version": {
+          "description": "乐观锁：任务版本不一致时拒绝",
+          "type": "integer"
+        },
+        "follow_up_id": {
+          "description": "F-<任务>-<n>，只能改 open 的",
+          "type": "string"
+        },
+        "kind": {
+          "description": "remaining 本任务未完成或延后的部分（默认）；out_of_scope 范围外发现；idea 建议",
+          "enum": [
+            "remaining",
+            "out_of_scope",
+            "idea"
+          ]
+        },
+        "message_ids": {
+          "description": "hook 为该任务记录的用户消息编号（M-…）",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "reason": {
+          "description": "修改理由",
+          "type": "string"
+        },
+        "recheck_after": {
+          "description": "（主会话）用户决定暂不处理时的复查日期 YYYY-MM-DD；须附用户来源",
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "high",
+            "medium",
+            "low"
+          ]
+        },
+        "task_id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "user_source": {
+          "description": "（主会话）用户在主会话中的原话；target 为 [来源任务, revision, \"follow_up\"]",
+          "properties": {
+            "channel": {
+              "type": "string"
+            },
+            "message_ref": {
+              "type": "string"
+            },
+            "principal": {
+              "type": "string"
+            },
+            "request_id": {
+              "type": "string"
+            },
+            "target": {
+              "description": "[任务 ID, revision, 决定类别]",
+              "type": "array"
+            },
+            "text": {
+              "type": "string"
+            },
+            "via": {
+              "description": "原话经 workdeck 门户发到主会话时为 workdeck，经 Dashboard「新建任务」发到主会话时为 dashboard（只用于 main-session）",
+              "enum": [
+                "workdeck",
+                "dashboard"
+              ]
+            }
+          },
+          "required": [
+            "channel",
+            "principal",
+            "message_ref",
+            "text",
+            "target"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "follow_up_id",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "name": "follow_up_update"
+  },
+  {
+    "description": "会话内问题超时无回复：转交主会话判断（DN016 §6）",
+    "inputSchema": {
+      "properties": {
+        "command_id": {
+          "description": "幂等键：同一 ID 重复调用返回原结果",
+          "type": "string"
+        },
+        "expected_version": {
+          "description": "乐观锁：任务版本不一致时拒绝",
+          "type": "integer"
+        },
+        "request_id": {
+          "type": "string"
+        },
+        "task_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id",
+        "request_id"
+      ],
+      "type": "object"
+    },
+    "name": "input_handoff"
+  },
+  {
+    "description": "登记 PR 或产出（worker 登记草稿，主会话核验）",
+    "inputSchema": {
+      "properties": {
+        "command_id": {
+          "description": "幂等键：同一 ID 重复调用返回原结果",
+          "type": "string"
+        },
+        "delivery": {
+          "type": "string"
+        },
+        "evidence": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "expected_version": {
+          "description": "乐观锁：任务版本不一致时拒绝",
+          "type": "integer"
+        },
+        "output_id": {
+          "type": "string"
+        },
+        "ref": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        },
+        "task_id": {
+          "type": "string"
+        },
+        "type": {
+          "type": "string"
+        },
+        "verified_at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id",
+        "output_id",
+        "type",
+        "ref",
+        "evidence"
+      ],
+      "type": "object"
+    },
+    "name": "output_link"
+  },
+  {
+    "description": "记录一次偏好候选的搜集（DN045）：子代理按 preference_sources 的材料找出的候选，每条附原话（从一条材料中原样摘取）、来源编号、建议的范围与主题；没有候选时也调用一次。候选不是偏好，须经用户确认（preference_record 带 candidate）。worker 只记本任务、用户验收前",
+    "inputSchema": {
+      "properties": {
+        "candidates": {
+          "description": "子代理找出的候选，至多 5 条；没有时为空数组",
+          "items": {
+            "properties": {
+              "quote": {
+                "description": "从一条材料中原样摘取的连续原话",
+                "type": "string"
+              },
+              "reason": {
+                "description": "为什么是用户以后都适用的做事方式",
+                "type": "string"
+              },
+              "scope": {
+                "description": "建议的范围，默认 global",
+                "type": "string"
+              },
+              "source_ref": {
+                "description": "材料编号：M-…、E<序号> 或 goal@r<n>",
+                "type": "string"
+              },
+              "supersedes": {
+                "description": "建议替代的现行偏好编号",
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "topic": {
+                "description": "几个字的主题",
+                "type": "string"
+              }
+            },
+            "required": [
+              "quote",
+              "source_ref",
+              "topic",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "command_id": {
+          "description": "幂等键：同一 ID 重复调用返回原结果",
+          "type": "string"
+        },
+        "expected_version": {
+          "description": "乐观锁：任务版本不一致时拒绝",
+          "type": "integer"
+        },
+        "scanned_through": {
+          "description": "preference_sources 返回的 scanned_through",
+          "type": "integer"
+        },
+        "skipped": {
+          "description": "看过但不提的：来源编号、类别与理由",
+          "items": {
+            "properties": {
+              "category": {
+                "enum": [
+                  "same_as",
+                  "project_decision",
+                  "product_behavior",
+                  "task_requirement",
+                  "not_standing"
+                ]
+              },
+              "reason": {
+                "type": "string"
+              },
+              "same_as": {
+                "description": "category 为 same_as 时的偏好编号",
+                "type": "string"
+              },
+              "source_ref": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "source_ref",
+              "category"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "task_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id",
+        "scanned_through",
+        "candidates"
+      ],
+      "type": "object"
+    },
+    "name": "preference_candidates_record"
+  },
+  {
+    "description": "进展记录（不唤醒主会话）",
+    "inputSchema": {
+      "properties": {
+        "command_id": {
+          "description": "幂等键：同一 ID 重复调用返回原结果",
+          "type": "string"
+        },
+        "expected_version": {
+          "description": "乐观锁：任务版本不一致时拒绝",
+          "type": "integer"
+        },
+        "task_id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id",
+        "text"
+      ],
+      "type": "object"
+    },
+    "name": "progress_note"
+  },
+  {
+    "description": "worker 提问，交主会话判断",
+    "inputSchema": {
+      "properties": {
+        "command_id": {
+          "description": "幂等键：同一 ID 重复调用返回原结果",
+          "type": "string"
+        },
+        "expected_version": {
+          "description": "乐观锁：任务版本不一致时拒绝",
+          "type": "integer"
+        },
+        "task_id": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "wants_human": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "task_id",
+        "text"
+      ],
+      "type": "object"
+    },
+    "name": "question"
+  },
+  {
+    "description": "登记用户在本会话中提出的需求变更（revision+1；E07 / T17 / T28，必要时 T23）：引用 hook 记录的用户消息编号，任务未经用户验收前都可以（DN034 §2）",
+    "inputSchema": {
+      "properties": {
+        "acceptance": {
+          "description": "新的完整验收条目",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "command_id": {
+          "description": "幂等键：同一 ID 重复调用返回原结果",
+          "type": "string"
+        },
+        "expected_version": {
+          "description": "乐观锁：任务版本不一致时拒绝",
+          "type": "integer"
+        },
+        "goal": {
+          "description": "新的完整目标",
+          "type": "string"
+        },
+        "message_ids": {
+          "description": "hook 记录的、用户在本会话中输入的消息编号（M-…），至少一个",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "summary": {
+          "description": "worker 对变更的概括（不作为用户来源）",
+          "type": "string"
+        },
+        "task_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id",
+        "message_ids",
+        "goal",
+        "acceptance"
+      ],
+      "type": "object"
+    },
+    "name": "requirement_change"
+  },
+  {
+    "description": "评审完成（E03），结果须满足输出契约",
+    "inputSchema": {
+      "properties": {
+        "command_id": {
+          "description": "幂等键：同一 ID 重复调用返回原结果",
+          "type": "string"
+        },
+        "expected_version": {
+          "description": "乐观锁：任务版本不一致时拒绝",
+          "type": "integer"
+        },
+        "result": {
+          "type": "object"
+        },
+        "result_path": {
+          "type": "string"
+        },
+        "round": {
+          "type": "integer"
+        },
+        "task_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id",
+        "round",
+        "result",
+        "result_path"
+      ],
+      "type": "object"
+    },
+    "name": "review_complete"
+  },
+  {
+    "description": "评审决定：iterate（E04）/ finalize / escalate",
+    "inputSchema": {
+      "properties": {
+        "command_id": {
+          "description": "幂等键：同一 ID 重复调用返回原结果",
+          "type": "string"
+        },
+        "decision": {
+          "enum": [
+            "iterate",
+            "finalize",
+            "escalate"
+          ]
+        },
+        "escalate_kind": {
+          "enum": [
+            "budget_exhausted",
+            "defer_requested"
+          ]
+        },
+        "expected_version": {
+          "description": "乐观锁：任务版本不一致时拒绝",
+          "type": "integer"
+        },
+        "head": {
+          "type": "string"
+        },
+        "round": {
+          "type": "integer"
+        },
+        "suggestion": {
+          "type": "string"
+        },
+        "task_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id",
+        "round",
+        "decision",
+        "head"
+      ],
+      "type": "object"
+    },
+    "name": "review_decide"
+  },
+  {
+    "description": "评审预算用完，交主会话判断（executing / revising）",
+    "inputSchema": {
+      "properties": {
+        "command_id": {
+          "description": "幂等键：同一 ID 重复调用返回原结果",
+          "type": "string"
+        },
+        "expected_version": {
+          "description": "乐观锁：任务版本不一致时拒绝",
+          "type": "integer"
+        },
+        "suggestion": {
+          "type": "string"
+        },
+        "task_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id",
+        "suggestion"
+      ],
+      "type": "object"
+    },
+    "name": "review_exhausted"
+  },
+  {
+    "description": "评审调用失败（E02 重试或 review.unavailable）",
+    "inputSchema": {
+      "properties": {
+        "command_id": {
+          "description": "幂等键：同一 ID 重复调用返回原结果",
+          "type": "string"
+        },
+        "error": {
+          "type": "string"
+        },
+        "expected_version": {
+          "description": "乐观锁：任务版本不一致时拒绝",
+          "type": "integer"
+        },
+        "round": {
+          "type": "integer"
+        },
+        "task_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id",
+        "round",
+        "error"
+      ],
+      "type": "object"
+    },
+    "name": "review_fail"
+  },
+  {
+    "description": "开始一轮评审（E01 / E05，R-ROUND）",
+    "inputSchema": {
+      "properties": {
+        "base": {
+          "type": "string"
+        },
+        "command_id": {
+          "description": "幂等键：同一 ID 重复调用返回原结果",
+          "type": "string"
+        },
+        "expected_version": {
+          "description": "乐观锁：任务版本不一致时拒绝",
+          "type": "integer"
+        },
+        "head": {
+          "type": "string"
+        },
+        "repos": {
+          "additionalProperties": {
+            "properties": {
+              "base": {
+                "type": "string"
+              },
+              "head": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "head",
+              "base"
+            ],
+            "type": "object"
+          },
+          "description": "本轮评审的附加仓库（DN039 §2）：{仓库 id: {head, base}}",
+          "type": "object"
+        },
+        "repos_skipped": {
+          "additionalProperties": {
+            "enum": [
+              "no_worktree",
+              "no_changes"
+            ]
+          },
+          "description": "本轮不评审的附加仓库与原因：{仓库 id: no_worktree | no_changes}",
+          "type": "object"
+        },
+        "reviewer": {
+          "properties": {
+            "model": {
+              "type": "string"
+            },
+            "session": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "task_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id",
+        "head",
+        "reviewer"
+      ],
+      "type": "object"
+    },
+    "name": "review_start"
+  },
+  {
+    "description": "逐条处置评审意见",
+    "inputSchema": {
+      "properties": {
+        "command_id": {
+          "description": "幂等键：同一 ID 重复调用返回原结果",
+          "type": "string"
+        },
+        "expected_version": {
+          "description": "乐观锁：任务版本不一致时拒绝",
+          "type": "integer"
+        },
+        "items": {
+          "items": {
+            "properties": {
+              "action": {
+                "enum": [
+                  "fix",
+                  "reject",
+                  "defer"
+                ]
+              },
+              "finding": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              },
+              "verification": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "round": {
+          "type": "integer"
+        },
+        "task_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id",
+        "round",
+        "items"
+      ],
+      "type": "object"
+    },
+    "name": "review_triage"
+  },
+  {
+    "description": "自查发现遗漏或定稿后 HEAD 变化（E06）",
+    "inputSchema": {
+      "properties": {
+        "command_id": {
+          "description": "幂等键：同一 ID 重复调用返回原结果",
+          "type": "string"
+        },
+        "expected_version": {
+          "description": "乐观锁：任务版本不一致时拒绝",
+          "type": "integer"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "task_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "name": "self_check_failed"
+  },
+  {
+    "description": "由备用会话认领的 worker 登记已建好任务目录并请求移动（spare.moved，DN038）；按返回的 wake 唤醒主会话",
+    "inputSchema": {
+      "properties": {
+        "command_id": {
+          "description": "幂等键：同一 ID 重复调用返回原结果",
+          "type": "string"
+        },
+        "detail": {
+          "description": "failed 时的结果原文",
+          "type": "string"
+        },
+        "expected_version": {
+          "description": "乐观锁：任务版本不一致时拒绝",
+          "type": "integer"
+        },
+        "outcome": {
+          "description": "moved：认领消息的第 1、2 步都成功；failed：其中一步失败或被拒",
+          "enum": [
+            "moved",
+            "failed"
+          ]
+        },
+        "task_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "outcome"
+      ],
+      "type": "object"
+    },
+    "name": "spare_moved"
+  },
+  {
+    "description": "提交终版（T13，G-SUBMIT）",
+    "inputSchema": {
+      "properties": {
+        "command_id": {
+          "description": "幂等键：同一 ID 重复调用返回原结果",
+          "type": "string"
+        },
+        "diff_note": {
+          "type": "string"
+        },
+        "expected_version": {
+          "description": "乐观锁：任务版本不一致时拒绝",
+          "type": "integer"
+        },
+        "extra_merges": {
+          "description": "附加仓库中已合并的 PR（DN039 §1）：每个仓库一条，字段同 merge，另加 repo",
+          "items": {
+            "properties": {
+              "ci": {
+                "properties": {
+                  "commit": {
+                    "type": "string"
+                  },
+                  "conclusion": {
+                    "type": "string"
+                  },
+                  "url": {
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              },
+              "live": {
+                "type": "string"
+              },
+              "merge_commit": {
+                "type": "string"
+              },
+              "merged_head": {
+                "type": "string"
+              },
+              "pr": {
+                "type": "string"
+              },
+              "repo": {
+                "type": "string"
+              }
+            },
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "head": {
+          "type": "string"
+        },
+        "merge": {
+          "description": "worker 已合并 PR（仓库授权 delivery.merge）：合并记录、主分支上合并提交的 CI 结果与 live 说明",
+          "properties": {
+            "ci": {
+              "description": "主分支上合并提交的 CI 运行：commit 为合并提交，conclusion 为 success，url 为运行链接",
+              "properties": {
+                "commit": {
+                  "type": "string"
+                },
+                "conclusion": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
+            "live": {
+              "description": "在最终 head 与（需要时）合并后的主分支上运行的 live 场景与结果，或不需要、不能运行的原因",
+              "type": "string"
+            },
+            "merge_commit": {
+              "type": "string"
+            },
+            "merged_head": {
+              "type": "string"
+            },
+            "pr": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "merge_skipped": {
+          "description": "授权合并但没有合并时的原因（任务书或仓库规则）",
+          "type": "string"
+        },
+        "report_html": {
+          "type": "string"
+        },
+        "report_md": {
+          "type": "string"
+        },
+        "task_id": {
+          "type": "string"
+        },
+        "worktree_clean": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "task_id",
+        "head",
+        "report_md",
+        "report_html",
+        "worktree_clean"
+      ],
+      "type": "object"
+    },
+    "name": "submit"
+  },
+  {
+    "description": "暂停（T10 / T14 / T19）",
+    "inputSchema": {
+      "properties": {
+        "category": {
+          "type": "string"
+        },
+        "command_id": {
+          "description": "幂等键：同一 ID 重复调用返回原结果",
+          "type": "string"
+        },
+        "expected_version": {
+          "description": "乐观锁：任务版本不一致时拒绝",
+          "type": "integer"
+        },
+        "next_action": {
+          "type": "string"
+        },
+        "owner": {
+          "type": "string"
+        },
+        "resume_condition": {
+          "type": "string"
+        },
+        "task_id": {
+          "type": "string"
+        },
+        "worker_stopped": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "task_id",
+        "category",
+        "owner",
+        "next_action",
+        "resume_condition"
+      ],
+      "type": "object"
+    },
+    "name": "task_pause"
+  },
+  {
+    "description": "登记用户在本会话中的答复（T12）：引用 hook 记下的用户消息编号",
+    "inputSchema": {
+      "properties": {
+        "answer": {
+          "description": "按用户原话整理的决定",
+          "type": "string"
+        },
+        "command_id": {
+          "description": "幂等键：同一 ID 重复调用返回原结果",
+          "type": "string"
+        },
+        "defer_findings": {
+          "items": {
+            "properties": {
+              "finding": {
+                "type": "string"
+              },
+              "round": {
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "expected_version": {
+          "description": "乐观锁：任务版本不一致时拒绝",
+          "type": "integer"
+        },
+        "extend_rounds": {
+          "description": "用户批准追加的评审轮次",
+          "type": "integer"
+        },
+        "message_id": {
+          "description": "hook 记录的用户消息编号（M-…），提示里会给出",
+          "type": "string"
+        },
+        "overrule_findings": {
+          "items": {
+            "properties": {
+              "finding": {
+                "type": "string"
+              },
+              "round": {
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "request_id": {
+          "type": "string"
+        },
+        "task_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "task_id",
+        "request_id",
+        "message_id",
+        "answer"
+      ],
+      "type": "object"
+    },
+    "name": "user_answer"
+  }
+]

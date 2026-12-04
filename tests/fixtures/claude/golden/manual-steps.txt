@@ -1,0 +1,9 @@
+推荐：在终端运行产品检出中的 setup.ps1，或运行 tsw setup install --interactive；它按下面的步骤做完并核对（tsw setup plan 只读列出要做的事）。手工安装时依次：
+1. 机器级安装项：把 tsw 垫片（tsw.cmd 与无扩展名的 sh 脚本，运行检出中的 plugin/bin/tsw_launch.py）放进一个目录，并把该目录加入用户级 PATH；开发者也可以在产品检出中运行 python -m pip install -e .
+2. 插件：claude plugin marketplace add <产品检出>，再 claude plugin install task-steward@task-steward（同名市场已从别处添加时，前一条命令把它改指检出）
+3. 数据目录：tsw init --home <HOME> --remember
+4. 用户设置（~/.claude/settings.json，设置了 CLAUDE_CONFIG_DIR 时为其中的 settings.json）：env.TSW_HOME 为数据目录、env.TSW_PYTHON 为解释器的完整路径，autoMode.allow 中加入下面的三条 auto 模式规则（与已有的合并；同名的旧规则换成新文本）
+5. tsw host render：生成数据目录的 CLAUDE.md、skill、worker 说明 roles/worker.md 与设置，并更新插件副本
+6. 可选：tsw dashboard install，再 tsw dashboard open
+7. 可选（本机有 workdeck 时）：workdeck plugin add http://127.0.0.1:<Dashboard 端口>/，或 tsw dashboard workdeck-manifest --out <文件> 后 workdeck plugin add <文件>
+8. 重启 Claude app，在数据目录 <HOME> 中打开一个会话作为主会话

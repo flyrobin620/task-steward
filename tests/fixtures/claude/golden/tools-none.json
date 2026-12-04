@@ -1,0 +1,10 @@
+[
+  {
+    "description": "调用者的角色、任务、attempt 与可写路径",
+    "inputSchema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "whoami"
+  }
+]
