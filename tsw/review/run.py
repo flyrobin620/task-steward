@@ -51,6 +51,7 @@ from tsw.plugins.catalog import SESSIONS
 from tsw.review import claude, copilot
 from tsw.review.codex import ReviewRun, extract_json, resolve_executable, run_review
 from tsw.storage.fs import FsStorage
+from tsw.winproc import no_window
 from tsw.workspace import plan
 
 Reviewer = Callable[..., ReviewRun]
@@ -97,6 +98,7 @@ def git(workdir: Path, *args: str) -> str | None:
             encoding="utf-8",
             errors="replace",
             timeout=60,
+            creationflags=no_window(),
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired):

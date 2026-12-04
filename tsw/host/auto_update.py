@@ -33,11 +33,12 @@ from typing import Any, cast
 from tsw.config import load_config
 from tsw.errors import TswError
 from tsw.events import utc_now
-from tsw.home import Home, read_marker, record_auto_update
+from tsw.home import Home, announce_auto_update, record_auto_update
 from tsw.host import dashboard_service, processes
 from tsw.host.processes import Proc
 from tsw.host.version import REPO_ROOT, commit_of, git
 from tsw.locks import FileLock
+from tsw.winproc import CREATE_NO_WINDOW
 
 APP_IMAGE = "claude.exe"
 PYTHON_IMAGES = ("python.exe", "pythonw.exe", "python3.exe", "python")
@@ -54,7 +55,6 @@ FATAL = frozenset({"ledger_rebuild", "reinstall", "render"})
 WORKER_SCRIPTS = ("tools/gate.py", "tools/live.py")
 REOPEN_STEP = "请再完全退出并重新打开一次 Claude app：有会话在更新完成之前已经启动"
 _MCP = re.compile(r"tsw_launch\.py[\"']?\s+mcp(\s|$)")
-_CREATE_NO_WINDOW = 0x08000000
 
 
 def _seconds(env: Mapping[str, str], name: str, default: float) -> float:
@@ -140,15 +140,11 @@ def notice(home: Home) -> str | None:
     """What the main session's SessionStart says about the last outcome not yet told (DN033), and
     marks it told; None when there is nothing to tell."""
     try:
-        found: Any = read_marker(home.root).get("auto_update")
-    except TswError:
+        last = announce_auto_update(home)
+    except (TswError, OSError, ValueError):
         return None
-    if not isinstance(found, dict):
+    if last is None:
         return None
-    last = cast("dict[str, Any]", found)
-    if last.get("announced_at"):
-        return None
-    record_auto_update(home, {**last, "announced_at": utc_now()})
     span = f"{str(last.get('from') or '?')[:12]} → {str(last.get('to') or '?')[:12]}"
     outcome = last.get("outcome")
     reason = f"：{last['reason']}" if last.get("reason") else ""
@@ -229,8 +225,11 @@ class Watcher:
                 self.log(f"Claude app 已退出；自动更新已关闭（{CONFIG_KEY}），不更新")
                 continue
             self.log("Claude app 已退出")
-            if self.after_close():
-                return True
+            try:
+                if self.after_close():
+                    return True
+            except Exception as exc:  # one close's failure never ends the watch
+                self.log(f"处理这次关闭时出错：{type(exc).__name__}: {exc}；继续守候")
         return False
 
     # -------------------------------------------------------------- after the app exits
@@ -531,7 +530,7 @@ class Watcher:
                     stdout=out,
                     stderr=err,
                     stdin=subprocess.DEVNULL,
-                    creationflags=_CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+                    creationflags=CREATE_NO_WINDOW if sys.platform == "win32" else 0,
                 )
                 try:
                     code = proc.wait(timeout=limit)
@@ -565,7 +564,7 @@ def _end_tree(proc: subprocess.Popen[Any]) -> None:
                 capture_output=True,
                 stdin=subprocess.DEVNULL,
                 timeout=60,
-                creationflags=_CREATE_NO_WINDOW,
+                creationflags=CREATE_NO_WINDOW,
                 check=False,
             )
     if proc.poll() is None:

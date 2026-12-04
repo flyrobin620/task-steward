@@ -24,6 +24,10 @@ DN033 在 Claude Code（Windows 上的 Claude app）中的做法。只在 Window
 
 **更新子进程**：`<python.exe> -X utf8 -m tsw --home <数据目录> host update --auto --json`，工作目录为产品检出（`python.exe` 取服务解释器同目录的，与 CC018 §2 相同）；子进程的 stdout 与 stderr 写到同目录的 `<键>.auto-update.out` / `.err` 文件而不是管道（快进后由它再启动的新版本进程也继承输出，管道会让超时之后仍等它们结束），结果读 stdout 的最后一个 JSON 对象（某一步失败时退出码为 3，结果仍在 stdout），错误读 stderr 的；子进程 30 分钟没有结束时以 `taskkill /T /F` 结束它和它启动的进程，按失败处理；守候的每一行同时追加到 `%LOCALAPPDATA%\TaskSteward\dashboard\<键>.auto-update.log`（带时间，不随服务重启覆盖：服务自己的日志每次启动覆盖，而自动更新的经过要在重启之后还能看到）。CI 用的 gh 账号按 CC031 的规则选定（服务以用户身份运行，gh 的登录可用）。锁：`%LOCALAPPDATA%\TaskSteward\update-<键>.lock`，终端的 `tsw host update` 也取这把锁（拿不到时报告“另一个更新正在进行”）。中断标记：同目录 `auto-update-<键>.json`，记起止提交与阶段：更新开始时为 `update`，退回在 `git reset --keep` 之前改为 `rollback`。服务启动时 app 没有运行而标记在：阶段为 `rollback` 时不论 HEAD 在哪都再做一次退回（HEAD 已回到起点也可能还没恢复 render 与插件副本）；阶段为 `update` 时 HEAD 未变就删除标记，变了就以 `--no-pull` 补做。退回在 `git reset --keep` 之前取一下更新锁（不等待）：拿不到时（终端的更新正在进行）不动检出，记 `rollback_failed` 并删除标记（与 DN033 一致，退回失败后不再自动尝试，提示用户在终端运行 `tsw host update`）。退回运行的 `--rollback-from` 总是重新 render（新版本的 render 可能写到一半、还没移动 render 记录）。
 
+**出错时继续守候**：处理一次关闭时出现意外的错误，记入守候日志后继续守候下一次关闭，不结束守候线程。`tsw-home.json` 由服务写、由 hook 等读：Windows 在另一个进程打开文件时拒绝替换它、在替换的一刻拒绝打开它，读写都等这一刻过去（至多 5 秒）；读、改、写在数据目录的 `locks/tsw-home.lock` 下串行，每个写入者用自己的临时文件，主会话的提示读出结果并记下 `announced_at` 是同一步，不会盖掉守候同时写入的新结果；T398 的组件测试在并行负载下遇到过这种情况，当时守候线程因此结束。
+
+**不弹出窗口**：常驻服务由 `pythonw` 运行，没有控制台；它启动的控制台程序（守候中的 git、`schtasks`，更新子进程、`taskkill`）各自会打开一个控制台窗口，在屏幕上闪过（T398 live 中用户关闭 app 时看到多个终端窗口）。所以 tsw 运行时启动的每个子进程都带 `creationflags`：当前进程没有控制台时为 `CREATE_NO_WINDOW`（子进程得到一个隐藏的控制台，它再启动的进程沿用这个控制台，也不弹窗），有控制台时（终端、会话的命令行）为 0，子进程共用这个控制台，输出照常到终端（`tsw.winproc.no_window`）。更新子进程的输出写到文件，总是 `CREATE_NO_WINDOW`。单元测试检查 `tsw/` 中每个 `subprocess` 调用都带 `creationflags`（终端运行的 `tsw setup` 除外）。
+
 **app 被重新打开**：更新开始前再看一次 app 主进程；更新结束后，若有 tsw MCP 进程的启动时间晚于更新开始（会话在更新完成前启动、载入了旧的或一半的插件副本），记录中写明“请再完全退出并重新打开一次 Claude app”。
 
 **提示**：主会话的 SessionStart hook（`tsw guard SessionStart`，角色为主会话时）读 `tsw-home.json` 的 `updated`（`via: auto`）与 `auto_update`，在 `additionalContext` 中附一段：自动更新的起点与终点、结果、失败或跳过的原因、下一步（验证并 `update_record`，或请用户在终端运行 `tsw host update`）。提示过的结果记下 `announced_at`，不再重复。

@@ -35,6 +35,7 @@ from tsw.machine import guards
 from tsw.machine.base import ToolEnv, flag, opt_text, text, tool, worker_attempt
 from tsw.machine.model import row_dict
 from tsw.plugins.catalog import PERMISSION_NAMES, SESSIONS
+from tsw.winproc import no_window
 
 SPARE_DIR = "spares"  # relative to the data directory; one empty folder per spare session
 CLAIM_TAG = "[TaskSteward 派发]"
@@ -616,6 +617,7 @@ def _git_head(path: Path) -> str | None:
             encoding="utf-8",
             errors="replace",
             timeout=30,
+            creationflags=no_window(),
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired):
