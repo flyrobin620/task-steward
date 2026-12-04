@@ -1,6 +1,7 @@
 {
   "id": "spare-e2e",
   "title": "Claude 桌面 app 中的备用会话池：用户的 turn 中补充备用会话、平时 app 中的一轮照旧新建会话；由 workdeck 消息开始的一轮把任务派给备用会话，它自己建 worktree、移过去并开始工作；从 Dashboard 页头的「＋ 新建任务」新建任务，主会话受理后派给另一个备用会话",
+  "host": "claude-code",
   "useCases": [
     "UC-SPARE-001",
     "UC-SPARE-002",

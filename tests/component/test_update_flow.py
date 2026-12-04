@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from tests.component.test_host import guard, worker_task
+from tests.component.hosts.claude_code.test_host import guard, worker_task
 from tests.machine_harness import MACHINE, Harness
 from tests.support import slack
 from tsw.cli import main as cli_main

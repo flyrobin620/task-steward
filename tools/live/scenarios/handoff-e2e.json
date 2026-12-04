@@ -1,6 +1,7 @@
 {
   "id": "handoff-e2e",
   "title": "Claude 桌面 app 中的主会话交接：让出租约、另一个主会话领取、worker 唤醒新主会话",
+  "host": "claude-code",
   "useCases": [
     "UC-HOST-001",
     "UC-HOST-002",

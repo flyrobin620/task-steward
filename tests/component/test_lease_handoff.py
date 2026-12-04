@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from tests.component.test_host import guard, worker_task
+from tests.component.hosts.claude_code.test_host import guard, worker_task
 from tests.machine_harness import Harness
 from tsw import lease
 from tsw.errors import TswError

@@ -1,6 +1,7 @@
 {
   "id": "title-e2e",
   "title": "Claude 桌面 app 中 worker 会话的标题：预启动带“[待命]”前缀、派发后去掉；用户在终端验收后，例行会话转告主会话加“[已验收]”前缀；用户改过名的会话取消后不改名、不弹确认；用户归档已取消的任务后主会话归档其会话",
+  "host": "claude-code",
   "useCases": [
     "UC-SESSION-001",
     "UC-DIRECT-001",

@@ -14,12 +14,12 @@ import pytest
 
 from tests.fixtures.fake_inbox import TOKEN, FakeInbox
 from tests.machine_harness import Harness
+from tests.surface.hosts.claude_code.test_host_surface import INIT, LIST, NOTE, call, mcp, payload
 from tests.surface.test_direct_surface import (  # pyright: ignore[reportPrivateUsage]
     App,
     _serve,
     handed_back,
 )
-from tests.surface.test_host_surface import INIT, LIST, NOTE, call, mcp, payload
 from tests.surface.test_routine_surface import by_id, hook
 from tsw.home import Home
 

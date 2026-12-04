@@ -9,7 +9,16 @@ from typing import Any
 import pytest
 
 from tests.support import child_env, run_json
-from tests.surface.test_host_surface import INIT, LIST, NOTE, PLUGIN, call, launch, mcp, payload
+from tests.surface.hosts.claude_code.test_host_surface import (
+    INIT,
+    LIST,
+    NOTE,
+    PLUGIN,
+    call,
+    launch,
+    mcp,
+    payload,
+)
 
 
 @pytest.fixture

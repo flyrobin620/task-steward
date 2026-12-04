@@ -1838,3 +1838,14 @@ def test_spare_e2e_d_finds_any_dashboard_task_dispatched_to_a_spare() -> None:
     ]
     found = live.dashboard_dispatch(again)
     assert (found["task"], found["spare"], found["claimed"]) == ("T003", "S3", 5)
+
+
+def test_scenarios_name_their_host_and_load_its_driver() -> None:
+    """DN049 §3.8: a scenario names its host; ``live.py`` loads ``tools/live/hosts/<host>.py``,
+    and a driver without ``run`` leaves the scenario to ``live.py`` (Claude Code's)."""
+    assert live.scenario_host("host-e2e") == "claude-code"
+    assert live.scenario_host("reviewer") == "claude-code"  # no main host: the default
+    claude = live.driver("claude-code")
+    assert claude.SESSION_KIND == "claude-session" and not hasattr(claude, "run")
+    with pytest.raises(SystemExit):
+        live.driver("no-such-host")

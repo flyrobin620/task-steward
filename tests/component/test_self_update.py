@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from tests.component.test_host import guard, worker_task
+from tests.component.hosts.claude_code.test_host import guard, worker_task
 from tests.machine_harness import Harness
 from tsw.cli import main as cli_main
 from tsw.home import Home

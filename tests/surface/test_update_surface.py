@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from tests.support import child_env, run_json, run_tsw
-from tests.surface.test_host_surface import INIT, call, mcp, payload
+from tests.surface.hosts.claude_code.test_host_surface import INIT, call, mcp, payload
 from tests.surface.test_self_update_surface import bound_worker_home
 
 UPDATE = "UC-HOST-009"

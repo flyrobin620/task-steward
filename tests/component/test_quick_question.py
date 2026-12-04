@@ -9,7 +9,13 @@ from pathlib import Path
 
 import pytest
 
-from tests.component.test_workdeck_source import HUMAN, WORKDECK_ORIGIN, hook, recorded, turn
+from tests.component.hosts.claude_code.test_workdeck_source import (
+    HUMAN,
+    WORKDECK_ORIGIN,
+    hook,
+    recorded,
+    turn,
+)
 from tests.machine_harness import MACHINE, Harness
 from tsw import lease
 from tsw.guard.rules import QUICK_NOTE

@@ -16,8 +16,8 @@ from typing import Any
 
 import pytest
 
-from tests.component import test_workdeck_source as wd
-from tests.component.test_workdeck_source import HUMAN, begin, injected, turn
+from tests.component.hosts.claude_code import test_workdeck_source as wd
+from tests.component.hosts.claude_code.test_workdeck_source import HUMAN, begin, injected, turn
 from tests.component.test_workspace import checkout, git
 from tests.fixtures.fake_inbox import FakeInbox
 from tests.machine_harness import MACHINE, ORCH, Harness

@@ -1,6 +1,7 @@
 {
   "id": "host-e2e",
   "title": "Claude 桌面 app 中的主会话与 worker 全流程",
+  "host": "claude-code",
   "useCases": [
     "UC-PLAN-001",
     "UC-DISPATCH-001",

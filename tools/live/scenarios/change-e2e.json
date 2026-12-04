@@ -1,6 +1,7 @@
 {
   "id": "change-e2e",
   "title": "Claude 桌面 app 中，用户在已完成任务的 worker 会话里追加要求：worker 登记需求变更、重新评审合并并提交，主会话再次验收",
+  "host": "claude-code",
   "useCases": [
     "UC-CHANGE-001",
     "UC-HOST-001",

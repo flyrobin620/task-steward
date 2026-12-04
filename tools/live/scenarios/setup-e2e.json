@@ -1,6 +1,7 @@
 {
   "id": "setup-e2e",
   "title": "安装：终端与会话两条路径在干净的用户环境中从零走到主会话可用（DN009、CC009）",
+  "host": "claude-code",
   "useCases": [
     "UC-SETUP-001"
   ],
