@@ -304,10 +304,12 @@ def test_an_unregistered_page_link_must_lead_to_a_page_directly_in_the_attempt(
         (attempt / "repo.md").symlink_to(attempt / "demo" / "README.md")
         (attempt / "data.md").symlink_to(attempt / "data.json")
         (attempt / "same.md").symlink_to(attempt / "result.md")
+        (attempt / "picture.md").symlink_to(attempt / "img" / "fig.png")  # a page name, an image
+        (attempt / "img" / "page.png").symlink_to(attempt / "result.md")  # an image name, a page
     except OSError as exc:  # pragma: no cover - Windows without the symlink privilege
         pytest.skip(f"cannot create a symbolic link here: {exc}")
     app = StatusApp(h.home)
-    for name in ("leak.md", "deep.md", "repo.md", "data.md"):
+    for name in ("leak.md", "deep.md", "repo.md", "data.md", "picture.md", "img/page.png"):
         assert app.work_file(f"work/T003/a1/{name}") == (None, NOT_REGISTERED), name
     found, why = app.work_file("work/T003/a1/same.md")
     assert why == "" and found is not None and found.name == "result.md"
@@ -317,12 +319,11 @@ def test_an_unregistered_page_link_must_lead_to_a_page_directly_in_the_attempt(
 def test_the_repositories_of_an_attempt_include_its_extra_ones(h: Harness) -> None:
     """The worktrees of extra repositories (DN039 §1) are excluded like the primary one."""
     repos = frozenset({"demo", "docs-site"})
-    assert in_attempt(["result.md"], repos)
-    assert in_attempt(["img", "a.png"], repos)
-    assert not in_attempt(["docs-site", "a.png"], repos)
-    assert not in_attempt(["Docs-Site", "a.png"], repos)
-    assert not in_attempt(["sub", "page.md"], repos)
-    assert not in_attempt([], repos)
+    assert in_attempt(["result.md"], repos) == "page"
+    assert in_attempt(["style.css"], repos) == "resource"
+    assert in_attempt(["img", "a.png"], repos) == "resource"
+    for rest in (["docs-site", "a.png"], ["Docs-Site", "a.png"], ["sub", "page.md"], []):
+        assert in_attempt(rest, repos) is None, rest
     h.register("T004")
     h.plan("T004")
     h.dispatch("T004")

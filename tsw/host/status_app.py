@@ -182,23 +182,29 @@ def attempt_repos(conn: sqlite3.Connection, parts: list[str]) -> frozenset[str] 
     return frozenset(name.casefold() for name in names if name)
 
 
-def in_attempt(rest: list[str], repos: frozenset[str], attempt_dir: Path | None = None) -> bool:
-    """Whether the path ``rest`` below an attempt's work directory is served without
-    registration (DN029, T409): a ``.md`` or ``.html`` page directly in it, or a style, image
-    or font outside the task's repository worktrees; no segment starting with ``.``. With
-    ``attempt_dir`` (the real directory, ``rest`` then the real path below it) no directory on
-    the way, the attempt's own included, may be a git working tree."""
+def in_attempt(
+    rest: list[str], repos: frozenset[str], attempt_dir: Path | None = None
+) -> str | None:
+    """What the path ``rest`` below an attempt's work directory is when served without
+    registration (DN029, T409): ``"page"`` for a ``.md`` or ``.html`` page directly in it,
+    ``"resource"`` for a style, image or font outside the task's repository worktrees; None
+    otherwise, and for any segment starting with ``.``. With ``attempt_dir`` (the real
+    directory, ``rest`` then the real path below it) no directory on the way, the attempt's
+    own included, may be a git working tree."""
     if not rest or any(part.startswith(".") for part in rest):
-        return False
+        return None
     suffix = PurePosixPath(rest[-1]).suffix.lower()
-    page = len(rest) == 1 and suffix in WORK_PAGES
-    if not page and (suffix not in WORK_RESOURCES or rest[0].casefold() in repos):
-        return False
+    if len(rest) == 1 and suffix in WORK_PAGES:
+        kind = "page"
+    elif suffix in WORK_RESOURCES and rest[0].casefold() not in repos:
+        kind = "resource"
+    else:
+        return None
     if attempt_dir is not None:
         for depth in range(len(rest)):
             if attempt_dir.joinpath(*rest[:depth], ".git").exists():
-                return False
-    return True
+                return None
+    return kind
 
 
 class StatusApp:
@@ -343,7 +349,8 @@ class StatusApp:
             ).fetchall()
             repos = attempt_repos(conn, parts)
         found, why = self._registered_work_file(path, parts, resource, rows)
-        if found is not None or repos is None or not in_attempt(parts[3:], repos):
+        kind = None if repos is None else in_attempt(parts[3:], repos)
+        if found is not None or repos is None or kind is None:
             return found, why
         target = self.home.root.joinpath(*parts)
         if not target.exists():
@@ -353,7 +360,9 @@ class StatusApp:
         if (
             real.is_file()
             and real.is_relative_to(attempt_dir)
-            and in_attempt(list(real.relative_to(attempt_dir).parts), repos, attempt_dir)
+            # The file a link leads to is of the kind asked for: a page name does not hand out
+            # an image, nor an image name a page.
+            and in_attempt(list(real.relative_to(attempt_dir).parts), repos, attempt_dir) == kind
         ):
             return real, ""
         return None, NOT_REGISTERED
