@@ -252,8 +252,8 @@ def test_build_checks_read_the_build_the_byte_code_and_what_is_installed(
     run.save(manifest)
     monkeypatch.delenv("PYTHONDONTWRITEBYTECODE", raising=False)
 
-    def statuses() -> dict[str, str]:
-        return {c["id"]: c["status"] for c in live.build_checks(run)}
+    def statuses(plugin: str | None = installed[:12]) -> dict[str, str]:
+        return {c["id"]: c["status"] for c in live.build_checks(run, plugin)}
 
     # No session has loaded the build yet.
     assert statuses() == {
@@ -262,13 +262,19 @@ def test_build_checks_read_the_build_the_byte_code_and_what_is_installed(
         "B3": "passed",  # only the role changed, and the build renders it
         "B4": "passed",
     }
+    # Without a session reporting its plugin copy, the rendered commit is only an inference.
+    inferred = {c["id"]: c for c in live.build_checks(run)}["B3"]
+    assert inferred["status"] == live.NOT_VERIFIED
+    assert inferred["evidence"]["inferred_from"] == installed[:12]
+    assert inferred["evidence"]["inferred_differences"] == []
+    assert statuses("0123456789ab")["B3"] == live.NOT_VERIFIED  # not a commit of the build
     cache = run.build / "tsw" / "__pycache__"
     cache.mkdir()
     (cache / "cli.cpython-312.pyc").write_bytes(b"")
     old = cache / "home.cpython-312.pyc"
     old.write_bytes(b"")
     os.utime(old, (0, 0))  # before prepare ended: not a session's
-    checks = {c["id"]: c for c in live.build_checks(run)}
+    checks = {c["id"]: c for c in live.build_checks(run, installed[:12])}
     assert checks["B2"]["status"] == "passed"
     assert checks["B2"]["evidence"] == {"bytecode_after_prepare": ["cli.cpython-312.pyc"]}
     # The branch changes a hook registration: the session ran the installed copy of it.
@@ -277,11 +283,13 @@ def test_build_checks_read_the_build_the_byte_code_and_what_is_installed(
     manifest = run.manifest()
     manifest["build"]["commit"] = manifest["productHead"] = git(run.build, "rev-parse", "HEAD")
     run.save(manifest)
-    checks = {c["id"]: c for c in live.build_checks(run)}
+    checks = {c["id"]: c for c in live.build_checks(run, installed[:12])}
     assert checks["B1"]["status"] == "passed"
     assert checks["B3"]["status"] == live.NOT_VERIFIED
     assert checks["B3"]["evidence"]["not_exercised"] == ["plugin/hooks/hooks.json"]
-    assert checks["B3"]["evidence"]["installed_from"] == installed[:12]
+    assert checks["B3"]["evidence"]["plugin_version"] == installed[:12]
+    # The session ran a copy made from the build itself: nothing left unexercised.
+    assert statuses(manifest["build"]["commit"][:12])["B3"] == "passed"
     # The installed tsw was updated during the run, or the run updated the plugin: B4 fails.
     real = Path(os.environ["TSW_HOME"]) / "tsw-home.json"
     marker = json.loads(real.read_text(encoding="utf-8"))
@@ -300,10 +308,14 @@ def test_build_checks_read_the_build_the_byte_code_and_what_is_installed(
 
 def test_build_e2e_reads_the_runtime_each_session_reported() -> None:
     commit = "a" * 40
-    worker = ev(3, "worker.progress", "T001", "local_w", text=f"worker 运行时 {commit}")
+    worker = ev(
+        3, "worker.progress", "T001", "local_w", text=f"worker 运行时 {commit} 插件 f9d693dfd84b"
+    )
     main = ev(1, "worker.progress", "T001", text=f"主会话运行时 {'b' * 40}")
     evs = [main, worker]
     assert live.runtime_notes(evs, "worker", commit)["ok"]
+    assert live.runtime_notes(evs, "worker", commit)["plugin_version"] == "f9d693dfd84b"
+    assert live.runtime_notes(evs, "orchestrator", commit)["plugin_version"] is None
     assert not live.runtime_notes(evs, "orchestrator", commit)["ok"]
     assert not live.runtime_notes(evs, "worker", "")["ok"]
 

@@ -67,13 +67,17 @@
   - B1：运行的数据目录的 `product_repo` 是 `build/`，它的 HEAD 是准备时检出的 HEAD；
   - B2：`build/` 中有准备之后生成的 tsw 字节码，即会话的 hooks 或 MCP 从构建载入了 tsw（live 自己的 tsw
     子进程不写字节码；本环境设置了 `PYTHONDONTWRITEBYTECODE` 时记为未验证）；
-  - B3：构建的 `plugin/`（角色说明除外）与已安装插件的来源提交（真实数据目录 `tsw-home.json` 的
-    `rendered` 提交，只读）相同；不同时把没有经本运行验证的文件列为未验证；
+  - B3：构建的 `plugin/`（角色说明除外）与会话所用的已安装插件副本相同。副本目录以它的来源提交命名，
+    会话的 `whoami` 把目录名报告为 `runtime.plugin_version`；live 工具不读 `~/.claude` 去看副本本身。
+    有会话的报告（`build-e2e`）时按它比较，不同时把没有经本运行验证的文件列为未验证；没有报告时只能按
+    真实数据目录 `tsw-home.json` 的 `rendered` 提交推断（render 在尝试更新插件之前就记下它），记为未验证
+    并列出推断不同的文件；
   - B4：准备时的 `host render` 没有运行插件更新、没有看到任何安装记录，真实数据目录的 `rendered` 提交与
     已安装检出的 HEAD 在准备与 `verify` 时相同。
 
-  `build-e2e` 另外让主会话与 worker 各自调用 `whoami`，把 MCP 返回的 `runtime.commit` 记进
-  `progress_note`，`verify` 核对它就是构建的提交（检查 M1、W1）。`discard` 删除运行目录时一并删除构建。
+  `build-e2e` 另外让主会话与 worker 各自调用 `whoami`，把 MCP 返回的 `runtime.commit` 与
+  `runtime.plugin_version` 记进 `progress_note`，`verify` 核对运行时就是构建的提交（检查 M1、W1），
+  B3 用报告的插件副本。用户终端运行的 tsw 命令带 `-B`，不往构建里写字节码。`discard` 删除运行目录时一并删除构建。
 - 先写清单再创建：每个会话或线程在请求创建前以“可能已提交”状态写入清单，拿到回执后更新。结果未知时
   按清单中的会话名或线程名对账，不重复创建。
 - 运行结束时（包括失败）清理清单中的条目：归档本次创建的 Claude 会话与 Codex 线程，并用

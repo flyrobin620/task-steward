@@ -1467,7 +1467,8 @@ def prepare(name: str, args: argparse.Namespace) -> int:
         "repo": str(run.repo),
         "interval": str((spec["config"].get("routine") or {}).get("interval_minutes", 10)),
         # The user's own terminal runs this checkout's tsw against the run's data directory.
-        "tsw_cmd": f'cd "{run.product}" && python -X utf8 -m tsw --home "{run.home}"',
+        # -B: the user's terminal writes no byte code into the build, which B2 reads.
+        "tsw_cmd": f'cd "{run.product}" && python -B -X utf8 -m tsw --home "{run.home}"',
     }
     session_settings(run, run.home)
     for task in tasks:
@@ -3423,7 +3424,7 @@ def git_lines(repo: Path, *args: str) -> list[str] | None:
 RENDERED_FROM_BUILD = ("plugin/roles/",)
 
 
-def build_checks(run: Run) -> list[dict[str, Any]]:
+def build_checks(run: Run, plugin_version: str | None = None) -> list[dict[str, Any]]:
     """B1–B4: the run's sessions ran the branch build and left what is installed alone (T394).
 
     B2 reads byte code: the run's own tsw calls write none (``clean_env``), so a ``tsw`` byte code
@@ -3470,36 +3471,7 @@ def build_checks(run: Run) -> list[dict[str, Any]]:
     else:
         checks.append(check("B2", title, False, "build/ 中没有准备之后生成的 tsw 字节码"))
     installed = build.get("installed") or {}
-    source = installed.get("rendered")
-    title = "插件包：build/ 的 plugin/ 与已安装副本的来源提交相同（角色说明由 render 写入，除外）"
-    exclude = [f":(exclude){p}" for p in RENDERED_FROM_BUILD]
-    changed = (
-        git_lines(run.build, "diff", "--name-only", str(source), commit, "--", "plugin/", *exclude)
-        if source and run.build.is_dir()
-        else None
-    )
-    if changed is None:
-        checks.append(
-            unverified(
-                "B3",
-                title,
-                f"无法比较：真实数据目录的 rendered 提交 {source or '没有记录'} 不在构建中",
-            )
-        )
-    elif changed:
-        checks.append(
-            unverified(
-                "B3",
-                title,
-                {
-                    "installed_from": str(source)[:12],
-                    "not_exercised": changed,
-                    "why": "会话中运行的是已安装副本中的这些文件，本运行没有验证它们",
-                },
-            )
-        )
-    else:
-        checks.append(check("B3", title, True, {"installed_from": str(source)[:12]}))
+    checks.append(plugin_package(run, commit, plugin_version, installed.get("rendered")))
     update = build.get("pluginUpdate") or {}
     now = installed_state()
     checks.append(
@@ -3517,9 +3489,64 @@ def build_checks(run: Run) -> list[dict[str, Any]]:
     return checks
 
 
+def plugin_package(
+    run: Run, commit: str, plugin_version: str | None, rendered: str | None
+) -> dict[str, Any]:
+    """B3: the build's ``plugin/`` (but what render writes from the build) against the installed
+    copy the sessions ran. Claude Code names that copy's directory after the commit it was made
+    from, and ``whoami`` reports the name as ``runtime.plugin_version`` (``CLAUDE_PLUGIN_ROOT``);
+    live tools never read ``~/.claude`` to look at the copy itself. Without a session's report
+    the source can only be inferred from the real data directory's ``rendered`` commit, which
+    ``tsw host render`` records before it tries the plugin update: not verified, with the files
+    that inference says differ."""
+    title = "插件包：build/ 的 plugin/ 与会话所用的已安装副本相同（角色说明由 render 写入，除外）"
+    exclude = [f":(exclude){p}" for p in RENDERED_FROM_BUILD]
+
+    def changed(source: str) -> list[str] | None:
+        if not run.build.is_dir():
+            return None
+        resolved = git_lines(run.build, "rev-parse", "--verify", "--quiet", f"{source}^{{commit}}")
+        if not resolved:
+            return None
+        return git_lines(
+            run.build, "diff", "--name-only", resolved[0], commit, "--", "plugin/", *exclude
+        )
+
+    if not plugin_version:
+        inferred = changed(rendered) if rendered else None
+        return unverified(
+            "B3",
+            title,
+            {
+                "why": "没有会话报告它所用的插件副本（whoami 的 runtime.plugin_version）；"
+                "按真实数据目录的 rendered 提交推断",
+                "inferred_from": str(rendered or "没有记录")[:12],
+                "inferred_differences": inferred,
+            },
+        )
+    found = changed(plugin_version)
+    if found is None:
+        return unverified("B3", title, f"会话报告的插件副本 {plugin_version} 不是构建中的提交")
+    if found:
+        return unverified(
+            "B3",
+            title,
+            {
+                "plugin_version": plugin_version,
+                "not_exercised": found,
+                "why": "会话中运行的是已安装副本中的这些文件，本运行没有验证它们",
+            },
+        )
+    return check("B3", title, True, {"plugin_version": plugin_version})
+
+
+PLUGIN_VERSION = re.compile(r"插件\s*([0-9a-f]{7,40})")
+
+
 def runtime_notes(evs: list[dict[str, Any]], role: str, commit: str) -> dict[str, Any]:
-    """The ``worker.progress`` notes T001's ``role`` session wrote, and whether one names the
-    build's commit (the ``runtime.commit`` ``whoami`` returned from that session's MCP server)."""
+    """The ``worker.progress`` notes T001's ``role`` session wrote, whether one names the build's
+    commit (the ``runtime.commit`` ``whoami`` returned from that session's MCP server), and the
+    plugin copy it reported (``runtime.plugin_version``)."""
     said = [
         str(e["data"].get("text") or "")
         for e in evs
@@ -3527,7 +3554,12 @@ def runtime_notes(evs: list[dict[str, Any]], role: str, commit: str) -> dict[str
         and e["task_id"] == "T001"
         and (e.get("actor") or {}).get("role") == role
     ]
-    return {"ok": bool(commit) and any(commit in s for s in said), "notes": said[:3]}
+    versions = [m.group(1) for s in said for m in [PLUGIN_VERSION.search(s)] if m]
+    return {
+        "ok": bool(commit) and any(commit in s for s in said),
+        "plugin_version": versions[0] if versions else None,
+        "notes": said[:3],
+    }
 
 
 def build_prepare(args: argparse.Namespace) -> int:
@@ -3558,7 +3590,7 @@ def build_verify(args: argparse.Namespace) -> int:
             f"主会话 {mains}; 主会话事件 {len(orch)} 条",
         ),
         main_mode(run, mains),
-        *build_checks(run),
+        *build_checks(run, worker_note["plugin_version"] or main_note["plugin_version"]),
         check(
             "M1",
             "主会话的 MCP 运行分支构建：whoami 的 runtime.commit 是构建的提交",
