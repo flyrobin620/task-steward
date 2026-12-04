@@ -25,10 +25,10 @@ from pathlib import Path
 from typing import Any
 
 from tsw import lease
-from tsw.config import EffectiveConfig
+from tsw.config import EffectiveConfig, load_config
 from tsw.errors import TswError
-from tsw.host.status import session_href
-from tsw.hosts.claude_code import session_inbox
+from tsw.host import delivery
+from tsw.host.status import orchestrator_adapter, session_href
 from tsw.ledger import Ledger
 from tsw.machine.ask_user import DASHBOARD_ACCEPT_TAG
 from tsw.machine.model import loads
@@ -314,11 +314,11 @@ class Accepts:
                     ]
                 ]
         longest = words(task_id, revision, 10**12, picked, listed) if picked else ""
-        if len(tagged(task_id, "x" * 64, longest)) > session_inbox.MAX_CHARS:
+        if len(tagged(task_id, "x" * 64, longest)) > delivery.MAX_CHARS:
             return 400, {
                 "ok": False,
                 "code": "too_long",
-                "message": f"要发给主会话的话超过 {session_inbox.MAX_CHARS} 个字符：请缩短备注",
+                "message": f"要发给主会话的话超过 {delivery.MAX_CHARS} 个字符：请缩短备注",
             }
         if accepted_before:
             # A resend after the app restarted: the task is accepted, only the words go out.
@@ -376,10 +376,13 @@ class Accepts:
                     "（主会话）后再发送",
                 }
             else:
-                outcome = session_inbox.deliver(
+                outcome = delivery.session_inbox().deliver(
                     main, tagged(task_id, command_id, known["words"]), sessions_dir
                 )
-                link = {"session_id": main, "href": session_href("claude-app", main)}
+                link = {
+                    "session_id": main,
+                    "href": session_href(orchestrator_adapter(load_config(ledger.home)), main),
+                }
                 if outcome.state == "written":
                     print(
                         f"tsw status: 已把 {task_id} 验收时的 follow-up 选择发给主会话", flush=True

@@ -28,9 +28,9 @@ from typing import Any
 from tsw import lease
 from tsw.config import EffectiveConfig
 from tsw.errors import TswError
+from tsw.host import delivery
 from tsw.host import inbox as inbox_mod
-from tsw.host.status import session_href
-from tsw.hosts.claude_code import session_inbox
+from tsw.host.status import orchestrator_adapter, session_href
 from tsw.ledger import Ledger
 from tsw.machine.ask_user import DASHBOARD_TASK_TAG
 from tsw.plugins.words import w
@@ -101,10 +101,10 @@ class Requests:
         text, command_id = body.get("text"), body.get("command_id")
         if not isinstance(text, str) or not text.strip():
             return 400, {"ok": False, "message": "任务请求为空"}
-        if len(text) > session_inbox.MAX_CHARS:
+        if len(text) > delivery.MAX_CHARS:
             return 400, {
                 "ok": False,
-                "message": f"请求过长（至多 {session_inbox.MAX_CHARS} 个字符）",
+                "message": f"请求过长（至多 {delivery.MAX_CHARS} 个字符）",
             }
         if not isinstance(command_id, str) or not COMMAND_ID.fullmatch(command_id):
             return 400, {"ok": False, "message": "缺少或无效的 command_id"}
@@ -128,8 +128,8 @@ class Requests:
                     "message": f"还没有主会话：在 {w('app')} 中打开数据目录中的会话"
                     "（主会话）后再试",
                 }
-            outcome = session_inbox.deliver(main, tagged(command_id, text), sessions_dir)
-            link = {"session_id": main, "href": session_href("claude-app", main)}
+            outcome = delivery.session_inbox().deliver(main, tagged(command_id, text), sessions_dir)
+            link = {"session_id": main, "href": session_href(orchestrator_adapter(config), main)}
             if outcome.state == "written":
                 print("tsw status: 已把新建任务的请求发给主会话", flush=True)
                 status, result = 200, {"ok": True, "state": "sent", **link}

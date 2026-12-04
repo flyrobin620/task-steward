@@ -52,7 +52,7 @@ from tsw.context.index import index_path, read_card
 from tsw.errors import TswError, rejected
 from tsw.events import Event, utc_now
 from tsw.home import Home
-from tsw.host import accept_dialog, new_task, pwa, workdeck
+from tsw.host import accept_dialog, delivery, new_task, pwa, workdeck
 from tsw.host import answer as answering
 from tsw.host.markdown import MAX_SOURCE_CHARS, render_markdown, render_page
 from tsw.host.preference_view import parse_filter, render_preferences
@@ -60,7 +60,6 @@ from tsw.host.session_labels import LABELS_PATH, MAX_LABELS_BODY, answer, reques
 from tsw.host.status import AppView, Revision, render, work_parts
 from tsw.host.task_view import card_state, not_found, render_task, timeline
 from tsw.host.version import REPO_ROOT
-from tsw.hosts.claude_code import session_inbox
 from tsw.ledger import Ledger
 from tsw.machine.ask_user import dashboard_tagged
 from tsw.projection import REDUCER_VERSION, stored_version
@@ -464,10 +463,10 @@ class StatusApp:
             return HTTPStatus.BAD_REQUEST, {"ok": False, "message": "缺少问题编号"}
         if not isinstance(text, str) or not text.strip():
             return HTTPStatus.BAD_REQUEST, {"ok": False, "message": "答复为空"}
-        if len(text) > session_inbox.MAX_CHARS:
+        if len(text) > delivery.MAX_CHARS:
             return HTTPStatus.BAD_REQUEST, {
                 "ok": False,
-                "message": f"答复过长（至多 {session_inbox.MAX_CHARS} 个字符）",
+                "message": f"答复过长（至多 {delivery.MAX_CHARS} 个字符）",
             }
         if not isinstance(command_id, str) or not COMMAND_ID.fullmatch(command_id):
             return HTTPStatus.BAD_REQUEST, {"ok": False, "message": "缺少或无效的 command_id"}
@@ -531,7 +530,7 @@ class StatusApp:
                     }
             # The tag names the question, so the hook never ties the words to another one,
             # however the question moves on before the session reads them (review r2–r3 F1).
-            outcome = session_inbox.deliver(
+            outcome = delivery.session_inbox().deliver(
                 found.session_ref, dashboard_tagged(request_id, text), self.sessions_dir
             )
             if outcome.state in ("written", "unknown"):
