@@ -293,6 +293,34 @@ def test_unregistered_files_are_checked_at_their_real_path(
 
 
 @mark.use_case("UC-DIRECT-010")
+def test_an_attempt_directory_that_is_a_link_out_of_its_task_serves_nothing(
+    h: Harness, attempt: Path, tmp_path: Path
+) -> None:
+    """PR #135 review: the task's work directory bounds unregistered files too."""
+    h.register("T005")
+    h.plan("T005")
+    h.dispatch("T005")
+    own = h.home.root / "work" / "T005" / "a1"
+    if own.exists():
+        own.rmdir()
+    own.parent.mkdir(parents=True, exist_ok=True)
+    outside = tmp_path / "elsewhere"
+    outside.mkdir()
+    (outside / "result.md").write_text("secret", encoding="utf-8")
+    link_dir(own, outside)
+    app = StatusApp(h.home)
+    assert app.work_file("work/T005/a1/result.md") == (None, NOT_REGISTERED)
+    # Nor into another task's attempt directory.
+    if os.name == "nt":
+        own.rmdir()  # removes the junction, not its target
+    else:
+        own.unlink()
+    link_dir(own, attempt)
+    assert app.work_file("work/T005/a1/result.md") == (None, NOT_REGISTERED)
+    assert app.work_file("work/T003/a1/result.md")[1] == ""
+
+
+@mark.use_case("UC-DIRECT-010")
 def test_an_unregistered_page_link_must_lead_to_a_page_directly_in_the_attempt(
     h: Harness, attempt: Path, tmp_path: Path
 ) -> None:

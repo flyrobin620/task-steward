@@ -355,10 +355,14 @@ class StatusApp:
         target = self.home.root.joinpath(*parts)
         if not target.exists():
             return None, WORK_GONE
+        # The task's work directory bounds it too (DN029, as for registered outputs): an attempt
+        # directory that is itself a link out of it hands nothing out.
+        task_dir = self.home.root.joinpath(WORK_DIR, parts[1]).resolve()
         attempt_dir = self.home.root.joinpath(*parts[:3]).resolve()
         real = target.resolve()
         if (
             real.is_file()
+            and attempt_dir.is_relative_to(task_dir)
             and real.is_relative_to(attempt_dir)
             # The file a link leads to is of the kind asked for: a page name does not hand out
             # an image, nor an image name a page.
