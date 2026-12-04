@@ -21,6 +21,20 @@
 - 录制的平台样本（hooks payload、`codex app-server` JSON-RPC 记录、`get_session` 回执）放在
   `tests/fixtures/`，提交前去除会话 ID 以外的个人信息（用户名、本机路径、主机名）。
 
+### 浏览器测试
+
+- `tests/surface/test_dashboard_browser.py` 经 Playwright for Python 启动本机的 Edge（channel `msedge`）：
+  不运行 `playwright install`，不下载浏览器；CI 的 Windows runner 自带 Edge。`TSW_TEST_BROWSER` 指定
+  其他 Chromium 浏览器的可执行文件时用它。Playwright 只是开发依赖（`requirements-dev.txt`），`tsw/` 不导入它。
+- 浏览器启动不了时，测试输出 Playwright 的报错：浏览器的退出码与它的输出（`Browser logs`）；页面抛出的
+  错误、检查脚本在时限内没有写出结果时，输出页面错误与最后的控制台消息。
+- Claude 会话的 shell 中可以直接运行 `python tools/gate.py`。进程环境带有 Windows 兼容层变量
+  `__COMPAT_LAYER`（例如 `RunAsInvoker`）时，Edge 会去掉它重新启动自己，最初的进程立即以 0 退出、没有
+  输出；直接运行 `msedge --headless --dump-dom` 因此什么也得不到（T390 中会话 shell 的现象，T396 复现）。
+  Playwright 启动 Edge 时带 `--edge-skip-compat-layer-relaunch`，不受影响，
+  `test_edge_starts_under_a_compatibility_layer` 在设置了这个变量的环境中启动 Edge 核对这一点。手动
+  运行浏览器时先去掉这个变量（PowerShell 不把它传给子进程，所以经 `Start-Process` 运行时正常）。
+
 ## live 层级
 
 入口是 `python tools/live.py`，场景定义在 `tools/live/scenarios/*.json`（`useCases`、检查项、模型调用上限、

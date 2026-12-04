@@ -1,11 +1,13 @@
 """The Dashboard page in a real browser, at a wide and a narrow window (DN022, T353).
 
-The page is the ``views/STATUS.html`` tsw writes after each commit; a headless Edge or Chrome
-opens a copy of it with ``tests/fixtures/dashboard_check.js`` added after the page's own script
-(the page's Content-Security-Policy is kept, with the check's hash added to it). The check
-clicks, scrolls, drags and measures in the page and writes what it saw into the page, which
-the browser prints (``--dump-dom``). The layout is the browser's own: nothing is simulated
-but the input events.
+The page is the ``views/STATUS.html`` tsw writes after each commit; Playwright drives the
+system's Edge (channel ``msedge``, no browser download, T396) headless and opens a copy of the
+page with ``tests/fixtures/dashboard_check.js`` added after the page's own script (the page's
+Content-Security-Policy is kept, with the check's hash added to it). The check clicks, scrolls,
+drags and measures in the page and writes what it saw into ``#check-result``, which the test
+waits for and reads. The layout is the browser's own: nothing is simulated but the input events.
+A browser that does not start, an error thrown in the page or a check that writes nothing fails
+the test with what Playwright and the page reported.
 """
 
 from __future__ import annotations
@@ -16,12 +18,14 @@ import html
 import json
 import os
 import re
-import shutil
-import subprocess
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
+from playwright.sync_api import Browser, Playwright, sync_playwright
+from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import TimeoutError as PlaywrightTimeout
 
 from tests.machine_harness import Harness
 from tests.support import slack
@@ -39,14 +43,13 @@ ANSWER_CHECK = CHECK.with_name("answer_check.js")
 NEW_TASK_CHECK = CHECK.with_name("new_task_check.js")
 # The 验收对话框 (DN024, T376).
 ACCEPT_CHECK = CHECK.with_name("accept_check.js")
-# Windows runners (CI and the developers' machines) have Edge; Chrome or Chromium also work.
-# The test environment points ProgramFiles at the test directory, so the folders are literal.
-BROWSERS = (
-    r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
-    r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
-    r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-    r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
-)
+# Windows runners (CI and the developers' machines) have Edge; Playwright finds it by its channel
+# (not through ProgramFiles alone, which the test environment points at the test directory).
+# ``TSW_TEST_BROWSER`` names another Chromium-based browser's executable instead.
+CHANNEL = "msedge"
+# CI values (seconds), scaled by slack(): starting the browser, and a check's run in the page.
+START_SECONDS = 60
+CHECK_SECONDS = 60
 REPOS = ("alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta")
 # A touch screen (T375): the browser reports a coarse pointer and no hover, as a phone or tablet
 # does, so the page's (pointer:coarse) rules apply at any window size.
@@ -54,22 +57,43 @@ TOUCH = (
     "--blink-settings=primaryPointerType=2,availablePointerTypes=2,"
     "primaryHoverType=1,availableHoverTypes=1",
 )
-NAMES = ("msedge", "microsoft-edge", "google-chrome", "chrome", "chromium", "chromium-browser")
+HINT = (
+    "Edge 由 Playwright 启动（channel msedge，或 TSW_TEST_BROWSER 指定的浏览器）。"
+    "没有安装 Edge 时安装它，或用 TSW_TEST_BROWSER 指定 Chrome 等 Chromium 浏览器；"
+    "浏览器一启动就退出时，见 docs/development/test-environments.md 的“浏览器测试”。"
+)
+
+Launch = Callable[[tuple[str, ...]], Browser]
 
 
-def browser() -> str:
-    """The browser to drive: ``TSW_TEST_BROWSER``, else Edge or Chrome where they install."""
+def start(playwright: Playwright, flags: tuple[str, ...]) -> Browser:
+    """The system's Edge (or ``TSW_TEST_BROWSER``) headless, with ``flags`` added."""
     chosen = os.environ.get("TSW_TEST_BROWSER")
-    if chosen:
-        return chosen
-    for candidate in BROWSERS:
-        if Path(candidate).is_file():
-            return candidate
-    for name in NAMES:
-        found = shutil.which(name)
-        if found:
-            return found
-    pytest.fail("没有找到 Edge 或 Chrome：安装其一，或用 TSW_TEST_BROWSER 指定浏览器")
+    where = {"executable_path": chosen} if chosen else {"channel": CHANNEL}
+    try:
+        return playwright.chromium.launch(
+            headless=True, args=list(flags), timeout=slack(START_SECONDS) * 1000, **where
+        )
+    except PlaywrightError as error:
+        # Playwright's message has the browser's exit code and its output (``Browser logs``).
+        message = error.message
+    pytest.fail(f"浏览器没有启动（{where}）：{message}\n{HINT}", pytrace=False)
+
+
+@pytest.fixture
+def edge() -> Iterator[Launch]:
+    """Start the browser for a set of launch flags, once each; all are closed after the test."""
+    opened: dict[tuple[str, ...], Browser] = {}
+    with sync_playwright() as playwright:
+
+        def launch(flags: tuple[str, ...]) -> Browser:
+            if flags not in opened:
+                opened[flags] = start(playwright, flags)
+            return opened[flags]
+
+        yield launch
+        for browser in opened.values():
+            browser.close()
 
 
 @pytest.fixture
@@ -106,43 +130,47 @@ def with_check(page: str, check: Path = CHECK) -> str:
 
 
 def look(
+    edge: Launch,
     page: Path,
     tmp: Path,
     mode: str,
     size: tuple[int, int],
     *,
     check: Path = CHECK,
-    budget: int = 4000,
     flags: tuple[str, ...] = (),
 ) -> dict[str, Any]:
+    """Open ``page`` with ``check`` in a ``size`` window and return what the check wrote.
+
+    Errors thrown in the page fail the test; so does a check that writes nothing in time, with
+    the page's errors and console messages, which are what tells why.
+    """
     target = tmp / f"page-{mode}-{check.stem}.html"
     target.write_text(with_check(page.read_text(encoding="utf-8"), check), encoding="utf-8")
-    profile = tmp / f"browser-{mode}-{check.stem}"
-    done = subprocess.run(
-        [
-            browser(),
-            "--headless",
-            "--disable-gpu",
-            "--no-first-run",
-            "--no-default-browser-check",
-            "--disable-extensions",
-            f"--user-data-dir={profile}",
-            f"--window-size={size[0]},{size[1]}",
-            *flags,
-            f"--virtual-time-budget={budget}",
-            "--dump-dom",
-            f"{target.as_uri()}?mode={mode}",
-        ],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=slack(120),
-        check=False,
-    )
-    found = re.search(r'<pre id="check-result">(.*?)</pre>', done.stdout, re.S)
-    assert found, f"浏览器没有写出结果（退出码 {done.returncode}）：{done.stderr[-2000:]}"
-    return json.loads(html.unescape(found.group(1)))
+    context = edge(flags).new_context(viewport={"width": size[0], "height": size[1]})
+    errors: list[str] = []
+    console: list[str] = []
+    seconds = slack(CHECK_SECONDS)
+    text: str | None = None
+    problem = ""
+    try:
+        tab = context.new_page()
+        tab.on("pageerror", lambda error: errors.append(f"{error.name}: {error.message}"))
+        tab.on("console", lambda message: console.append(f"[{message.type}] {message.text}"))
+        tab.goto(f"{target.as_uri()}?mode={mode}", timeout=seconds * 1000)
+        tab.wait_for_selector("#check-result", state="attached", timeout=seconds * 1000)
+        text = tab.text_content("#check-result")
+    except PlaywrightTimeout:
+        problem = f"在 {seconds:.0f} 秒内没有写出结果"
+    except PlaywrightError as error:
+        problem = f"运行失败：{error.message}\n{HINT}"
+    finally:
+        context.close()
+    seen = f"\n页面错误：{errors or '无'}\n控制台（最后 20 条）：{console[-20:] or '无'}"
+    if problem:
+        pytest.fail(f"检查脚本 {check.name}（{mode}）{problem}{seen}", pytrace=False)
+    assert not errors, f"页面抛出了错误（{check.name}，{mode}）：{seen}"
+    assert text, f"{check.name}（{mode}）的结果是空的"
+    return json.loads(text)
 
 
 def failed(result: dict[str, Any]) -> list[str]:
@@ -150,9 +178,26 @@ def failed(result: dict[str, Any]) -> list[str]:
 
 
 @mark.use_case("UC-DIRECT-011")
-def test_the_page_in_a_browser_wide_and_narrow(h: Harness, tmp_path: Path) -> None:
+def test_edge_starts_under_a_compatibility_layer(
+    edge: Launch, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A process started with ``__COMPAT_LAYER`` (Windows' compatibility layer) passes it on to
+    the browser. Edge then starts itself again without it and the first process exits at once
+    with code 0 and no output (a headless ``--dump-dom`` gives nothing). It is why the browser
+    tests failed in Claude sessions' shells (T390, T396); Playwright tells Edge not to do so.
+    """
+    monkeypatch.setenv("__COMPAT_LAYER", "RunAsInvoker")
+    page = tmp_path / "plain.html"
+    page.write_text('<!doctype html><p id="said">shown</p>', encoding="utf-8")
+    tab = edge(()).new_page()
+    tab.goto(page.as_uri(), timeout=slack(CHECK_SECONDS) * 1000)
+    assert tab.text_content("#said") == "shown"
+
+
+@mark.use_case("UC-DIRECT-011")
+def test_the_page_in_a_browser_wide_and_narrow(h: Harness, edge: Launch, tmp_path: Path) -> None:
     page = board(h)
-    wide = look(page, tmp_path, "wide", (1400, 900))
+    wide = look(edge, page, tmp_path, "wide", (1400, 900))
     assert not failed(wide), failed(wide)
     names = {c["name"] for c in wide["checks"]}
     # The checks that matter ran (a check that stopped early leaves them out).
@@ -172,7 +217,7 @@ def test_the_page_in_a_browser_wide_and_narrow(h: Harness, tmp_path: Path) -> No
         assert name in names, name
     assert wide["sizes"]["filters"] <= 60 and wide["sizes"]["flow_bar"] <= 40, wide["sizes"]
 
-    narrow = look(page, tmp_path, "narrow", (390, 844))
+    narrow = look(edge, page, tmp_path, "narrow", (390, 844))
     assert not failed(narrow), failed(narrow)
     names = {c["name"] for c in narrow["checks"]}
     for name in (
@@ -214,10 +259,12 @@ def waiting(h: Harness, tmp: Path) -> Path:
 
 
 @mark.use_case("UC-DIRECT-013")
-def test_the_answer_panel_in_a_browser_wide_and_narrow(h: Harness, tmp_path: Path) -> None:
+def test_the_answer_panel_in_a_browser_wide_and_narrow(
+    h: Harness, edge: Launch, tmp_path: Path
+) -> None:
     page = waiting(h, tmp_path)
     for mode, size in (("wide", (1400, 900)), ("narrow", (390, 844))):
-        result = look(page, tmp_path, mode, size, check=ANSWER_CHECK, budget=15000)
+        result = look(edge, page, tmp_path, mode, size, check=ANSWER_CHECK)
         assert not failed(result), (mode, failed(result))
         names = {c["name"] for c in result["checks"]}
         for name in (
@@ -234,7 +281,9 @@ def test_the_answer_panel_in_a_browser_wide_and_narrow(h: Harness, tmp_path: Pat
 
 
 @mark.use_case("UC-SPARE-004")
-def test_the_new_task_dialog_in_a_browser_wide_and_narrow(h: Harness, tmp_path: Path) -> None:
+def test_the_new_task_dialog_in_a_browser_wide_and_narrow(
+    h: Harness, edge: Launch, tmp_path: Path
+) -> None:
     """「＋ 新建任务」 beside the title opens 「新建任务」 (T363, T375).
 
     The entry costs the header no height and is in view on a narrow screen; the dialog is
@@ -255,7 +304,7 @@ def test_the_new_task_dialog_in_a_browser_wide_and_narrow(h: Harness, tmp_path: 
         ("narrow", (390, 844), TOUCH),
         ("tablet", (1024, 900), TOUCH),
     ):
-        result = look(page, tmp_path, mode, size, check=NEW_TASK_CHECK, budget=8000, flags=flags)
+        result = look(edge, page, tmp_path, mode, size, check=NEW_TASK_CHECK, flags=flags)
         assert not failed(result), (mode, failed(result), result.get("sizes"))
         names = {c["name"] for c in result["checks"]}
         narrow_only = ("narrow: as tall as 「⋯」", "title: gives way when cut off")
@@ -283,7 +332,7 @@ def test_the_new_task_dialog_in_a_browser_wide_and_narrow(h: Harness, tmp_path: 
 
 @mark.use_case("UC-DIRECT-015")
 def test_the_accept_dialog_in_a_browser_wide_and_narrow(
-    h: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    h: Harness, edge: Launch, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """「验收」 opens the 验收对话框: centred, as tall as its content, only the list scrolls
     (T376)."""
@@ -362,7 +411,7 @@ def test_the_accept_dialog_in_a_browser_wide_and_narrow(
     target = tmp_path / "app.html"
     target.write_text(page, encoding="utf-8")
     for mode, size in (("wide", (1400, 900)), ("narrow", (390, 844))):
-        result = look(target, tmp_path, mode, size, check=ACCEPT_CHECK, budget=10000)
+        result = look(edge, target, tmp_path, mode, size, check=ACCEPT_CHECK)
         assert not failed(result), (mode, failed(result), result.get("sizes"))
         names = {c["name"] for c in result["checks"]}
         for name in (
@@ -379,6 +428,8 @@ def test_the_accept_dialog_in_a_browser_wide_and_narrow(
             "resend: a lost answer is an unknown result",
             "resend: a lost body is an unknown result",
             "restart: 发给主会话 can be tapped",
+            "reload: closing the dialog reloads the page (before restarted)",
+            "reload: closing the dialog reloads the page (before stale)",
             "stale: its reload button can be tapped",
         ):
             assert name in names, (mode, name)
