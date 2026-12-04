@@ -24,6 +24,7 @@
 | `host_worktree` | 是 | `workspace_type: "worktree"` 与 `get_session` 的 `path`、`branch`（第 2 项） |
 | `close_deletes_dir` | 是 | `archive_session` 删除 worktree（第 2 项） |
 | `move_into_dir` | 否 | 会话不能换目录 |
+| `durable_delivery` | 否 | App 重启会丢失已接受、待送达的消息（第 6 项），tsw 记录确认并重投（DN049 §3.9） |
 | `timer` / `timer_days` | 是 / 无限制 | `save_session_automation`（第 5 项）；没有看到过期规则 |
 | `detach` | 否 | 没有解除创建关系的工具；例行会话不用它（CP019） |
 

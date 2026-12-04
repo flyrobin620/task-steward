@@ -25,6 +25,7 @@ class SessionCaps:
     host_worktree: bool             # 宿主为会话新建 worktree 并能读回路径与分支，tsw 登记（DN049 §3.2）
     close_deletes_dir: bool         # 归档或关闭会话时宿主删除它的 worktree（DN049 §3.2）
     move_into_dir: bool             # 会话能自己移到另一个目录（备用会话池的前提，DN038）
+    durable_delivery: bool          # 宿主接受的消息一定送达（重启不丢）；为 false 时 tsw 记录确认并重投（DN049 §3.9）
     timer: bool                     # 能否在会话内定时唤醒（例行会话，DN019）
     detach: bool                    # 宿主在被启动会话每轮结束时通知启动者，且能解除这层关系（DN019 §8）
 ```

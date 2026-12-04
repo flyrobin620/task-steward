@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="tsw-source-sha256" content="5d2833b62f546f28f1281efcc0bee352651bdc72bb99c61b5be56fa4a0a4a396">
+<meta name="tsw-source-sha256" content="57ee2e3396e1ec297a54bf1f312aeff1bcdc19fafc6ecd1d953458cd8bf0750f">
 <title>DN013 会话适配器（P2）</title>
 <style>
 :root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
@@ -65,6 +65,7 @@ class SessionCaps:
     host_worktree: bool             # 宿主为会话新建 worktree 并能读回路径与分支，tsw 登记（DN049 §3.2）
     close_deletes_dir: bool         # 归档或关闭会话时宿主删除它的 worktree（DN049 §3.2）
     move_into_dir: bool             # 会话能自己移到另一个目录（备用会话池的前提，DN038）
+    durable_delivery: bool          # 宿主接受的消息一定送达（重启不丢）；为 false 时 tsw 记录确认并重投（DN049 §3.9）
     timer: bool                     # 能否在会话内定时唤醒（例行会话，DN019）
     detach: bool                    # 宿主在被启动会话每轮结束时通知启动者，且能解除这层关系（DN019 §8）</code></pre>
 <h2 id="2-接口">2. 接口</h2>
