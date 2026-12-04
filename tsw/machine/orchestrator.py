@@ -633,7 +633,9 @@ def _brief(  # noqa: PLR0917 - the brief is rendered from exactly these inputs
     gh_skill = skills_root / "gh-account" / "SKILL.md"
     caps = _worker_caps(config)
     host_made = (
-        _host_create(ctx, config, row, ws, attempt_id)
+        # What the brief says; attempt_start alone refuses a takeover (a running attempt's
+        # brief is rewritten on a requirement change, whatever became of the earlier one).
+        _host_create(ctx, config, row, ws, attempt_id, check=False)
         if ws is not None
         and ws.worktree is not None
         and caps is not None
@@ -1058,6 +1060,8 @@ def _host_create(
     row: Mapping[str, Any],
     ws: Workspace,
     attempt_id: str,
+    *,
+    check: bool = True,
 ) -> dict[str, Any]:
     """What the main session needs to have the host make the worktree (DN049 §3.2 item 1): the
     repository, its project in the host, the base and the branch name tsw suggests. A new
@@ -1073,9 +1077,11 @@ def _host_create(
             repo=ws.repo_id,
         )
     earlier = _adopted_before(ctx.conn, str(row["task_id"]), attempt_id, ws.repo_id)
-    if earlier is not None:
-        path = Path(str(earlier["path"]))
-        dirty = uncommitted(path)
+    # Only a worktree still there is taken over: a host that deletes it on archiving leaves the
+    # branch, not the folder (DN049 §3.2 item 4).
+    path = Path(str(earlier["path"])) if earlier is not None else None
+    if earlier is not None and path is not None and path.is_dir():
+        dirty = uncommitted(path) if check else []
         if dirty:
             raise rejected(
                 f"上一个 attempt 的 worktree {path} 有未提交的改动，新的 worktree 不会带上它们："

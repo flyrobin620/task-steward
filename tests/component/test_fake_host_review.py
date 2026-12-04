@@ -140,7 +140,8 @@ def test_the_command_line_knows_a_session_the_host_names_in_its_environment(
     h = fake_harness(home, repo)
     registry.host("fake-host").render_instructions(home)
     made = adopted(h, repo, tmp_path)
-    monkeypatch.setenv("TSW_HOST", "fake")
+    # A session's shell has only the host's own variable, no TSW_HOST (that is the MCP's).
+    monkeypatch.delenv("TSW_HOST", raising=False)
     monkeypatch.setenv("FAKE_SESSION_ID", "fake-T001")
     monkeypatch.chdir(made)
     # A worker may not run tsw commands that act for the caller; it uses the MCP tools.
@@ -170,3 +171,50 @@ def test_the_fallback_is_printed_for_a_host_this_runtime_does_not_know(tmp_path:
     )
     assert result.returncode == 0, result.stderr
     assert result.stdout.strip() == '{"ok": true}'
+
+
+def lose(h: Harness, task_id: str, attempt: str) -> None:
+    """T15: the session is gone; the attempt is replaced and the task is ready again."""
+    h.run("attempt_update", task_id=task_id, attempt=attempt, event="lost", evidence="不存在")
+
+
+def test_a_takeover_needs_the_earlier_worktree_clean_and_still_there(
+    home: Home, tmp_path: Path
+) -> None:
+    """DN049 §3.2 item 4 (review r2 F9): uncommitted work in the earlier attempt's worktree
+    refuses the next start; a worktree the host deleted is no takeover at all."""
+    repo = checkout(tmp_path)
+    h = fake_harness(home, repo)
+    registry.host("fake-host").render_instructions(home)
+    made = adopted(h, repo, tmp_path)
+    (made / "draft.txt").write_text("work\n", encoding="utf-8")
+    lose(h, "T001", "a1")
+    with pytest.raises(TswError) as dirty:
+        h.run("attempt_start", task_id="T001", purpose="prestart", user_turn=True)
+    assert dirty.value.details["reason"] == "takeover_uncommitted"
+    subprocess.run(["git", "-C", str(made), "add", "draft.txt"], check=True)
+    subprocess.run(
+        ["git", "-C", str(made), "-c", "user.name=t", "-c", "user.email=t@e", "commit", "-qm", "w"],
+        check=True,
+    )
+    taken = h.run("attempt_start", task_id="T001", purpose="prestart", user_turn=True)
+    assert taken["create"]["takes_over"] == "a1" and taken["create"]["base"] == "app/t001"
+    brief = (home.root / "runs" / "T001" / "a2" / "brief.md").read_text(encoding="utf-8")
+    assert "本 attempt 接手 a1" in brief and taken["create"]["base_commit"] in brief
+
+
+def test_a_worktree_the_host_deleted_is_not_taken_over(home: Home, tmp_path: Path) -> None:
+    repo = checkout(tmp_path)
+    h = fake_harness(home, repo)
+    registry.host("fake-host").render_instructions(home)
+    made = adopted(h, repo, tmp_path)
+    (made / "draft.txt").write_text("lost with the folder\n", encoding="utf-8")
+    lose(h, "T001", "a1")
+    # The host archived the session: its folder is gone, the branch stays.
+    subprocess.run(
+        ["git", "-C", str(repo), "worktree", "remove", "--force", str(made)],
+        check=True,
+        capture_output=True,
+    )
+    started = h.run("attempt_start", task_id="T001", purpose="prestart", user_turn=True)
+    assert "takes_over" not in started["create"] and started["create"]["base"] == "origin/main"

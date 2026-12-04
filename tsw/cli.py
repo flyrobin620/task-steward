@@ -51,7 +51,7 @@ from tsw.host.identity import (
     SESSION_ENV,
     SETUP_CLI_COMMANDS,
     Identity,
-    call_identity,
+    env_identity,
 )
 from tsw.host.identity import resolve as resolve_identity
 from tsw.host.mcp import serve
@@ -1550,7 +1550,7 @@ def _session_env() -> Mapping[str, str] | None:
     environment, DN049 §3.3), or None outside a session that says which one it is."""
     if os.environ.get(SESSION_ENV):
         return os.environ
-    found = call_identity(os.environ, None)
+    found = env_identity(os.environ)
     return {**os.environ, SESSION_ENV: found.session_id} if found is not None else None
 
 

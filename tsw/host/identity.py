@@ -314,6 +314,22 @@ def call_identity(env: Mapping[str, str], meta: Any) -> CallIdentity | None:
     return None if reader is None else reader(env, meta)
 
 
+def env_identity(env: Mapping[str, str]) -> CallIdentity | None:
+    """The session a process's environment names: a host plugin's reading of it (DN049
+    §3.3). With ``TSW_HOST`` (an MCP registration) that host's; without it (a session's shell,
+    where only the host's own variables are set) every registered reader's, first match.
+    Claude Code's sessions name it in ``SESSION_ENV``, read by :func:`resolve` itself."""
+    if env.get(SESSION_ENV):
+        return None
+    if env.get(HOST_ENV):
+        return call_identity(env, None)
+    for reader in registry.identity_readers().values():
+        found = reader(env, None)
+        if found is not None:
+            return found
+    return None
+
+
 def session_from_meta(env: Mapping[str, str], meta: Any) -> str | None:
     """The session :func:`call_identity` names, or None."""
     found = call_identity(env, meta)

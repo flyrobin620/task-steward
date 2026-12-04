@@ -36,6 +36,7 @@ from tsw.host.identity import (
     SESSION_ENV,
     Identity,
     call_identity,
+    env_identity,
     listing_identity,
     meta_hosts,
     resolve,
@@ -425,7 +426,7 @@ class Server:
     def _env_identity(self) -> CallIdentity | None:
         """The session the host names in this server's own environment (a host whose plugin
         reads it, DN049 §3.3: Copilot's ``COPILOT_AGENT_SESSION_ID``), if any."""
-        return call_identity(self.env, None)
+        return env_identity(self.env)
 
     def caller_env(self) -> Mapping[str, str]:
         """The environment identity is resolved from: with the session the host named in the
