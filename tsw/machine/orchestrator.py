@@ -45,6 +45,7 @@ from tsw.machine.model import (
     row_dict,
     task,
 )
+from tsw.plugins import registry
 from tsw.preferences import block as preference_block
 from tsw.preferences import brief_lines, is_ref, supplied_problems
 from tsw.roles import record_given, worker_instructions, worker_prompt
@@ -1021,6 +1022,12 @@ def _sync_dispatched_brief(
         ctx.storage.put_artifact(str(path), brief.encode("utf-8"))
 
 
+def _host_slots(config: EffectiveConfig) -> Mapping[str, str] | None:
+    """The data directory's host's slot texts: what the worker instructions' copy is compared
+    with (DN049 §3.5)."""
+    return registry.configured_host(config).text_slots()
+
+
 @tool(
     "attempt_start",
     "orchestrator",
@@ -1085,7 +1092,7 @@ def attempt_start(inp: Mapping[str, Any], env: ToolEnv) -> Command:
         # The session is created with the worker instructions at the top of its prompt
         # (DN012 §2): refuse before the directory and the worktree are made when the data
         # directory's copy is missing or not the current one.
-        instructions, digest = worker_instructions(ctx.home.root)
+        instructions, digest = worker_instructions(ctx.home.root, _host_slots(env.config))
         previous = attempt(ctx.conn, task_id, attempt_id)
         # Every prestart generation records its directory, the default included, so a retry
         # never inherits the directory of a generation that was not created. A new attempt
@@ -1239,7 +1246,7 @@ def _claim(  # noqa: PLR0917 - a claim is made of exactly these
     guards.g_one_attempt(ctx.conn, task_id, allowed=None)
     # The claimed session gets the worker instructions from the copy (its prompt has none): the
     # copy must be there and current, as for a created session (DN012 §2).
-    _, digest = worker_instructions(ctx.home.root)
+    _, digest = worker_instructions(ctx.home.root, _host_slots(env.config))
     sid = spare
     host = _spares.HOST_POOL.get()
     if sid == "auto":

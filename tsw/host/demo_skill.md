@@ -11,7 +11,9 @@ description: "TaskSteward 新手导览与示例任务：主会话发现账本中
 
 `task_list` 为空（新安装的环境）时，在回答用户这一轮的请求之前先给导览；用户说“开始示例任务”时简短导览后直接进入第 2 节。导览用几段话讲清楚，不要长篇：
 
+<!-- slot: demo-1 -->
 1. **你在哪里**：这个会话在数据目录中打开，是 TaskSteward 的主会话：它受理、规划任务，把任务派发给 worker 会话（侧栏中可见），处理它们的回传，核验后交给你验收。以后开主会话也是这样：在数据目录新建会话，输入 `/orchestrate`；旧的主会话还持有调度租约时新会话只读，先在旧主会话中让它交接（`orchestrate` skill 的“交接主会话”），旧会话已不在时按同一节接管。
+<!-- /slot -->
 2. **状态都在账本中**：任务、问题、评审、验收都记在数据目录的账本里，会话结束或重启都不会丢；Dashboard 是账本的视图。
 3. **当前配置**（`config_show` 读出后列出）：交流语言 `control.language`、评审器 `roles.reviewer`、需要你决定的事怎样找到你 `plugins.human_channels` 与超时 `input.in_session_timeout_minutes`、Dashboard 端口 `dashboard.port`。说明以后可以让主会话改（`config_change`，权限类的要你的原话）。
 4. **Dashboard**：在 Bash 中运行只读的 `tsw dashboard status --json`。`installed` 为 true 时，直接给出可点击的链接（结果中的 `url`，例如 `http://127.0.0.1:47800/`），请用户点开，说明之后任务的进展都在那里看；页面要求登录时（第一次在这个浏览器打开、或令牌已失效），请用户在会话外的终端运行一次 `tsw dashboard open`。`installed` 为 true 而 `running` 为 false 时，先运行 `tsw dashboard restart`（主会话可以运行；它启动计划任务并等服务应答），确认 `running` 为 true 后再给链接；结果中有 `conflict`（端口上是另一个数据目录的服务）时告诉用户端口冲突，请用户改 `dashboard.port` 或停掉另一个服务，不给链接。没有安装常驻服务时，请用户在会话外的终端运行 `tsw dashboard`（它打开浏览器）。
@@ -20,12 +22,16 @@ description: "TaskSteward 新手导览与示例任务：主会话发现账本中
 
 ## 2. 开始示例任务前
 
+<!-- slot: demo-2 -->
 用两三句话告诉用户将要发生什么，请用户确认（用 `wrap_up` 的提问与按钮）：
+<!-- /slot -->
 
 - 主会话会在配置中加入一个示例仓库条目 `tsw-demo`（不指向任何本机目录，不推送、不开 PR、不合并），登记一个示例任务并派发给 worker 会话；worker 写一份报告，内容就是这个任务自己的执行过程。
 - 需要模型调用：一个 worker 会话若干轮，自评审开启时还有配置的评审器若干轮。先用 `config_show` 看自评审是否开启：`review.self_review`（复用已有的 `tsw-demo` 条目且它带 `self_review` 时以条目的为准，DN004 §9）。
   - 自评审关闭（`off`）时不核对评审器，告诉用户示例任务不做自评审，报告“与评审器的互动”一节只会写明未做（配置关闭）。
+<!-- slot: demo-3 -->
   - 自评审开启时核对配置的评审器 `roles.reviewer.session`：调用 `reviewer_models`（不给 `reviewer`，即当前配置的评审器）。它在本机找该评审器的命令行（`codex-app-server` 用 `codex`，`claude-headless` 用 `claude`，`copilot-cli` 用 `copilot`；配置了 `roles.reviewer.executable` 时用它），找到时（`command_found` 为 true）再列出可用模型，不调用模型。
+<!-- /slot -->
   - 不开始的情形：`command_found` 为 false（找不到命令行），或 `reviewer_models` 拒绝了配置的评审器（不是它能列出的评审器，例如尚未实现的 `codex-exec`）。这时 worker 的自评审会失败，示例任务完成不了：把原因告诉用户，并说明两种处理：安装并登录该评审器的命令行后再说“开始示例任务”；或改用本机可用的评审器与模型：按 `orchestrate` skill 更换评审器的做法，先用 `reviewer_models`（可给 `reviewer`）列出选项给用户选，再以用户选择时的原话 `config_change`，也可以请用户在会话外的终端运行 `tsw reviewer set`。
   - 找到了命令行而模型列表取不到（`available` 为 false，`error` 写明原因，例如超时、协议错误或空列表）时，评审器仍可能能用，只是没有核实：把 `error` 告诉用户，问用户重试核对、先换评审器或模型，还是照常开始。`available` 为 true 而配置的模型不在 `models` 中（没有 `current` 为 true 的条目）时同样告诉用户评审可能因模型不可用而失败，问用户照常开始还是先换模型。
   - 以上核对都不调用模型，不能证明命令行已登录、模型能用：失败时第一轮自评审记为失败，worker 会在它的会话中问用户怎样处理。
@@ -53,11 +59,15 @@ description: "TaskSteward 新手导览与示例任务：主会话发现账本中
      6. `报告最后一节“你接下来可以做什么”：在 Dashboard 中验收或退回本任务；在主会话中告诉它要管理哪些仓库，开始真实任务`
      7. `报告为中文（或用户在第 1 条答复中要求的语言），md 与 html 两份`
    - 已经登记过示例任务、它还在“待受理”时（例如更新 tsw 之前登记、规划被拒绝），不再重复登记，加入配置后对它继续 `task_plan`。
+<!-- slot: demo-4 -->
 3. `task_plan`（理由写“示例任务，无依赖”），然后按 `orchestrate` skill 预启动或派发（这一轮是用户的 turn）。派发后告诉用户 worker 会话的名称，说明它会出现在侧栏中。
+<!-- /slot -->
 
 ## 4. 执行中告诉用户的话
 
+<!-- slot: demo-5 -->
 - 派发后：装了常驻服务时给出两个链接：看板（`<url>`）与这个任务的单任务视图（`<url>tasks/<任务>`，例如 `http://127.0.0.1:47800/tasks/T001`），请用户点开，在看板上看这个任务从“待受理”经“就绪”“派发中”到“执行中”，在单任务视图中看任务书、attempt 与会话链接（点击在 app 中打开 worker 会话）；之后每次提到进展（提问、评审、提交）都附上单任务视图的链接。没装常驻服务时请用户在 `tsw dashboard` 打开的页面中点任务卡片的「详情」。
+<!-- /slot -->
 - worker 提问时（`attention` 或 inbox 中出现它的问题，或用户问起）：提醒用户到 worker 会话中回答；也可以不答，配置的超时（`input.in_session_timeout_minutes`）之后例行会话把问题转交给你，届时按 `handle-input` skill 处理，并告诉用户这就是超时转交。
 - 自评审进行时：告诉用户 Dashboard 的单任务视图会列出评审轮次。
 

@@ -33,6 +33,7 @@ from typing import Any, cast
 
 from tsw.config import DEFAULTS, language_shown, load_config
 from tsw.home import Home
+from tsw.host.render import render_file
 from tsw.roles import render_roles
 from tsw.storage.fs import atomic_write
 
@@ -156,22 +157,24 @@ def render_instructions(home: Home) -> list[Path]:
     and the worker instructions every brief starts with, into the data directory."""
     claude_md = home.root / "CLAUDE.md"
     atomic_write(claude_md, claude_md_text(home).encode("utf-8"))
+    # The shared sources keep Claude Code's words in their slots (DN049 §3.5): rendered for this
+    # host they lose only the slot markers.
     skill = home.root / SKILL_PATH
-    atomic_write(skill, ORCHESTRATE_SKILL.read_bytes())
+    atomic_write(skill, render_file(ORCHESTRATE_SKILL, None))
     handle_input = home.root / HANDLE_INPUT_PATH
-    atomic_write(handle_input, HANDLE_INPUT_SKILL.read_bytes())
+    atomic_write(handle_input, render_file(HANDLE_INPUT_SKILL, None))
     task_intake = home.root / TASK_INTAKE_PATH
-    atomic_write(task_intake, TASK_INTAKE_SKILL.read_bytes())
+    atomic_write(task_intake, render_file(TASK_INTAKE_SKILL, None))
     gh_account = home.root / GH_ACCOUNT_PATH
-    atomic_write(gh_account, GH_ACCOUNT_SKILL.read_bytes())
+    atomic_write(gh_account, render_file(GH_ACCOUNT_SKILL, None))
     update = home.root / UPDATE_SKILL_PATH
-    atomic_write(update, UPDATE_SKILL.read_bytes())
+    atomic_write(update, render_file(UPDATE_SKILL, None))
     demo = home.root / DEMO_SKILL_PATH
-    atomic_write(demo, DEMO_SKILL.read_bytes())
+    atomic_write(demo, render_file(DEMO_SKILL, None))
     channels: list[Path] = []
     for name, source in CHANNEL_SKILLS.items():
         channel = home.root / ".claude" / "skills" / name / "SKILL.md"
-        atomic_write(channel, source.read_bytes())
+        atomic_write(channel, render_file(source, None))
         channels.append(channel)
     settings = home.root / SETTINGS_PATH
     allow_actions(settings, ORCHESTRATOR_ALLOW)
