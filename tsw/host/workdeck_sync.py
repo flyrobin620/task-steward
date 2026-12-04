@@ -491,10 +491,14 @@ def restart_deck(home: Home, env: Mapping[str, str]) -> dict[str, Any]:
     """``dashboard_restart`` of the update on closing Claude app (DN033): only the
     Dashboard workdeck starts and its entry; the hosted service that runs the update restarts
     itself by ending afterwards (CC033)."""
+    # The new code registers a task an older tsw registered again (CC033): the service that ends
+    # after this update is then started by the repeating time trigger.
+    reregistered = dashboard_service.reregister_if_stale(home, env)
     deck = restart(home, env)
     failed = bool(deck.get("failed")) or (deck.get("done") is False and not deck.get("user_step"))
     return {
         "hosted": "由 Dashboard 服务在更新结束后自己重启",
+        **({"reregistered": True} if reregistered else {}),
         "workdeck": deck,
         **({"ok": False} if failed else {}),
     }

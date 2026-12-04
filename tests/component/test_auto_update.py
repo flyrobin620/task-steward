@@ -26,6 +26,7 @@ from tsw.config import CONFIG_FILE
 from tsw.home import Home, read_marker, record_auto_update
 from tsw.host import auto_update as au
 from tsw.host import dashboard_service as ds
+from tsw.host import workdeck_sync
 from tsw.host.status_app import StatusApp, make_server
 from tsw.locks import FileLock
 
@@ -104,13 +105,26 @@ def test_nothing_new_records_nothing(watcher: au.Watcher, home: Home) -> None:
     assert last(home) is None
 
 
-def _stale_task(home: Home, env: dict[str, str]) -> None:
+# The repetition T398 first registered: on the logon trigger, where Task Scheduler starts it only
+# at a logon (a task registered after the logon never repeated, T398 live).
+LOGON_REPETITION = (
+    "<LogonTrigger>\n      <Repetition>\n        <Interval>PT1M</Interval>\n      </Repetition>"
+)
+
+
+def _stale_task(home: Home, env: dict[str, str], *, logon_repetition: bool = False) -> None:
+    """The registered task as an older tsw registered it: no time trigger (before T398), or the
+    logon trigger's repetition (T398's first version)."""
     path = Path(env["TSW_STATE_DIR"]) / "fake-schtasks.json"
     data = json.loads(path.read_text(encoding="utf-8"))
     name = ds.task_name(ds.home_key(home))
     xml = data["tasks"][name]["xml"]
-    start, end = xml.index("<Repetition>"), xml.index("</Repetition>") + len("</Repetition>")
-    data["tasks"][name]["xml"] = xml[:start] + xml[end:]
+    start = xml.index("    <TimeTrigger>")
+    end = xml.index("</TimeTrigger>") + len("</TimeTrigger>\n")
+    xml = xml[:start] + xml[end:]
+    if logon_repetition:
+        xml = xml.replace("<LogonTrigger>", LOGON_REPETITION, 1)
+    data["tasks"][name]["xml"] = xml
     path.write_text(json.dumps(data), encoding="utf-8")
 
 
@@ -313,10 +327,13 @@ def test_the_main_session_is_told_once(home: Home, outcome: str, words: list[str
 
 @pytest.mark.use_case(UC)
 @pytest.mark.use_case("UC-DIRECT-006")
-def test_a_restart_registers_a_stale_task_again(home: Home, env: dict[str, str]) -> None:
+@pytest.mark.parametrize("logon_repetition", [False, True])
+def test_a_restart_registers_a_stale_task_again(
+    home: Home, env: dict[str, str], logon_repetition: bool
+) -> None:
     key = ds.home_key(home)
     ds._register(home, env, key)  # pyright: ignore[reportPrivateUsage]
-    _stale_task(home, env)
+    _stale_task(home, env, logon_repetition=logon_repetition)
     assert ds.task_current(env, key) is False
     assert ds.status(home, env, 47801)["task_current"] is False
     result = ds.restart(home, env, 47801)
@@ -515,3 +532,26 @@ def test_writers_and_readers_of_the_marker_at_once(home: Home) -> None:
     found = last(home)
     assert found is not None and found["i"] == 19
     assert sorted(p.name for p in home.root.glob("tsw-home.json.*")) == []
+
+
+@pytest.mark.use_case(UC)
+@pytest.mark.parametrize("logon_repetition", [False, True])
+def test_the_update_on_closing_the_app_registers_a_stale_task_without_ending_it(
+    home: Home, env: dict[str, str], logon_repetition: bool
+) -> None:
+    """T398 live: the task T398 first registered repeated its logon trigger, which never ran, so
+    the service did not start again. The update the old service runs registers the task again
+    with the new code (no /End: that would end the update), and the time trigger then starts the
+    service that ended."""
+    key = ds.home_key(home)
+    ds._register(home, env, key)  # pyright: ignore[reportPrivateUsage]
+    _stale_task(home, env, logon_repetition=logon_repetition)
+    calls = Path(env["TSW_STATE_DIR"]) / "fake-schtasks.json"
+    before = len(json.loads(calls.read_text("utf-8"))["calls"])
+    result = workdeck_sync.restart_deck(home, env)
+    assert result["reregistered"] is True
+    assert ds.task_current(env, key) is True
+    verbs = [c[0] for c in json.loads(calls.read_text("utf-8"))["calls"][before:]]
+    assert "/Create" in verbs and "/End" not in verbs and "/Run" not in verbs
+    again = workdeck_sync.restart_deck(home, env)
+    assert "reregistered" not in again

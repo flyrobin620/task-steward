@@ -27,6 +27,7 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Mapping
+from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
 from xml.sax.saxutils import escape
@@ -177,12 +178,17 @@ def pythonw(executable: str = sys.executable) -> str:
     return str(candidate) if candidate.is_file() else str(path)
 
 
-def task_xml(*, user: str, command: str, arguments: str, workdir: str) -> str:
+def task_xml(
+    *, user: str, command: str, arguments: str, workdir: str, start: datetime | None = None
+) -> str:
     """The Task Scheduler definition: start at this user's logon, unelevated, never time out,
-    one instance, keep running on battery, retry a failed start (CC022). The logon trigger
-    repeats every minute: with one instance a running service ignores it, and a service that
-    ended (after an update on closing Claude app, or a crash) starts again on the product
-    checkout's code within a minute (CC033, T398)."""
+    one instance, keep running on battery, retry a failed start (CC022). A time trigger from
+    ``start`` (the registration, local time) repeats every minute without end: with one instance
+    a running service ignores it, and a service that ended (after an update on closing Claude
+    app, or a crash) starts again on the product checkout's code within a minute (CC033, T398).
+    Not the logon trigger's repetition: Task Scheduler starts that only when a logon fires the
+    trigger, so a task registered after the user logged on never repeated (T398 live)."""
+    begin = (start or datetime.now()).replace(microsecond=0).isoformat()
     return f"""<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
@@ -190,12 +196,16 @@ def task_xml(*, user: str, command: str, arguments: str, workdir: str) -> str:
   </RegistrationInfo>
   <Triggers>
     <LogonTrigger>
-      <Repetition>
-        <Interval>{REPEAT_INTERVAL}</Interval>
-      </Repetition>
       <Enabled>true</Enabled>
       <UserId>{escape(user)}</UserId>
     </LogonTrigger>
+    <TimeTrigger>
+      <Repetition>
+        <Interval>{REPEAT_INTERVAL}</Interval>
+      </Repetition>
+      <StartBoundary>{begin}</StartBoundary>
+      <Enabled>true</Enabled>
+    </TimeTrigger>
   </Triggers>
   <Principals>
     <Principal id="Author">
@@ -272,15 +282,20 @@ def installed(env: Mapping[str, str], key: str) -> bool:
 
 
 def task_current(env: Mapping[str, str], key: str) -> bool | None:
-    """Whether the registered task repeats its logon trigger (CC033): a task registered
-    before T398 does not, so a service that ends is not started again. None: not registered."""
+    """Whether the registered task has the repeating time trigger (CC033): a task registered
+    before it (none, or only a logon trigger's repetition, which never ran) does not start a
+    service that ended again. None: not registered."""
     try:
         code, output = schtasks(env, "/Query", "/TN", task_name(key), "/XML")
     except TswError:
         return None
     if code != 0:
         return None
-    return "<Repetition>" in output and f"<Interval>{REPEAT_INTERVAL}</Interval>" in output
+    start, end = output.find("<TimeTrigger>"), output.find("</TimeTrigger>")
+    if start < 0 or end < start:
+        return False
+    trigger = output[start:end]
+    return "<Repetition>" in trigger and f"<Interval>{REPEAT_INTERVAL}</Interval>" in trigger
 
 
 def _register(home: Home, env: Mapping[str, str], key: str) -> tuple[int, str]:
@@ -395,19 +410,26 @@ def uninstall(home: Home, env: Mapping[str, str]) -> dict[str, Any]:
     return {"uninstalled": code == 0, "task": task_name(key), "output": output}
 
 
+def reregister_if_stale(home: Home, env: Mapping[str, str]) -> bool:
+    """Register the task again with the current definition when an older tsw registered it
+    (``task_current`` false): the repeating time trigger the update on closing Claude app needs
+    (CC033). Whether it did. Registering does not end a running instance (only ``/End`` does), so
+    the update the hosted service runs can do it before the service ends itself."""
+    key = home_key(home)
+    if task_current(env, key) is not False:
+        return False
+    code, output = _register(home, env, key)
+    if code != 0:
+        raise rejected("重新登记计划任务失败", reason="schtasks_failed", output=output)
+    return True
+
+
 def restart(home: Home, env: Mapping[str, str], port: int) -> dict[str, Any]:
     """End and run the task again, then wait until the service runs the product's HEAD."""
     key = home_key(home)
     if not installed(env, key):
         return {"installed": False, "note": "Dashboard 常驻服务没有安装（tsw dashboard install）"}
-    # A task registered before T398 is registered again with the current definition: the
-    # repeating trigger the update on closing Claude app needs (CC033).
-    reregistered = False
-    if task_current(env, key) is False:
-        code, output = _register(home, env, key)
-        if code != 0:
-            raise rejected("重新登记计划任务失败", reason="schtasks_failed", output=output)
-        reregistered = True
+    reregistered = reregister_if_stale(home, env)
     schtasks(env, "/End", "/TN", task_name(key))
     code, output = schtasks(env, "/Run", "/TN", task_name(key))
     if code != 0:

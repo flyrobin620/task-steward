@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -98,13 +99,21 @@ def test_the_childs_result_and_error_are_its_last_json_lines() -> None:
 
 
 @pytest.mark.use_case(UC)
-def test_the_task_repeats_its_logon_trigger_every_minute() -> None:
-    xml = ds.task_xml(user="D\\u", command="pythonw.exe", arguments="-m tsw", workdir="C:\\p")
-    trigger = xml[xml.index("<LogonTrigger>") : xml.index("</LogonTrigger>")]
-    assert "<Repetition>" in trigger and "<Interval>PT1M</Interval>" in trigger
-    # Task Scheduler's schema puts Repetition first in a trigger (triggerBaseType), then Enabled;
-    # a logon trigger's UserId comes last (review r1 F2).
-    assert trigger.index("<Repetition>") < trigger.index("<Enabled>") < trigger.index("<UserId>")
+def test_the_task_starts_the_service_every_minute_from_its_registration() -> None:
+    """A time trigger from the registration repeats every minute (T398 live: a logon trigger's
+    repetition only starts at a logon, so a task registered later never repeated)."""
+    when = datetime(2026, 12, 4, 20, 45, 3, 123456)
+    xml = ds.task_xml(
+        user=r"D\u", command="pythonw.exe", arguments="-m tsw", workdir=r"C:\p", start=when
+    )
+    timer = xml[xml.index("<TimeTrigger>") : xml.index("</TimeTrigger>")]
+    assert "<Interval>PT1M</Interval>" in timer and "<Duration>" not in timer  # without end
+    assert "<StartBoundary>2026-12-04T20:45:03</StartBoundary>" in timer  # local, no zone
+    # Task Scheduler's schema orders a trigger: Repetition, StartBoundary, ..., Enabled (review
+    # r1 F2); a logon trigger's UserId comes last.
+    assert timer.index("<Repetition>") < timer.index("<StartBoundary>") < timer.index("<Enabled>")
+    logon = xml[xml.index("<LogonTrigger>") : xml.index("</LogonTrigger>")]
+    assert "<Repetition>" not in logon and logon.index("<Enabled>") < logon.index("<UserId>")
     assert "<MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>" in xml
 
 
