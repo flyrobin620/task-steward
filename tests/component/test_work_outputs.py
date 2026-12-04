@@ -14,7 +14,7 @@ import pytest
 from tests.machine_harness import Harness
 from tsw.home import Home
 from tsw.host.markdown import render_page
-from tsw.host.status_app import NOT_REGISTERED, WORK_GONE, StatusApp
+from tsw.host.status_app import NOT_REGISTERED, WORK_GONE, StatusApp, attempt_repos, in_attempt
 
 mark = pytest.mark
 PAGE = "work/T001/a1/repo/docs/html/zh-CN/DN015.html"
@@ -196,3 +196,138 @@ def test_the_images_a_markdown_page_shows_are_served_beside_it(h: Harness) -> No
     # An image outside the output's directory is not handed out by a page that names it.
     write(h.home, "work/T001/a1/elsewhere.png")
     assert StatusApp(h.home).work_file("work/T001/a1/elsewhere.png") == (None, NOT_REGISTERED)
+
+
+@pytest.fixture
+def attempt(h: Harness) -> Path:
+    """T003's attempt a1 (repository ``demo``), with pages, resources and other files in its
+    work directory (DN029, T409)."""
+    h.register("T003")
+    h.plan("T003")
+    h.dispatch("T003")
+    for ref in (
+        "result.md",
+        "report.html",
+        "RESULT2.MD",
+        "style.css",
+        "img/fig.png",
+        "fonts/a.woff2",
+        "data.json",
+        "run.log",
+        "notes.txt",
+        "page.js",
+        ".hidden.md",
+        ".cache/x.png",
+        "sub/page.md",
+        "demo/README.md",
+        "demo/docs/x.png",
+        "other-wt/.git",
+        "other-wt/a.png",
+        "img/nested-wt/.git",
+        "img/nested-wt/b.png",
+    ):
+        write(h.home, f"work/T003/a1/{ref}")
+    return h.home.root / "work" / "T003" / "a1"
+
+
+@mark.use_case("UC-DIRECT-010")
+def test_pages_directly_in_an_attempt_directory_are_served_unregistered(
+    h: Harness, attempt: Path
+) -> None:
+    app = StatusApp(h.home)
+    for name in ("result.md", "report.html", "RESULT2.MD", "style.css", "img/fig.png"):
+        found, why = app.work_file(f"work/T003/a1/{name}")
+        assert (found, why) == (attempt.resolve().joinpath(*name.split("/")), ""), name
+    assert app.work_file("work/T003/a1/fonts/a.woff2")[1] == ""
+    for name in (
+        "data.json",  # not a page: other types still need registering
+        "run.log",
+        "notes.txt",
+        "page.js",
+        ".hidden.md",  # dot paths
+        ".cache/x.png",
+        "sub/page.md",  # a page in a subdirectory
+        "demo/README.md",  # the task's repository worktree
+        "demo/docs/x.png",
+        "DEMO/docs/x.png",  # the repository's name in any case
+        "other-wt/a.png",  # a git working tree the ledger does not name
+        "img/nested-wt/b.png",
+        "fonts",  # a directory
+    ):
+        assert app.work_file(f"work/T003/a1/{name}") == (None, NOT_REGISTERED), name
+    # Only an attempt the ledger has: not another directory of the task, nor the task's own.
+    write(h.home, "work/T003/a9/result.md")
+    write(h.home, "work/T003/result.md")
+    assert app.work_file("work/T003/a9/result.md") == (None, NOT_REGISTERED)
+    assert app.work_file("work/T003/result.md") == (None, NOT_REGISTERED)
+    # Cleaned up: the page is gone.
+    assert app.work_file("work/T003/a1/missing.md") == (None, WORK_GONE)
+    # Registering still serves a file in the repository, as before.
+    register(h, "T003", "O-T003-readme", "work/T003/a1/demo/README.md")
+    assert app.work_file("work/T003/a1/demo/README.md")[1] == ""
+
+
+@mark.use_case("UC-DIRECT-010")
+def test_unregistered_files_are_checked_at_their_real_path(
+    h: Harness, attempt: Path, tmp_path: Path
+) -> None:
+    app = StatusApp(h.home)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "leak.png").write_text("secret", encoding="utf-8")
+    # A junction out of the attempt directory, into the repository, or into a dot directory.
+    link_dir(attempt / "linked", outside)
+    link_dir(attempt / "pics", attempt / "demo" / "docs")
+    link_dir(attempt / "cached", attempt / ".cache")
+    link_dir(attempt / "art", attempt / "img")
+    assert app.work_file("work/T003/a1/linked/leak.png") == (None, NOT_REGISTERED)
+    assert app.work_file("work/T003/a1/pics/x.png") == (None, NOT_REGISTERED)
+    assert app.work_file("work/T003/a1/cached/x.png") == (None, NOT_REGISTERED)
+    # A junction that stays in the attempt directory, out of repositories, is followed.
+    found, why = app.work_file("work/T003/a1/art/fig.png")
+    assert why == "" and found is not None and found.name == "fig.png"
+    # The attempt directory itself a git working tree: nothing unregistered from it.
+    write(h.home, "work/T003/a1/.git")
+    assert app.work_file("work/T003/a1/result.md") == (None, NOT_REGISTERED)
+    assert app.work_file("work/T003/a1/img/fig.png") == (None, NOT_REGISTERED)
+
+
+@mark.use_case("UC-DIRECT-010")
+def test_an_unregistered_page_link_must_lead_to_a_page_directly_in_the_attempt(
+    h: Harness, attempt: Path, tmp_path: Path
+) -> None:
+    secret = tmp_path / "secret.md"
+    secret.write_text("secret", encoding="utf-8")
+    try:
+        (attempt / "leak.md").symlink_to(secret)
+        (attempt / "deep.md").symlink_to(attempt / "sub" / "page.md")
+        (attempt / "repo.md").symlink_to(attempt / "demo" / "README.md")
+        (attempt / "data.md").symlink_to(attempt / "data.json")
+        (attempt / "same.md").symlink_to(attempt / "result.md")
+    except OSError as exc:  # pragma: no cover - Windows without the symlink privilege
+        pytest.skip(f"cannot create a symbolic link here: {exc}")
+    app = StatusApp(h.home)
+    for name in ("leak.md", "deep.md", "repo.md", "data.md"):
+        assert app.work_file(f"work/T003/a1/{name}") == (None, NOT_REGISTERED), name
+    found, why = app.work_file("work/T003/a1/same.md")
+    assert why == "" and found is not None and found.name == "result.md"
+
+
+@mark.use_case("UC-DIRECT-010")
+def test_the_repositories_of_an_attempt_include_its_extra_ones(h: Harness) -> None:
+    """The worktrees of extra repositories (DN039 §1) are excluded like the primary one."""
+    repos = frozenset({"demo", "docs-site"})
+    assert in_attempt(["result.md"], repos)
+    assert in_attempt(["img", "a.png"], repos)
+    assert not in_attempt(["docs-site", "a.png"], repos)
+    assert not in_attempt(["Docs-Site", "a.png"], repos)
+    assert not in_attempt(["sub", "page.md"], repos)
+    assert not in_attempt([], repos)
+    h.register("T004")
+    h.plan("T004")
+    h.dispatch("T004")
+    with h.ledger.view() as conn:
+        conn_repos = attempt_repos(conn, ["work", "T004", "a1", "x.md"])
+        assert conn_repos == frozenset({"demo"})
+        assert attempt_repos(conn, ["work", "T004", "a2", "x.md"]) is None
+        assert attempt_repos(conn, ["work", "T004", "a1"]) is None
