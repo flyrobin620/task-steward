@@ -124,6 +124,10 @@ def test_the_host_renders_its_own_text_into_every_slot(home: Home) -> None:
     # Claude Code's words do not leak into another host's instructions.
     skill = (home.root / ".fake" / "skills" / "orchestrate" / "SKILL.md").read_text("utf-8")
     assert "mcp__ccd" not in copy + skill and "wrap_up" not in copy
+    # Neither the app's name nor its turn tools reach any skill of another host (review r8 F11).
+    for found in (home.root / ".fake" / "skills").rglob("SKILL.md"):
+        text = found.read_text(encoding="utf-8")
+        assert "Claude app" not in text and "wrap_up" not in text, found
     assert not (home.root / ".claude").exists()
 
 

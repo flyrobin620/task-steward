@@ -24,6 +24,7 @@ from tsw.home import Home, read_marker
 from tsw.host import auto_update, dashboard_service, release_notes
 from tsw.host.self_update import MAIN_BRANCH, REMOTE, ci_state
 from tsw.host.version import REPO_ROOT, commit_of, git
+from tsw.plugins.words import w
 
 # How the user finishes the update (DN030 §3.2): closing Claude app updates it (DN033), or the
 # user asks the main session (``tsw-update`` skill) or runs ``tsw host update`` in a terminal.
@@ -144,7 +145,7 @@ def summary(result: Mapping[str, Any], language: str) -> list[str]:
         out.append("这些提交没有新的版本说明（只有内部改动）")
     if outcome == "available":
         out.append(
-            "完成更新：完全退出并重新打开 Claude app（关闭时 Dashboard 服务自动更新）"
+            f"完成更新：完全退出并重新打开 {w('app')}（关闭时 Dashboard 服务自动更新）"
             if result.get("how") == RESTART_APP
             else "完成更新：在主会话说“更新 tsw”，或在会话外的终端运行 tsw host update"
         )

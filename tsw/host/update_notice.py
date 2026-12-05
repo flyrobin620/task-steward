@@ -28,6 +28,7 @@ from tsw.home import Home
 from tsw.host import release_notes
 from tsw.host.version import REPO_ROOT
 from tsw.lease import parse_time
+from tsw.plugins.words import w
 from tsw.storage.fs import atomic_write
 from tsw.winproc import no_window
 
@@ -259,7 +260,7 @@ def message(
     if language == "zh":
         head = f"tsw 有新版本（{when}）："
         tail = (
-            "完全退出并重新打开 Claude app 即可完成更新（关闭后 Dashboard 服务自动更新 tsw；"
+            f"完全退出并重新打开 {w('app')} 即可完成更新（关闭后 Dashboard 服务自动更新 tsw；"
             "有任务的进程还在运行时会跳过，下次关闭再更新）。"
             if how == "restart_app"
             else "需要时在主会话说“更新 tsw”（或在会话外的终端运行 tsw host update）。"
@@ -267,7 +268,7 @@ def message(
     else:
         head = f"A new tsw version is available ({when}):"
         tail = (
-            "Quit and reopen the Claude app to finish the update (the Dashboard service updates "
+            f"Quit and reopen the {w('app')} to finish the update (the Dashboard service updates "
             "tsw when the app closes)."
             if how == "restart_app"
             else "Say “update tsw” in the main session (or run tsw host update in a terminal)."
