@@ -13,6 +13,7 @@ the host's files are read by :func:`build`.
 
 from __future__ import annotations
 
+import ast
 import json
 import re
 import shutil
@@ -25,7 +26,7 @@ from tsw.config import DEFAULTS, load_config
 from tsw.config import get as config_get
 from tsw.errors import TswError, rejected
 from tsw.home import Home, read_marker
-from tsw.host import dashboard_service, workdeck, workdeck_sync
+from tsw.host import dashboard_service, release_notes, workdeck, workdeck_sync
 from tsw.host.claude_code import AUTO_MODE_RULES
 from tsw.host.plugin_copy import installed_copies
 from tsw.host.version import REPO_ROOT, commit_of, git
@@ -59,6 +60,8 @@ NOT_IN_MCP = frozenset(
         "tsw/host/workdeck_sync.py",
         "tsw/host/auto_update.py",
         "tsw/host/processes.py",
+        # The new-version check runs as a child process of the MCP server (DN030 §3.2).
+        "tsw/host/update_check.py",
     }
 )
 # Files whose output ``host render`` writes into the data directory or the plugin copy.
@@ -103,6 +106,9 @@ def classify(path: str) -> list[str]:
     if top in ("docs", "tests", "tools", ".github") or (
         "/" not in path and path.endswith(DOC_SUFFIXES)
     ):
+        return ["docs"]
+    if path == release_notes.PATH:
+        # Always read at a commit (DN030 §3.1): the running code never loads it.
         return ["docs"]
     if path in INSTALL_FILES or path.startswith(INSTALL_PREFIXES):
         return ["install"]
@@ -175,6 +181,42 @@ def categorize(
                         result[category].remove(path)
     result = {category: paths for category, paths in result.items() if paths}
     return {category: result[category] for category in CATEGORIES if category in result}
+
+
+def rules_in(text: str | None) -> list[str] | None:
+    """The auto mode rules ``tsw/host/claude_code.py`` defines, read without running it: the
+    names ``AUTO_MODE_RULES`` lists, each a module-level string constant (adjacent literals and
+    ``+`` of them). None when the file is missing or written some other way (DN030 §3.3)."""
+    if text is None:
+        return None
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return None
+    values: dict[str, ast.expr] = {}
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            target = node.targets[0]
+            if isinstance(target, ast.Name):
+                values[target.id] = node.value
+
+    def string(node: ast.expr, depth: int = 0) -> str | None:
+        if depth > 10:
+            return None
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            return node.value
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            left, right = string(node.left, depth + 1), string(node.right, depth + 1)
+            return None if left is None or right is None else left + right
+        if isinstance(node, ast.Name) and node.id in values:
+            return string(values[node.id], depth + 1)
+        return None
+
+    listed = values.get("AUTO_MODE_RULES")
+    if not isinstance(listed, (ast.Tuple, ast.List)):
+        return None
+    rules = [string(item) for item in listed.elts]
+    return None if not rules or any(r is None for r in rules) else [str(r) for r in rules]
 
 
 def needs_reload(categories: Mapping[str, Sequence[str]]) -> list[str]:
@@ -288,7 +330,10 @@ def actions(
                 f"{TERMINAL_COMMAND}（它确认重启后重建投影并做完终端能做的其余步骤），"
                 "重启 app 后由新的 MCP 验证（DN031）",
                 # Done once this (new) code reads the projection; unknown counts as not done.
-                "pending": projection != "readable",
+                # In a preview (DN030 §3.3) the code that reads it is still the old one: a new
+                # projection version is always still to do.
+                "pending": projection != "readable"
+                or (bool(state.get("preview")) and "projection" in categories),
             }
         )
     setup = cast("Mapping[str, Any]", state.get("setup") or {})
@@ -623,7 +668,16 @@ def build(
         "completed_at": record.get("completed_at"),
         "workdeck_stale": workdeck_stale(record, home.root, connect=workdeck_wanted(env)),
     }
-    rules = [] if allowed is None else missing_rules(allowed, AUTO_MODE_RULES)
+    # A preview (the target is not the checkout's HEAD, DN030 §3.3) judges by the target: its
+    # rule texts, read from the target's source; the running code's when they cannot be read.
+    preview = target != commit_of(repo, "HEAD")
+    wanted: Sequence[str] = AUTO_MODE_RULES
+    rules_source = "running"
+    if preview:
+        found = rules_in(git(repo, "show", f"{target}:{CLAUDE_CODE}"))
+        if found is not None:
+            wanted, rules_source = found, "target"
+    rules = [] if allowed is None else missing_rules(allowed, wanted)
     state: dict[str, Any] = {
         "render": rendered if isinstance(rendered, dict) else None,
         "plugin": {
@@ -635,6 +689,8 @@ def build(
         "workdeck": workdeck_sync.state(home, env),
         "host_rules": rules,
         "host_rules_readable": allowed is not None,
+        "host_rules_source": rules_source,
+        "preview": preview,
         "running": [s["commit"] for s in sources if s["source"] == "running"],
         "projection": "readable" if conn is not None else "rebuild_required",
         "setup": setup_state,
@@ -656,6 +712,8 @@ def build(
         "manual": [a["action"] for a in planned if a.get("manual")],
         "terminal": terminal_advice(planned),
         "tasks": tasks,
+        # What the update brings the user (DN030 §3.1), oldest first.
+        "release_notes": release_notes.between(base, target, repo),
         "sessions": _active_sessions(conn) if conn is not None else {"unavailable": True},
         "state": state,
     }

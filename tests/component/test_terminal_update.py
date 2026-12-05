@@ -171,6 +171,25 @@ def test_pull_fast_forwards_once_the_targets_ci_passed(
 
 
 @pytest.mark.use_case(UC)
+def test_the_pull_merges_the_commit_whose_ci_passed(
+    remote: Remote, gh: FakeGh, env: dict[str, str]
+) -> None:
+    """A fetch between reading the CI and merging (the main session's new-version check, T400)
+    moves origin/main on: the commit merged is still the one whose CI was read (PR #137)."""
+    target = remote.push({"tsw/ledger.py": "x = 2\n"}, "second")
+    gh.set(_runs(target, "success"))
+
+    def meanwhile(checked: str) -> None:
+        assert checked == target
+        remote.push({"tsw/ledger.py": "x = 3\n"}, "third, CI not read")
+        _git(remote.checkout, "fetch", "-q", "origin")
+
+    pulled = su.pull(remote.checkout, env, before_merge=meanwhile)
+    assert pulled["to"] == target and remote.head() == target
+    assert _git(remote.checkout, "rev-parse", "origin/main") != target
+
+
+@pytest.mark.use_case(UC)
 def test_the_active_or_given_account_reads_the_ci(
     remote: Remote, gh: FakeGh, env: dict[str, str]
 ) -> None:

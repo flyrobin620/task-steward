@@ -27,6 +27,7 @@ from tsw.errors import ErrorCode, TswError, rejected
 from tsw.events import utc_now
 from tsw.home import Home, open_home, workdir_path
 from tsw.host import inbox as inbox_mod
+from tsw.host import update_notice
 from tsw.host.claude_code import clear_worker_settings
 from tsw.host.identity import (
     HOST_ENV,
@@ -99,7 +100,8 @@ HOST_TOOLS: dict[str, tuple[tuple[str, ...], str, dict[str, Any]]] = {
         ("orchestrator",),
         (
             "只读自检：待判断、待答复、需对账、需停止、stale、待启动、因仓库 code 任务上限等待、"
-            "待核验、暂停、待处理的 follow-up"
+            "待核验、暂停、待处理的 follow-up；持有租约时按 update.check 在后台检查新版本，"
+            "有带新版本说明的可更新版本时给一次 update 项（DN030 §3.2）"
         ),
         EMPTY,
     ),
@@ -1215,9 +1217,15 @@ class Server:
             if name == "inbox":
                 return inbox_mod.inbox(conn, ledger.storage, config)
             if name == "attention":
-                return inbox_mod.attention(
-                    conn, ledger.storage, config, routine_mod.load_cache(self.home)
+                found: dict[str, Any] = dict(
+                    inbox_mod.attention(
+                        conn, ledger.storage, config, routine_mod.load_cache(self.home)
+                    )
                 )
+                notice = self._update_notice(conn, who, config)
+                if notice is not None:
+                    found["update"] = notice
+                return found
             # Whether this session gave the lease up and should not take it back by itself.
             stood_down = lease.stood_down(conn, who.session_id)
             row = row_dict(conn.execute("SELECT * FROM leases WHERE name = 'scheduler'").fetchone())
@@ -1231,6 +1239,23 @@ class Server:
                 },
                 "stood_down": stood_down,
             }
+
+    def _update_notice(
+        self, conn: Any, who: Identity, config: EffectiveConfig
+    ) -> dict[str, Any] | None:
+        """The new-version check (DN030 §3.2, CC030 §3): only for the session holding the lease.
+        A due check starts in the background; a version with release notes not told yet comes
+        back once as the ``update`` item."""
+        if not config.valid:
+            return None
+        row = conn.execute("SELECT holder_session FROM leases WHERE name = 'scheduler'").fetchone()
+        if row is None or row[0] != who.session_id:
+            return None
+        commit = self.runtime.get("commit")
+        update_notice.start(self.home, config, [str(commit)] if commit else [], self.env)
+        return update_notice.take(
+            self.home, str(config.get("control.language") or ""), str(commit) if commit else None
+        )
 
     @staticmethod
     def _readable(conn: Any, who: Identity) -> set[str]:

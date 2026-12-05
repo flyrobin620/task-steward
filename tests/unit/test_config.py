@@ -427,6 +427,7 @@ def test_update_and_dashboard_settings(home: Home) -> None:
         "reload": "restart_host",
         "instructions": "compact",
         "auto_on_app_close": True,
+        "check": "daily",
     }
     assert DEFAULTS["dashboard"] == {"port": 47800}
     ok = {"update": {"reload": "new_session", "instructions": "clear"}, "dashboard": {"port": 1024}}
