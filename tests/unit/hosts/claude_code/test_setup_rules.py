@@ -262,7 +262,7 @@ def test_update_plan_reruns_the_install_for_a_setup_install() -> None:
         "plugin": {"installed": True, "current": True},
         "host_rules": [{"rule": "TaskSteward Routine", "state": "outdated"}],
         "running": ["new"],
-        "setup": {"installed": True, "user_settings": True},
+        "setup": {"installed": True, "user_settings": True, "answers": True},
     }
     planned = {
         a["action"]: a
@@ -277,7 +277,8 @@ def test_update_plan_reruns_the_install_for_a_setup_install() -> None:
         a["action"]: a
         for a in up.actions({"install": ["setup.ps1"]}, config=DEFAULTS, state=manual, to="new")
     }
-    assert planned["reinstall"]["who"] == "user"
+    # T416: a developer's editable install needs no install for the install script's changes.
+    assert "reinstall" not in planned
     # T367: the user runs the terminal command instead of copying install-hint's output.
     assert "tsw host update" in planned["host_rules"]["how"]
 

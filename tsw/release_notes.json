@@ -20,6 +20,13 @@
       "kind": "change",
       "zh": "tsw 改为经宿主插件接入 Claude Code，为支持 GitHub Copilot app 做准备；Claude Code 中的用法不变",
       "en": "tsw now reaches Claude Code through a host plugin, preparing for the GitHub Copilot app; nothing changes in how you use Claude Code"
+    },
+    {
+      "n": 4,
+      "date": "2026-12-05",
+      "kind": "fix",
+      "zh": "更新 tsw 后不再让可编辑安装的开发者重跑跑不起来的 tsw setup install：只在包的入口或依赖变了时提示 pip install -e .",
+      "en": "Updates no longer ask editable installs to rerun tsw setup install, which could not run; pip install -e . only when entry points or dependencies change"
     }
   ]
 }

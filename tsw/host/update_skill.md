@@ -74,7 +74,7 @@ description: "TaskSteward 自我更新：拉取产品仓库、按改动决定步
 <!-- slot: update-7 -->
 - `ledger_rebuild`（`blocking`）：投影版本变了。新的命令行与 hooks 已拒绝旧投影，而本会话旧的 MCP 会拒绝重建后的投影，重建之后必须重启 Claude app：按上一节请用户在终端运行 `tsw host update`（它先请用户确认重启，再重建并做完其余动作），重启后由新的 MCP 做第 6、7 步。重建之前不做其他写入。
 <!-- /slot -->
-- `reinstall`：安装脚本或包元数据改变了，重新运行 `tsw setup install`（单独一条命令；它只做缺少或不一致的部分：垫片、PATH、插件来源、用户设置等，DN009 §10）。`who` 为 `orchestrator` 时（这台机器由 `tsw setup` 安装）你自己运行，把结果简要告诉用户；为 `user` 时（开发者的可编辑安装）请用户在终端运行 `tsw setup install --interactive`，或在产品仓库重新运行 `python -m pip install -e .`。
+- `reinstall`：`who` 为 `orchestrator` 时（这台机器由 `tsw setup` 安装，有保存的答案，安装脚本或包元数据改变了）你自己运行 `tsw setup install`（单独一条命令；它只做缺少或不一致的部分：垫片、PATH、插件来源、用户设置等，DN009 §10），把结果简要告诉用户；为 `user` 时把 `how` 中的命令原样转告用户，不要换成别的命令：没有保存的安装答案时是在终端运行 `tsw setup install --interactive`，开发者的可编辑安装只在包元数据改变时出现，是在产品仓库重新运行 `python -m pip install -e .`（安装脚本的代码改动对可编辑安装拉取后即生效，不会出现这一项，T416）。
 - `render`：运行 `tsw host render`（单独一条命令），把 `written` 与 `plugin` 的结果简要告诉用户。`plugin.next` 要求先卸载再安装时转告用户。
 <!-- slot: update-8 -->
 - `reread_skills`：用 Read 重读 `skills` 中你在本会话已经调用过的 skill（`.claude/skills/<名>/SKILL.md`），之后按新的内容工作；没调用过的不用读。
