@@ -2,9 +2,10 @@
 
 The contract is the embedding portal's (workdeck DN005 §10, decision 0023): the portal asks for
 the sessions it lists, ``{"sessions": [{"id": "<session id>"}, ...]}``, and shows the plain-text
-labels the plugin answers, ``{"labels": {"<session id>": [{"text", "title", "link", "short"}]}}``. The
-labels are the ones workdeck's in-process tsw annotator made from this data directory's
-projection (``readAnnotations`` in its ``src/annotators/tsw.ts``), which the endpoint replaces:
+labels the plugin answers,
+``{"labels": {"<session id>": [{"text", "title", "link", "short"}]}}``. The labels are the ones
+workdeck's in-process tsw annotator made from this data directory's projection
+(``readAnnotations`` in its ``src/annotators/tsw.ts``), which the endpoint replaces:
 
 =============================  =========================  ===================  =========
 session                        text                       link                 short

@@ -619,6 +619,9 @@ def test_a_message_from_the_user_claims_a_spare(home: Home) -> None:
     )
     assert hook(h, "s-1", "UserPromptSubmit", folder, prompt=first) is None
     assert h.query("SELECT status FROM spares")[0]["status"] == "available"
+    with h.ledger.view() as conn:
+        label = all_labels(conn)["s-1"][0]
+        assert (label["text"], label["short"]) == ("spare S1", "s")
     note = hook(h, "s-1", "UserPromptSubmit", folder, prompt="帮我查一下 workdeck 的日志")
     assert "set_session_title" in note["hookSpecificOutput"]["additionalContext"]
     row = h.query("SELECT status, claimed_as, claim_via FROM spares")[0]
