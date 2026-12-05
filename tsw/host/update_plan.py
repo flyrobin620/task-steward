@@ -415,7 +415,7 @@ def actions(
     # Package metadata a developer's editable install only picks up when pip installs it again;
     # its code (``tsw/setup/`` too) is in effect as soon as it is pulled (T416).
     pip_step = (
-        f"包元数据变了（{PYPROJECT} 的命令入口、依赖等）：在产品仓库 {REPO_ROOT} 中重新运行 "
+        f"包元数据变了（{PYPROJECT} 的命令入口、依赖等）：请用户在产品仓库 {REPO_ROOT} 中重新运行 "
         "python -m pip install -e ."
     )
     package = not installed_by_setup and "package" in categories
@@ -455,8 +455,7 @@ def actions(
                 "action": "reinstall",
                 "impact": "user",
                 "who": "user",
-                "how": f"请用户{pip_step}（可编辑安装：代码改动拉取后即生效，只有包元数据要"
-                "重新安装）",
+                "how": f"{pip_step}（可编辑安装：代码改动拉取后即生效，只有包元数据要重新安装）",
                 "pending": False,
                 "manual": True,
             }
