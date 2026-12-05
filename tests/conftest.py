@@ -185,6 +185,15 @@ def output_trace(
         target.write_text(json.dumps(entries, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
+@pytest.fixture(autouse=True)
+def host_words(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The host a process adopts for its words (``tsw.plugins.words.adopt``: the MCP server, the
+    install) is the test's own: one test's host never reaches the next test in the process."""
+    from tsw.plugins import words  # noqa: PLC0415
+
+    monkeypatch.setattr(words, "_PROCESS", [])
+
+
 @pytest.fixture
 def home(isolated_env: Path, tmp_path: Path) -> Home:
     assert isolated_env.is_relative_to(tmp_path), "TSW_HOME must stay inside the test directory"

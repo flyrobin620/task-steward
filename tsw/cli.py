@@ -69,6 +69,7 @@ from tsw.machine.base import REGISTRY, Caller
 from tsw.machine.config_tools import CONFIG_TOOLS
 from tsw.machine.runner import run_tool
 from tsw.plugins import words
+from tsw.plugins.api import HostIntegration
 from tsw.plugins.registry import configured_host
 from tsw.plugins.registry import host as registry_host
 from tsw.plugins.words import w
@@ -1693,15 +1694,16 @@ def _check_host_session(args: argparse.Namespace) -> None:
         )
 
 
-def _adopt_host(args: argparse.Namespace) -> None:
-    """Use the data directory's host's words in this command (DN049 §3.6); the default host's
-    when there is no data directory or it cannot be read."""
+def _command_host(args: argparse.Namespace) -> HostIntegration | None:
+    """The data directory's host, whose words this command uses (DN049 §3.6); None (the default
+    host's) when there is no data directory or it cannot be read."""
     try:
         root = Path(args.home) if getattr(args, "home", None) else resolve_home(repo_root=REPO_ROOT)
         if (root / "tsw-home.json").is_file():
-            words.adopt_config(load_config(open_home(root)))
+            return configured_host(load_config(open_home(root)))
     except Exception:  # the default host's words
-        return
+        return None
+    return None
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -1712,10 +1714,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     handler: Handler = args.handler
-    _adopt_host(args)
     try:
-        _check_host_session(args)
-        result = handler(args)
+        # The data directory's host's words for this command only (DN049 §3.6).
+        with words.using(_command_host(args)):
+            _check_host_session(args)
+            result = handler(args)
     except TswError as exc:
         if args.json:
             print(json.dumps(exc.to_dict(), ensure_ascii=False), file=sys.stderr)
