@@ -648,6 +648,8 @@ def test_the_dashboard_labels_an_embedding_portals_sessions(h: Harness, dashboar
                     "link": "/tasks/T001",
                     # the lease holder the portal hangs the worker under (T369)
                     "parent": "orch-1",
+                    # the circle in the portal's session tree (T413, T415)
+                    "short": "w",
                 }
             ],
             "orch-1": [
@@ -655,6 +657,7 @@ def test_the_dashboard_labels_an_embedding_portals_sessions(h: Harness, dashboar
                     "text": "orchestrator",
                     "title": "role: orchestrator\nlease: scheduler",
                     "link": "/",
+                    "short": "o",
                 }
             ],
             "local_none": [],

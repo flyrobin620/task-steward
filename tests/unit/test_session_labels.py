@@ -53,6 +53,7 @@ def worker(task: str, name: str, phase: str) -> dict[str, str]:
         "text": f"{task} · {name} · worker",
         "title": f"task: {task}\nattempt: {name}\nphase: {phase}\nrole: worker",
         "link": f"/tasks/{task}",
+        "short": "w",
     }
 
 
@@ -60,6 +61,7 @@ ORCHESTRATOR = {
     "text": "orchestrator",
     "title": "role: orchestrator\nlease: scheduler",
     "link": "/",
+    "short": "o",
 }
 
 
@@ -81,9 +83,57 @@ def test_labels_match_the_annotator_by_role(conn: sqlite3.Connection) -> None:
         # Several labels on one session: workers first, then the orchestrator.
         "orch": [worker("T003", "a1", "standby"), ORCHESTRATOR],
         # A routine session works on no task: no link.
-        "r-1": [{"text": "routine g1", "title": "role: routine\ngeneration: 1\nphase: replaced"}],
-        "r-2": [{"text": "routine g2", "title": "role: routine\ngeneration: 2\nphase: bound"}],
+        "r-1": [routine_label(1, "replaced")],
+        "r-2": [routine_label(2, "bound")],
     }
+
+
+def routine_label(generation: int, phase: str) -> dict[str, str]:
+    return {
+        "text": f"routine g{generation}",
+        "title": f"role: routine\ngeneration: {generation}\nphase: {phase}",
+        "short": "r",
+    }
+
+
+def spare(conn: sqlite3.Connection, number: int, status: str, claimed_as: str | None) -> None:
+    conn.execute(
+        "INSERT INTO spares(spare_id, number, session_name, workdir, title, prompt, status, "
+        "session_ref, requested_at, claimed_as) VALUES (?, ?, 'n', 'w', 't', 'p', ?, ?, 't', ?)",
+        (f"S{number}", number, status, f"s-{number}", claimed_as),
+    )
+
+
+@mark.use_case("UC-DIRECT-008")
+def test_every_kind_of_session_has_a_one_letter_short_form(conn: sqlite3.Connection) -> None:
+    """The portal shows ``short`` as a circle in its session tree (T413, workdeck DN005 §10):
+    w, o, r, s and c (T415). A spare claimed for a task is labelled as that attempt's worker."""
+    attempt(conn, "T001", "a1", "live", "w-1")
+    lease(conn, "scheduler", "orch")
+    routine(conn, 1, "bound", "r-1")
+    spare(conn, 1, "available", None)
+    spare(conn, 2, "claimed", "chat")
+    spare(conn, 3, "claimed", "task")
+    labels = all_labels(conn)
+    assert {sid: [x["short"] for x in got] for sid, got in labels.items()} == {
+        "w-1": ["w"],
+        "orch": ["o"],
+        "r-1": ["r"],
+        "s-1": ["s"],
+        "s-2": ["c"],
+    }
+    assert labels["s-1"] == [
+        {"text": "spare S1", "title": "role: spare\nspare: S1\nstate: available", "short": "s"}
+    ]
+    assert labels["s-2"] == [
+        {"text": "chat S2", "title": "role: chat\nspare: S2\nstate: claimed", "short": "c"}
+    ]
+    # within the contract's limit (workdeck DN005 §10): one or two characters, no space or
+    # control character, so the portal keeps it
+    for got in labels.values():
+        for label in got:
+            short = label["short"]
+            assert 1 <= len(short) <= 2 and short.isprintable() and not short.isspace()
 
 
 @mark.use_case("UC-DIRECT-008")

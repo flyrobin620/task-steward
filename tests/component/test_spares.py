@@ -630,7 +630,8 @@ def test_a_message_from_the_user_claims_a_spare(home: Home) -> None:
         hook(h, "s-1", "PreToolUse", folder, tool_name="Bash", tool_input={"command": "ls"}) is None
     )
     with h.ledger.view() as conn:
-        assert all_labels(conn)["s-1"][0]["text"] == "chat S1"
+        label = all_labels(conn)["s-1"][0]
+        assert (label["text"], label["short"]) == ("chat S1", "c")
 
 
 @pytest.mark.use_case(NEW_TASK)
