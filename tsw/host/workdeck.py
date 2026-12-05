@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from tsw.errors import rejected
-from tsw.host.session_inbox import SENDER
+from tsw.host.delivery import SENDER
 from tsw.host.session_labels import LABELS_PATH
 
 WELL_KNOWN_PATH = "/.well-known/workdeck-plugin.json"

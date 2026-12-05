@@ -9,11 +9,11 @@ from typing import Any
 import pytest
 
 from tsw.config import DEFAULTS
+from tsw.guard import rules as guard
 from tsw.home import Home
-from tsw.host import claude_install as ci
-from tsw.host import guard
 from tsw.host import update_plan as up
-from tsw.host.claude_code import AUTO_MODE_RULES
+from tsw.hosts.claude_code import install as ci
+from tsw.hosts.claude_code.integration import AUTO_MODE_RULES
 from tsw.setup import questions as q
 from tsw.setup import winenv
 from tsw.setup.record import InstallRecord

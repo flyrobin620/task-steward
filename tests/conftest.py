@@ -104,6 +104,99 @@ def isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reviewer_bin: 
     return data_home
 
 
+# ---------------------------------------------------------------------- output trace
+
+TRACE_ENV = "TSW_TEST_TRACE"
+
+
+@pytest.fixture(autouse=True)
+def output_trace(
+    request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Any:
+    """With ``TSW_TEST_TRACE=<folder>``, write every hook output, machine tool result and MCP
+    result a test sees (in process) to ``<folder>/<test>.json``, the test's paths replaced by
+    placeholders. Two runs, before and after a change to the core, are compared to show that
+    the Claude Code host's outputs did not change (DN049 §4 items 2 and 3, T405). Off by
+    default: nothing is patched."""
+    folder = os.environ.get(TRACE_ENV)
+    if not folder:
+        yield None
+        return
+    from tests.claude_golden import REPO, normalizer  # noqa: PLC0415
+    from tests.machine_harness import ORCH, Harness  # noqa: PLC0415
+    from tsw.host.mcp import Server  # noqa: PLC0415
+    from tsw.hosts.claude_code.hooks import Guard  # noqa: PLC0415
+    from tsw.machine.base import Caller  # noqa: PLC0415
+
+    norm = normalizer((tmp_path, "<TMP>"), (REPO, "<REPO>"), (Path(sys.executable), "<PY>"))
+    entries: list[Any] = []
+
+    def keep(kind: str, name: str, inp: Any, out: Any) -> None:
+        text = json.dumps(
+            {"kind": kind, "name": name, "in": inp, "out": out},
+            ensure_ascii=False,
+            sort_keys=True,
+            default=str,
+        )
+        entries.append(json.loads(norm(text)))
+
+    guard_run = Guard.run
+
+    def traced_guard(self: Any, event: str) -> Any:
+        try:
+            out = guard_run(self, event)
+        except Exception as exc:
+            keep("hook", event, self.payload, {"raised": type(exc).__name__})
+            raise
+        keep("hook", event, self.payload, out)
+        return out
+
+    harness_run = Harness.run
+
+    def traced_tool(self: Any, name: str, caller: Caller = ORCH, /, **inp: Any) -> Any:
+        try:
+            out = harness_run(self, name, caller, **inp)
+        except Exception as exc:
+            keep("tool", name, inp, {"raised": type(exc).__name__, "text": str(exc)})
+            raise
+        keep("tool", name, inp, out)
+        return out
+
+    tool_result = Server._tool_result  # pyright: ignore[reportPrivateUsage]
+
+    def traced_mcp(self: Any, name: str, arguments: Any, meta: Any = None) -> Any:
+        out = tool_result(self, name, arguments, meta)
+        keep("mcp", name, arguments, out)
+        return out
+
+    server_tools = Server.tools
+
+    def traced_list(self: Any, who: Any) -> Any:
+        out = server_tools(self, who)
+        keep("tools/list", who.role, None, out)
+        return out
+
+    monkeypatch.setattr(Guard, "run", traced_guard)
+    monkeypatch.setattr(Harness, "run", traced_tool)
+    monkeypatch.setattr(Server, "_tool_result", traced_mcp)
+    monkeypatch.setattr(Server, "tools", traced_list)
+    yield entries
+    if entries:
+        name = "".join(c if c.isalnum() or c in "-_." else "_" for c in request.node.nodeid)
+        target = Path(folder) / f"{name[-180:]}.json"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(entries, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+@pytest.fixture(autouse=True)
+def host_words(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The host a process adopts for its words (``tsw.plugins.words.adopt``: the MCP server, the
+    install) is the test's own: one test's host never reaches the next test in the process."""
+    from tsw.plugins import words  # noqa: PLC0415
+
+    monkeypatch.setattr(words, "_PROCESS", [])
+
+
 @pytest.fixture
 def home(isolated_env: Path, tmp_path: Path) -> Home:
     assert isolated_env.is_relative_to(tmp_path), "TSW_HOME must stay inside the test directory"

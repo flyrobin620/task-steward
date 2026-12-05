@@ -280,7 +280,7 @@
 
 `scheduling.max_code_tasks`（正整数，可选）是该仓库同时执行的 code 任务上限（DN040、G-CAP）：状态为 `dispatching`、`in_progress`、`waiting_user` 的 code 任务计入它登记的每个仓库（主仓库与附加仓库），达到上限时 tsw 拒绝派发（`code_cap`），任务留在就绪；research 与 design 任务、已提交的任务、待命会话不计。**没有配置时为 2**（用户 2026-12-02：“每个repo可以有自己的max coding tasks，默认是2，可以改”）：这是有意改变升级前的行为（此前不限制），不按“新增字段保持旧行为”处理；已经在执行的任务不受影响，只是同一仓库在数量降到上限以下之前不派发新的 code 任务。不是权限类键，主会话可以直接修改（§7.2）。
 
-`path`（本机 git 检出）、`remote`、`base_ref`、`instructions` 决定仓库任务的 worktree 与任务书中的仓库说明（[CC006 §3](claude-code/CC006-plugins.md)）：`attempt_start` 在执行目录下创建 `<执行目录>/<仓库 id>` 的 worktree（分支按 `worktrees.branch_pattern`，基线为 `base_ref`，未配置时取远端默认分支），worker 会话以它为会话目录；没有可用检出时不建 worktree。`instructions` 是相对仓库根的指令文件列表（如 `AGENTS.md`、`CLAUDE.md`、`.github/copilot-instructions.md`），该仓库的每份任务书都要求 worker 完整阅读并遵守；未配置时默认这三个文件，存在哪个读哪个。`worktrees.root` 在 `claude-code` 宿主中不使用（worktree 在执行目录下，字段保留）；`worktree_files` 尚未实现。
+`path`（本机 git 检出）、`remote`、`base_ref`、`instructions` 决定仓库任务的 worktree 与任务书中的仓库说明（[CC006 §3](claude-code/CC006-plugins.md)）：`attempt_start` 在执行目录下创建 `<执行目录>/<仓库 id>` 的 worktree（分支按 `worktrees.branch_pattern`，基线为 `base_ref`，未配置时取远端默认分支），worker 会话以它为会话目录；没有可用检出时不建 worktree。`instructions` 是相对仓库根的指令文件列表（如 `AGENTS.md`、`CLAUDE.md`、`.github/copilot-instructions.md`），该仓库的每份任务书都要求 worker 完整阅读并遵守；未配置时默认这三个文件，存在哪个读哪个。`worktrees.root` 在 `claude-code` 宿主中不使用（worktree 在执行目录下，字段保留）；`worktree_files` 尚未实现。`host_project`（DN049 §3.7）是仓库在宿主中登记的项目标识：worker 适配器由宿主新建 worktree（`host_worktree`）时必须有，主会话在宿主中登记仓库后用 `config_change` 写入；这类适配器的 `base_ref` 须是 `<remote>/<分支>`（宿主以远程分支为基线）。`plugins.host_integration` 的合法取值来自插件注册表；新数据目录的主宿主由 `tsw init --host` 写入（默认 `claude-code`）。
 
 ### 3.5 `policies`
 

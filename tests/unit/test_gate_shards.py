@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
+from tools import gate
 from tools.gate import _alone, _shards
 
 
@@ -77,3 +80,18 @@ def test_a_tier_of_files_that_run_alone_has_no_parallel_shard(tmp_path: Path) ->
 
     assert _shards(tier, 4) == []
     assert _alone(tier) == [only]
+
+
+def test_host_runs_the_core_tests_and_that_hosts_only(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``--host`` (DN049 §3.8): a host's tests are in ``hosts/<host>/``; the others are left out."""
+    tier = tmp_path / "unit"
+    core = _write(tier / "test_core.py", 10)
+    claude = _write(tier / "hosts" / "claude_code" / "test_claude.py", 10)
+    other = _write(tier / "hosts" / "other_host" / "test_other.py", 10)
+    everything = {path for shard in _shards(tier, 4) for path in shard}
+    assert everything == {core, claude, other}
+    monkeypatch.setattr(gate, "HOST", ["claude-code"])
+    chosen = {path for shard in _shards(tier, 4) for path in shard}
+    assert chosen == {core, claude}

@@ -16,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from tests.component.test_host import guard, worker_task
+from tests.component.hosts.claude_code.test_host import guard, worker_task
 from tests.machine_harness import MACHINE, Harness
 from tests.support import slack
 from tsw.cli import main as cli_main
@@ -29,6 +29,7 @@ from tsw.host.identity import SESSION_ENV
 from tsw.host.maintenance import Maintenance
 from tsw.host.status_app import StatusApp, make_server
 from tsw.host.version import REPO_ROOT, head, runtime
+from tsw.hosts.claude_code.integration import AUTO_MODE_RULES
 
 UPDATE = "UC-HOST-009"
 DASHBOARD = "UC-DIRECT-006"
@@ -129,7 +130,7 @@ def test_once_everything_runs_the_target_nothing_is_pending(
     repo, _, new = product
     record_render(h.home, {"commit": new, "dirty": False, "at": "t"})
     settings = Path(os.environ["CLAUDE_CONFIG_DIR"]) / "settings.json"
-    settings.write_text(json.dumps({"autoMode": {"allow": list(up.AUTO_MODE_RULES)}}), "utf-8")
+    settings.write_text(json.dumps({"autoMode": {"allow": list(AUTO_MODE_RULES)}}), "utf-8")
     plan = _plan(h, repo, running=[new])
     assert plan["from"] == plan["to"] == new
     assert plan["changed"] == [] and plan["pending"] == []

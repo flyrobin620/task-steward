@@ -10,9 +10,10 @@ from typing import Any
 import pytest
 
 from tsw.errors import TswError
+from tsw.guard.rules import same_dir
 from tsw.home import Home
 from tsw.host import dashboard_service as ds
-from tsw.host.guard import same_dir, touches_secret
+from tsw.hosts.claude_code.hooks import touches_secret
 
 pytestmark = pytest.mark.use_case("UC-DIRECT-006")
 

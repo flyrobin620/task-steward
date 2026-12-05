@@ -407,7 +407,7 @@ def test_review_threads_says_when_the_reviewer_has_no_archive(h: Harness) -> Non
 def test_any_session_may_list_review_threads_but_only_the_terminal_archives(
     home: Home, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from tests.component.test_host import guard, worker_task  # noqa: PLC0415
+    from tests.component.hosts.claude_code.test_host import guard, worker_task  # noqa: PLC0415
     from tsw.cli import main as cli_main  # noqa: PLC0415
 
     h = Harness(home)

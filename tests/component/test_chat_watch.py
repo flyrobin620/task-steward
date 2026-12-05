@@ -15,10 +15,10 @@ from tsw import lease
 from tsw.errors import TswError
 from tsw.home import Home
 from tsw.host import inbox as inbox_mod
-from tsw.host.guard import Guard
 from tsw.host.identity import SESSION_ENV
 from tsw.host.mcp import Server
 from tsw.host.status import render
+from tsw.hosts.claude_code.hooks import Guard
 from tsw.machine import chat_watch
 from tsw.machine import routine as routine_mod
 from tsw.machine.base import Caller

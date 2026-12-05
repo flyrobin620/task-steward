@@ -18,10 +18,11 @@ from tests.machine_harness import MACHINE, ORCH, Harness
 from tsw import lease
 from tsw.errors import TswError
 from tsw.home import Home
-from tsw.host import accept_dialog, session_inbox
-from tsw.host.guard import Guard
+from tsw.host import accept_dialog
 from tsw.host.identity import SESSION_ENV
 from tsw.host.status_app import StatusApp
+from tsw.hosts.claude_code import session_inbox
+from tsw.hosts.claude_code.hooks import Guard
 from tsw.machine.ask_user import dashboard_accept
 from tsw.machine.base import Caller
 

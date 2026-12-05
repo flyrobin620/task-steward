@@ -1,0 +1,33 @@
+{
+  "background": "TaskSteward 的备用会话：在用户的一轮中预先建好，不绑定任务，在自己的空目录中等待。之后的第一条消息决定它的用途：主会话派它做一个任务（它自己建好任务的目录并移过去），或者用户经 Dashboard、workdeck 直接开始一段新对话。",
+  "duplicate": false,
+  "effort": "high",
+  "events": [
+    {
+      "data": {
+        "adapter": "claude-app",
+        "background": "TaskSteward 的备用会话：在用户的一轮中预先建好，不绑定任务，在自己的空目录中等待。之后的第一条消息决定它的用途：主会话派它做一个任务（它自己建好任务的目录并移过去），或者用户经 Dashboard、workdeck 直接开始一段新对话。",
+        "controller": "orch-1",
+        "effort": "high",
+        "model": "claude-opus-5-5",
+        "number": 1,
+        "permission_mode": "auto",
+        "prompt": "你是 TaskSteward 的备用会话 S1，现在不绑定任何任务。现在只回复“备用会话就绪”，然后结束这一轮，不做任何其他事。\n之后收到的第一条消息决定你的用途：\n- 主会话发来的、以 `[TaskSteward 派发]` 开头的消息派你做一个任务：严格按消息中的步骤做（建目录、移动、登记），然后结束那一轮；之后主会话会发开始的消息。\n- 其他消息就是用户要和你对话（经 workdeck、Dashboard 或在 app 中直接输入）：先用 mcp__ccd_session_mgmt__set_session_title 把本会话的标题改成这条消息的简短概括（至多 30 字，session_id 为你自己的会话 ID），再照常回答。你不是 TaskSteward 的 worker，不按任务书工作。",
+        "session_name": "spare-s1",
+        "spare_id": "S1",
+        "title": "[备用] S1",
+        "workdir": "spares/S1"
+      },
+      "sequence": 12,
+      "task_id": null,
+      "type": "spare.start_requested"
+    }
+  ],
+  "model": "claude-opus-5-5",
+  "permission_mode": "auto",
+  "prompt": "你是 TaskSteward 的备用会话 S1，现在不绑定任何任务。现在只回复“备用会话就绪”，然后结束这一轮，不做任何其他事。\n之后收到的第一条消息决定你的用途：\n- 主会话发来的、以 `[TaskSteward 派发]` 开头的消息派你做一个任务：严格按消息中的步骤做（建目录、移动、登记），然后结束那一轮；之后主会话会发开始的消息。\n- 其他消息就是用户要和你对话（经 workdeck、Dashboard 或在 app 中直接输入）：先用 mcp__ccd_session_mgmt__set_session_title 把本会话的标题改成这条消息的简短概括（至多 30 字，session_id 为你自己的会话 ID），再照常回答。你不是 TaskSteward 的 worker，不按任务书工作。",
+  "session_name": "spare-s1",
+  "spare_id": "S1",
+  "title": "[备用] S1",
+  "tool": "spare_start"
+}

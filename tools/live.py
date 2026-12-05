@@ -54,6 +54,8 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import importlib
+import importlib.util
 import json
 import os
 import re
@@ -267,6 +269,44 @@ def scenario(name: str) -> dict[str, Any]:
     return data
 
 
+def scenario_host(name: str) -> str:
+    """The host a scenario runs on (``host``, DN049 §3.8); Claude Code's before T405."""
+    path = SCENARIOS / f"{name}.json"
+    if not path.is_file():
+        return "claude-code"
+    return str(scenario(name).get("host") or "claude-code")
+
+
+def _scenario_arg(args: list[str]) -> str | None:
+    """The scenario named on the command line: the first argument after the global options
+    (``--runs-dir <目录>``)."""
+    skip = False
+    for arg in args:
+        if skip:
+            skip = False
+            continue
+        if arg == "--runs-dir":
+            skip = True
+            continue
+        if not arg.startswith("-"):
+            return arg
+    return None
+
+
+def driver(host: str) -> Any:
+    """The live driver of ``host`` (``tools/live/hosts/<host>.py``)."""
+    module = host.replace("-", "_")
+    path = ROOT / "tools" / "live" / "hosts" / f"{module}.py"
+    if not path.is_file():
+        raise SystemExit(f"live: 没有宿主 {host} 的驱动（tools/live/hosts/{module}.py）")
+    # tools/live.py is a module, so tools/live/ is no package: load the driver from its file.
+    spec = importlib.util.spec_from_file_location(f"tsw_live_driver_{module}", path)
+    assert spec is not None and spec.loader is not None
+    found = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(found)
+    return found
+
+
 class Run:
     """A run directory and its manifest (written before anything is created)."""
 
@@ -372,10 +412,10 @@ def clean_env(run: Run, **extra: str) -> dict[str, str]:
     """A child environment that can only reach this run's data directory and its tsw.
 
     ``tsw host render`` also runs Claude Code's update of the installed plugin
-    (``tsw.host.plugin_copy.update``). The plugin cache directory points into the run, where
-    no install is recorded, so a run never updates the user's installed plugin. The run's own
-    tsw calls write no byte code into the build: what is there afterwards was written by the
-    sessions' hooks and MCP servers (check B2).
+    (``tsw.hosts.claude_code.plugin_copy.update``). The plugin cache directory points into the
+    run, where no install is recorded, so a run never updates the user's installed plugin. The
+    run's own tsw calls write no byte code into the build: what is there afterwards was written
+    by the sessions' hooks and MCP servers (check B2).
     """
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith(STRIP_PREFIXES)}
     env.pop("TSW_REPO", None)
@@ -4019,6 +4059,13 @@ def operator_commands(steps: Any) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     utf8_stdio()
+    given = list(sys.argv[1:] if argv is None else argv)
+    named = _scenario_arg(given)
+    if named is not None:
+        # A scenario of a host whose driver runs it (DN049 §3.8).
+        own = getattr(driver(scenario_host(named)), "run", None)
+        if own is not None:
+            return int(own(given))
     parser = argparse.ArgumentParser(prog="live.py", description="live 场景（只在本机）")
     parser.add_argument("--runs-dir", help="运行目录的父目录（默认 .local/live 或 TSW_LIVE_RUNS）")
     sub = parser.add_subparsers(dest="scenario", required=True)

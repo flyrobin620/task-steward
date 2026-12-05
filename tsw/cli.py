@@ -14,7 +14,7 @@ import re
 import shlex
 import sys
 import webbrowser
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, cast
 
@@ -29,6 +29,7 @@ from tsw.home import (
     init_home,
     locate_home,
     open_home,
+    record_host,
     record_product_repo,
     record_render,
     remember_home,
@@ -36,7 +37,6 @@ from tsw.home import (
 )
 from tsw.host import (
     auto_update,
-    claude_install,
     dashboard_service,
     release_notes,
     self_update,
@@ -44,23 +44,24 @@ from tsw.host import (
     workdeck,
     workdeck_sync,
 )
-from tsw.host.claude_code import install_hint, render_instructions
-from tsw.host.guard import run as run_guard
+from tsw.host.guard import allow as allow_hook
+from tsw.host.guard import events as hook_events
+from tsw.host.guard import run_hook
 from tsw.host.identity import (
     HOST_CLI_COMMANDS,
     MAIN_SESSION_CLI_COMMANDS,
     SESSION_ENV,
     SETUP_CLI_COMMANDS,
     Identity,
+    env_identity,
 )
 from tsw.host.identity import resolve as resolve_identity
 from tsw.host.mcp import serve
-from tsw.host.plugin_copy import RENDER_RESTART
-from tsw.host.plugin_copy import update as update_plugin
 from tsw.host.status_app import serve_hosted, serve_status
 from tsw.host.update_plan import current as current_update_plan
 from tsw.host.version import head as product_head
 from tsw.host.version import render_record
+from tsw.hosts.claude_code import install as claude_install
 from tsw.importer import renumber
 from tsw.importer.orchestrator_agent import run_import as run_import_orchestrator_agent
 from tsw.ledger import Ledger
@@ -69,6 +70,11 @@ from tsw.machine import candidates as candidates_mod
 from tsw.machine.base import REGISTRY, Caller
 from tsw.machine.config_tools import CONFIG_TOOLS
 from tsw.machine.runner import run_tool
+from tsw.plugins import words
+from tsw.plugins.api import HostIntegration
+from tsw.plugins.registry import configured_host
+from tsw.plugins.registry import host as registry_host
+from tsw.plugins.words import w
 from tsw.review import change as reviewer_change
 from tsw.review import models as reviewer_models
 from tsw.review import threads as review_threads
@@ -118,7 +124,17 @@ def _writer(args: argparse.Namespace) -> tuple[Ledger, EffectiveConfig]:
 
 def _cmd_init(args: argparse.Namespace) -> dict[str, Any]:
     root = Path(args.home) if args.home else resolve_home(repo_root=REPO_ROOT)
-    home, created = init_home(root)
+    chosen = getattr(args, "host", None)
+    # One main host per data directory (DN049 §3.7): a new data directory records the host
+    # chosen here; switching later is a configuration change and a render (DN030).
+    host = (
+        configured_host(load_config(open_home(root)))
+        if not chosen and (root / "tsw-home.json").is_file()
+        else registry_host(chosen)
+    )
+    home, created = init_home(root, host.text_slots())
+    if chosen and created:
+        record_host(home, host.name, host.default_config())
     record_product_repo(home, REPO_ROOT)
     claimed = bool(getattr(args, "claim_sessions", False))
     if claimed:
@@ -608,7 +624,7 @@ def _cmd_lease_takeover(args: argparse.Namespace) -> dict[str, Any]:
 def _cmd_tool_list(args: argparse.Namespace) -> dict[str, Any]:
     return {
         "tools": [
-            {"name": name, "roles": list(spec.roles), "description": spec.description}
+            {"name": name, "roles": list(spec.roles), "description": words.fill(spec.description)}
             for name, spec in sorted(REGISTRY.tools.items())
         ]
         + [{"name": "sync", "roles": ["orchestrator", "system"], "description": "系统规则"}]
@@ -645,26 +661,32 @@ def _cmd_mcp(args: argparse.Namespace) -> dict[str, Any]:
 
 def _cmd_guard(args: argparse.Namespace) -> dict[str, Any]:
     root = Path(args.home) if args.home else resolve_home(repo_root=REPO_ROOT)
+    host, fallback = getattr(args, "host", None), getattr(args, "fallback", None)
     if not (root / "tsw-home.json").is_file():
-        return {"_silent": True}  # the plugin is installed but this machine has no data directory
-    output = run_guard(args.event, open_home(root), dict(os.environ), sys.stdin.read())
-    if output:
-        print(output)
-    return {"_silent": True}
+        # The plugin is installed but this machine has no data directory: the host's "allow".
+        output = allow_hook(args.event, host, fallback)
+    else:
+        stdin = sys.stdin.read()
+        home = open_home(root)
+        output = run_hook(args.event, home, dict(os.environ), stdin, host, fallback=fallback)
+    if output.stdout:
+        print(output.stdout)
+    return {"_silent": True, "_exit": output.exit_code} if output.exit_code else {"_silent": True}
 
 
 def _cmd_host_render(args: argparse.Namespace) -> dict[str, Any]:
     home = _home(args)
     with FsStorage(home).writer():
-        written = render_instructions(home)
+        host = configured_host(load_config(home))
+        written = host.render_instructions(home)
         # The commit now rendered: where the next self-update starts (DN030 §2).
         record_render(home, render_record())
     # Keeping the host current is part of rendering for it: the plugin is Claude Code's cached
     # copy, which only Claude Code's own update replaces (T247; idempotent).
     return {
         "written": [str(p) for p in written],
-        "plugin": update_plugin(os.environ),
-        "restart": RENDER_RESTART,
+        "plugin": host.update_plugin(os.environ),
+        "restart": host.render_restart(),
     }
 
 
@@ -746,7 +768,7 @@ def _cmd_host_update(args: argparse.Namespace) -> dict[str, Any]:
     except TswError as exc:
         raise TswError(
             ErrorCode.REJECTED,
-            "另一个 tsw 更新正在进行（终端的 tsw host update 或关闭 Claude app 时的自动更新），"
+            f"另一个 tsw 更新正在进行（终端的 tsw host update 或关闭 {w('app')} 时的自动更新），"
             "等它结束后再运行",
             reason="update_running",
         ) from exc
@@ -826,7 +848,8 @@ def _host_update(args: argparse.Namespace, home: Home) -> dict[str, Any]:
 
 
 def _cmd_host_install_hint(args: argparse.Namespace) -> dict[str, Any]:
-    return {"hint": install_hint(_home(args))}
+    home = _home(args)
+    return {"hint": configured_host(load_config(home)).install_hint(home)}
 
 
 def _git_on_path(args: argparse.Namespace) -> None:
@@ -1024,7 +1047,8 @@ def _cmd_review_run(args: argparse.Namespace) -> dict[str, Any]:
     notes = args.notes
     if args.notes_file:
         notes = Path(args.notes_file).read_text(encoding="utf-8")
-    if not os.environ.get(SESSION_ENV):
+    session_env = _session_env()
+    if session_env is None:
         raise TswError(
             ErrorCode.REJECTED, "需要在绑定任务的 worker 会话中运行", reason="role_denied"
         )
@@ -1046,7 +1070,7 @@ def _cmd_review_run(args: argparse.Namespace) -> dict[str, Any]:
             repos.setdefault(repo.strip(), {})[field] = rev.strip()
     return run_round(
         _home(args),
-        os.environ,
+        session_env,
         Path.cwd(),
         head=args.head,
         base=args.base,
@@ -1121,6 +1145,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--remember",
         action="store_true",
         help="把它记为本产品仓库的数据目录（写入 .local/tsw-home），终端不必再设 TSW_HOME",
+    )
+    init.add_argument(
+        "--host",
+        help="数据目录的主宿主（缺省 claude-code）：新数据目录记入配置 plugins.host_integration，"
+        "worker 说明按它渲染（DN049 §3.7）",
     )
     add(sub, "home", _cmd_home, "显示数据目录位置与定位依据")
 
@@ -1252,8 +1281,14 @@ def build_parser() -> argparse.ArgumentParser:
     guard = add(
         sub, "guard", _cmd_guard, "Claude Code hooks 入口（由插件调用，从 stdin 读取 payload）"
     )
+    guard.add_argument("event", choices=hook_events())
     guard.add_argument(
-        "event", choices=["SessionStart", "PreToolUse", "PostToolUse", "UserPromptSubmit", "Stop"]
+        "--host",
+        help="宿主集成（缺省 claude-code）：按它的 hook 格式读输入、写输出（DN049 §3.4）",
+    )
+    guard.add_argument(
+        "--fallback",
+        help="找不到 tsw 运行时时启动器输出的“放行”（由宿主的 hook 注册给出；tsw 自己不用）",
     )
     host = sub.add_parser("host", help="宿主集成").add_subparsers(
         dest="host_command", required=True, metavar="<host command>"
@@ -1315,7 +1350,7 @@ def build_parser() -> argparse.ArgumentParser:
     update.add_argument(
         "--yes",
         action="store_true",
-        help="非交互运行时同意改 auto 模式规则与重建投影（需要重启 Claude app）",
+        help=f"非交互运行时同意改 auto 模式规则与重建投影（需要重启 {w('app')}）",
     )
     update.add_argument("--no-rules", action="store_true", help="不改用户设置中的 auto 模式规则")
     update.add_argument("--gh-user", help="读 CI 结论用的 gh 账号（默认与仓库 owner 同名的账号）")
@@ -1563,7 +1598,17 @@ def _session_identity(args: argparse.Namespace) -> Identity | None:
         return None
     home = open_home(root)
     with Ledger(home).view() as conn:
-        return resolve_identity(conn, home, os.environ, Path.cwd())
+        return resolve_identity(conn, home, _session_env() or os.environ, Path.cwd())
+
+
+def _session_env() -> Mapping[str, str] | None:
+    """The environment naming this process's host session (Claude Code's
+    ``CLAUDE_CODE_HOST_SESSION_ID``, or the session another host's plugin reads from the
+    environment, DN049 §3.3), or None outside a session that says which one it is."""
+    if os.environ.get(SESSION_ENV):
+        return os.environ
+    found = env_identity(os.environ)
+    return {**os.environ, SESSION_ENV: found.session_id} if found is not None else None
 
 
 def _check_main_session_command(args: argparse.Namespace) -> None:
@@ -1575,7 +1620,7 @@ def _check_main_session_command(args: argparse.Namespace) -> None:
     """
     if not direct.in_host_session(os.environ):
         return
-    who = _session_identity(args) if os.environ.get(SESSION_ENV) else None
+    who = _session_identity(args) if _session_env() is not None else None
     if who is not None and who.role == "orchestrator":
         return
     command = command_path(args)
@@ -1657,7 +1702,7 @@ def _check_setup_command(args: argparse.Namespace) -> None:
     session may not: they must not install or update the host. A process that is in a session
     without saying which one cannot be resolved to any of those and counts as unrelated.
     """
-    if not os.environ.get(SESSION_ENV):
+    if _session_env() is None:
         return
     who = _session_identity(args)
     if who is None or (who.role in ("none", "orchestrator") and not who.pending):
@@ -1687,21 +1732,34 @@ def _check_host_session(args: argparse.Namespace) -> None:
     if command_path(args) in SETUP_CLI_COMMANDS:
         _check_setup_command(args)
         return
-    if not os.environ.get(SESSION_ENV) or command_path(args) in HOST_CLI_COMMANDS:
+    session_env = _session_env()
+    if session_env is None or command_path(args) in HOST_CLI_COMMANDS:
         return
     root = Path(args.home) if args.home else resolve_home(repo_root=REPO_ROOT)
     if not (root / "tsw-home.json").is_file():
         return
     home = open_home(root)
     with Ledger(home).view() as conn:
-        who = resolve_identity(conn, home, os.environ, Path.cwd())
+        who = resolve_identity(conn, home, session_env, Path.cwd())
     if who.role != "none" or who.pending:
         raise TswError(
             ErrorCode.REJECTED,
-            "Claude Code 会话中不能用命令行执行该操作，请使用 tsw MCP 工具",
+            f"{w('host_session_label')}中不能用命令行执行该操作，请使用 tsw MCP 工具",
             reason="host_session_cli",
             command=command_path(args),
         )
+
+
+def _command_host(args: argparse.Namespace) -> HostIntegration | None:
+    """The data directory's host, whose words this command uses (DN049 §3.6); None (the default
+    host's) when there is no data directory or it cannot be read."""
+    try:
+        root = Path(args.home) if getattr(args, "home", None) else resolve_home(repo_root=REPO_ROOT)
+        if (root / "tsw-home.json").is_file():
+            return configured_host(load_config(open_home(root)))
+    except Exception:  # the default host's words
+        return None
+    return None
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -1713,8 +1771,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     handler: Handler = args.handler
     try:
-        _check_host_session(args)
-        result = handler(args)
+        # The data directory's host's words for this command only (DN049 §3.6).
+        with words.using(_command_host(args)):
+            _check_host_session(args)
+            result = handler(args)
     except TswError as exc:
         if args.json:
             print(json.dumps(exc.to_dict(), ensure_ascii=False), file=sys.stderr)
@@ -1724,6 +1784,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return EXIT_CODES[exc.code]
     silent = result.pop("_silent", False)
     ok = bool(result.pop("ok", True))
+    # A hook's exit code as the host's hook format asks (DN049 §3.4); 0 for Claude Code.
+    exit_code = result.pop("_exit", None)
+    if silent and isinstance(exit_code, int) and exit_code:
+        return exit_code
     if silent:
         return 0 if ok else EXIT_CODES[ErrorCode.REJECTED]
     if args.json:

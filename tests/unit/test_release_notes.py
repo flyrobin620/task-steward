@@ -12,8 +12,8 @@ from tsw.home import Home
 from tsw.host import release_notes as rn
 from tsw.host import update_notice as un
 from tsw.host import update_plan as up
-from tsw.host.claude_code import AUTO_MODE_RULES
 from tsw.host.version import REPO_ROOT
+from tsw.hosts.claude_code.integration import AUTO_MODE_RULES
 
 UC = "UC-HOST-014"
 PLAN = "UC-HOST-009"
@@ -260,7 +260,7 @@ def test_the_check_runs_the_checkout_in_a_child_process(home: Home) -> None:
 
 @pytest.mark.use_case(PLAN)
 def test_the_rules_are_read_from_a_source_without_running_it() -> None:
-    text = (REPO_ROOT / up.CLAUDE_CODE).read_text(encoding="utf-8")
+    text = (REPO_ROOT / up.CLAUDE_CODE_RULES).read_text(encoding="utf-8")
     assert up.rules_in(text) == list(AUTO_MODE_RULES)
     changed = 'A = "x: " + "one"\nB = ("y: " "two")\nAUTO_MODE_RULES = (A, B)\n'
     assert up.rules_in(changed) == ["x: one", "y: two"]

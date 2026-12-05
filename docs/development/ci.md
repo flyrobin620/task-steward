@@ -66,6 +66,9 @@ live 层级不在 CI 中运行：它需要用户本机的 Claude app、登录状
   而该程序有时限的测试（如 `tests/surface/test_dashboard_browser.py` 中的无界面浏览器）：所有核都被
   其他进程占满时它会超时（T355）。这样的测试文件在模块级写 `pytestmark = pytest.mark.alone`，门禁
   不把它分进并行进程，而在该层级的并行进程全部结束后，每个文件单独一个进程依次运行。
+- `tools/gate.py --host <宿主>` 只跑核心测试与该宿主的测试（`tests/<层级>/hosts/<宿主>/`，
+  [testing-layers.md](testing-layers.md)“按宿主组织测试”），用于只改了一个宿主插件时的本地快速
+  验证；不带 `--host` 时跑全部宿主，CI 照旧不带。
 - 固定所有影响输出的工具版本：Actions 用完整提交 SHA，Python 开发依赖用确切版本
   （[code-quality.md](code-quality.md)）。升级版本与重新生成输出放在同一个 PR。
 - Dependabot 覆盖 `github-actions` 与 `pip`，更新 PR 与普通改动一样评审。

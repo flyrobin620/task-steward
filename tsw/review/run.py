@@ -39,7 +39,7 @@ from tsw.config import (
 )
 from tsw.errors import ErrorCode, TswError, rejected
 from tsw.home import Home, workdir_path
-from tsw.host.identity import Identity, resolve
+from tsw.host.identity import Identity, adopted_worktrees, resolve
 from tsw.ledger import Ledger
 from tsw.locks import FileLock
 from tsw.machine import guards
@@ -392,6 +392,12 @@ def _run_locked(
 def _workdir(ctx: Context, row: Mapping[str, Any], attempt: Mapping[str, Any]) -> Path:
     task_id, attempt_id = str(row["task_id"]), str(attempt["attempt"])
     workdir = Path(str(attempt["workdir"] or ctx.home.root / "work" / task_id / attempt_id))
+    # A worktree the host made for the session and tsw registered (DN049 §3.2) is where its
+    # commits are.
+    with ctx.ledger.view() as conn:
+        adopted = adopted_worktrees(conn, task_id, attempt_id)
+    if adopted and adopted[0].is_dir():
+        return adopted[0]
     # A repository task is reviewed in the worktree tsw made inside its execution directory
     # (CC006 §3), where its commits are.
     ws = plan(ctx.home, ctx.config, row, attempt_id, str(attempt["workdir"] or workdir))

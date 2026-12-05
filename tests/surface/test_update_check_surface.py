@@ -22,7 +22,7 @@ import pytest
 from tests.component.test_terminal_update import FakeGh
 from tests.setup_harness import git, make_product
 from tests.support import child_env, run_json, run_tsw, slack
-from tests.surface.test_host_surface import INIT, call, mcp, payload
+from tests.surface.hosts.claude_code.test_host_surface import INIT, call, mcp, payload
 from tests.surface.test_self_update_surface import bound_worker_home
 from tsw.home import open_home, record_render
 from tsw.host import release_notes as rn

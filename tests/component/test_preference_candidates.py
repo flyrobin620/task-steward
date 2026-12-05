@@ -16,7 +16,7 @@ from tsw.context import ContextService, Reader
 from tsw.errors import TswError
 from tsw.home import Home
 from tsw.host import inbox as inbox_mod
-from tsw.host.guard import Guard
+from tsw.hosts.claude_code.hooks import Guard
 from tsw.machine import candidates
 from tsw.machine.base import Caller
 

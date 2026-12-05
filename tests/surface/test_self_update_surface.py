@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 
 from tests.support import REPO_ROOT, child_env, run_json, run_tsw
-from tests.surface.test_host_surface import launch
+from tests.surface.hosts.claude_code.test_host_surface import launch
 
 pytestmark = pytest.mark.use_case("UC-HOST-008")
 

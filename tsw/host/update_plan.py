@@ -27,10 +27,11 @@ from tsw.config import get as config_get
 from tsw.errors import TswError, rejected
 from tsw.home import Home, read_marker
 from tsw.host import dashboard_service, release_notes, workdeck, workdeck_sync
-from tsw.host.claude_code import AUTO_MODE_RULES
-from tsw.host.plugin_copy import installed_copies
 from tsw.host.version import REPO_ROOT, commit_of, git
 from tsw.machine import routine as routine_mod
+from tsw.plugins import registry
+from tsw.plugins.api import HostIntegration
+from tsw.plugins.words import w
 
 # Categories in the order their actions run (DN030 §1).
 CATEGORIES = (
@@ -53,6 +54,8 @@ NOT_IN_MCP = frozenset(
         "tsw/__main__.py",
         "tsw/cli.py",
         "tsw/host/guard.py",
+        "tsw/guard/rules.py",
+        "tsw/hosts/claude_code/hooks.py",
         "tsw/host/status_app.py",
         "tsw/host/update_plan.py",
         "tsw/host/dashboard_service.py",
@@ -65,8 +68,25 @@ NOT_IN_MCP = frozenset(
     }
 )
 # Files whose output ``host render`` writes into the data directory or the plugin copy.
-RENDER_SOURCES = frozenset({"tsw/host/claude_code.py", "tsw/roles.py"})
-CLAUDE_CODE = "tsw/host/claude_code.py"
+# The core's own render source (the worker instructions' copy); each host plugin adds its own
+# (``HostIntegration.render_sources``, DN049 §3.9).
+RENDER_SOURCES = frozenset({"tsw/roles.py"})
+
+
+def render_sources() -> frozenset[str]:
+    """Files whose output ``host render`` writes: the core's and every registered host's."""
+    found = set(RENDER_SOURCES)
+    for host in registry.host_integrations().values():
+        found |= host.render_sources()
+    return frozenset(found)
+
+
+# Where the CLAUDE_MD template is: moved to the Claude Code plugin by T405 (DN049 §3.1); an
+# update from an earlier commit still compares the old file.
+# Where Claude Code's auto mode rules are written: the plugin's module, and before T405 the host
+# module (a preview of an older target reads it there, DN030 §3.3).
+CLAUDE_CODE_RULES = "tsw/hosts/claude_code/integration.py"
+CLAUDE_CODE = frozenset({"tsw/host/claude_code.py", CLAUDE_CODE_RULES})
 # The install script and its entries (DN009 §10): a change reruns ``tsw setup install``. The
 # MCP server never imports ``tsw/setup/`` (checked with NOT_IN_MCP's test), so no reload.
 INSTALL_FILES = frozenset({"pyproject.toml", "setup.ps1"})
@@ -117,7 +137,7 @@ def classify(path: str) -> list[str]:
     if top == "tsw":
         if path in SKILLS or path.endswith("_skill.md"):
             return ["rendered"]
-        if path in RENDER_SOURCES:
+        if path in render_sources():
             found.append("rendered")
         found.append("runtime")
         found.append("dashboard")
@@ -134,7 +154,7 @@ def constant(text: str | None, name: str) -> str | None:
 
 
 def claude_md_template(text: str | None) -> str | None:
-    """The ``CLAUDE_MD`` template in ``tsw/host/claude_code.py``, or None."""
+    """The ``CLAUDE_MD`` template in the Claude Code integration module, or None."""
     if text is None:
         return None
     match = re.search(r'^CLAUDE_MD = """(.*?)"""', text, re.MULTILINE | re.DOTALL)
@@ -142,7 +162,8 @@ def claude_md_template(text: str | None) -> str | None:
 
 
 def without_template(text: str | None) -> str | None:
-    """``tsw/host/claude_code.py`` without its ``CLAUDE_MD`` template: what the MCP server runs."""
+    """The Claude Code integration module without its ``CLAUDE_MD`` template: what the MCP
+    server runs."""
     if text is None:
         return None
     return re.sub(r'^CLAUDE_MD = """.*?"""', "", text, count=1, flags=re.MULTILINE | re.DOTALL)
@@ -170,7 +191,7 @@ def categorize(
             show("to", path), "SCHEMA_VERSION"
         ):
             add("index", path)
-        if path == CLAUDE_CODE:
+        if path in CLAUDE_CODE:
             before, after = show("from", path), show("to", path)
             if claude_md_template(before) != claude_md_template(after):
                 add("instructions", path)
@@ -326,7 +347,7 @@ def actions(
                 "impact": "blocking",
                 "who": "user",
                 "how": "投影版本变了：新的命令行与 hooks 拒绝旧投影，旧的 MCP 拒绝重建后的投影，"
-                "重建之后必须重启 Claude app。请用户在会话外的终端运行 "
+                f"重建之后必须重启 {w('app')}。请用户在会话外的终端运行 "
                 f"{TERMINAL_COMMAND}（它确认重启后重建投影并做完终端能做的其余步骤），"
                 "重启 app 后由新的 MCP 验证（DN031）",
                 # Done once this (new) code reads the projection; unknown counts as not done.
@@ -491,7 +512,7 @@ def actions(
                 "impact": "session",
                 "who": "user" if reload_mode == "restart_host" else "orchestrator",
                 "how": (
-                    "请用户重启 Claude app（会打断各会话正在进行的一轮；先报告执行中的会话）"
+                    f"请用户重启 {w('app')}（会打断各会话正在进行的一轮；先报告执行中的会话）"
                     if reload_mode == "restart_host"
                     else "创建接班主会话并让出调度租约（CC030 §1.4）"
                 ),
@@ -504,7 +525,7 @@ def actions(
         how = {
             "compact": "更新的最后一步，请用户在主会话输入 /compact",
             "clear": "记账后调用 clear_session(self)，本轮结束后清空",
-            "restart_host": "请用户重启 Claude app",
+            "restart_host": f"请用户重启 {w('app')}",
             "new_session": "创建接班主会话并让出调度租约（CC030 §1.4）",
         }[mode]
         out.append(
@@ -569,19 +590,12 @@ def _active_sessions(conn: sqlite3.Connection) -> dict[str, Any]:
     }
 
 
-def user_auto_rules(env: Mapping[str, str]) -> list[str] | None:
-    """``autoMode.allow`` in the user's Claude Code settings, or None when unreadable. No file
-    means no rules: every rule is missing (T367 r1 F5)."""
-    config = env.get("CLAUDE_CONFIG_DIR")
-    path = (Path(config).expanduser() if config else Path.home() / ".claude") / "settings.json"
-    if not path.exists():
-        return []
-    try:
-        data: Any = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    allow: Any = _field(_field(data, "autoMode"), "allow")
-    return [str(x) for x in cast("list[Any]", allow)] if isinstance(allow, list) else []
+def user_auto_rules(
+    env: Mapping[str, str], host: HostIntegration | None = None
+) -> list[str] | None:
+    """The standing rules in the user's host settings (Claude Code: ``autoMode.allow``), or None
+    when unreadable. No file means no rules: every rule is missing (T367 r1 F5)."""
+    return (host or registry.host()).setup_steps().user_auto_rules(env)
 
 
 def build(
@@ -609,7 +623,8 @@ def build(
     marker = read_marker(home.root)
     rendered: Any = marker.get("rendered")
     render_commit = _field(rendered, "commit")
-    copies = installed_copies(env)
+    host = registry.configured_host(load_config(home))
+    copies = host.installed_copies(env)
     sources: list[dict[str, str]] = []
     unresolved: list[str] = []
     if start:
@@ -657,7 +672,7 @@ def build(
         }
         for task in task_ids(subjects)
     ]
-    allowed = user_auto_rules(env)
+    allowed = user_auto_rules(env, host)
     from tsw.setup.record import InstallRecord  # noqa: PLC0415  (command line only)
 
     record = InstallRecord.load(env)
@@ -670,13 +685,16 @@ def build(
     }
     # A preview (the target is not the checkout's HEAD, DN030 §3.3) judges by the target: its
     # rule texts, read from the target's source; the running code's when they cannot be read.
+    # Only Claude Code's rules are written where the target's source can be read (CLAUDE_CODE).
     preview = target != commit_of(repo, "HEAD")
-    wanted: Sequence[str] = AUTO_MODE_RULES
+    wanted: Sequence[str] = host.auto_mode_rules()
     rules_source = "running"
-    if preview:
-        found = rules_in(git(repo, "show", f"{target}:{CLAUDE_CODE}"))
-        if found is not None:
-            wanted, rules_source = found, "target"
+    if preview and host.name == "claude-code":
+        for path in (CLAUDE_CODE_RULES, *sorted(CLAUDE_CODE - {CLAUDE_CODE_RULES})):
+            found = rules_in(git(repo, "show", f"{target}:{path}"))
+            if found is not None:
+                wanted, rules_source = found, "target"
+                break
     rules = [] if allowed is None else missing_rules(allowed, wanted)
     state: dict[str, Any] = {
         "render": rendered if isinstance(rendered, dict) else None,

@@ -1,6 +1,7 @@
 {
   "id": "routine-e2e",
   "title": "Claude 桌面 app 中的例行会话：超时转交、主会话代答、经 Teams 转达与 worker 的 chat 监视项",
+  "host": "claude-code",
   "useCases": [
     "UC-ROUTINE-001",
     "UC-CHANNEL-001",

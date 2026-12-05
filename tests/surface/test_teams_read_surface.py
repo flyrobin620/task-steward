@@ -13,7 +13,15 @@ import pytest
 
 from tests.machine_harness import MACHINE, ORCH, Harness
 from tests.support import child_env
-from tests.surface.test_host_surface import INIT, NOTE, PLUGIN, call, launch, mcp, payload
+from tests.surface.hosts.claude_code.test_host_surface import (
+    INIT,
+    NOTE,
+    PLUGIN,
+    call,
+    launch,
+    mcp,
+    payload,
+)
 from tsw import lease
 from tsw.home import Home
 from tsw.machine.base import Caller

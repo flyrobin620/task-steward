@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from tests.support import child_env, run_json, run_tsw
-from tests.surface.test_host_surface import INIT, LIST, NOTE, call, mcp, payload
+from tests.surface.hosts.claude_code.test_host_surface import INIT, LIST, NOTE, call, mcp, payload
 
 pytestmark = pytest.mark.use_case("UC-REVIEW-004")
 

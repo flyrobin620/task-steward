@@ -1,6 +1,7 @@
 {
   "id": "build-e2e",
   "title": "分支构建：真实 Claude 桌面 app 中主会话与 worker 的 hooks 与 MCP 都运行本运行的分支构建，不碰用户的数据目录与已安装的 tsw",
+  "host": "claude-code",
   "useCases": [
     "UC-HOST-001",
     "UC-HOST-002"

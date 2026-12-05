@@ -16,7 +16,7 @@ import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from tsw.errors import rejected
 from tsw.home import Home
@@ -344,6 +344,9 @@ SCHEMA: dict[str, Any] = _obj(
             repository=S,
             remote=S,
             base_ref=S,
+            # The repository's project in the host, for hosts that start sessions only in
+            # their own projects (DN049 §3.7, CP010 §1).
+            host_project=S,
             integration_branch=S,
             auth_profile=S,
             commit_identity=_obj(name=S, email=S),
@@ -645,6 +648,7 @@ def _validate(config: EffectiveConfig, home: Home) -> None:
         problems.append("routine.interval_minutes: 须能整除 60，或为 60 的整数倍且能整除 1440")
 
     _validate_plugins(values, problems, config.warnings)
+    _validate_host(values, problems)
     _validate_input(values, problems, config.sources)
     _validate_paths(values, problems, home)
     _validate_repositories(values, problems, home)
@@ -682,6 +686,7 @@ def _validate_plugins(values: dict[str, Any], problems: list[str], warnings: lis
     orchestrator = session("roles.orchestrator.session")
     worker = session("roles.worker.session")
     if worker is not None:
+        _validate_worker_caps(values, problems, worker)
         caps = SESSIONS[worker]
         if not caps.interactive:
             problems.append(f"roles.worker.session: {worker} 不能承载 worker（缺少 interactive）")
@@ -754,6 +759,46 @@ def _validate_plugins(values: dict[str, Any], problems: list[str], warnings: lis
         and same_model(reviewer_model, worker_model)
     ):
         warnings.append("roles.reviewer.model 与 roles.worker.model 相同，评审视角的独立性下降")
+
+
+def _validate_worker_caps(values: dict[str, Any], problems: list[str], worker: str) -> None:
+    """Checks by the worker adapter's capabilities, never its name (DN049 §3.7)."""
+    caps = SESSIONS[worker]
+    spare = get(values, "scheduling.spare")
+    spare_on = isinstance(spare, dict) and cast("dict[str, Any]", spare).get("enabled")
+    count = get(values, "scheduling.spare.count")
+    if spare_on and not caps.move_into_dir and isinstance(count, int) and count > 0:
+        problems.append(
+            f"scheduling.spare.count: {worker} 的会话不能移到另一个目录（move_into_dir），"
+            "没有备用会话池：count 须为 0 或关闭 scheduling.spare.enabled"
+        )
+    if caps.host_worktree:
+        remote_refs: dict[str, Any] = get(values, "repositories", {}) or {}
+        for name, repo in remote_refs.items():
+            if not isinstance(repo, dict):
+                continue
+            fields = cast("dict[str, Any]", repo)
+            base, remote = fields.get("base_ref"), str(fields.get("remote") or "origin")
+            if isinstance(base, str) and base and not base.startswith(f"{remote}/"):
+                problems.append(
+                    f"repositories.{name}.base_ref: {worker} 由宿主以远程分支为基线新建 "
+                    f"worktree，须是 {remote}/<分支>（DN049 §3.2）"
+                )
+
+
+def _validate_host(values: dict[str, Any], problems: list[str]) -> None:
+    """Checks by the host integration's capabilities (DN049 §3.7, §3.9)."""
+    name = get(values, "plugins.host_integration")
+    if not isinstance(name, str) or name not in HOST_INTEGRATIONS:
+        return
+    from tsw.plugins import registry  # noqa: PLC0415 - the plugins import this module
+
+    caps = registry.host(name).capabilities()
+    if get(values, "update.auto_on_app_close") is True and not caps.update_on_app_close:
+        problems.append(
+            f"update.auto_on_app_close: 宿主 {name} 没有可守候的应用（update_on_app_close），"
+            "须为 false"
+        )
 
 
 def _removed(where: str, name: str) -> str:

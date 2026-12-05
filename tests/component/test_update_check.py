@@ -23,7 +23,7 @@ from tsw.host import release_notes as rn
 from tsw.host import update_check as uc
 from tsw.host import update_notice as un
 from tsw.host import update_plan as up
-from tsw.host.claude_code import AUTO_MODE_RULES
+from tsw.hosts.claude_code.integration import AUTO_MODE_RULES
 
 UC = "UC-HOST-014"
 PLAN = "UC-HOST-009"
@@ -167,7 +167,7 @@ def test_a_preview_judges_the_projection_and_the_rules_by_the_target(
     remote.push(
         {
             "tsw/projection.py": "REDUCER_VERSION = 5\n",
-            up.CLAUDE_CODE: _rules_source(current),
+            up.CLAUDE_CODE_RULES: _rules_source(current),
         },
         "base",
     )
@@ -179,7 +179,7 @@ def test_a_preview_judges_the_projection_and_the_rules_by_the_target(
     target = remote.push(
         {
             "tsw/projection.py": "REDUCER_VERSION = 6\n",
-            up.CLAUDE_CODE: _rules_source(changed),
+            up.CLAUDE_CODE_RULES: _rules_source(changed),
             rn.PATH: _notes(1),
         },
         "projection and rules",
@@ -192,7 +192,7 @@ def test_a_preview_judges_the_projection_and_the_rules_by_the_target(
     assert plan["terminal"]["recommended"] is True
     assert [n["n"] for n in plan["release_notes"]] == [1]
     # Without the target's rules the running code's are compared, and the plan says so.
-    unreadable = remote.push({up.CLAUDE_CODE: "AUTO_MODE_RULES = rules()\n"}, "unreadable")
+    unreadable = remote.push({up.CLAUDE_CODE_RULES: "AUTO_MODE_RULES = rules()\n"}, "unreadable")
     _git(remote.checkout, "fetch", "-q", "origin")
     plan = _plan(home, remote.checkout, to=unreadable)
     assert plan["state"]["host_rules_source"] == "running"

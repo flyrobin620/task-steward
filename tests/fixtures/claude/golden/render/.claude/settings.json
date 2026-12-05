@@ -1,0 +1,15 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__plugin_task-steward_tsw",
+      "mcp__ccd_session__start_session",
+      "SendMessage",
+      "mcp__ccd_session_mgmt__send_message",
+      "mcp__ccd_session_mgmt__stop_session",
+      "mcp__ccd_session_mgmt__get_session",
+      "mcp__ccd_session_mgmt__list_sessions",
+      "mcp__ccd_session_mgmt__archive_session",
+      "mcp__ccd_session_mgmt__set_session_title"
+    ]
+  }
+}

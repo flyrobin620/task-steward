@@ -45,19 +45,25 @@ from tsw.machine.model import (
     row_dict,
     task,
 )
+from tsw.plugins import registry
+from tsw.plugins.catalog import SESSIONS, SessionCaps
 from tsw.preferences import block as preference_block
 from tsw.preferences import brief_lines, is_ref, supplied_problems
 from tsw.roles import record_given, worker_instructions, worker_prompt
 from tsw.tasks import TaskSpec, register, render_spec, validate_spec
 from tsw.workspace import (
-    GH_ACCOUNT_SKILL,
     Workspace,
+    adopt,
     brief_section,
+    current_branch,
     ensure,
     extra_brief_section,
+    head_commit,
     home_skills,
+    host_base,
     plan,
     spare_command,
+    uncommitted,
 )
 
 
@@ -622,14 +628,30 @@ def _brief(  # noqa: PLR0917 - the brief is rendered from exactly these inputs
     tasks = [name for name in read_set if not is_ref(name)]
     preferences = [name for name in read_set if is_ref(name)]
     ws = _plan(ctx, config, row, attempt_id, workdir)
-    gh_skill = ctx.home.root / GH_ACCOUNT_SKILL
+    # Where the data directory's host renders its skills (DN049 §3.5).
+    skills_root = registry.configured_host(config).skills_dir(ctx.home)
+    gh_skill = skills_root / "gh-account" / "SKILL.md"
+    caps = _worker_caps(config)
+    host_made = (
+        # What the brief says; attempt_start alone refuses a takeover (a running attempt's
+        # brief is rewritten on a requirement change, whatever became of the earlier one).
+        _host_create(ctx, config, row, ws, attempt_id, check=False)
+        if ws is not None
+        and ws.worktree is not None
+        and caps is not None
+        and caps.host_worktree
+        and not caps.open_existing_dir
+        else None
+    )
     repository = (
         brief_section(
             ws,
-            home_skills(ctx.home) if ws.worktree else [],
+            home_skills(ctx.home, skills_root) if ws.worktree else [],
             workdir,
             gh_skill=gh_skill if gh_skill.is_file() else None,
             spare=spare,
+            skills_dir=skills_root.relative_to(ctx.home.root).as_posix() + "/",
+            host_made=host_made,
         )
         if ws
         else ""
@@ -1021,11 +1043,184 @@ def _sync_dispatched_brief(
         ctx.storage.put_artifact(str(path), brief.encode("utf-8"))
 
 
+def _worker_caps(config: EffectiveConfig) -> SessionCaps | None:
+    return SESSIONS.get(str(config.get("roles.worker.session")))
+
+
+def _binding(task_id: str, attempt_id: str, generation: int, now: str) -> str:
+    """A one-time mark that ties a session to the attempt it was created for (DN049 §3.3). Not a
+    secret: it only says which attempt a session that names it was created for."""
+    salt = digest({"task": task_id, "attempt": attempt_id, "generation": generation, "at": now})
+    return f"tsw-{task_id}-{attempt_id}-g{generation}-{salt[:8]}".lower()
+
+
+def _host_create(
+    ctx: CommitContext,
+    config: EffectiveConfig,
+    row: Mapping[str, Any],
+    ws: Workspace,
+    attempt_id: str,
+    *,
+    check: bool = True,
+) -> dict[str, Any]:
+    """What the main session needs to have the host make the worktree (DN049 §3.2 item 1): the
+    repository, its project in the host, the base and the branch name tsw suggests. A new
+    attempt taking over a replaced or closed one bases on that one's branch, after checking it
+    has nothing uncommitted (item 4)."""
+    repositories: dict[str, Any] = config.get("repositories", {}) or {}
+    project = (repositories.get(ws.repo_id) or {}).get("host_project")
+    if not project:
+        raise rejected(
+            f"仓库 {ws.repo_id} 还没有在宿主中登记为项目：先登记，再用 config_change 写入 "
+            f"repositories.{ws.repo_id}.host_project",
+            reason="host_project_missing",
+            repo=ws.repo_id,
+        )
+    earlier = _adopted_before(ctx.conn, str(row["task_id"]), attempt_id, ws.repo_id)
+    # Only a worktree still there is taken over: a host that deletes it on archiving leaves the
+    # branch, not the folder (DN049 §3.2 item 4).
+    path = Path(str(earlier["path"])) if earlier is not None else None
+    if earlier is not None and path is not None and path.is_dir():
+        dirty = uncommitted(path) if check else []
+        if dirty:
+            raise rejected(
+                f"上一个 attempt 的 worktree {path} 有未提交的改动，新的 worktree 不会带上它们："
+                "请用户决定提交成 WIP、放弃或手工处理",
+                reason="takeover_uncommitted",
+                attempt=earlier["attempt"],
+                path=str(path),
+                changes=dirty[:50],
+            )
+        branch = current_branch(path) or str(earlier["branch"] or "")
+        return {
+            "repo": ws.repo_id,
+            "host_project": str(project),
+            "base": branch,
+            "base_commit": head_commit(path),
+            "branch": branch,
+            "takes_over": str(earlier["attempt"]),
+        }
+    return {
+        "repo": ws.repo_id,
+        "host_project": str(project),
+        "base": host_base(ws),
+        "remote": ws.remote,
+        "branch": ws.branch,
+    }
+
+
+def _adopted_before(
+    conn: sqlite3.Connection, task_id: str, attempt_id: str, repo: str
+) -> dict[str, Any] | None:
+    """The newest worktree a host made for an earlier, replaced or closed attempt of the task."""
+    return row_dict(
+        conn.execute(
+            "SELECT w.* FROM adopted_worktrees w JOIN attempts a "
+            "ON a.task_id = w.task_id AND a.attempt = w.attempt "
+            "WHERE w.task_id = ? AND w.repo = ? AND w.attempt != ? "
+            "AND a.phase IN ('replaced', 'closed') ORDER BY w.adopted_seq DESC LIMIT 1",
+            (task_id, repo, attempt_id),
+        ).fetchone()
+    )
+
+
+def _adopted_receipt(
+    ctx: CommitContext,
+    env: ToolEnv,
+    row: Mapping[str, Any],
+    found: Mapping[str, Any],
+    worktree: Any,
+) -> list[EventDraft]:
+    """The ``attempt.worktree_adopted`` a receipt's ``worktree`` asks for (DN049 §3.2 item 3),
+    or nothing when the adapter makes no worktrees and the receipt names none."""
+    caps = SESSIONS.get(str(found["adapter"] or ""))
+    host_made = caps is not None and caps.host_worktree
+    if not host_made:
+        if worktree is None:
+            return []
+        adapter = registry.adapter(str(found["adapter"] or ""))
+        problems = adapter.check_worktree(worktree) if adapter is not None else []
+        raise rejected(
+            "这个会话适配器不登记宿主建的 worktree："
+            + "；".join(problems or ["回执不应带 worktree"]),
+            reason="worktree_unexpected",
+        )
+    task_id, attempt_id = str(row["task_id"]), str(found["attempt"])
+    workdir = str(found["workdir"] or f"work/{task_id}/{attempt_id}")
+    ws = _plan(ctx, env.config, row, attempt_id, workdir)
+    if ws is None or ws.worktree is None:
+        if worktree is not None:
+            raise rejected(
+                "这个任务没有仓库 worktree，回执不应带 worktree", reason="worktree_unexpected"
+            )
+        return []
+    if worktree is None:
+        raise rejected(
+            "宿主建的 worktree 要在回执中交回（worktree: {path, branch}）",
+            reason="worktree_missing",
+        )
+    adapter = registry.adapter(str(found["adapter"] or ""))
+    told = adapter.check_worktree(worktree) if adapter is not None else []
+    if told:
+        # The host's own reading of its receipt (its fields, its paths) comes first.
+        raise rejected(
+            "回执的 worktree 不符合宿主的约定：" + "；".join(told),
+            reason="worktree_rejected",
+            problems=told,
+        )
+    taken = [
+        Path(str(r["path"]))
+        for r in ctx.conn.execute(
+            "SELECT w.path FROM adopted_worktrees w JOIN attempts a "
+            "ON a.task_id = w.task_id AND a.attempt = w.attempt "
+            "WHERE NOT (w.task_id = ? AND w.attempt = ?) "
+            "AND a.phase NOT IN ('replaced', 'closed')",
+            (task_id, attempt_id),
+        )
+    ]
+    others = [
+        workdir_path(ctx.home, str(r["workdir"] or f"work/{r['task_id']}/{r['attempt']}"))
+        for r in ctx.conn.execute(
+            "SELECT task_id, attempt, workdir FROM attempts "
+            "WHERE NOT (task_id = ? AND attempt = ?)",
+            (task_id, attempt_id),
+        )
+    ]
+    adopted = adopt(ctx.home, ws, worktree, taken=taken, others=others)
+    return [
+        EventDraft(
+            type="attempt.worktree_adopted",
+            task_id=task_id,
+            revision=int(row["revision"]),
+            attempt=attempt_id,
+            data={"attempt": attempt_id, **adopted},
+        )
+    ]
+
+
+def _delivery(
+    config: EffectiveConfig, adapter: str | None, inp: Mapping[str, Any], kind: str, key: str
+) -> dict[str, Any]:
+    """``delivery`` for an event that sends the session something, when its host may lose an
+    accepted message (DN049 §3.9): kept until the worker's next tsw call confirms it."""
+    caps = SESSIONS.get(str(adapter or config.get("roles.worker.session")))
+    if caps is None or caps.durable_delivery:
+        return {}
+    operation = opt_text(inp, "command_id") or key
+    return {"delivery": {"operation_id": operation, "kind": kind}}
+
+
+def _host_slots(config: EffectiveConfig) -> Mapping[str, str] | None:
+    """The data directory's host's slot texts: what the worker instructions' copy is compared
+    with (DN049 §3.5)."""
+    return registry.configured_host(config).text_slots()
+
+
 @tool(
     "attempt_start",
     "orchestrator",
     description=(
-        "请求创建会话（attempt.start_requested，含预启动）；返回 start_session 用的 cwd 与 "
+        "请求创建会话（attempt.start_requested，含预启动）；返回 {w:start_session} 用的 cwd 与 "
         "prompt（worker 说明加短指令或待命说明），原样传入"
     ),
 )
@@ -1085,7 +1280,7 @@ def attempt_start(inp: Mapping[str, Any], env: ToolEnv) -> Command:
         # The session is created with the worker instructions at the top of its prompt
         # (DN012 §2): refuse before the directory and the worktree are made when the data
         # directory's copy is missing or not the current one.
-        instructions, digest = worker_instructions(ctx.home.root)
+        instructions, digest = worker_instructions(ctx.home.root, _host_slots(env.config))
         previous = attempt(ctx.conn, task_id, attempt_id)
         # Every prestart generation records its directory, the default included, so a retry
         # never inherits the directory of a generation that was not created. A new attempt
@@ -1101,16 +1296,32 @@ def attempt_start(inp: Mapping[str, Any], env: ToolEnv) -> Command:
         # session is created there (CC006 §3). It is made before anything is recorded; a
         # failure refuses the start like a directory that cannot be created.
         ws = _plan(ctx, env.config, row, attempt_id, str(recorded or workdir))
-        made = ensure(ws) if ws is not None and ws.worktree is not None else None
+        caps = _worker_caps(env.config)
+        # A host that makes the session's worktree itself (DN049 §3.2): tsw plans it and the
+        # main session hands the host's worktree back with the receipt.
+        host_made = caps is not None and caps.host_worktree and not caps.open_existing_dir
+        create: dict[str, Any] | None = None
+        if host_made and ws is not None and ws.worktree is not None:
+            create = _host_create(ctx, env.config, row, ws, attempt_id)
+            made = None
+        else:
+            made = ensure(ws) if ws is not None and ws.worktree is not None else None
         # The task's extra repositories get worktrees beside it (DN039 §1, T381).
         extra_made = _ensure_extras(ctx, env.config, row, attempt_id, str(recorded or workdir))
-        if purpose == "dispatch" and made is not None and current is not None:
+        if purpose == "dispatch" and (made or create) is not None and current is not None:
             _sync_dispatched_brief(ctx, env.config, row, current)
         generation = (int(previous["generation"]) if previous else 0) + 1
         # The title the session is created with, and the base the later titles are made of
         # (DN037): tsw renames a session only while it still has the title tsw gave it.
         base = _titles.base_title(task_id, str(row["title"]), given_title)
         session_title = _titles.creation_title(base, purpose, env.config)
+        # A host that may start the session before the main session registers it gets a
+        # one-time mark in the prompt, which the session names first (DN049 §3.3).
+        binding = (
+            _binding(task_id, attempt_id, generation, ctx.now)
+            if caps is not None and not caps.open_existing_dir
+            else None
+        )
         data: dict[str, Any] = {
             "attempt": attempt_id,
             "generation": generation,
@@ -1123,11 +1334,15 @@ def attempt_start(inp: Mapping[str, Any], env: ToolEnv) -> Command:
             "worker_instructions_sha256": digest,
             "title_base": base,
             "session_title": session_title,
+            **({"binding": binding} if binding else {}),
+            **({"create": create} if create is not None else {}),
         }
         # What the main session passes to start_session unchanged, and which version of the
         # instructions this session gets (the worker's hooks tell it of a newer one).
-        output["prompt"] = worker_prompt(instructions, task_id, attempt_id, purpose)
+        output["prompt"] = worker_prompt(instructions, task_id, attempt_id, purpose, binding)
         output["session_title"] = session_title
+        if create is not None:
+            output["create"] = create
         record_given(ctx.home.root, str(data["session_name"]), digest)
         if purpose == "prestart":
             # The brief is written now, at the current revision, so what was decided for the
@@ -1239,7 +1454,7 @@ def _claim(  # noqa: PLR0917 - a claim is made of exactly these
     guards.g_one_attempt(ctx.conn, task_id, allowed=None)
     # The claimed session gets the worker instructions from the copy (its prompt has none): the
     # copy must be there and current, as for a created session (DN012 §2).
-    _, digest = worker_instructions(ctx.home.root)
+    _, digest = worker_instructions(ctx.home.root, _host_slots(env.config))
     sid = spare
     host = _spares.HOST_POOL.get()
     if sid == "auto":
@@ -1354,6 +1569,8 @@ def attempt_reconcile(inp: Mapping[str, Any], env: ToolEnv) -> Command:
     # returned (DN037).
     used_title = opt_text(inp, "session_title")
     titled = {"session_title": used_title} if used_title else {}
+    # The worktree a host made for the session (DN049 §3.2): {path, branch}.
+    worktree = inp.get("worktree")
     if outcome not in ("created", "not_created"):
         raise rejected(
             "outcome 必须是 created 或 not_created", reason="invalid_input", field="outcome"
@@ -1439,8 +1656,10 @@ def attempt_reconcile(inp: Mapping[str, Any], env: ToolEnv) -> Command:
                     },
                 )
             ]
+        adopted = _adopted_receipt(ctx, env, row, found, worktree)
         if found["purpose"] == "prestart":
             return [
+                *adopted,
                 EventDraft(
                     type="attempt.prestarted",
                     task_id=task_id,
@@ -1452,14 +1671,22 @@ def attempt_reconcile(inp: Mapping[str, Any], env: ToolEnv) -> Command:
                         "generation": generation,
                         **titled,
                     },
-                )
+                ),
             ]
         require_status(row, "dispatching")
         _require_current_brief(row, found)
         if not flag(inp, "brief_delivered"):
             raise rejected("新建会话须确认任务书已送达", reason="brief_not_delivered")
         guards.g_one_attempt(ctx.conn, task_id, allowed=attempt_id)
+        sent = _delivery(
+            env.config,
+            found["adapter"],
+            inp,
+            "brief",
+            f"{task_id}/{attempt_id}/g{generation}/brief",
+        )
         return [
+            *adopted,
             EventDraft(
                 type="attempt.bound",
                 task_id=task_id,
@@ -1472,8 +1699,9 @@ def attempt_reconcile(inp: Mapping[str, Any], env: ToolEnv) -> Command:
                     "generation": generation,
                     "receipt": receipt or {},
                     **titled,
+                    **sent,
                 },
-            )
+            ),
         ]
 
     return _cmd(env, "attempt_reconcile", inp, build)
@@ -1494,13 +1722,20 @@ def attempt_deliver(inp: Mapping[str, Any], env: ToolEnv) -> Command:
         ):
             raise rejected("没有由当前主会话控制的待命会话", reason="attempt_uncontrollable")
         _require_current_brief(row, current)
+        sent = _delivery(
+            env.config,
+            current["adapter"],
+            inp,
+            "brief",
+            f"{task_id}/{current['attempt']}/r{row['revision']}/deliver",
+        )
         return [
             EventDraft(
                 type="attempt.brief_delivered",
                 task_id=task_id,
                 revision=int(row["revision"]),
                 attempt=str(current["attempt"]),
-                data={"transition": "T08", "attempt": current["attempt"]},
+                data={"transition": "T08", "attempt": current["attempt"], **sent},
             )
         ]
 

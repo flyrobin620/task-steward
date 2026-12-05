@@ -9,13 +9,19 @@ from pathlib import Path
 
 import pytest
 
-from tests.component.test_workdeck_source import HUMAN, WORKDECK_ORIGIN, hook, recorded, turn
+from tests.component.hosts.claude_code.test_workdeck_source import (
+    HUMAN,
+    WORKDECK_ORIGIN,
+    hook,
+    recorded,
+    turn,
+)
 from tests.machine_harness import MACHINE, Harness
 from tsw import lease
+from tsw.guard.rules import QUICK_NOTE
 from tsw.home import Home
-from tsw.host.claude_code import ORCHESTRATE_SKILL, claude_md_text
-from tsw.host.guard import QUICK_NOTE
 from tsw.host.new_task import tagged
+from tsw.hosts.claude_code.integration import ORCHESTRATE_SKILL, claude_md_text
 
 pytestmark = pytest.mark.use_case("UC-HOST-012")
 

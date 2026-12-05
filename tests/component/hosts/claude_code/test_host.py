@@ -21,10 +21,10 @@ from tsw.errors import TswError
 from tsw.events import EventDraft
 from tsw.home import Home
 from tsw.host import inbox as inbox_mod
-from tsw.host.claude_code import clear_worker_settings
-from tsw.host.guard import Guard
 from tsw.host.identity import SESSION_ENV, resolve
 from tsw.host.mcp import Server, serve
+from tsw.hosts.claude_code.hooks import Guard
+from tsw.hosts.claude_code.integration import clear_worker_settings
 from tsw.ledger import Ledger
 from tsw.machine.base import Caller
 

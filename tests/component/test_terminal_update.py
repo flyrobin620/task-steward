@@ -21,7 +21,7 @@ from tsw.home import Home, read_marker, record_render
 from tsw.host import dashboard_service as ds
 from tsw.host import self_update as su
 from tsw.host import update_plan as up
-from tsw.host.claude_code import AUTO_MODE_RULES
+from tsw.hosts.claude_code.integration import AUTO_MODE_RULES
 from tsw.storage.fs import FsStorage
 
 UC = "UC-HOST-010"

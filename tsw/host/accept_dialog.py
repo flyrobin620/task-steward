@@ -25,13 +25,14 @@ from pathlib import Path
 from typing import Any
 
 from tsw import lease
-from tsw.config import EffectiveConfig
+from tsw.config import EffectiveConfig, load_config
 from tsw.errors import TswError
-from tsw.host import session_inbox
-from tsw.host.status import session_href
+from tsw.host import delivery
+from tsw.host.status import orchestrator_adapter, session_href
 from tsw.ledger import Ledger
 from tsw.machine.ask_user import DASHBOARD_ACCEPT_TAG
 from tsw.machine.model import loads
+from tsw.plugins.words import w
 
 DECISIONS = {"convert": "转任务", "dismiss": "驳回", "defer": "暂不处理"}
 KINDS = {"remaining": "未完成", "out_of_scope": "范围外", "idea": "建议"}
@@ -313,11 +314,11 @@ class Accepts:
                     ]
                 ]
         longest = words(task_id, revision, 10**12, picked, listed) if picked else ""
-        if len(tagged(task_id, "x" * 64, longest)) > session_inbox.MAX_CHARS:
+        if len(tagged(task_id, "x" * 64, longest)) > delivery.MAX_CHARS:
             return 400, {
                 "ok": False,
                 "code": "too_long",
-                "message": f"要发给主会话的话超过 {session_inbox.MAX_CHARS} 个字符：请缩短备注",
+                "message": f"要发给主会话的话超过 {delivery.MAX_CHARS} 个字符：请缩短备注",
             }
         if accepted_before:
             # A resend after the app restarted: the task is accepted, only the words go out.
@@ -371,14 +372,17 @@ class Accepts:
                 known["message"] = {
                     "state": "not_sent",
                     "code": "no_orchestrator",
-                    "reason": "还没有主会话：在 Claude app 中打开数据目录中的会话"
+                    "reason": f"还没有主会话：在 {w('app')} 中打开数据目录中的会话"
                     "（主会话）后再发送",
                 }
             else:
-                outcome = session_inbox.deliver(
+                outcome = delivery.session_inbox().deliver(
                     main, tagged(task_id, command_id, known["words"]), sessions_dir
                 )
-                link = {"session_id": main, "href": session_href("claude-app", main)}
+                link = {
+                    "session_id": main,
+                    "href": session_href(orchestrator_adapter(load_config(ledger.home)), main),
+                }
                 if outcome.state == "written":
                     print(
                         f"tsw status: 已把 {task_id} 验收时的 follow-up 选择发给主会话", flush=True
@@ -390,13 +394,21 @@ class Accepts:
                         **link,
                         "reason": outcome.detail or "写入时出错，不知道消息是否到达主会话",
                     }
+                elif outcome.state == delivery.UNSUPPORTED:
+                    # The host cannot deliver into sessions at all: a resend never would.
+                    known["message"] = {
+                        "state": "not_sent",
+                        "code": delivery.UNSUPPORTED,
+                        **link,
+                        "reason": outcome.detail,
+                    }
                 else:
                     known["message"] = {
                         "state": "not_sent",
                         "code": "not_running",
                         **link,
                         "reason": "主会话不在运行（app 没开，或会话已关闭）："
-                        "在 Claude app 中打开主会话后点「重新发送」",
+                        f"在 {w('app')} 中打开主会话后点「重新发送」",
                     }
         return 200, {
             "ok": True,

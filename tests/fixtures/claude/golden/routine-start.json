@@ -1,0 +1,25 @@
+{
+  "duplicate": false,
+  "events": [
+    {
+      "data": {
+        "adapter": "claude-app",
+        "background": "TaskSteward 的例行会话：按固定间隔运行数据目录中的例行表，每一行运行一个 tsw 内置脚本（例如把超时无人回复的会话内问题转交主会话、取出 Teams 中等待中的问题的答复、告诉主会话哪些 worker 会话的标题还没跟上任务状态），把脚本给出的消息原样转给主会话。它不改代码、不运行命令、不建会话，也不作任何判断。",
+        "controller": "orch-1",
+        "detach": true,
+        "effort": "low",
+        "generation": 1,
+        "host_permission_mode": "auto",
+        "model": "claude-sonnet-5-5",
+        "permission_mode": "auto",
+        "prompt": "你是 TaskSteward 的例行会话。调用 whoami，再调用 routine_board，按返回的内容逐行执行例行项、原样转发结果，并按维护动作设定定时任务。不作任何判断，不做其他事。",
+        "session_name": "routine-g1",
+        "workdir": "routine"
+      },
+      "sequence": 10,
+      "task_id": null,
+      "type": "routine.start_requested"
+    }
+  ],
+  "tool": "routine_start"
+}

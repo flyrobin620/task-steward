@@ -219,12 +219,12 @@ def code_capped(conn: sqlite3.Connection, config: EffectiveConfig) -> list[dict[
 
 def spare_running(session_ref: str | None, directory: Any = None) -> bool:
     """Whether the host still runs this session: its registry names it with an inbox (Claude
-    Code: ``~/.claude/sessions``, CC038). Read-only."""
+    Code: ``~/.claude/sessions``, CC038; the host's delivery, DN049 §3.9). Read-only."""
     if not session_ref:
         return False
-    from tsw.host import session_inbox  # noqa: PLC0415 - host specific, read only here
+    from tsw.host import delivery  # noqa: PLC0415 - read only here
 
-    return bool(session_inbox.targets(session_ref, directory))
+    return bool(delivery.session_inbox().targets(session_ref, directory))
 
 
 def spare_attention(

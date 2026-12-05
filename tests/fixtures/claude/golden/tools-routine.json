@@ -1,0 +1,113 @@
+[
+  {
+    "description": "调用者的角色、任务、attempt 与可写路径",
+    "inputSchema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "whoami"
+  },
+  {
+    "description": "例行表中这次要执行的例行项与维护动作（DN019 §3）：逐行执行，原样转发结果",
+    "inputSchema": {
+      "properties": {},
+      "type": "object"
+    },
+    "name": "routine_board"
+  },
+  {
+    "description": "登记已设定的定时任务（routine.armed）",
+    "inputSchema": {
+      "properties": {
+        "command_id": {
+          "description": "幂等键：同一 ID 重复调用返回原结果",
+          "type": "string"
+        },
+        "cron": {
+          "type": "string"
+        },
+        "expected_version": {
+          "description": "乐观锁：任务版本不一致时拒绝",
+          "type": "integer"
+        },
+        "interval_minutes": {
+          "type": "integer"
+        },
+        "job_ref": {
+          "description": "宿主定时工具返回的任务引用（如 CronCreate 的 job ID）",
+          "type": "string"
+        }
+      },
+      "required": [
+        "job_ref",
+        "cron",
+        "interval_minutes"
+      ],
+      "type": "object"
+    },
+    "name": "routine_armed"
+  },
+  {
+    "description": "登记已删除的定时任务（routine.disarmed，关闭例行会话后的 disarm，DN019 §7）",
+    "inputSchema": {
+      "properties": {
+        "command_id": {
+          "description": "幂等键：同一 ID 重复调用返回原结果",
+          "type": "string"
+        },
+        "expected_version": {
+          "description": "乐观锁：任务版本不一致时拒绝",
+          "type": "integer"
+        },
+        "job_ref": {
+          "description": "routine_board 的 disarm 给出的定时任务引用",
+          "type": "string"
+        },
+        "result": {
+          "description": "CronDelete 返回的原文（任务已不存在或删除失败时同样填写）",
+          "type": "string"
+        }
+      },
+      "required": [
+        "job_ref"
+      ],
+      "type": "object"
+    },
+    "name": "routine_disarmed"
+  },
+  {
+    "description": "运行一个例行项的脚本；有 fetch 的行带上取到的原始数据（DN019 §3）",
+    "inputSchema": {
+      "properties": {
+        "chat_id": {
+          "description": "Teams 例行项：取自该行 run 中的 chat_id",
+          "type": "string"
+        },
+        "command_id": {
+          "description": "幂等键：同一 ID 重复调用返回原结果",
+          "type": "string"
+        },
+        "expected_version": {
+          "description": "乐观锁：任务版本不一致时拒绝",
+          "type": "integer"
+        },
+        "fetched": {
+          "description": "这一行 fetch 或上次 routine_run 的 next 取到的一页原始数据（宿主工具的返回值，原样）；宿主集成已用 hook 记下取数结果时不用传（T286）"
+        },
+        "job_id": {
+          "description": "routine_board 列出的例行项",
+          "type": "string"
+        },
+        "watch_id": {
+          "description": "chat 监视项（chat-watch）：取自该行 run 中的 watch_id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "job_id"
+      ],
+      "type": "object"
+    },
+    "name": "routine_run"
+  }
+]

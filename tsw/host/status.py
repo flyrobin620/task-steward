@@ -42,6 +42,7 @@ from tsw.machine.chat_watch import status_lines as watch_lines
 from tsw.machine.follow_up import open_count
 from tsw.machine.guards import invalidated
 from tsw.machine.model import OCCUPYING, loads
+from tsw.plugins import registry
 from tsw.tasks import KINDS, STATUS_LABELS
 
 ORDER = (
@@ -113,14 +114,23 @@ def link_for(ref: str, up: str = "../") -> str | None:
 
 # The address of a session in its host, by the attempt's session adapter (DN018 §1). An attempt
 # with no adapter recorded (imported, or recorded before adapters were) is a ``claude-app`` one.
-SESSION_URLS = {"claude-app": "claude://claude.ai/epitaxy/{ref}"}
+# Attempts recorded before adapters were (every one was the Claude app's) name none.
 DEFAULT_ADAPTER = "claude-app"
 
 
 def session_href(adapter: str | None, session_ref: str) -> str | None:
-    """The host's address of a session, or None when its adapter has none (CC013)."""
-    template = SESSION_URLS.get(adapter or DEFAULT_ADAPTER)
-    return template.format(ref=quote(session_ref, safe="")) if template else None
+    """The host's address of a session, or None when its adapter has none (CC013; the adapter's
+    ``session_href``, DN049 §3.9)."""
+    found = registry.adapter(adapter or DEFAULT_ADAPTER)
+    return found.session_href(session_ref) if found is not None else None
+
+
+def orchestrator_adapter(config: Any) -> str:
+    """The main session's adapter (``roles.orchestrator.session``), for its links."""
+    try:
+        return str(config.get("roles.orchestrator.session") or DEFAULT_ADAPTER)
+    except Exception:  # an unreadable configuration
+        return DEFAULT_ADAPTER
 
 
 def session_link(task_id: str, attempt: dict[str, Any] | None) -> str:

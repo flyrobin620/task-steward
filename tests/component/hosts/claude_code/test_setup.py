@@ -25,7 +25,7 @@ from tests.setup_harness import (
     user_path,
     write_answers,
 )
-from tsw.host.claude_code import AUTO_MODE_RULES
+from tsw.hosts.claude_code.integration import AUTO_MODE_RULES
 
 UC = "UC-SETUP-001"
 RULE_NAMES = [r.split(":")[0] for r in AUTO_MODE_RULES]

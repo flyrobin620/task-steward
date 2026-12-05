@@ -7,7 +7,7 @@ transition table, so a ledger can never move a task along a transition DN002 doe
 from __future__ import annotations
 
 import sqlite3
-from typing import Any
+from typing import Any, cast
 
 from tsw.errors import rejected
 from tsw.events import Event
@@ -454,6 +454,13 @@ def attempt_start_requested(conn: sqlite3.Connection, event: Event) -> None:
             "WHERE task_id = ?",
             (data["attempt"], task_id),
         )
+    if data.get("binding"):
+        # A host that may start the session before it is registered (DN049 §3.3).
+        conn.execute(
+            "INSERT OR REPLACE INTO session_bindings(binding, kind, task_id, attempt, generation) "
+            "VALUES(?, 'attempt', ?, ?, ?)",
+            (data["binding"], task_id, data["attempt"], int(data["generation"])),
+        )
     if data.get("title_base"):
         # Every generation starts over: the new session gets this title (DN037).
         conn.execute(
@@ -524,9 +531,69 @@ def attempt_bound(conn: sqlite3.Connection, event: Event) -> None:
         values["read_set"] = dumps(data["read_set"])
     _attempt(conn, task_id, data["attempt"], **values)
     _title_used(conn, event)
+    _delivery_sent(conn, event)
     if tid == "T08":
         _new_cycle(conn, task_id)
     _touch(conn, event)
+
+
+def _delivery_sent(conn: sqlite3.Connection, event: Event) -> None:
+    """A delivery to a host that may lose it, kept until the worker confirms it (DN049 §3.9)."""
+    sent: Any = event.data.get("delivery")
+    if not isinstance(sent, dict):
+        return
+    found = cast("dict[str, Any]", sent)
+    if found.get("operation_id"):
+        conn.execute(
+            "INSERT OR IGNORE INTO deliveries(operation_id, task_id, attempt, kind, sent_at) "
+            "VALUES(?, ?, ?, ?, ?)",
+            (
+                str(found["operation_id"]),
+                _tid(event),
+                event.data["attempt"],
+                str(found.get("kind") or ""),
+                event.time,
+            ),
+        )
+
+
+def attempt_worktree_adopted(conn: sqlite3.Connection, event: Event) -> None:
+    """The worktree a host made for the attempt's session, registered (DN049 §3.2)."""
+    data = event.data
+    conn.execute(
+        "INSERT OR REPLACE INTO adopted_worktrees(task_id, attempt, repo, path, branch, head, "
+        "source, adopted_seq) VALUES(?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            _tid(event),
+            data["attempt"],
+            data["repo"],
+            data["path"],
+            data.get("branch"),
+            data.get("head"),
+            data.get("source") or "host",
+            event.sequence,
+        ),
+    )
+    _touch(conn, event, business=False)
+
+
+def attempt_session_seen(conn: sqlite3.Connection, event: Event) -> None:
+    """A session named its binding mark before it was registered (DN049 §3.3)."""
+    conn.execute(
+        "UPDATE session_bindings SET session_id = ?, seen_seq = ? WHERE binding = ?",
+        (event.data["session_id"], event.sequence, event.data["binding"]),
+    )
+
+
+def attempt_delivery_confirmed(conn: sqlite3.Connection, event: Event) -> None:
+    """The worker's call that confirms the deliveries it was sent (DN049 §3.9)."""
+    listed: Any = event.data.get("operations") or []
+    for operation_id in cast("list[Any]", listed):
+        conn.execute(
+            "UPDATE deliveries SET confirmed_at = ? WHERE operation_id = ? "
+            "AND confirmed_at IS NULL",
+            (event.time, operation_id),
+        )
 
 
 def attempt_late_session(conn: sqlite3.Connection, event: Event) -> None:
@@ -927,6 +994,12 @@ def routine_start_requested(conn: sqlite3.Connection, event: Event) -> None:
         "VALUES(?, ?, ?, 'starting', ?)",
         (int(data["generation"]), data["session_name"], data["workdir"], event.time),
     )
+    if data.get("binding"):
+        conn.execute(
+            "INSERT OR REPLACE INTO session_bindings(binding, kind, generation) "
+            "VALUES(?, 'routine', ?)",
+            (data["binding"], int(data["generation"])),
+        )
 
 
 def routine_bound(conn: sqlite3.Connection, event: Event) -> None:
@@ -1274,6 +1347,10 @@ REDUCERS: dict[str, Reducer] = {
     "attempt.closed": attempt_phase("closed"),
     "attempt.session_updated": attempt_session_updated,
     "attempt.lost": attempt_lost,
+    # DN049 §3.2, §3.3, §3.9 (T405).
+    "attempt.worktree_adopted": attempt_worktree_adopted,
+    "attempt.session_seen": attempt_session_seen,
+    "attempt.delivery_confirmed": attempt_delivery_confirmed,
     "task.paused": task_paused,
     "task.resumed": task_resumed,
     "worker.progress": worker_observation,

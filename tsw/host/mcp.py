@@ -11,8 +11,10 @@ as ``tsw tool run``; the server adds no rules of its own beyond role and task sc
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import sqlite3
 import sys
 import threading
 from collections.abc import Callable, Mapping
@@ -20,23 +22,25 @@ from pathlib import Path
 from typing import IO, Any, cast
 
 from tsw import __version__, confedit, lease
+from tsw.commands import Command, CommitContext
 from tsw.config import EffectiveConfig, lease_minutes, load_config
 from tsw.context import ContextService, Reader
 from tsw.context.index import index_path, read_card
 from tsw.errors import ErrorCode, TswError, rejected
-from tsw.events import utc_now
+from tsw.events import EventDraft, utc_now
 from tsw.home import Home, open_home, workdir_path
+from tsw.host import binding as binding_mod
 from tsw.host import inbox as inbox_mod
 from tsw.host import update_notice
-from tsw.host.claude_code import clear_worker_settings
 from tsw.host.identity import (
     HOST_ENV,
-    META_HOSTS,
     SESSION_ENV,
     Identity,
+    call_identity,
+    env_identity,
     listing_identity,
+    meta_hosts,
     resolve,
-    session_from_meta,
     within,
 )
 from tsw.host.maintenance import Maintenance
@@ -52,6 +56,9 @@ from tsw.machine.config_tools import CONFIG_TOOLS
 from tsw.machine.model import loads, row_dict, task
 from tsw.machine.runner import run_tool
 from tsw.machine.schemas import SCHEMAS, SOURCE
+from tsw.plugins import registry, words
+from tsw.plugins.api import CallIdentity
+from tsw.plugins.words import w
 from tsw.review import models as reviewer_models
 from tsw.review import threads as review_threads
 from tsw.review.run import run_round
@@ -418,18 +425,39 @@ class Server:
             machine=self.machine,
         )
 
+    def _env_identity(self) -> CallIdentity | None:
+        """The session the host names in this server's own environment (a host whose plugin
+        reads it, DN049 §3.3: Copilot's ``COPILOT_AGENT_SESSION_ID``), if any."""
+        return env_identity(self.env)
+
     def caller_env(self) -> Mapping[str, str]:
-        """The environment identity is resolved from: the server's own, or with the session a
-        meta host named in the current call (T369, CX011)."""
-        return getattr(self._caller, "env", None) or self.env
+        """The environment identity is resolved from: with the session the host named in the
+        current call (T369, CX011) or in the server's environment, else the server's own."""
+        per_call = getattr(self._caller, "env", None)
+        if per_call:
+            return per_call
+        found = self._env_identity()
+        return {**self.env, SESSION_ENV: found.session_id} if found is not None else self.env
+
+    def caller_cwd(self) -> Path:
+        """The session's directory: the one the host names for the call, else the server's."""
+        per_call = getattr(self._caller, "cwd", None)
+        if per_call is not None:
+            return per_call
+        found = self._env_identity()
+        return found.cwd if found is not None and found.cwd is not None else self.cwd
 
     def meta_host(self) -> bool:
         """Registered for a host that names the session per call, and started without one."""
-        return not self.env.get(SESSION_ENV) and self.env.get(HOST_ENV) in META_HOSTS
+        return (
+            not self.env.get(SESSION_ENV)
+            and self.env.get(HOST_ENV) in meta_hosts()
+            and self._env_identity() is None
+        )
 
     def identity(self) -> Identity:
         with Ledger(self.home, machine=self.machine).view() as conn:
-            return resolve(conn, self.home, self.caller_env(), self.cwd)
+            return resolve(conn, self.home, self.caller_env(), self.caller_cwd())
 
     def listed_identity(self) -> Identity:
         """Who the tool list is for: as :meth:`identity`, but a meta host's list follows the
@@ -443,6 +471,12 @@ class Server:
         # A session started for an attempt that is not bound yet sees the worker's tools from
         # its first listing (hosts may never ask again); calls still wait for the binding.
         role = (who.pending_role or "worker") if who.pending else who.role
+        config = self._config()
+        with words.using_config(config):
+            listed = words.fill_all(self._listed(role))
+        return _with_host_fields(listed, config)
+
+    def _listed(self, role: str) -> list[dict[str, Any]]:
         listed: list[dict[str, Any]] = []
         for name, (roles, description, schema) in HOST_TOOLS.items():
             if role in roles:
@@ -469,16 +503,84 @@ class Server:
 
     # ------------------------------------------------------------------ calls
 
+    def _may_bind(self, who: Identity) -> bool:
+        """A session no role claims yet, or one that resolves as the main session only because
+        it was started in the data directory (a host without ``open_existing_dir``) and does not
+        hold the scheduling lease, may name a binding mark (DN049 §3.3)."""
+        if who.pending:
+            return False
+        if who.role == "none":
+            return True
+        if who.role != "orchestrator":
+            return False
+        with Ledger(self.home, machine=self.machine).view() as conn:
+            return lease.orchestrator_session(conn) != who.session_id
+
+    def _bind_mark(self, who: Identity, binding: str) -> Identity:
+        """A session names the binding mark its prompt carried (``tsw.host.binding``)."""
+        session = who.session_id
+        if not session:
+            raise rejected("没有会话 ID，不能关联绑定标记", reason="no_session")
+        binding_mod.name(Ledger(self.home, machine=self.machine), session, binding, "whoami")
+        return self.identity()
+
+    def _confirm_deliveries(self, who: Identity) -> None:
+        """A worker's call confirms what was delivered to its session (DN049 §3.9): only for
+        hosts that may lose an accepted message, which keep their deliveries until then."""
+        if who.role != "worker" or not who.task_id or not who.attempt:
+            return
+        task_id, attempt_id = who.task_id, who.attempt
+        ledger = Ledger(self.home, machine=self.machine)
+        try:
+            with ledger.view() as conn:
+                open_ops = [
+                    str(r["operation_id"])
+                    for r in conn.execute(
+                        "SELECT operation_id FROM deliveries WHERE task_id = ? AND attempt = ? "
+                        "AND confirmed_at IS NULL",
+                        (task_id, attempt_id),
+                    )
+                ]
+        except sqlite3.OperationalError:  # a projection from before deliveries
+            return
+        if not open_ops:
+            return
+
+        def build(ctx: CommitContext) -> list[EventDraft]:
+            del ctx
+            return [
+                EventDraft(
+                    type="attempt.delivery_confirmed",
+                    task_id=task_id,
+                    attempt=attempt_id,
+                    data={"attempt": attempt_id, "operations": open_ops},
+                )
+            ]
+
+        with contextlib.suppress(TswError):
+            ledger.commit(
+                Command(
+                    actor={"role": "worker", "session_id": who.session_id},
+                    input={"op": "delivery_confirmed", "operations": open_ops},
+                    build=build,
+                )
+            )
+
     def call(self, name: str, args: Mapping[str, Any]) -> Any:
         who = self.identity()
         names = {tool["name"] for tool in self.tools(who)}
         if name not in names:
             raise rejected("当前角色不能使用该工具", reason="role_denied", role=who.role, tool=name)
         if name == "whoami":
+            binding = args.get("binding")
+            if isinstance(binding, str) and binding and self._may_bind(who):
+                who = self._bind_mark(who, binding)
+            self._confirm_deliveries(who)
             with Ledger(self.home, machine=self.machine).view() as conn:
                 # Where a worker or the routine session sends its wake-up message (DN010 §3).
                 target = lease.orchestrator_session(conn)
             return {**who.to_dict(), "orchestrator_session": target, "runtime": self.runtime}
+        self._confirm_deliveries(who)
         if who.pending and who.pending_role == "spare":
             raise rejected(
                 "备用会话还没有对账：等主会话 spare_reconcile 后再调用",
@@ -513,7 +615,7 @@ class Server:
             return run_round(
                 self.home,
                 self.caller_env(),
-                self.cwd,
+                self.caller_cwd(),
                 head=_opt_str(args, "head"),
                 base=_opt_str(args, "base"),
                 notes=_opt_str(args, "notes"),
@@ -1040,7 +1142,7 @@ class Server:
         workdir = workdir_path(self.home, str(recorded))
         # attempt_start has created the directory (wherever it is).
         if within(workdir, self.home.root / "work") and workdir.is_dir():
-            clear_worker_settings(workdir)
+            registry.configured_host(self._config()).clear_worker_settings(workdir)
         # A repository task's session is created in the worktree attempt_start made inside the
         # execution directory, so the host loads the repository's own configuration (CC006 §3).
         worktree = events[0]["data"].get("worktree") or {}
@@ -1143,7 +1245,8 @@ class Server:
             return {
                 **offered,
                 "file_sha256": confedit.text_sha(text),
-                "how": "把 models 交给用户选（Claude app 中用 wrap_up 的按钮，多时列出编号），"
+                "how": f"把 models 交给用户选（{w('app')} 中用 {w('ask_box')} 的按钮，"
+                "多时列出编号），"
                 "不替用户选；推理强度只能是所选模型的 efforts 之一。再调用 config_change："
                 "ops 用 example_ops 的形式换成用户选的值，roles.reviewer 是权限类键，"
                 "user_source 为用户选择时的原话，target 为 "
@@ -1342,12 +1445,15 @@ class Server:
         return [{"jsonrpc": "2.0", "method": "notifications/tools/list_changed"}]
 
     def _tool_result(self, name: str, args: Mapping[str, Any], meta: Any = None) -> dict[str, Any]:
-        session = session_from_meta(self.env, meta)
-        self._caller.env = {**self.env, SESSION_ENV: session} if session else None
+        found = call_identity(self.env, meta)
+        self._caller.env = {**self.env, SESSION_ENV: found.session_id} if found else None
+        self._caller.cwd = found.cwd if found is not None else None
         try:
-            return self._result_of(name, args)
+            with words.using_config(self._config()):
+                return self._result_of(name, args)
         finally:
             self._caller.env = None
+            self._caller.cwd = None
 
     def _result_of(self, name: str, args: Mapping[str, Any]) -> dict[str, Any]:
         try:
@@ -1384,6 +1490,7 @@ def serve(
 ) -> int:
     environ = env if env is not None else os.environ
     server = Server(opener(home_root), environ, cwd or Path.cwd())
+    words.adopt_config(server._config())  # pyright: ignore[reportPrivateUsage]
     reader = stdin or sys.stdin
     writer = stdout or sys.stdout
     interval = poll_seconds or float(environ.get(POLL_ENV) or POLL_SECONDS)
@@ -1490,3 +1597,54 @@ def _list_key(who: Identity) -> ListKey:
 
 def tool_names() -> list[str]:
     return sorted(HOST_TOOLS)
+
+
+# Inputs only a host that needs them is offered (DN049 §3.2, §3.3): the binding mark a session
+# names in whoami, and the worktree a receipt hands back. The tools accept them whatever the
+# host; hosts that start sessions where tsw says do not list them, so their lists stay as they
+# were.
+BINDING_FIELD = {
+    "binding": {
+        "type": "string",
+        "description": "提示语给出的绑定标记：会话的第一个动作带它调用 whoami（DN049 §3.3）",
+    }
+}
+WORKTREE_FIELD = {
+    "worktree": {
+        "type": "object",
+        "description": "宿主为会话新建的 worktree：path 与 branch（从宿主读回，DN049 §3.2）",
+        "properties": {"path": {"type": "string"}, "branch": {"type": "string"}},
+        "required": ["path"],
+    }
+}
+
+
+def _with_host_fields(
+    listed: list[dict[str, Any]], config: EffectiveConfig
+) -> list[dict[str, Any]]:
+    from tsw.plugins.catalog import SESSIONS  # noqa: PLC0415
+
+    def caps(role: str) -> Any:
+        try:
+            return SESSIONS.get(str(config.get(f"roles.{role}.session")))
+        except Exception:  # an unreadable configuration lists what every host has
+            return None
+
+    worker = caps("worker")
+    routine = caps("routine")
+    marks = any(c is not None and not c.open_existing_dir for c in (worker, routine))
+    made = worker is not None and worker.host_worktree
+    out: list[dict[str, Any]] = []
+    for listed_tool in listed:
+        extra: dict[str, Any] = {}
+        if listed_tool["name"] == "whoami" and marks:
+            extra = BINDING_FIELD
+        elif listed_tool["name"] == "attempt_reconcile" and made:
+            extra = WORKTREE_FIELD
+        if not extra:
+            out.append(listed_tool)
+            continue
+        schema = dict(listed_tool["inputSchema"])
+        schema["properties"] = {**dict(schema.get("properties") or {}), **extra}
+        out.append({**listed_tool, "inputSchema": schema})
+    return out

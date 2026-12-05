@@ -54,6 +54,17 @@ def locate() -> Path | None:
     return next((root for root in candidates if _has_runtime(root)), None)
 
 
+def _option(name: str) -> str | None:
+    """The value of ``name`` on the command line (``--name value`` or ``--name=value``)."""
+    args = sys.argv[1:]
+    for i, arg in enumerate(args):
+        if arg == name and i + 1 < len(args):
+            return args[i + 1]
+        if arg.startswith(name + "="):
+            return arg[len(name) + 1 :]
+    return None
+
+
 def launch() -> int:
     root = locate()
     if root is not None:
@@ -66,8 +77,15 @@ def launch() -> int:
             "再运行 tsw init --home <数据目录> --remember 记录两者的位置；"
             "也可以设置 TSW_REPO 指向产品仓库。\n"
         )
-        # A hook must never break the session; the MCP server reports the failure.
-        return 0 if sys.argv[1:2] == ["guard"] else 1
+        # A hook must never break the session; the MCP server reports the failure. A host whose
+        # "allow" is not an empty output names it in its hook command: ``--fallback <text>``
+        # (DN049 §3.4); Claude Code's hooks pass none and get nothing printed, as before.
+        if sys.argv[1:2] == ["guard"]:
+            fallback = _option("--fallback")
+            if fallback:
+                print(fallback)
+            return 0
+        return 1
     return main(sys.argv[1:])
 
 

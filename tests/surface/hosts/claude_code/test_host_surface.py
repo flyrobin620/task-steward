@@ -13,6 +13,7 @@ import pytest
 
 from tests.support import REPO_ROOT, child_env, run_json, run_tsw, slack
 from tsw.host.mcp import HOST_TOOLS
+from tsw.host.render import render_file
 from tsw.preferences import cited
 from tsw.review.models import COMMANDS as REVIEWER_COMMANDS
 
@@ -376,12 +377,13 @@ def test_plugin_package_and_generated_files(home: Path) -> None:
     assert '"contentType": "html"' in channel and "card_html" in channel
     assert "from.user.id" in channel and "mcp__teams__SendMessageToSelf" not in channel
     assert '"channel": "teams-chat"' in channel and "mcp__workiq__fetch" in channel
-    # The intake rules and the gh account skill are the product's sources, byte for byte (T279).
+    # The intake rules and the gh account skill are the product's sources, byte for byte (T279),
+    # as rendered for Claude Code: without the slot markers (DN049 §3.5).
     sources = REPO_ROOT / "tsw" / "host"
-    assert task_intake.read_bytes() == (sources / "task_intake_skill.md").read_bytes()
-    assert gh_account.read_bytes() == (sources / "gh_account_skill.md").read_bytes()
+    assert task_intake.read_bytes() == render_file(sources / "task_intake_skill.md", None)
+    assert gh_account.read_bytes() == render_file(sources / "gh_account_skill.md", None)
     # The example task the user starts after the install (DN047 §3, T308).
-    assert demo.read_bytes() == (sources / "demo_skill.md").read_bytes()
+    assert demo.read_bytes() == render_file(sources / "demo_skill.md", None)
     example = demo.read_text(encoding="utf-8")
     assert example.startswith("---\nname: tsw-demo\ndescription: ")
     assert "开始示例任务" in example and "`repo`：`tsw-demo`" in example

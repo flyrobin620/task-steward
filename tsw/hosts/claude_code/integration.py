@@ -19,7 +19,8 @@ the orchestrator. A worker's execution directory gets no settings file: a folder
 own permission rules asks for trust again even under a trusted data directory, so a worker relies
 on the user's auto-mode rules instead (decision 0003). It explains how to install the plugin
 (``install-hint``, the same steps as ``tsw setup``) and never changes global settings by itself:
-the install script does, through :mod:`tsw.host.claude_install`, when the user agrees (DN009 §7).
+the install script does, through :mod:`tsw.hosts.claude_code.install`, when the user agrees
+(DN009 §7).
 """
 
 from __future__ import annotations
@@ -32,29 +33,32 @@ from typing import Any, cast
 
 from tsw.config import DEFAULTS, language_shown, load_config
 from tsw.home import Home
+from tsw.host.render import render_file
 from tsw.roles import render_roles
 from tsw.storage.fs import atomic_write
 
-PLUGIN_DIR = Path(__file__).resolve().parent.parent.parent / "plugin"
-ORCHESTRATE_SKILL = Path(__file__).resolve().parent / "orchestrate_skill.md"
+PLUGIN_DIR = Path(__file__).resolve().parents[3] / "plugin"
+# The skill sources, shared by every host (DN049 §3.5).
+SOURCES = Path(__file__).resolve().parents[2] / "host"
+ORCHESTRATE_SKILL = SOURCES / "orchestrate_skill.md"
 SKILL_PATH = Path(".claude") / "skills" / "orchestrate" / "SKILL.md"
-HANDLE_INPUT_SKILL = Path(__file__).resolve().parent / "handle_input_skill.md"
+HANDLE_INPUT_SKILL = SOURCES / "handle_input_skill.md"
 HANDLE_INPUT_PATH = Path(".claude") / "skills" / "handle-input" / "SKILL.md"
 # The main session's intake rules (CC006 §4.2) and the gh account skill every session may use
 # (CC006 §4.1). Both are Claude Code only: other hosts would distribute them their own way.
-TASK_INTAKE_SKILL = Path(__file__).resolve().parent / "task_intake_skill.md"
+TASK_INTAKE_SKILL = SOURCES / "task_intake_skill.md"
 TASK_INTAKE_PATH = Path(".claude") / "skills" / "task-intake" / "SKILL.md"
-GH_ACCOUNT_SKILL = Path(__file__).resolve().parent / "gh_account_skill.md"
+GH_ACCOUNT_SKILL = SOURCES / "gh_account_skill.md"
 GH_ACCOUNT_PATH = Path(".claude") / "skills" / "gh-account" / "SKILL.md"
 # The main session's self-update procedure (CC030 §1.3, T283); its source in the product
 # repository is read again after pulling (DN030 §1 principle 1).
-UPDATE_SKILL = Path(__file__).resolve().parent / "update_skill.md"
+UPDATE_SKILL = SOURCES / "update_skill.md"
 UPDATE_SKILL_PATH = Path(".claude") / "skills" / "tsw-update" / "SKILL.md"
 # The human channels' own skills (P3, CC014 §2): how the main session sends through a channel
 # and registers what comes back. handle-input names the channel; its skill has the details.
-CHANNEL_SKILLS = {"teams-chat": Path(__file__).resolve().parent / "teams_chat_skill.md"}
+CHANNEL_SKILLS = {"teams-chat": SOURCES / "teams_chat_skill.md"}
 # The example task the main session runs when the user says so after the install (DN047 §3).
-DEMO_SKILL = Path(__file__).resolve().parent / "demo_skill.md"
+DEMO_SKILL = SOURCES / "demo_skill.md"
 DEMO_SKILL_PATH = Path(".claude") / "skills" / "tsw-demo" / "SKILL.md"
 SETTINGS_PATH = Path(".claude") / "settings.json"
 WORKER_SETTINGS_PATH = Path(".claude") / "settings.local.json"
@@ -77,6 +81,42 @@ ORCHESTRATOR_ALLOW = (
 # holding nothing else is tsw's own and is removed (``clear_worker_settings``).
 WORKER_ALLOW = (TSW_TOOLS, *SEND_MESSAGE)
 WORKER_MERGE_ALLOW = ("Bash(gh pr merge:*)",)
+# Product files whose output ``host render`` writes for this host (DN030 §1): this module, at its
+# place before T405 too (an update from an earlier commit compares the old file).
+RENDER_SOURCES = frozenset({"tsw/host/claude_code.py", "tsw/hosts/claude_code/integration.py"})
+# The files no session may write, and why (CC008 §3; DN049 §3.4: the rules ask the host).
+SETTINGS_REASON = "数据目录与执行目录中的 .claude/settings*.json 由 tsw 生成，会话不能修改权限设置"
+MEMORY_REASON = (
+    "worker 不写 Claude Code 的记忆目录：它按会话目录分开，以后的会话读不到，还会成为留给后续会话的"
+    "指令入口。需要以后记住的决定与约定，写进报告的“决定与约定”一节，由主会话验收时转记"
+)
+
+
+def is_memory_file(path: Path) -> bool:
+    """A file in a Claude Code memory directory (``~/.claude/projects/<folder>/memory/``)."""
+    parts = [p.lower() for p in path.parts]
+    return any(
+        parts[i] == ".claude" and parts[i + 1] == "projects" and "memory" in parts[i + 3 : i + 4]
+        for i in range(len(parts) - 3)
+    )
+
+
+def is_settings_file(home: Home, path: Path) -> bool:
+    """A Claude Code settings file in the data directory or an execution directory under it.
+
+    tsw writes the permission rules there (DN012 §3); a session that could edit them would
+    grant itself permissions.
+    """
+    from tsw.host.identity import within  # noqa: PLC0415 - identity imports the plugins
+
+    return (
+        path.parent.name.lower() == ".claude"
+        and path.name.lower().startswith("settings")
+        and path.name.lower().endswith(".json")
+        and within(path, home.root)
+    )
+
+
 CAPABILITIES = {
     "name": "claude-code",
     "enforcement": "enforced",
@@ -117,22 +157,24 @@ def render_instructions(home: Home) -> list[Path]:
     and the worker instructions every brief starts with, into the data directory."""
     claude_md = home.root / "CLAUDE.md"
     atomic_write(claude_md, claude_md_text(home).encode("utf-8"))
+    # The shared sources keep Claude Code's words in their slots (DN049 §3.5): rendered for this
+    # host they lose only the slot markers.
     skill = home.root / SKILL_PATH
-    atomic_write(skill, ORCHESTRATE_SKILL.read_bytes())
+    atomic_write(skill, render_file(ORCHESTRATE_SKILL, None))
     handle_input = home.root / HANDLE_INPUT_PATH
-    atomic_write(handle_input, HANDLE_INPUT_SKILL.read_bytes())
+    atomic_write(handle_input, render_file(HANDLE_INPUT_SKILL, None))
     task_intake = home.root / TASK_INTAKE_PATH
-    atomic_write(task_intake, TASK_INTAKE_SKILL.read_bytes())
+    atomic_write(task_intake, render_file(TASK_INTAKE_SKILL, None))
     gh_account = home.root / GH_ACCOUNT_PATH
-    atomic_write(gh_account, GH_ACCOUNT_SKILL.read_bytes())
+    atomic_write(gh_account, render_file(GH_ACCOUNT_SKILL, None))
     update = home.root / UPDATE_SKILL_PATH
-    atomic_write(update, UPDATE_SKILL.read_bytes())
+    atomic_write(update, render_file(UPDATE_SKILL, None))
     demo = home.root / DEMO_SKILL_PATH
-    atomic_write(demo, DEMO_SKILL.read_bytes())
+    atomic_write(demo, render_file(DEMO_SKILL, None))
     channels: list[Path] = []
     for name, source in CHANNEL_SKILLS.items():
         channel = home.root / ".claude" / "skills" / name / "SKILL.md"
-        atomic_write(channel, source.read_bytes())
+        atomic_write(channel, render_file(source, None))
         channels.append(channel)
     settings = home.root / SETTINGS_PATH
     allow_actions(settings, ORCHESTRATOR_ALLOW)

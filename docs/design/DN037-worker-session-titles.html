@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="tsw-source-sha256" content="165762d6efce6e7a45835f475525a8cf5e4d0f3abef4a8894e6c55b250c06427">
+<meta name="tsw-source-sha256" content="9aa740e886745fd6d84cb8eacffd1e011bd42eda0b46409cd7eaafb819495ae1">
 <title>DN037 worker 会话的标题与归档</title>
 <style>
 :root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
@@ -42,7 +42,7 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 </head>
 <body>
 <div class="layout">
-<nav class="toc"><h2>目录</h2><a class="l2" href="#附录-a任务归档后归档会话的备选方案t302存档">附录 A：任务归档后归档会话的备选方案（T302，存档）</a></nav>
+<nav class="toc"><h2>目录</h2><a class="l2" href="#宿主归档会话时删除-worktreedn049-32-第-7-条">宿主归档会话时删除 worktree（DN049 §3.2 第 7 条）</a><a class="l2" href="#附录-a任务归档后归档会话的备选方案t302存档">附录 A：任务归档后归档会话的备选方案（T302，存档）</a></nav>
 <main>
 <h1>DN037 worker 会话的标题与归档</h1>
 <p>用户 2026-11-11 要求（T272）：任务验收后，对应 worker 会话的标题加上“[已验收]”前缀，验收来自主会话、终端命令（<code>user-cli</code>）还是 STATUS 应用（<code>status-app</code>）都要处理；用户手动改过标题的会话不自动改名（“我手工改名的你就不能自动改了”）。2026-11-12 用户决定：由主会话执行；同一机制顺带做取消的任务加“[已取消]”前缀、派发给待命会话时去掉待命标记，以及 <code>sessions.archive_on_accept</code> 的验收后归档。</p>
@@ -66,6 +66,8 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 <p>所以终端命令与 STATUS 应用的验收、自动归档在一个例行间隔内、或主会话的下一轮被处理。</p>
 <p><strong>已有会话（T302 之前创建）</strong>：规则对已记下标题的会话同样适用，不另做迁移步骤：</p>
 <ul><li>待命会话：tsw 记下的标题是旧格式“&lt;基准&gt;（待命）”，应有的标题变为“[待命] &lt;基准&gt;”，按上文的比较规则改名（会话还用着 tsw 记下的标题才改，用户改过的不动）；派发时直接从旧格式改为“&lt;基准&gt;”。</li><li>已归档任务的会话：更新后 <code>attention</code> 的 <code>sessions</code> 列出已归档任务仍保留的会话（<code>sessions.archive_on_archive</code> 为 <code>true</code> 时），主会话逐个归档；可能一次出现较多项，按清单逐个处理即可，宿主拒绝的记 <code>failed</code>。</li><li>tsw 没记下标题的会话（T272 之前创建）仍不处理。</li></ul>
+<h2 id="宿主归档会话时删除-worktreedn049-32-第-7-条">宿主归档会话时删除 worktree（DN049 §3.2 第 7 条）</h2>
+<p>会话适配器声明 <code>close_deletes_dir</code>（归档会话时宿主删除它为会话新建的 worktree）时，<code>session_check</code> 在要归档的会话的登记 worktree 有未提交的改动、或当前提交不在任何远程分支中（既没有合并也没有推送）时返回 <code>action: hold</code> 与原因，不给出归档；这些问题解决后，下一次 <code>session_check</code> 照常给出归档。tsw 自己从不删除或移动登记的 worktree。Claude 的会话适配器不声明这项能力，行为不变。</p>
 <h2 id="附录-a任务归档后归档会话的备选方案t302存档">附录 A：任务归档后归档会话的备选方案（T302，存档）</h2>
 <p>DN037 采用方案 A：任务先归档，会话随后由主会话归档，回执记在已归档的任务上。</p>
 <table><thead><tr><th>方案</th><th>内容</th><th>未采用的原因</th></tr></thead><tbody><tr><td>A（采用）</td><td>任务按 T24 / T26 照常归档；<code>attention</code> 的 <code>sessions</code> 随后列出它保留的会话，主会话归档并记回执；DN002 §8 第 5 条写明会话回执不属于“不可变”的内容</td><td>—</td></tr><tr><td>B</td><td>任务到达自动归档期限时先列出待归档的会话，会话归档（或确认不存在）之后才记 T24</td><td>自动归档依赖主会话与宿主：主会话不在、或宿主拒绝归档显示在屏幕上的会话时，任务一直停在 <code>accepted</code>；T26 也要同样处理，规则更多</td></tr></tbody></table>

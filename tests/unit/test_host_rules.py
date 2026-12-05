@@ -5,8 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from tsw.home import Home
-from tsw.host.guard import (
+from tsw.guard.rules import (
     RepoGrant,
     bash_problem,
     merge_targets_problem,
@@ -15,6 +14,7 @@ from tsw.host.guard import (
     tsw_owned_path,
     worker_start_text,
 )
+from tsw.home import Home
 from tsw.host.identity import Identity, within
 
 pytestmark = pytest.mark.use_case("UC-HOST-002")

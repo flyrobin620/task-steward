@@ -28,17 +28,21 @@ from typing import Any
 from tsw import lease
 from tsw.config import EffectiveConfig
 from tsw.errors import TswError
+from tsw.host import delivery
 from tsw.host import inbox as inbox_mod
-from tsw.host import session_inbox
-from tsw.host.status import session_href
+from tsw.host.status import orchestrator_adapter, session_href
 from tsw.ledger import Ledger
 from tsw.machine.ask_user import DASHBOARD_TASK_TAG
+from tsw.plugins.words import w
 
 COMMAND_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")
-NO_SPARE_HINT = (
-    "在 Claude app 中给主会话发一句话（例如“补充备用会话”），"
-    "它会在那一轮补足备用会话并启动待启动的任务。"
-)
+
+
+def no_spare_hint() -> str:
+    return (
+        f"在 {w('app')} 中给主会话发一句话（例如“补充备用会话”），"
+        "它会在那一轮补足备用会话并启动待启动的任务。"
+    )
 
 
 def tagged(command_id: str, text: str) -> str:
@@ -72,7 +76,7 @@ def pool_status(
         "target": int(summary.get("target") or 0),
         "available": available,
         "retire": [{"spare_id": r["spare_id"], "reason": r["reason"]} for r in retire],
-        "hint": NO_SPARE_HINT,
+        "hint": no_spare_hint(),
     }
 
 
@@ -93,10 +97,10 @@ class Requests:
         text, command_id = body.get("text"), body.get("command_id")
         if not isinstance(text, str) or not text.strip():
             return 400, {"ok": False, "message": "任务请求为空"}
-        if len(text) > session_inbox.MAX_CHARS:
+        if len(text) > delivery.MAX_CHARS:
             return 400, {
                 "ok": False,
-                "message": f"请求过长（至多 {session_inbox.MAX_CHARS} 个字符）",
+                "message": f"请求过长（至多 {delivery.MAX_CHARS} 个字符）",
             }
         if not isinstance(command_id, str) or not COMMAND_ID.fullmatch(command_id):
             return 400, {"ok": False, "message": "缺少或无效的 command_id"}
@@ -117,10 +121,11 @@ class Requests:
                 return 409, {
                     "ok": False,
                     "code": "no_orchestrator",
-                    "message": "还没有主会话：在 Claude app 中打开数据目录中的会话（主会话）后再试",
+                    "message": f"还没有主会话：在 {w('app')} 中打开数据目录中的会话"
+                    "（主会话）后再试",
                 }
-            outcome = session_inbox.deliver(main, tagged(command_id, text), sessions_dir)
-            link = {"session_id": main, "href": session_href("claude-app", main)}
+            outcome = delivery.session_inbox().deliver(main, tagged(command_id, text), sessions_dir)
+            link = {"session_id": main, "href": session_href(orchestrator_adapter(config), main)}
             if outcome.state == "written":
                 print("tsw status: 已把新建任务的请求发给主会话", flush=True)
                 status, result = 200, {"ok": True, "state": "sent", **link}
@@ -135,6 +140,14 @@ class Requests:
                         "message": outcome.detail or "写入时出错，不知道消息是否到达主会话",
                     },
                 )
+            elif outcome.state == delivery.UNSUPPORTED:
+                # The host cannot deliver into sessions at all: the user types it there.
+                return 409, {
+                    "ok": False,
+                    "code": delivery.UNSUPPORTED,
+                    **link,
+                    "message": outcome.detail,
+                }
             else:
                 # Nothing was written: the orchestrator is not running (or its inbox refused).
                 return 409, {
@@ -142,7 +155,7 @@ class Requests:
                     "code": "not_running",
                     **link,
                     "message": "主会话不在运行（app 没开，或会话已关闭）："
-                    "在 Claude app 中打开主会话后再试",
+                    f"在 {w('app')} 中打开主会话后再试",
                 }
             # Kept for the process's life, never evicted: a retry of a request that went out
             # (or may have) is never written again (PR #97 review). Small: the words' hash only.
@@ -153,3 +166,14 @@ class Requests:
             with contextlib.suppress(TswError, sqlite3.Error, OSError):
                 result = {**result, "pool": pool_status(ledger, config, sessions_dir)}
         return status, result
+
+
+# The reference host's texts under their old names, for code that imported them; made when
+# asked for, in the current host's words (DN049 §3.6), never when the module is imported.
+_LAZY = {"NO_SPARE_HINT": no_spare_hint}
+
+
+def __getattr__(name: str) -> str:
+    if name in _LAZY:
+        return _LAZY[name]()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

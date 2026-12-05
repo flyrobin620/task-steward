@@ -21,18 +21,27 @@ import sqlite3
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 from tsw.home import Home, workdir_path
 from tsw.machine.model import row_dict
+from tsw.plugins import registry
+from tsw.plugins.api import CallIdentity
 
 SESSION_ENV = "CLAUDE_CODE_HOST_SESSION_ID"
 # Hosts that name the calling session in every MCP call instead of in the server's environment
-# (T369 prototype, CX011): the Codex app-server puts the thread in each ``tools/call``'s
-# ``_meta`` and starts MCP servers without it. Set ``TSW_HOST`` to one of these in the MCP
-# registration; without it the server keeps reading ``SESSION_ENV`` only.
+# (T369 prototype, CX011; DN049 §3.3): the Codex app-server puts the thread in each
+# ``tools/call``'s ``_meta`` and starts MCP servers without it. Set ``TSW_HOST`` to one of these
+# in the MCP registration; without it the server keeps reading ``SESSION_ENV`` only. Which values
+# there are, and how each reads ``_meta``, is the host plugins' (``tsw.plugins.registry``).
 HOST_ENV = "TSW_HOST"
-META_HOSTS = frozenset({"codex"})
+
+
+def meta_hosts() -> frozenset[str]:
+    """The ``TSW_HOST`` values a plugin reads the calling session for."""
+    return frozenset(registry.identity_readers())
+
+
 WORKER_PHASES = frozenset({"live", "standby", "stopped"})
 # The only ``tsw`` commands a host session may run on the command line; everything that writes
 # the ledger goes through the MCP server, where the caller is the session itself (DN011 §1).
@@ -151,13 +160,19 @@ def resolve(conn: sqlite3.Connection, home: Home, env: Mapping[str, str], cwd: P
             roots = [home.root / "work" / str(row["task_id"]) / str(row["attempt"])]
             if row["workdir"]:
                 roots.insert(0, workdir_path(home, str(row["workdir"])))
+            # A worktree the host made for the session, wherever it is (DN049 §3.2).
+            roots[:0] = adopted_worktrees(conn, str(row["task_id"]), str(row["attempt"]))
             # A worker claimed from the spare pool starts in the spare's folder and its MCP
             # server stays there after the session moves (T363 probes): consistent, not writable.
             spare = _spare_of(conn, session)
             places = [*roots]
             if spare is not None and spare["claimed_as"] == "task":
                 places.append(home.root / str(spare["workdir"]))
-            consistent = any(within(cwd, root) for root in places)
+            consistent = any(within(cwd, root) for root in places) or (
+                # A host that starts sessions only in its own projects starts a worker without a
+                # repository in the data directory itself (DN049 §3.2 item 6).
+                in_home_session(row["adapter"]) and _norm(cwd) == _norm(home.root)
+            )
             return Identity(
                 role="worker",
                 session_id=session,
@@ -197,7 +212,13 @@ def resolve(conn: sqlite3.Connection, home: Home, env: Mapping[str, str], cwd: P
                 cwd=cwd,
                 attempt=gen,
                 phase="live",
-                cwd_consistent=within(cwd, home.root / str(routine["workdir"])),
+                cwd_consistent=within(cwd, home.root / str(routine["workdir"]))
+                # A host that starts sessions only in its own projects runs it in the data
+                # directory; its start carried a binding mark (DN049 §3.2 item 6, §3.3).
+                or (
+                    _norm(cwd) == _norm(home.root)
+                    and _routine_marked(conn, int(routine["generation"]))
+                ),
             )
     spare = _spare_of(conn, session) if session else None
     if spare is not None:
@@ -218,6 +239,42 @@ def resolve(conn: sqlite3.Connection, home: Home, env: Mapping[str, str], cwd: P
             phase=str(spare["status"]),
             spare_id=str(spare["spare_id"]),
             claimed_as=spare["claimed_as"],
+        )
+    # A session that named its binding mark before the main session registered it (DN049
+    # §3.3): pending for that attempt or routine generation, even in the data directory.
+    bound = _named_binding(conn, session) if session else None
+    if bound is not None and not bound["live"]:
+        # Its attempt or generation went on without it: it may only ask who it is.
+        routine_gen = f"routine-g{bound['generation']}" if bound["kind"] == "routine" else None
+        return Identity(
+            role="revoked",
+            session_id=session,
+            cwd=cwd,
+            task_id=None if routine_gen else str(bound["task_id"]),
+            attempt=routine_gen or str(bound["attempt"]),
+            phase=str(bound["phase"]),
+            cwd_consistent=False,
+        )
+    if bound is not None:
+        if bound["kind"] == "routine":
+            return Identity(
+                role="none",
+                session_id=session,
+                cwd=cwd,
+                attempt=f"routine-g{bound['generation']}",
+                phase="starting",
+                pending=True,
+                pending_role="routine",
+            )
+        return Identity(
+            role="none",
+            session_id=session,
+            cwd=cwd,
+            task_id=str(bound["task_id"]),
+            attempt=str(bound["attempt"]),
+            phase=str(bound["phase"]),
+            pending=True,
+            pending_role="worker",
         )
     if session and _norm(cwd) == _norm(home.root):
         return Identity(role="orchestrator", session_id=session, cwd=cwd)
@@ -259,25 +316,40 @@ def resolve(conn: sqlite3.Connection, home: Home, env: Mapping[str, str], cwd: P
     return Identity(role="none", session_id=session, cwd=cwd)
 
 
-def session_from_meta(env: Mapping[str, str], meta: Any) -> str | None:
-    """The calling session a host names in an MCP call's ``_meta`` (T369, CX011).
+def call_identity(env: Mapping[str, str], meta: Any) -> CallIdentity | None:
+    """The calling session a host names for one MCP call (T369, CX011; DN049 §3.3).
 
-    Only for a server registered with ``TSW_HOST=codex`` and started without ``SESSION_ENV``:
-    Codex puts the thread id in ``_meta.threadId`` (and in ``x-codex-turn-metadata.thread_id``)
-    of every ``tools/call``. The host writes ``_meta``, not the model, so it is as trustworthy as
-    the environment variable is for Claude Code. Anything else yields ``None``.
+    Only for a server registered with ``TSW_HOST=<host>`` and started without ``SESSION_ENV``:
+    the plugin of that host reads the call's ``_meta`` (Codex: ``threadId``). The host writes
+    ``_meta``, not the model, so it is as trustworthy as the environment variable is for Claude
+    Code. Anything else yields ``None``.
     """
-    if env.get(SESSION_ENV) or env.get(HOST_ENV) not in META_HOSTS or not isinstance(meta, dict):
+    if env.get(SESSION_ENV):
         return None
-    fields = cast("dict[str, Any]", meta)
-    candidates: list[Any] = [fields.get("threadId")]
-    turn: Any = fields.get("x-codex-turn-metadata")
-    if isinstance(turn, dict):
-        candidates.append(cast("dict[str, Any]", turn).get("thread_id"))
-    for value in candidates:
-        if isinstance(value, str) and value.strip() and len(value) <= 128:
-            return value.strip()
+    reader = registry.identity_readers().get(str(env.get(HOST_ENV) or ""))
+    return None if reader is None else reader(env, meta)
+
+
+def env_identity(env: Mapping[str, str]) -> CallIdentity | None:
+    """The session a process's environment names: a host plugin's reading of it (DN049
+    §3.3). With ``TSW_HOST`` (an MCP registration) that host's; without it (a session's shell,
+    where only the host's own variables are set) every registered reader's, first match.
+    Claude Code's sessions name it in ``SESSION_ENV``, read by :func:`resolve` itself."""
+    if env.get(SESSION_ENV):
+        return None
+    if env.get(HOST_ENV):
+        return call_identity(env, None)
+    for reader in registry.identity_readers().values():
+        found = reader(env, None)
+        if found is not None:
+            return found
     return None
+
+
+def session_from_meta(env: Mapping[str, str], meta: Any) -> str | None:
+    """The session :func:`call_identity` names, or None."""
+    found = call_identity(env, meta)
+    return None if found is None else found.session_id
 
 
 def listing_identity(conn: sqlite3.Connection, home: Home, cwd: Path) -> Identity:
@@ -299,6 +371,7 @@ def listing_identity(conn: sqlite3.Connection, home: Home, cwd: Path) -> Identit
         roots = [home.root / "work" / str(found["task_id"]) / str(found["attempt"])]
         if found["workdir"]:
             roots.append(workdir_path(home, str(found["workdir"])))
+        roots.extend(adopted_worktrees(conn, str(found["task_id"]), str(found["attempt"])))
         if any(within(cwd, root) for root in roots):
             return Identity(
                 role="none",
@@ -316,6 +389,123 @@ def listing_identity(conn: sqlite3.Connection, home: Home, cwd: Path) -> Identit
     if routine is not None and within(cwd, home.root / str(routine["workdir"])):
         return Identity(role="none", session_id=None, cwd=cwd, pending=True, pending_role="routine")
     return Identity(role="none", session_id=None, cwd=cwd)
+
+
+def adopted_worktrees(conn: sqlite3.Connection, task_id: str, attempt: str) -> list[Path]:
+    """The worktrees a host made for this attempt's session and tsw registered (DN049 §3.2)."""
+    try:
+        rows = conn.execute(
+            "SELECT path FROM adopted_worktrees WHERE task_id = ? AND attempt = ? ORDER BY repo",
+            (task_id, attempt),
+        ).fetchall()
+    except sqlite3.OperationalError:  # a projection from before adopted worktrees
+        return []
+    return [Path(str(r["path"])) for r in rows]
+
+
+def in_home_session(adapter: Any) -> bool:
+    """Whether the adapter starts sessions without a directory of tsw's choosing: a session
+    without a repository runs in the data directory itself (DN049 §3.2 item 6)."""
+    from tsw.plugins.catalog import SESSIONS  # noqa: PLC0415 - plugins import identity
+
+    caps = SESSIONS.get(str(adapter or ""))
+    return caps is not None and not caps.open_existing_dir
+
+
+def _named_binding(conn: sqlite3.Connection, session: str) -> dict[str, Any] | None:
+    """The attempt or routine generation whose binding mark this session named (DN049 §3.3),
+    with ``live``: whether it still waits for this session (starting, the same valid generation,
+    no session registered). A session whose mark went stale is revoked, never anyone else."""
+    try:
+        found = row_dict(
+            conn.execute(
+                "SELECT * FROM session_bindings WHERE session_id = ? ORDER BY seen_seq DESC "
+                "LIMIT 1",
+                (session,),
+            ).fetchone()
+        )
+    except sqlite3.OperationalError:  # a projection from before binding marks
+        return None
+    if found is None:
+        return None
+    if found["kind"] == "routine":
+        routine = row_dict(
+            conn.execute(
+                "SELECT status, session_ref FROM routine_sessions WHERE generation = ?",
+                (found["generation"],),
+            ).fetchone()
+        )
+        live = (
+            routine is not None
+            and routine["status"] == "starting"
+            and routine["session_ref"] is None
+        )
+        return {**found, "live": live, "phase": "starting" if live else "replaced"}
+    row = row_dict(
+        conn.execute(
+            "SELECT phase, generation, generation_valid, session_ref FROM attempts "
+            "WHERE task_id = ? AND attempt = ?",
+            (found["task_id"], found["attempt"]),
+        ).fetchone()
+    )
+    live = not (
+        row is None
+        or row["phase"] != "starting"
+        or not row["generation_valid"]
+        or int(row["generation"]) != int(found["generation"])
+        or row["session_ref"] is not None
+    )
+    return {**found, "live": live, "phase": str(row["phase"]) if row else "closed"}
+
+
+def _routine_marked(conn: sqlite3.Connection, generation: int) -> bool:
+    try:
+        found = conn.execute(
+            "SELECT 1 FROM session_bindings WHERE kind = 'routine' AND generation = ?",
+            (generation,),
+        ).fetchone()
+    except sqlite3.OperationalError:
+        return False
+    return found is not None
+
+
+def binding_live(conn: sqlite3.Connection, found: Mapping[str, Any]) -> bool:
+    """Whether a binding mark's attempt or routine generation still waits for its session."""
+    if found["kind"] == "routine":
+        routine = row_dict(
+            conn.execute(
+                "SELECT status, session_ref FROM routine_sessions WHERE generation = ?",
+                (found["generation"],),
+            ).fetchone()
+        )
+        return (
+            routine is not None and routine["status"] == "starting" and not routine["session_ref"]
+        )
+    row = row_dict(
+        conn.execute(
+            "SELECT phase, generation, generation_valid, session_ref FROM attempts "
+            "WHERE task_id = ? AND attempt = ?",
+            (found["task_id"], found["attempt"]),
+        ).fetchone()
+    )
+    return (
+        row is not None
+        and row["phase"] == "starting"
+        and bool(row["generation_valid"])
+        and int(row["generation"]) == int(found["generation"])
+        and row["session_ref"] is None
+    )
+
+
+def binding_of(conn: sqlite3.Connection, binding: str) -> dict[str, Any] | None:
+    """The binding mark ``binding`` as recorded, if it exists."""
+    try:
+        found = row_dict(
+            conn.execute("SELECT * FROM session_bindings WHERE binding = ?", (binding,)).fetchone()
+        )
+    except sqlite3.OperationalError:
+        return None
+    return found
 
 
 def _spare_of(conn: sqlite3.Connection, session: str) -> dict[str, Any] | None:

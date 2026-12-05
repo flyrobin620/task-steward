@@ -13,7 +13,7 @@ from tests.component.test_workspace import checkout, git
 from tests.machine_harness import Harness
 from tsw.errors import TswError
 from tsw.home import Home, workdir_path
-from tsw.host.guard import Guard
+from tsw.hosts.claude_code.hooks import Guard
 from tsw.machine.base import Caller
 
 pytestmark = pytest.mark.use_case("UC-MULTIREPO-001")

@@ -2,6 +2,7 @@
 
     python tools/gate.py                         every step and every CI tier
     python tools/gate.py --tier unit             only some tiers (plus the other steps)
+    python tools/gate.py --host claude-code      the core's tests and one host's (DN049 §3.8)
     python tools/gate.py --steps lint,stdlib     only some steps
     python tools/gate.py --verify-ci DIR ...     the aggregate CI ``Gate`` check
 
@@ -42,6 +43,7 @@ from tools.scope import STAGES as SCOPE_STAGES  # noqa: E402
 from tsw.cli import iter_commands  # noqa: E402
 from tsw.host.mcp import tool_names as mcp_tool_names  # noqa: E402
 from tsw.machine.runner import tool_names  # noqa: E402
+from tsw.plugins.registry import host_integrations as registered_hosts  # noqa: E402
 
 STEPS = ("lint", "stdlib", "docs", "catalog-static", "tests", "catalog")
 DEFAULT_STEPS = ("lint", "stdlib", "docs", "tests", "catalog")
@@ -79,9 +81,28 @@ def default_jobs() -> int:
     return max(1, min(os.cpu_count() or 1, MAX_JOBS))
 
 
+# ``--host``: the host whose tests run besides the core's (DN049 §3.8). A host's own tests are in
+# ``tests/<tier>/hosts/<host, with _ for ->/``; None runs every host's.
+HOST: list[str] = []
+
+
+def host_dir(host: str) -> str:
+    return host.replace("-", "_")
+
+
+def _for_host(path: Path, tier_dir: Path) -> bool:
+    """Whether ``path`` runs: a core test, or a test of the chosen host (every host's without)."""
+    if not HOST:
+        return True
+    parts = path.relative_to(tier_dir).parts
+    return not (len(parts) > 2 and parts[0] == "hosts" and parts[1] != host_dir(HOST[0]))
+
+
 def _test_files(tier_dir: Path) -> list[Path]:
-    """A tier's test files, found the way pytest finds them under a directory."""
-    return sorted({*tier_dir.rglob("test_*.py"), *tier_dir.rglob("*_test.py")})
+    """A tier's test files, found the way pytest finds them under a directory (the core's and
+    the chosen host's with ``--host``)."""
+    found = {*tier_dir.rglob("test_*.py"), *tier_dir.rglob("*_test.py")}
+    return sorted(path for path in found if _for_host(path, tier_dir))
 
 
 def _runs_alone(path: Path) -> bool:
@@ -337,6 +358,11 @@ class Gate:
         coverage, not_verified, report = catalog_check.check_coverage(
             ROOT, self.test_results, tiers_run
         )
+        if HOST:
+            # Other hosts' tests did not run: their use cases' coverage is the full run's to
+            # check (CI runs without --host); here it is only reported.
+            not_verified += [f"{p}（--host {HOST[0]} 只跑了核心与该宿主的测试）" for p in coverage]
+            coverage = []
         problems += coverage
         (self.results_dir / "catalog-coverage.json").write_text(
             json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"
@@ -485,7 +511,13 @@ def main(argv: list[str] | None = None) -> int:
         "--needs-json", default=os.environ.get("NEEDS", "{}"), help="默认读取环境变量 NEEDS"
     )
     parser.add_argument("--expect", default="lint,docs,test-3.10,test-3.13")
+    parser.add_argument(
+        "--host",
+        choices=sorted(registered_hosts()),
+        help="只跑核心测试与这个宿主的测试（tests/<层级>/hosts/<宿主>/，DN049 §3.8）；默认全部宿主",
+    )
     args = parser.parse_args(argv)
+    HOST[:] = [args.host] if args.host else []
     if args.verify_ci:
         return verify_ci(Path(args.verify_ci), args.needs_json, args.expect.split(","))
 

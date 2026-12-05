@@ -1,0 +1,5 @@
+{
+  "href": "claude://claude.ai/epitaxy/local_abc",
+  "href-claude-app": "claude://claude.ai/epitaxy/local_abc",
+  "link": "<a class=\"session\" data-tsw-session=\"local_abc\" data-tsw-task=\"T002\" data-tsw-attempt=\"a1\" data-tsw-adapter=\"claude-app\" data-workdeck-session=\"local_abc\" href=\"claude://claude.ai/epitaxy/local_abc\" title=\"在宿主中打开会话 local_abc\">t002-a1-g1</a>"
+}

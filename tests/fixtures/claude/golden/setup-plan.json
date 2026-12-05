@@ -1,0 +1,166 @@
+{
+  "code": 0,
+  "plan": {
+    "answers": {
+      "checkout": "<PRODUCT>",
+      "dashboard": false,
+      "dashboard_port": 47801,
+      "home": "<SETUP>\\data",
+      "host": "claude-code",
+      "human_channels": "in-session",
+      "language": "zh-CN",
+      "reviewer": "codex-app-server",
+      "user_settings": true,
+      "workdeck": false
+    },
+    "checkout": {
+      "default": "<TMP>\\localappdata\\TaskSteward\\task-steward",
+      "dirty": false,
+      "head": "<SHA>",
+      "path": "<PRODUCT>"
+    },
+    "home": {
+      "path": "<SETUP>\\data",
+      "state": "new"
+    },
+    "next": "确认后运行 tsw setup install（终端入口与会话入口会先请你确认）",
+    "ok": true,
+    "problems": [],
+    "steps": [
+      {
+        "changes": [
+          "checkout",
+          "python",
+          "claude",
+          "host",
+          "home"
+        ],
+        "record": {
+          "checkout": "<PRODUCT>",
+          "claude": "<SETUP>\\claude-bin\\claude.cmd",
+          "home": "<SETUP>\\data",
+          "host": "claude-code",
+          "python": "<PY>"
+        },
+        "state": "todo",
+        "step": "machine"
+      },
+      {
+        "dir": "<TMP>\\state\\bin",
+        "files": {
+          "tsw": "missing",
+          "tsw.cmd": "missing"
+        },
+        "state": "todo",
+        "step": "shim"
+      },
+      {
+        "entry": "<TMP>\\state\\bin",
+        "scope": "user",
+        "state": "todo",
+        "step": "path"
+      },
+      {
+        "actions": [
+          "claude plugin marketplace add <PRODUCT>",
+          "claude plugin install task-steward@task-steward --scope user"
+        ],
+        "marketplace": null,
+        "state": "todo",
+        "step": "plugin"
+      },
+      {
+        "config": {
+          "control": {
+            "language": "zh-CN"
+          },
+          "dashboard": {
+            "port": 47801
+          },
+          "plugins": {
+            "host_integration": "claude-code",
+            "human_channels": [
+              "in-session"
+            ]
+          },
+          "roles": {
+            "reviewer": {
+              "effort": "medium",
+              "model": "gpt-6-astra",
+              "session": "codex-app-server"
+            }
+          },
+          "version": 1
+        },
+        "home": "<SETUP>\\data",
+        "kind": "new",
+        "state": "todo",
+        "step": "home"
+      },
+      {
+        "diff": [
+          {
+            "after": "<SETUP>\\data",
+            "before": null,
+            "key": "env.TSW_HOME"
+          },
+          {
+            "after": "<PY>",
+            "before": null,
+            "key": "env.TSW_PYTHON"
+          },
+          {
+            "after": "current",
+            "before": "missing",
+            "key": "autoMode.allow[TaskSteward Worker Dispatch]"
+          },
+          {
+            "after": "current",
+            "before": "missing",
+            "key": "autoMode.allow[TaskSteward Worker Merge]"
+          },
+          {
+            "after": "current",
+            "before": "missing",
+            "key": "autoMode.allow[TaskSteward Routine]"
+          },
+          {
+            "after": "current",
+            "before": "missing",
+            "key": "autoMode.allow[TaskSteward Worker Answer]"
+          }
+        ],
+        "file": "<TMP>\\user\\settings.json",
+        "state": "todo",
+        "step": "user_settings"
+      },
+      {
+        "rendered": null,
+        "state": "todo",
+        "step": "render"
+      },
+      {
+        "note": "你选择了不安装 Dashboard 常驻服务",
+        "state": "skipped",
+        "step": "dashboard"
+      },
+      {
+        "note": "你选择了不接入 workdeck（或本机没有 workdeck 命令）",
+        "state": "skipped",
+        "step": "workdeck"
+      }
+    ],
+    "todo": [
+      "machine",
+      "shim",
+      "path",
+      "plugin",
+      "home",
+      "user_settings",
+      "render"
+    ],
+    "warnings": [
+      "reviewer_model：答案中没有评审模型，新数据目录将用默认的 gpt-6-astra（medium），它没有对照本机可用的模型核实；安装后可以运行 tsw reviewer models 查看、tsw reviewer set 更换，或在主会话中让它更换"
+    ]
+  }
+}

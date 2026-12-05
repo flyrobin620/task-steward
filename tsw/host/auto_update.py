@@ -38,9 +38,31 @@ from tsw.host import dashboard_service, processes
 from tsw.host.processes import Proc
 from tsw.host.version import REPO_ROOT, commit_of, git
 from tsw.locks import FileLock
+from tsw.plugins import registry
+from tsw.plugins.api import AppProcess
 from tsw.winproc import CREATE_NO_WINDOW
 
-APP_IMAGE = "claude.exe"
+# The host application whose closing starts the update, and how the user calls it, are the host
+# plugin's (DN049 §3.9, ``HostIntegration.app_process``); Claude Code's is ``claude.exe``,
+# "Claude app".
+
+
+def app(home: Home | None = None) -> AppProcess:
+    """The host application of the data directory's host (the default host without one)."""
+    host = registry.host() if home is None else registry.configured_host(load_config(home))
+    found = host.app_process()
+    if found is None:
+        raise RuntimeError("宿主没有可守候的应用进程（update_on_app_close 不可用）")
+    return found
+
+
+def _label(home: Home | None = None) -> str:
+    try:
+        return app(home).label
+    except RuntimeError:  # a host without one: the notice still reads
+        return "宿主应用"
+
+
 PYTHON_IMAGES = ("python.exe", "pythonw.exe", "python3.exe", "python")
 POLL_SECONDS = 15.0
 SESSION_WAIT_SECONDS = 60.0
@@ -53,7 +75,12 @@ CONFIG_KEY = "update.auto_on_app_close"
 FATAL = frozenset({"ledger_rebuild", "reinstall", "render"})
 # The repository's own gate and live runs (T391's timing rule), wherever they were started.
 WORKER_SCRIPTS = ("tools/gate.py", "tools/live.py")
-REOPEN_STEP = "请再完全退出并重新打开一次 Claude app：有会话在更新完成之前已经启动"
+
+
+def reopen_step(home: Home | None = None) -> str:
+    return f"请再完全退出并重新打开一次 {_label(home)}：有会话在更新完成之前已经启动"
+
+
 _MCP = re.compile(r"tsw_launch\.py[\"']?\s+mcp(\s|$)")
 
 
@@ -75,12 +102,12 @@ def _base(image: str | None) -> str:
 # ---------------------------------------------------------------------- the process table
 
 
-def is_app_main(proc: Proc) -> bool:
-    """Claude app's main process: ``claude.exe`` without Electron's ``--type=`` (its helpers)
-    and without ``--output-format`` (the Claude Code CLI a session runs) (CC033)."""
-    if _base(proc.image) != APP_IMAGE or proc.command is None:
-        return False
-    return "--type=" not in proc.command and "--output-format" not in proc.command
+def is_app_main(proc: Proc, found: AppProcess | None = None) -> bool:
+    """The host application's main process (for Claude app: ``claude.exe`` without Electron's
+    ``--type=`` (its helpers) and without ``--output-format`` (the Claude Code CLI a session
+    runs), CC033)."""
+    found = found or app()
+    return _base(proc.image) == found.image and found.is_main(proc)
 
 
 def is_tsw_mcp(proc: Proc) -> bool:
@@ -99,8 +126,9 @@ def is_worker(proc: Proc, home: Home) -> bool:
     return any(script in command for script in WORKER_SCRIPTS)
 
 
-def app_mains(env: Mapping[str, str]) -> list[Proc]:
-    return [p for p in processes.snapshot(env, [APP_IMAGE]) if is_app_main(p)]
+def app_mains(env: Mapping[str, str], home: Home | None = None) -> list[Proc]:
+    found = app(home)
+    return [p for p in processes.snapshot(env, [found.image]) if is_app_main(p, found)]
 
 
 def tsw_mcps(env: Mapping[str, str]) -> list[Proc]:
@@ -152,25 +180,25 @@ def notice(home: Home) -> str | None:
     told = "请告诉用户这个结果。"
     if outcome == "updated":
         text = (
-            f"上次关闭 Claude app 时，Dashboard 服务已自动更新 tsw（{span}，账本序号 "
+            f"上次关闭 {_label(home)} 时，Dashboard 服务已自动更新 tsw（{span}，账本序号 "
             f"{last.get('sequence')}）{notes}{reason}。{told}"
             "按 tsw-update skill 运行 update-plan 验证，并以 update_record 记录（拉取与终端能做的"
             "动作已做）。"
         )
     elif outcome == "rolled_back":
         text = (
-            f"上次关闭 Claude app 时自动更新 tsw（{span}）失败{reason}，已退回原来的版本"
+            f"上次关闭 {_label(home)} 时自动更新 tsw（{span}）失败{reason}，已退回原来的版本"
             f"{notes}。{told}需要时请用户在会话外的终端运行 tsw host update。"
         )
     elif outcome in ("failed", "rollback_failed"):
         text = (
-            f"上次关闭 Claude app 时自动更新 tsw（{span}）失败{reason}{notes}，没有能退回。"
+            f"上次关闭 {_label(home)} 时自动更新 tsw（{span}）失败{reason}{notes}，没有能退回。"
             f"{told}请用户在会话外的终端运行 tsw host update，再按 tsw-update skill 验证。"
         )
     else:
         text = (
-            f"上次关闭 Claude app 时有 tsw 的新版本（{span}），自动更新跳过了{reason}{notes}。"
-            f"{told}可以在合适的时候再关闭一次 Claude app，或按 tsw-update skill 更新。"
+            f"上次关闭 {_label(home)} 时有 tsw 的新版本（{span}），自动更新跳过了{reason}{notes}。"
+            f"{told}可以在合适的时候再关闭一次 {_label(home)}，或按 tsw-update skill 更新。"
         )
     return text
 
@@ -199,32 +227,34 @@ class Watcher:
         """Watch until stopped; True when an update ran and the service should end so that Task
         Scheduler starts it again on the new code."""
         poll = _seconds(self.env, POLL_ENV, POLL_SECONDS)
-        cut_short = marker_path(self.env, self.key).is_file() and not app_mains(self.env)
+        cut_short = marker_path(self.env, self.key).is_file() and not app_mains(self.env, self.home)
         if cut_short and self.resume():
             return True
         told_off = False
         while not self.stop.is_set():
             if not enabled(self.home):
                 if not told_off:
-                    self.log(f"自动更新未开启（{CONFIG_KEY}），不守候 Claude app")
+                    self.log(f"自动更新未开启（{CONFIG_KEY}），不守候 {_label(self.home)}")
                     told_off = True
                 self.stop.wait(poll)
                 continue
             told_off = False
-            mains = [p.pid for p in app_mains(self.env)]
+            mains = [p.pid for p in app_mains(self.env, self.home)]
             if not mains:
                 self.stop.wait(poll)
                 continue
-            self.log(f"守候 Claude app（进程 {', '.join(map(str, mains))}），关闭后自动更新 tsw")
+            self.log(
+                f"守候 {_label(self.home)}（进程 {', '.join(map(str, mains))}），关闭后自动更新 tsw"
+            )
             while not self.stop.is_set() and not processes.wait_exit(self.env, mains, poll):
                 pass
             if self.stop.is_set():
                 return False
             if not enabled(self.home):
                 # Turned off while the app ran (DN033): nothing on this close.
-                self.log(f"Claude app 已退出；自动更新已关闭（{CONFIG_KEY}），不更新")
+                self.log(f"{_label(self.home)} 已退出；自动更新已关闭（{CONFIG_KEY}），不更新")
                 continue
-            self.log("Claude app 已退出")
+            self.log(f"{_label(self.home)} 已退出")
             try:
                 if self.after_close():
                     return True
@@ -270,8 +300,8 @@ class Watcher:
         found: list[str] = []
         if sessions_left:
             found.append("会话进程（tsw MCP）在等待时间内没有结束")
-        if app_mains(self.env):
-            found.append("Claude app 已经重新打开")
+        if app_mains(self.env, self.home):
+            found.append(f"{_label(self.home)} 已经重新打开")
         left = workers(self.env, self.home)
         if left:
             shown = "；".join(f"{p.pid} {(p.command or p.image or '')[:80]}" for p in left[:3])
@@ -382,7 +412,7 @@ class Watcher:
             self.rollback(head, target, f"{'、'.join(fatal)} 失败", notes, failed_run=result)
             return
         if self._reopened(started):
-            notes.append(REOPEN_STEP)
+            notes.append(reopen_step(self.home))
         failed = cast("list[str]", result.get("failed") or [])
         self._record(
             "updated",

@@ -8,7 +8,8 @@ from typing import Any
 
 import pytest
 
-from tests.support import REPO_ROOT, run_json, run_tsw
+from tests.support import run_json, run_tsw
+from tsw.roles import rendered_source
 
 ORCH = ["--role", "orchestrator", "--session", "orch-1", "--machine", "m1"]
 
@@ -178,7 +179,7 @@ def test_tool_errors_are_reported_on_stderr(home: Path) -> None:
 @pytest.mark.use_case("UC-HOST-007")
 def test_a_session_needs_the_rendered_worker_instructions(home: Path) -> None:
     copy = home / "roles" / "worker.md"
-    source = (REPO_ROOT / "plugin" / "roles" / "worker.md").read_bytes()
+    source = rendered_source()  # the source rendered for the host (DN049 §3.5)
     assert copy.read_bytes() == source  # tsw init wrote it
     tool(
         "task_register",

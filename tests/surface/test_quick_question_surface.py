@@ -8,8 +8,8 @@ from typing import Any
 import pytest
 
 from tests.surface.test_routine_surface import hook
+from tsw.guard.rules import QUICK_NOTE
 from tsw.home import Home
-from tsw.host.guard import QUICK_NOTE
 from tsw.host.new_task import tagged
 
 pytestmark = pytest.mark.use_case("UC-HOST-012")
