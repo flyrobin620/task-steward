@@ -97,7 +97,7 @@ INSTALL_PREFIXES = ("tsw/setup/",)
 # the rest (``[tool.ruff]``, ``[tool.pyright]``, …) configures the development tools.
 PYPROJECT = "pyproject.toml"
 PACKAGE_TABLES = ("build-system", "project", "tool.setuptools")
-TOML_TABLE = re.compile(r"^\[\[?\s*([^\[\]]+?)\s*\]\]?\s*(?:#.*)?$")
+TOML_TABLE = re.compile(r"^\[\[?\s*([^\[\]]+?)\s*\]\]?$")
 PROJECTION = "tsw/projection.py"
 INDEX = "tsw/context/index.py"
 DOC_SUFFIXES = (".md", ".html")
@@ -176,20 +176,58 @@ def without_template(text: str | None) -> str | None:
     return re.sub(r'^CLAUDE_MD = """.*?"""', "", text, count=1, flags=re.MULTILINE | re.DOTALL)
 
 
+def without_comments(text: str) -> list[str]:
+    """The lines of a TOML text with its comments removed: a ``#`` outside a string starts one.
+
+    Tracks basic (``"``, with backslash escapes) and literal (``'``) strings, also their
+    multi-line forms across lines, so a ``#`` inside a value is kept.
+    """
+    out: list[str] = []
+    open_quote = ""  # the delimiter of a string still open at the end of a line
+    for raw in text.splitlines():
+        kept: list[str] = []
+        i = 0
+        while i < len(raw):
+            ch = raw[i]
+            if open_quote:
+                if open_quote[0] == '"' and ch == "\\":
+                    kept.append(raw[i : i + 2])
+                    i += 2
+                    continue
+                if raw.startswith(open_quote, i):
+                    kept.append(open_quote)
+                    i += len(open_quote)
+                    open_quote = ""
+                    continue
+            elif ch == "#":
+                break
+            elif ch in "\"'":
+                open_quote = ch * 3 if raw.startswith(ch * 3, i) else ch
+                kept.append(open_quote)
+                i += len(open_quote)
+                continue
+            kept.append(ch)
+            i += 1
+        if len(open_quote) == 1:
+            open_quote = ""  # a one-line string never spans lines
+        out.append("".join(kept))
+    return out
+
+
 def package_metadata(text: str | None) -> list[str] | None:
     """The lines of ``pyproject.toml`` a pip install records: its PACKAGE_TABLES and their
-    sub-tables, without blank and comment lines. None when the file is missing.
+    sub-tables, without comments and blank lines. None when the file is missing.
 
     Read line by line, not with a TOML parser (``tomllib`` is Python 3.11+): a table header is a
-    line that is only ``[name]`` or ``[[name]]``.
+    line that is only ``[name]`` or ``[[name]]`` once its comment is removed.
     """
     if text is None:
         return None
     found: list[str] = []
     keep = False
-    for raw in text.splitlines():
+    for raw in without_comments(text):
         line = raw.strip()
-        if not line or line.startswith("#"):
+        if not line:
             continue
         header = TOML_TABLE.match(line)
         if header:

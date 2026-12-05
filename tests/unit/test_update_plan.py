@@ -411,6 +411,11 @@ line-length = 100
         (PYPROJECT_OLD.replace("line-length = 100", "line-length = 120"), False),
         (PYPROJECT_OLD.replace("[project]", "# the package\n\n[project]"), False),
         (PYPROJECT_OLD + '\n[tool.pyright]\ninclude = ["tsw"]\n', False),
+        # Comments at the end of a line, also on a table header (PR #139 review).
+        (PYPROJECT_OLD.replace("dependencies = []", "dependencies = []  # none"), False),
+        (PYPROJECT_OLD.replace("[project.scripts]", "[project.scripts]  # commands"), False),
+        # A ``#`` inside a value is the value, not a comment.
+        (PYPROJECT_OLD.replace('"task-steward"', '"task-steward#2"'), True),
         # The command entry, the dependencies, the build and the package data: pip install again.
         (PYPROJECT_OLD.replace("tsw.cli:main", "tsw.cli:run"), True),
         (PYPROJECT_OLD.replace("dependencies = []", 'dependencies = ["x"]'), True),
@@ -488,3 +493,22 @@ def test_a_stale_plugin_or_a_failed_reinstall_names_a_command_that_runs() -> Non
     action = _reinstall(PACKAGE, {**stale, "answers": True})
     assert action is not None and "pip install -e ." in action["how"]
     assert action["pending"] is True
+
+
+def test_comments_are_removed_outside_strings_only() -> None:
+    text = (
+        'a = "x # y"  # note\n'
+        "b = 'p # q' # note\n"
+        'c = "esc \\" # still" # note\n'
+        'd = """\nline # kept\n"""  # note\n'
+        "e = 1 # note\n"
+    )
+    assert up.without_comments(text) == [
+        'a = "x # y"  ',
+        "b = 'p # q' ",
+        'c = "esc \\" # still" ',
+        'd = """',
+        "line # kept",
+        '"""  ',
+        "e = 1 ",
+    ]
