@@ -262,7 +262,11 @@ def test_a_dashboard_that_is_not_installed_is_left_alone() -> None:
 
 
 def test_a_rebuilt_projection_and_a_reinstall_are_not_pending() -> None:
-    categories = {"projection": ["tsw/projection.py"], "install": ["pyproject.toml"]}
+    categories = {
+        "projection": ["tsw/projection.py"],
+        "install": ["pyproject.toml"],
+        "package": ["pyproject.toml"],
+    }
     state = _state(projection="readable", render={"commit": "new"}, running=["new"])
     planned = {
         a["action"]: a for a in up.actions(categories, config=DEFAULTS, state=state, to="new")
@@ -380,3 +384,131 @@ def test_a_task_registered_before_the_repeating_trigger_asks_for_the_restart() -
         running=["new"],
     )
     assert up.actions({}, config=DEFAULTS, state=current, to="new") == []
+
+
+PYPROJECT_OLD = """[build-system]
+requires = ["setuptools>=69"]
+
+[project]
+name = "task-steward"
+dependencies = []
+
+[project.scripts]
+tsw = "tsw.cli:main"
+
+[tool.setuptools.package-data]
+tsw = ["host/*.md"]
+
+[tool.ruff]
+line-length = 100
+"""
+
+
+@pytest.mark.parametrize(
+    ("after", "package"),
+    [
+        # Development tools' settings, comments and blank lines: nothing pip records.
+        (PYPROJECT_OLD.replace("line-length = 100", "line-length = 120"), False),
+        (PYPROJECT_OLD.replace("[project]", "# the package\n\n[project]"), False),
+        (PYPROJECT_OLD + '\n[tool.pyright]\ninclude = ["tsw"]\n', False),
+        # Comments at the end of a line, also on a table header (PR #139 review).
+        (PYPROJECT_OLD.replace("dependencies = []", "dependencies = []  # none"), False),
+        (PYPROJECT_OLD.replace("[project.scripts]", "[project.scripts]  # commands"), False),
+        # A ``#`` inside a value is the value, not a comment.
+        (PYPROJECT_OLD.replace('"task-steward"', '"task-steward#2"'), True),
+        # The command entry, the dependencies, the build and the package data: pip install again.
+        (PYPROJECT_OLD.replace("tsw.cli:main", "tsw.cli:run"), True),
+        (PYPROJECT_OLD.replace("dependencies = []", 'dependencies = ["x"]'), True),
+        (PYPROJECT_OLD.replace("setuptools>=69", "setuptools>=70"), True),
+        (PYPROJECT_OLD.replace('"host/*.md"', '"host/*.md", "host/*.js"'), True),
+        (PYPROJECT_OLD + '\n[project.gui-scripts]\ntsww = "tsw.cli:main"\n', True),
+        (None, True),  # removed
+    ],
+)
+def test_only_package_metadata_in_pyproject_is_a_package_change(
+    after: str | None, package: bool
+) -> None:
+    """T416: a developer's editable install reinstalls only for what pip records."""
+    found = up.categorize(
+        ["pyproject.toml"],
+        lambda side, path: PYPROJECT_OLD if side == "from" else after,
+    )
+    assert found["install"] == ["pyproject.toml"]  # the install script's machine: as before
+    assert ("package" in found) is package
+    assert list(found) == [c for c in up.CATEGORIES if c in found]
+
+
+def _reinstall(categories: dict[str, list[str]], setup: dict[str, Any]) -> dict[str, Any] | None:
+    state = _state(render={"commit": "new"}, running=["new"], setup=setup)
+    planned = up.actions(categories, config=DEFAULTS, state=state, to="new")
+    return next((a for a in planned if a["action"] == "reinstall"), None)
+
+
+SETUP_CODE = {"install": ["tsw/setup/steps.py"]}
+PACKAGE = {"install": ["pyproject.toml"], "package": ["pyproject.toml"]}
+TOOLS_ONLY = {"install": ["pyproject.toml"]}
+
+
+@pytest.mark.parametrize("setup", [{}, {"status": "uninstalled", "answers": True}])
+def test_an_editable_install_reinstalls_only_for_package_metadata(setup: dict[str, Any]) -> None:
+    """T416: code under tsw/setup/ is in effect once pulled; only pip's metadata needs
+    ``pip install -e .``, and ``tsw setup install`` is never asked of a developer's machine."""
+    assert _reinstall(SETUP_CODE, setup) is None
+    assert _reinstall({"install": ["setup.ps1"]}, setup) is None
+    assert _reinstall(TOOLS_ONLY, setup) is None
+    action = _reinstall(PACKAGE, setup)
+    assert action is not None and action["who"] == "user"
+    assert "python -m pip install -e ." in action["how"] and str(up.REPO_ROOT) in action["how"]
+    assert "tsw setup install" not in action["how"]
+    assert action["pending"] is False and action["manual"] is True
+
+
+@pytest.mark.parametrize("categories", [SETUP_CODE, PACKAGE, TOOLS_ONLY])
+def test_a_setup_install_still_reruns_the_install_for_any_install_change(
+    categories: dict[str, list[str]],
+) -> None:
+    """T416: the install script's machine as before; the command runs there as written."""
+    for setup in ({"installed": True, "answers": True}, {"status": "installing", "answers": True}):
+        action = _reinstall(categories, setup)
+        assert action is not None and action["who"] == "orchestrator"
+        assert (
+            "重新运行 tsw setup install（" in action["how"] and "--interactive" not in action["how"]
+        )
+        assert "pip install" not in action["how"]
+    # No saved answers (a bare rerun is refused): the user answers in a terminal.
+    action = _reinstall(categories, {"installed": True, "answers": False})
+    assert action is not None and action["who"] == "user"
+    assert "tsw setup install --interactive" in action["how"]
+
+
+def test_a_stale_plugin_or_a_failed_reinstall_names_a_command_that_runs() -> None:
+    """T416: the state-only reasons keep asking for the install, with a runnable command."""
+    stale = {"workdeck_stale": True}
+    action = _reinstall({}, stale)
+    assert action is not None and "tsw setup install --interactive" in action["how"]
+    action = _reinstall({}, {**stale, "answers": True})
+    assert action is not None and action["who"] == "user"
+    assert "tsw setup install（" in action["how"] and "--interactive" not in action["how"]
+    # A developer's machine that also has a package change gets both steps.
+    action = _reinstall(PACKAGE, {**stale, "answers": True})
+    assert action is not None and "pip install -e ." in action["how"]
+    assert action["pending"] is True
+
+
+def test_comments_are_removed_outside_strings_only() -> None:
+    text = (
+        'a = "x # y"  # note\n'
+        "b = 'p # q' # note\n"
+        'c = "esc \\" # still" # note\n'
+        'd = """\nline # kept\n"""  # note\n'
+        "e = 1 # note\n"
+    )
+    assert up.without_comments(text) == [
+        'a = "x # y"  ',
+        "b = 'p # q' ",
+        'c = "esc \\" # still" ',
+        'd = """',
+        "line # kept",
+        '"""  ',
+        "e = 1 ",
+    ]

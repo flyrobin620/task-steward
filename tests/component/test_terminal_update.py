@@ -586,6 +586,35 @@ def test_no_rules_holds_on_a_setup_machine_and_a_failed_reinstall_is_retried(
     assert "reinstall" not in pending()
 
 
+PYPROJECT = '[project]\nname = "p"\n\n[project.scripts]\ntsw = "tsw.cli:main"\n\n[tool.ruff]\n'
+
+
+@pytest.mark.use_case(UC)
+def test_an_editable_install_is_asked_for_pip_only_when_the_package_metadata_changed(
+    h: Harness, product: tuple[Path, str, str]
+) -> None:
+    """T416: no install record (a developer's ``pip install -e .``): the install script's code
+    and the tools' settings need nothing; the package metadata needs pip, never ``tsw setup``."""
+    repo = product[0]
+    base = _commit(
+        repo, {"pyproject.toml": PYPROJECT, "tsw/setup/steps.py": "s = 1\n"}, "with setup"
+    )
+    record_render(h.home, {"commit": base, "dirty": False, "at": "t"})
+    _commit(
+        repo,
+        {"tsw/setup/steps.py": "s = 2\n", "pyproject.toml": PYPROJECT + "line-length = 100\n"},
+        "install code and tools",
+    )
+    out = _run(h, repo, Answers(), rules=False)
+    assert "reinstall" not in out["actions"] and "failed" not in out
+    assert not [s for s in out["user_steps"] if "setup install" in s or "pip install" in s]
+    _commit(repo, {"pyproject.toml": PYPROJECT.replace("cli:main", "cli:run")}, "entry")
+    out = _run(h, repo, Answers(), rules=False)
+    steps = [s for s in out["user_steps"] if "pip install -e ." in s]
+    assert len(steps) == 1 and str(up.REPO_ROOT) in steps[0]
+    assert not [s for s in out["user_steps"] if "tsw setup install" in s]
+
+
 @pytest.mark.use_case(UC)
 def test_the_plan_sends_the_main_session_to_the_terminal_only_when_needed() -> None:
     rebuild = [{"action": "ledger_rebuild", "pending": True}]

@@ -37,6 +37,7 @@ from tsw.plugins.words import w
 CATEGORIES = (
     "projection",
     "install",
+    "package",
     "rendered",
     "instructions",
     "plugin",
@@ -91,6 +92,12 @@ CLAUDE_CODE = frozenset({"tsw/host/claude_code.py", CLAUDE_CODE_RULES})
 # MCP server never imports ``tsw/setup/`` (checked with NOT_IN_MCP's test), so no reload.
 INSTALL_FILES = frozenset({"pyproject.toml", "setup.ps1"})
 INSTALL_PREFIXES = ("tsw/setup/",)
+# The package metadata a pip install records (T416): what a developer's editable install
+# (``pip install -e .``) only picks up when it is installed again. Its tables in PYPROJECT;
+# the rest (``[tool.ruff]``, ``[tool.pyright]``, …) configures the development tools.
+PYPROJECT = "pyproject.toml"
+PACKAGE_TABLES = ("build-system", "project", "tool.setuptools")
+TOML_TABLE = re.compile(r"^\[\[?\s*([^\[\]]+?)\s*\]\]?$")
 PROJECTION = "tsw/projection.py"
 INDEX = "tsw/context/index.py"
 DOC_SUFFIXES = (".md", ".html")
@@ -169,6 +176,68 @@ def without_template(text: str | None) -> str | None:
     return re.sub(r'^CLAUDE_MD = """.*?"""', "", text, count=1, flags=re.MULTILINE | re.DOTALL)
 
 
+def without_comments(text: str) -> list[str]:
+    """The lines of a TOML text with its comments removed: a ``#`` outside a string starts one.
+
+    Tracks basic (``"``, with backslash escapes) and literal (``'``) strings, also their
+    multi-line forms across lines, so a ``#`` inside a value is kept.
+    """
+    out: list[str] = []
+    open_quote = ""  # the delimiter of a string still open at the end of a line
+    for raw in text.splitlines():
+        kept: list[str] = []
+        i = 0
+        while i < len(raw):
+            ch = raw[i]
+            if open_quote:
+                if open_quote[0] == '"' and ch == "\\":
+                    kept.append(raw[i : i + 2])
+                    i += 2
+                    continue
+                if raw.startswith(open_quote, i):
+                    kept.append(open_quote)
+                    i += len(open_quote)
+                    open_quote = ""
+                    continue
+            elif ch == "#":
+                break
+            elif ch in "\"'":
+                open_quote = ch * 3 if raw.startswith(ch * 3, i) else ch
+                kept.append(open_quote)
+                i += len(open_quote)
+                continue
+            kept.append(ch)
+            i += 1
+        if len(open_quote) == 1:
+            open_quote = ""  # a one-line string never spans lines
+        out.append("".join(kept))
+    return out
+
+
+def package_metadata(text: str | None) -> list[str] | None:
+    """The lines of ``pyproject.toml`` a pip install records: its PACKAGE_TABLES and their
+    sub-tables, without comments and blank lines. None when the file is missing.
+
+    Read line by line, not with a TOML parser (``tomllib`` is Python 3.11+): a table header is a
+    line that is only ``[name]`` or ``[[name]]`` once its comment is removed.
+    """
+    if text is None:
+        return None
+    found: list[str] = []
+    keep = False
+    for raw in without_comments(text):
+        line = raw.strip()
+        if not line:
+            continue
+        header = TOML_TABLE.match(line)
+        if header:
+            name = header.group(1)
+            keep = any(name == t or name.startswith(f"{t}.") for t in PACKAGE_TABLES)
+        if keep:
+            found.append(line)
+    return found
+
+
 def categorize(
     paths: Iterable[str], show: Callable[[str, str], str | None]
 ) -> dict[str, list[str]]:
@@ -187,6 +256,10 @@ def categorize(
             show("to", path), "REDUCER_VERSION"
         ):
             add("projection", path)
+        if path == PYPROJECT and package_metadata(show("from", path)) != package_metadata(
+            show("to", path)
+        ):
+            add("package", path)
         if path == INDEX and constant(show("from", path), "SCHEMA_VERSION") != constant(
             show("to", path), "SCHEMA_VERSION"
         ):
@@ -373,19 +446,33 @@ def actions(
     # instead (DN032 T3); only an older one still needs the install to re-add it.
     deck_state = cast("Mapping[str, Any]", state.get("workdeck") or {})
     stale_plugin = bool(setup.get("workdeck_stale")) and not deck_state.get("supported")
-    if "install" in categories or retry_install or stale_plugin:
+    # The command a rerun of the install takes on this machine: the saved answers, or the
+    # questions asked again in a terminal when there are none (T416).
+    answers = bool(setup.get("answers"))
+    setup_command = "tsw setup install" if answers else "tsw setup install --interactive"
+    # Package metadata a developer's editable install only picks up when pip installs it again;
+    # its code (``tsw/setup/`` too) is in effect as soon as it is pulled (T416).
+    pip_step = (
+        f"包元数据变了（{PYPROJECT} 的命令入口、依赖等）：请用户在产品仓库 {REPO_ROOT} 中重新运行 "
+        "python -m pip install -e ."
+    )
+    package = not installed_by_setup and "package" in categories
+    if (installed_by_setup and "install" in categories) or retry_install or stale_plugin:
+        by_main = installed_by_setup and answers
         out.append(
             {
                 "action": "reinstall",
                 "impact": "user",
-                "who": "orchestrator" if installed_by_setup else "user",
+                "who": "orchestrator" if by_main else "user",
                 "how": (
                     "重新运行 tsw setup install（安装"
                     "脚本改变了：垫片、PATH、插件来源、用户设置等只做"
                     "缺少或不一致的部分；主会话中可以直接运行，单独一条命令，DN009 §8、§10）"
-                    if installed_by_setup
-                    else "重新运行 tsw setup install；仍用可编辑安装的开发者在产品仓库 "
-                    f"{REPO_ROOT} 中重新运行 python -m pip install -e ."
+                    if by_main
+                    else f"请用户在终端运行 {setup_command}（"
+                    + ("没有保存的安装答案，逐项回答后安装并保存答案，" if not answers else "")
+                    + "只做缺少或不一致的部分，DN009 §10）"
+                    + (f"；{pip_step}" if package else "")
                 ),
                 # A failed reinstall and a stale workdeck plugin show in the state; anything
                 # else the main session confirms with the user.
@@ -397,6 +484,18 @@ def actions(
                     if stale_plugin
                     else {}
                 ),
+            }
+        )
+    elif package:
+        # Not installed by the install script: a developer's editable install (DN015 §1).
+        out.append(
+            {
+                "action": "reinstall",
+                "impact": "user",
+                "who": "user",
+                "how": f"{pip_step}（可编辑安装：代码改动拉取后即生效，只有包元数据要重新安装）",
+                "pending": False,
+                "manual": True,
             }
         )
     if {"rendered", "instructions", "plugin"} & set(categories) or not render_current:
@@ -673,12 +772,14 @@ def build(
         for task in task_ids(subjects)
     ]
     allowed = user_auto_rules(env, host)
-    from tsw.setup.record import InstallRecord  # noqa: PLC0415  (command line only)
+    from tsw.setup.record import InstallRecord, answers_path  # noqa: PLC0415  (command line only)
 
     record = InstallRecord.load(env)
     setup_state = {
         "installed": record.get("status") == "installed",
         "status": record.get("status"),
+        # Saved answers: a rerun of the install needs no questions (T416).
+        "answers": answers_path(env).is_file(),
         "user_settings": bool(record.step("user_settings")),
         "completed_at": record.get("completed_at"),
         "workdeck_stale": workdeck_stale(record, home.root, connect=workdeck_wanted(env)),

@@ -28,7 +28,7 @@
    | 动作 | 终端中的做法 |
    | --- | --- |
    | `ledger_rebuild` | 已确认重启宿主应用后：先全量审计，再重建投影（同 `tsw ledger rebuild`）；审计有问题时停下。重建之后剩余步骤总有“重启宿主应用”，不论 `update.reload` 与提交分类 |
-   | `reinstall` | 由 `tsw setup` 安装的机器运行 `tsw setup install`（用保存的答案，只做缺少或不一致的部分，DN009 §10；`--no-rules` 时这一次不改用户设置）；仍用可编辑安装的开发者列为剩余步骤。失败时记入 `updated.failed`：render 记录已前移、提交中看不出时，`update-plan` 仍把 `reinstall` 列为待做，直到此后有一次安装完成 |
+   | `reinstall` | 由 `tsw setup` 安装的机器运行 `tsw setup install`（用保存的答案，只做缺少或不一致的部分，DN009 §10；`--no-rules` 时这一次不改用户设置）；开发者的可编辑安装只在包元数据改变（`package`）时把“在产品仓库重新运行 `python -m pip install -e .`”列为剩余步骤，安装脚本的改动不列（T416）。失败时记入 `updated.failed`：render 记录已前移、提交中看不出时，`update-plan` 仍把 `reinstall` 列为待做，直到此后有一次安装完成 |
    | `render`、`plugin_copy` | 同 `tsw host render`：生成数据目录的说明、skill、worker 说明与设置，并更新插件副本；插件副本仍不一致时转述它的下一步 |
    | `dashboard_restart` | 同 `tsw dashboard restart` |
    | `host_rules` | 用户在安装时同意由安装脚本维护用户设置的机器：由 `tsw setup install` 处理（安装时已同意，不再确认）。其他机器：经确认后只改用户设置（`autoMode.allow`）中 TaskSteward 的规则：按规则名把旧文本替换为当前文本、补上缺少的，其他规则与设置不动；写之前把原文件备份到用户级状态目录的 `backups/`，输出备份路径。没有 `settings.json` 时视为规则都缺少（确认后新建）；文件不是合法 JSON 时不改、不问，列为剩余步骤并保持待做 |
