@@ -37,7 +37,7 @@ from tsw.config import DEFAULTS, load_config
 from tsw.errors import TswError, rejected
 from tsw.events import EventDraft, utc_now
 from tsw.home import Home, read_marker, record_render, record_update
-from tsw.host import claude_install, dashboard_service, update_plan, workdeck_sync
+from tsw.host import claude_install, dashboard_service, release_notes, update_plan, workdeck_sync
 from tsw.host.claude_code import AUTO_MODE_RULES, render_instructions
 from tsw.host.plugin_copy import installed_copies
 from tsw.host.plugin_copy import update as update_plugin
@@ -773,6 +773,8 @@ def _finish(
         },
     )
     out: dict[str, Any] = {**data, "sequence": sequence, "results": results}
+    # What this update brings the user (DN030 §3.1, T400): shown, not recorded in the ledger.
+    out["release_notes"] = list(cast("list[Any]", plan.get("release_notes") or []))
     if failed or unexpected:
         out["ok"] = False
     for line in summary(out):
@@ -811,6 +813,10 @@ def summary(result: Mapping[str, Any]) -> list[str]:
         lines.append(f"失败：{'、'.join(result['failed'])}")
     if result.get("notes"):
         lines.append(f"注意：{result['notes']}")
+    notes = cast("list[dict[str, Any]]", result.get("release_notes") or [])
+    if notes:
+        lines.append("这次更新带来（新的在前）：")
+        lines += [f"  - {line}" for line in release_notes.lines(notes, "zh")]
     lines.append("接下来：")
     lines += [f"  {n}. {s}" for n, s in enumerate(result.get("user_steps") or [], 1)]
     return lines

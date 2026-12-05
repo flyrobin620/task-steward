@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="tsw-source-sha256" content="845f6484a9346bd25cae04d700aac18a2764cfe9b51e7ce17548a7a287ba11ed">
+<meta name="tsw-source-sha256" content="0209ea70fe3a17108066cdc4f65d684d1f0c158e76981df9df7c843327f43149">
 <title>CC030 Claude Code 上的自我更新</title>
 <style>
 :root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
@@ -73,7 +73,7 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 <h2 id="3-版本说明与新版本检查t400">3. 版本说明与新版本检查（T400）</h2>
 <p>DN030 §3 在 Claude Code 中的做法。</p>
 <p><strong>检查在 tsw MCP server 中</strong>：主会话调用 <code>attention</code> 时，MCP server 先照常算出结果，再看新版本检查是否到期（<code>update.check</code>，只在本会话持有调度租约时）：到期且没有检查在进行时，启动一个后台线程检查，<code>attention</code> 不等它；线程把结果写进数据目录的 <code>cache/update-check.json</code>。之后的 <code>attention</code> 读这个文件，要提示时在结果中加 <code>update</code> 项，同时在文件中记下已提示的最大说明编号。线程中的 <code>git fetch</code> 与 <code>gh run list</code> 以子进程运行（与 <code>tsw host update</code> 的 CI 门槛同一段代码，gh 账号按 <code>gh-account</code> 的规则选定，令牌只进子进程的环境）；各有超时，失败时这次没有结论，1 小时后再试。MCP server 退出时线程随之结束，没有写完的检查下次 <code>attention</code> 重做。</p>
-<ul><li><strong>起点</strong>：MCP server 启动时记下的提交（<code>whoami</code> 的 <code>runtime.commit</code>）与 <code>tsw-home.json</code> 的 <code>rendered.commit</code> 中最旧的一个。</li><li><strong>缓存文件</strong>：<code>checked_at</code>（上一次有结论的检查）、<code>attempted_at</code>、<code>outcome</code>（<code>available</code>、<code>current</code>、<code>ci_pending</code>、<code>ci_failed</code>、<code>error</code>）、起点、目标、目标的日期、CI 结论与链接、待安装的说明、<code>told_n</code>（已提示的最大编号）与 <code>told_at</code>。文件损坏或丢失时当作从未检查。</li><li><strong>自动更新是否可用</strong>：<code>update.auto_on_app_close</code> 为 true、在 Windows 上、Dashboard 常驻服务已安装（<code>tsw dashboard status</code> 的 <code>installed</code>，DN033）。</li></ul>
+<ul><li><strong>起点</strong>：MCP server 启动时记下的提交（<code>whoami</code> 的 <code>runtime.commit</code>）与 <code>tsw-home.json</code> 的 <code>rendered.commit</code> 中最旧的一个。</li><li><strong>缓存文件</strong>：上一次有结论的检查（<code>outcome</code> 为 <code>current</code> 或 <code>available</code>）的结果：<code>checked_at</code>、起点、目标、目标的日期、CI 结论与链接、待安装的说明与 <code>how</code>；<code>attempted_at</code>（上一次开始检查的时间）；没有结论的一次（<code>ci_pending</code>、<code>ci_failed</code>、<code>error</code>，或子进程没有结果）只记在 <code>last_attempt</code>，不覆盖上一次的结论，所以已经发现、还没提示的版本照样提示；<code>told_n</code>（已提示的最大编号）与 <code>told_at</code>。文件损坏或丢失时当作从未检查。子进程的标准输入是空设备（MCP server 的标准输入是宿主的 JSON-RPC 通道）。</li><li><strong>自动更新是否可用</strong>：<code>update.auto_on_app_close</code> 为 true、在 Windows 上、Dashboard 常驻服务已安装（<code>tsw dashboard status</code> 的 <code>installed</code>，DN033）。</li></ul>
 <p><strong>主会话怎样告诉用户</strong>（orchestrate skill）：<code>attention</code> 有 <code>update</code> 项时，在这一轮的回复中用几行告诉用户：“tsw 有新版本（日期）：新功能 …；改进 …；修复 …”，再按 <code>update.how</code> 写完成更新的方法：</p>
 <ul><li><code>restart_app</code>：“完全退出并重新打开 Claude app 即可完成更新（关闭后 Dashboard 服务自动更新 tsw；有任务的进程还在运行时会跳过，下次关闭再更新）。”</li><li><code>ask_update</code>：“需要时在这里说‘更新 tsw’（或在会话外的终端运行 <code>tsw host update</code>）。”在 <code>wrap_up</code> 中给一个“更新 tsw”的按钮，不设 <code>blocked</code>。</li></ul>
 <p>不提议立刻更新，也不自己开始更新；用户说“更新 tsw”时按 tsw-update skill 进行（其中的时机规则照旧）。一轮中还有别的事要汇报时，把这几行放在最后。</p>

@@ -80,10 +80,10 @@ def test_the_update_previews_before_moving_the_checkout_and_waits_for_a_quiet_ti
     preview = pulling.index("tsw host update-plan --to <目标提交>")
     merge = pulling.index("git -C <repo> merge --ff-only origin/main")
     assert preview < merge  # the plan for the target comes before the checkout moves
-    no_fast_forward = (
-        "`terminal.recommended` 为 true，或 `actions` 中有 `ledger_rebuild` 时，都不快进"
-    )
-    assert no_fast_forward in pulling
+    # The preview judges by the target (DN030 §3.3, T400): terminal.recommended alone decides.
+    assert "`terminal.recommended` 为 true 时不快进" in pulling
+    assert "或 `actions` 中有 `ledger_rebuild`" not in pulling
+    assert "改了投影版本时 `ledger_rebuild` 算作待做" in pulling
     assert "中间不停下等用户" in pulling
     assert "跳到第 2 节读检出中的流程" in pulling
     where = _section(skill, "## 在哪里做")

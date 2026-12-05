@@ -1,0 +1,11 @@
+{
+  "notes": [
+    {
+      "n": 1,
+      "date": "2026-12-05",
+      "kind": "feature",
+      "zh": "主会话每天检查 tsw 有没有新版本，有就告诉你新功能和怎样完成更新；tsw host release-notes 列出版本说明",
+      "en": "The main session checks for a new tsw version daily and tells you what it brings and how to finish the update; tsw host release-notes lists the release notes"
+    }
+  ]
+}

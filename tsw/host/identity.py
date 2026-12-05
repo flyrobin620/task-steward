@@ -47,6 +47,10 @@ HOST_CLI_COMMANDS = frozenset(
         "tool list",
         "host install-hint",
         "host update-plan",
+        # The release notes and the new-version check (DN030 §3, T400): read-only (the check
+        # only fetches); the main session's MCP server runs the check as a child process.
+        "host release-notes",
+        "host update-check",
         "dashboard status",
         # Prints the Dashboard's workdeck manifest (T309); its ``--out`` is refused in a session.
         "dashboard workdeck-manifest",

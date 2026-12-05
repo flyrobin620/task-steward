@@ -85,7 +85,7 @@ DN030 §3 在 Claude Code 中的做法。
 **检查在 tsw MCP server 中**：主会话调用 `attention` 时，MCP server 先照常算出结果，再看新版本检查是否到期（`update.check`，只在本会话持有调度租约时）：到期且没有检查在进行时，启动一个后台线程检查，`attention` 不等它；线程把结果写进数据目录的 `cache/update-check.json`。之后的 `attention` 读这个文件，要提示时在结果中加 `update` 项，同时在文件中记下已提示的最大说明编号。线程中的 `git fetch` 与 `gh run list` 以子进程运行（与 `tsw host update` 的 CI 门槛同一段代码，gh 账号按 `gh-account` 的规则选定，令牌只进子进程的环境）；各有超时，失败时这次没有结论，1 小时后再试。MCP server 退出时线程随之结束，没有写完的检查下次 `attention` 重做。
 
 - **起点**：MCP server 启动时记下的提交（`whoami` 的 `runtime.commit`）与 `tsw-home.json` 的 `rendered.commit` 中最旧的一个。
-- **缓存文件**：`checked_at`（上一次有结论的检查）、`attempted_at`、`outcome`（`available`、`current`、`ci_pending`、`ci_failed`、`error`）、起点、目标、目标的日期、CI 结论与链接、待安装的说明、`told_n`（已提示的最大编号）与 `told_at`。文件损坏或丢失时当作从未检查。
+- **缓存文件**：上一次有结论的检查（`outcome` 为 `current` 或 `available`）的结果：`checked_at`、起点、目标、目标的日期、CI 结论与链接、待安装的说明与 `how`；`attempted_at`（上一次开始检查的时间）；没有结论的一次（`ci_pending`、`ci_failed`、`error`，或子进程没有结果）只记在 `last_attempt`，不覆盖上一次的结论，所以已经发现、还没提示的版本照样提示；`told_n`（已提示的最大编号）与 `told_at`。文件损坏或丢失时当作从未检查。子进程的标准输入是空设备（MCP server 的标准输入是宿主的 JSON-RPC 通道）。
 - **自动更新是否可用**：`update.auto_on_app_close` 为 true、在 Windows 上、Dashboard 常驻服务已安装（`tsw dashboard status` 的 `installed`，DN033）。
 
 **主会话怎样告诉用户**（orchestrate skill）：`attention` 有 `update` 项时，在这一轮的回复中用几行告诉用户：“tsw 有新版本（日期）：新功能 …；改进 …；修复 …”，再按 `update.how` 写完成更新的方法：
