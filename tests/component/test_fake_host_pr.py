@@ -86,6 +86,7 @@ def test_the_gate_with_one_host_leaves_other_hosts_coverage_to_the_full_run(
         return ["UC-X-001: 缺少 component 层级"], [], {}
 
     monkeypatch.setattr(gate.catalog_check, "check_coverage", coverage)
+
     def static(self: gate.Gate) -> list[str]:
         del self
         return []
