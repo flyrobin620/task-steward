@@ -209,6 +209,41 @@ def test_only_a_conclusive_check_replaces_what_was_found() -> None:
 
 
 @pytest.mark.use_case(UC)
+def test_a_version_installed_since_the_check_is_not_told() -> None:
+    # Review r1 F1: the user updated (closing the app, a terminal update) after the check.
+    assert un.item(_available(), "zh-CN", installed=3) is None
+    partly = un.item(_available(), "zh-CN", installed=2)
+    assert partly is not None and [n["n"] for n in partly["notes"]] == [3]
+    assert "第 2 条" not in partly["message"]
+
+
+@pytest.mark.use_case(UC)
+def test_the_english_message_falls_back_and_marks_new_notes() -> None:
+    # Review r1 F2: no date gives the commit; notes after the told ones are marked.
+    state = {**_available(target_date=None), "told_n": 2}
+    told = un.item(state, "en")
+    assert told is not None
+    assert told["message"].startswith(f"A new tsw version is available ({'b' * 12}):")
+    assert "- (new) [New] note 3 (2026-12-05)" in told["message"]
+    assert "- [Fixed] note 2" in told["message"]
+
+
+@pytest.mark.use_case(UC)
+def test_the_terminal_update_lists_what_it_brings() -> None:
+    from tsw.host import self_update  # noqa: PLC0415  (command line only)
+
+    base = {"to": "a" * 40, "actions": ["render"], "sequence": 5, "user_steps": ["重启"]}
+    lines = self_update.summary({**base, "release_notes": [_note(1), _note(2, kind="fix")]})
+    at = lines.index("这次更新带来（新的在前）：")
+    assert lines[at + 1 : at + 3] == [
+        "  - [修复] 第 2 条（2026-12-05）",
+        "  - [新功能] 第 1 条（2026-12-05）",
+    ]
+    assert lines.index("接下来：") > at
+    assert not any("这次更新带来" in line for line in self_update.summary(base))
+
+
+@pytest.mark.use_case(UC)
 def test_the_check_runs_the_checkout_in_a_child_process(home: Home) -> None:
     words = un.command(home, ["c" * 40, ""])
     assert words[1:3] == ["-m", "tsw"] and words[-1] == "--json"

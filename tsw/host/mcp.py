@@ -1253,7 +1253,9 @@ class Server:
             return None
         commit = self.runtime.get("commit")
         update_notice.start(self.home, config, [str(commit)] if commit else [], self.env)
-        return update_notice.take(self.home, str(config.get("control.language") or ""))
+        return update_notice.take(
+            self.home, str(config.get("control.language") or ""), str(commit) if commit else None
+        )
 
     @staticmethod
     def _readable(conn: Any, who: Identity) -> set[str]:

@@ -18,8 +18,10 @@ from tests.component.test_terminal_update import FakeGh, Remote, _git, _runs
 from tests.machine_harness import Harness
 from tsw.config import DEFAULTS
 from tsw.home import Home, record_render
+from tsw.host import dashboard_service as ds
 from tsw.host import release_notes as rn
 from tsw.host import update_check as uc
+from tsw.host import update_notice as un
 from tsw.host import update_plan as up
 from tsw.host.claude_code import AUTO_MODE_RULES
 
@@ -200,3 +202,45 @@ def test_a_preview_judges_the_projection_and_the_rules_by_the_target(
     plan = _plan(home, remote.checkout)
     assert plan["state"]["preview"] is False
     assert "ledger_rebuild" not in plan["pending"]
+
+
+@pytest.mark.use_case(UC)
+def test_closing_the_app_finishes_the_update_where_the_service_is_installed(
+    home: Home, env: dict[str, str]
+) -> None:
+    """Review r1 F3: ``how`` with the Dashboard service registered in the Task Scheduler
+    stand-in (``tests/fixtures/fake_schtasks.py``)."""
+    assert uc.how(home, env) == uc.ASK_UPDATE
+    state = Path(env[ds.STATE_ENV]) / "fake-schtasks.json"
+    state.parent.mkdir(parents=True, exist_ok=True)
+    name = ds.task_name(ds.home_key(home))
+    state.write_text(json.dumps({"tasks": {name: {"xml": ""}}, "calls": []}), encoding="utf-8")
+    assert uc.how(home, env) == (uc.RESTART_APP if os.name == "nt" else uc.ASK_UPDATE)
+    config = home.root / "config" / "task-steward.json"
+    config.write_text(
+        json.dumps({"version": 1, "update": {"auto_on_app_close": False}}), encoding="utf-8"
+    )
+    assert uc.how(home, env) == uc.ASK_UPDATE
+
+
+@pytest.mark.use_case(UC)
+def test_the_running_versions_notes_are_not_told_again(home: Home, remote: Remote) -> None:
+    """Review r1 F1: the notes the running version has, read from its commit in real git."""
+    first = remote.push({rn.PATH: _notes(1, 2)}, "notes 1 and 2")
+    _pull(remote)
+    assert un.installed_notes(first, remote.checkout) == 2
+    assert un.installed_notes(None, remote.checkout) == 0
+    un.save(
+        home,
+        {
+            "outcome": "available",
+            "target": first,
+            "target_date": "2026-12-05",
+            "notes": [{"n": 2, "date": "2026-12-05", "kind": "fix", "zh": "二", "en": "two"}],
+            "how": "ask_update",
+        },
+    )
+    assert un.take(home, "zh-CN", first, remote.checkout) is None
+    assert "told_n" not in un.load(home)
+    told = un.take(home, "zh-CN", remote.first, remote.checkout)
+    assert told is not None and [n["n"] for n in told["notes"]] == [2]

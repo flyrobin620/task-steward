@@ -204,13 +204,19 @@ def start(
     return True
 
 
-def item(state: Mapping[str, Any], language: str) -> dict[str, Any] | None:
+def item(state: Mapping[str, Any], language: str, installed: int = 0) -> dict[str, Any] | None:
     """The ``update`` item for ``attention``, or None: an available version whose release notes
-    go above the ones already told."""
+    go above the ones already told. ``installed`` is the highest note the running version has:
+    a version the user installed after the check (closing the app, a terminal update) is not
+    told again, and its notes are not listed (review T400 r1 F1)."""
     if state.get("outcome") != "available":
         return None
     found: list[Any] = list(state.get("notes") or [])
-    notes = [cast("dict[str, Any]", n) for n in found if isinstance(n, dict)]
+    notes = [
+        cast("dict[str, Any]", n)
+        for n in found
+        if isinstance(n, dict) and int(cast("dict[str, Any]", n).get("n") or 0) > installed
+    ]
     told = int(state.get("told_n") or 0)
     if release_notes.newest(notes) <= told:
         return None
@@ -245,15 +251,13 @@ def message(
 ) -> str:
     """The lines the main session can pass on to the user."""
     rows = sorted(notes, key=lambda n: -int(n["n"]))
+    new = "（新）" if language == "zh" else "(new) "
     shown = [
-        ("（新）" if language == "zh" and int(n["n"]) > told and told else "")
-        + release_notes.line(n, language)
-        for n in rows
+        (new if told and int(n["n"]) > told else "") + release_notes.line(n, language) for n in rows
     ]
+    when = state.get("target_date") or str(state.get("target") or "")[:12]
     if language == "zh":
-        head = (
-            f"tsw 有新版本（{state.get('target_date') or str(state.get('target') or '')[:12]}）："
-        )
+        head = f"tsw 有新版本（{when}）："
         tail = (
             "完全退出并重新打开 Claude app 即可完成更新（关闭后 Dashboard 服务自动更新 tsw；"
             "有任务的进程还在运行时会跳过，下次关闭再更新）。"
@@ -261,7 +265,7 @@ def message(
             else "需要时在主会话说“更新 tsw”（或在会话外的终端运行 tsw host update）。"
         )
     else:
-        head = f"A new tsw version is available ({state.get('target_date')}):"
+        head = f"A new tsw version is available ({when}):"
         tail = (
             "Quit and reopen the Claude app to finish the update (the Dashboard service updates "
             "tsw when the app closes)."
@@ -271,11 +275,20 @@ def message(
     return "\n".join([head, *[f"- {s}" for s in shown], tail])
 
 
-def take(home: Home, language: str) -> dict[str, Any] | None:
-    """:func:`item`, marking its notes told (only the lease holder calls this)."""
+def installed_notes(running: str | None, repo: Path = REPO_ROOT) -> int:
+    """The highest release note the running version has (0 when unknown)."""
+    return release_notes.newest(release_notes.at(running, repo)) if running else 0
+
+
+def take(
+    home: Home, language: str, running: str | None = None, repo: Path = REPO_ROOT
+) -> dict[str, Any] | None:
+    """:func:`item` for the version running now (``running``, the MCP server's commit), marking
+    its notes told (only the lease holder calls this)."""
+    installed = installed_notes(running, repo)
     with _lock:
         state = load(home)
-        found = item(state, language)
+        found = item(state, language, installed)
         if found is None:
             return None
         state["told_n"] = max(int(n["n"]) for n in found["notes"])
