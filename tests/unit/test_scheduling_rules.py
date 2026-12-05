@@ -78,7 +78,7 @@ def test_the_update_previews_before_moving_the_checkout_and_waits_for_a_quiet_ti
     assert "同一天多次合并攒到一次" in timing
     pulling = _section(skill, "## 1. 拉取")
     preview = pulling.index("tsw host update-plan --to <目标提交>")
-    merge = pulling.index("git -C <repo> merge --ff-only origin/main")
+    merge = pulling.index("git -C <repo> merge --ff-only <目标提交>")
     assert preview < merge  # the plan for the target comes before the checkout moves
     # The preview judges by the target (DN030 §3.3, T400): terminal.recommended alone decides.
     assert "`terminal.recommended` 为 true 时不快进" in pulling

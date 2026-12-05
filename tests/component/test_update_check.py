@@ -211,10 +211,13 @@ def test_closing_the_app_finishes_the_update_where_the_service_is_installed(
     """Review r1 F3: ``how`` with the Dashboard service registered in the Task Scheduler
     stand-in (``tests/fixtures/fake_schtasks.py``)."""
     assert uc.how(home, env) == uc.ASK_UPDATE
+    # A task with an older definition: the watcher would skip the update (PR #137).
     state = Path(env[ds.STATE_ENV]) / "fake-schtasks.json"
     state.parent.mkdir(parents=True, exist_ok=True)
     name = ds.task_name(ds.home_key(home))
-    state.write_text(json.dumps({"tasks": {name: {"xml": ""}}, "calls": []}), encoding="utf-8")
+    state.write_text(json.dumps({"tasks": {name: {"xml": "<Task/>"}}, "calls": []}), "utf-8")
+    assert uc.how(home, env) == uc.ASK_UPDATE
+    assert ds._register(home, env, ds.home_key(home))[0] == 0
     assert uc.how(home, env) == (uc.RESTART_APP if os.name == "nt" else uc.ASK_UPDATE)
     config = home.root / "config" / "task-steward.json"
     config.write_text(

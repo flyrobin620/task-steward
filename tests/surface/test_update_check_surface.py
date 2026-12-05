@@ -185,7 +185,9 @@ def test_the_main_session_checks_in_the_background_and_tells_once(tmp_path: Path
     try:
         server.ask(INIT)
         assert payload(server.ask(call(2, "lease_acquire")))
-        assert "update" not in payload(server.ask(call(3, "attention")))  # starts the check
+        # The first attention starts the check; it may tell already if the check was quicker
+        # than the read after it (PR #137): the notice comes once either way.
+        first = payload(server.ask(call(3, "attention")))
         deadline = time.monotonic() + slack(120)
         found: dict[str, Any] = {}
         while time.monotonic() < deadline:
@@ -195,7 +197,10 @@ def test_the_main_session_checks_in_the_background_and_tells_once(tmp_path: Path
             time.sleep(0.2)
         assert found.get("outcome") == "available", found
         assert found["target"] == product.target and found["attempted_at"]
-        told = payload(server.ask(call(4, "attention")))["update"]
+        second = payload(server.ask(call(4, "attention")))
+        notices = [r["update"] for r in (first, second) if "update" in r]
+        assert len(notices) == 1, (first, second)
+        told = notices[0]
         assert [(n["n"], n["new"]) for n in told["notes"]] == [(product.new, True)]
         assert told["how"] == "ask_update" and "一个新功能" in told["message"]
         assert "update" not in payload(server.ask(call(5, "attention")))

@@ -241,6 +241,9 @@ def test_the_terminal_update_lists_what_it_brings() -> None:
     ]
     assert lines.index("接下来：") > at
     assert not any("这次更新带来" in line for line in self_update.summary(base))
+    # The user's language (PR #137).
+    english = self_update.summary({**base, "release_notes": [_note(1)]}, "en")
+    assert "  - [New] note 1 (2026-12-05)" in english
 
 
 @pytest.mark.use_case(UC)

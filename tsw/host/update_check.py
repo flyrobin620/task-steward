@@ -67,15 +67,16 @@ def installed_base(
 
 def how(home: Home, env: Mapping[str, str]) -> str:
     """``restart_app`` when closing Claude app updates tsw (DN033: switched on, Windows, the
-    Dashboard service installed), otherwise ``ask_update``."""
+    Dashboard service's task registered with the current definition), otherwise ``ask_update``."""
     if os.name != "nt" or not auto_update.enabled(home):
         return ASK_UPDATE
+    # The watcher skips an update while the task is not the current definition (DN033, CC033):
+    # registered is not enough (PR #137).
     try:
-        if dashboard_service.installed(env, dashboard_service.home_key(home)):
-            return RESTART_APP
+        current = dashboard_service.task_current(env, dashboard_service.home_key(home))
     except OSError:
-        pass
-    return ASK_UPDATE
+        current = None
+    return RESTART_APP if current is True else ASK_UPDATE
 
 
 def check(

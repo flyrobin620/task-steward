@@ -29,7 +29,7 @@ description: "TaskSteward 自我更新：拉取产品仓库、按改动决定步
 2. `git -C <repo> fetch origin`，目标为 `origin/main` 的提交（`git -C <repo> rev-parse origin/main`）。与 `HEAD` 相同时不用拉取，跳到第 2 节读检出中的流程，再从第 3 节继续（仍可能有未生效的改动；本会话也可能加载着旧的 skill，例如之前手工拉取过，或上次更新在快进后中断）。
 3. 确认目标提交在主分支上的 CI 结论为成功：`gh run list --commit <目标提交> -R <host>/<owner>/<name> --json name,status,conclusion,url`（仓库从 `git -C <repo> remote get-url origin` 得到；gh 当前账号不是仓库账号时按 `gh-account` skill 只对这一条命令选择账号）。没有运行、仍在运行或失败时停下，告诉用户（运行中的可以等它结束后再来）。
 4. **预览**（不动检出）：`whoami` 取 `runtime`，运行 `tsw host update-plan --to <目标提交> --running <runtime.commit> --running <runtime.plugin_version> --json`（参数同第 3 步）。`terminal.recommended` 为 true 时不快进，按下面“在哪里做”请用户在终端运行 `tsw host update`（它按同样的门槛自己拉取）；否则接着做第 5 项。预览按目标提交判断（DN030 §3.3）：改了投影版本时 `ledger_rebuild` 算作待做，auto 模式规则按目标提交中的规则文本比较。只有 `state.host_rules_source` 为 `running`（读不出目标的规则文本）时，规则变化要到快进后的第 3 步才看得出（见“在哪里做”）。`release_notes` 是这次更新带来的版本说明，可以先用一两句告诉用户。
-5. `git -C <repo> merge --ff-only origin/main`，然后在同一轮中接着做完第 2–4 步（读新流程、计算、render 等），中间不停下等用户：检出已前进而还没有 render 时，`attempt_start` 会以 worker 说明不一致拒绝。
+5. `git -C <repo> merge --ff-only <目标提交>`（第 2 项记下的提交，不是 `origin/main`：主会话的新版本检查会在后台 `git fetch`，远端分支可能已前进到没有核对 CI 的提交），然后在同一轮中接着做完第 2–4 步（读新流程、计算、render 等），中间不停下等用户：检出已前进而还没有 render 时，`attempt_start` 会以 worker 说明不一致拒绝。
 
 ## 2. 读新版本的流程
 
@@ -93,7 +93,7 @@ description: "TaskSteward 自我更新：拉取产品仓库、按改动决定步
 ## 7. 记录与汇报
 
 1. `update_record`（需要用户先做一步才能生效的方式——重启 app、`new_session`、`compact`、`clear`——按第 5 步先记一次 `verified: false`，生效后再记最终结果）：`from`、`to`、`categories`、`actions`（已做的动作）、`pending`（未完成的）、`user_steps`（需要用户做的事）、`verified`（第 6 步通过时为 true）、`notes`（例如重启方式、被打断的会话）。用户在终端运行过 `tsw host update` 时，终端已记了一条（`state.last_update.sequence`）：`actions` 写它做过的动作（`state.last_update.actions`）加上你做的，`notes` 引用它的序号。
-2. 告诉用户：更新到哪个提交、做了什么、验证结果，以及还需要用户做的事；再用几行列出这次更新带来的版本说明（第 3 步 `update-plan` 的 `release_notes`，按新功能、改进、修复，用户的语言），没有时不写。关闭 Claude app 自动更新之后的验证（SessionStart 的提示）同样如此。
+2. 告诉用户：更新到哪个提交、做了什么、验证结果，以及还需要用户做的事；再用几行列出这次更新带来的版本说明（按新功能、改进、修复，用户的语言），没有时不写：在本会话中拉取的，用第 3 步 `update-plan` 的 `release_notes`；用户在终端运行过 `tsw host update` 或关闭 Claude app 自动更新过的（`state.last_update`），重新打开后 render 记录与运行时都已是终点，`update-plan` 的起点等于终点、`release_notes` 为空，这时运行 `tsw host release-notes --from <state.last_update.from> --to <state.last_update.to> --json` 取说明。
 3. 本会话的 tsw 工具中还没有 `update_record`（MCP server 早于这个功能，例如第一次从 T282 之前的版本升级）时：生效前的记录跳过，在给用户的回复中写明起点与终点提交、已做的动作与待办；会话重新加载后（新的 MCP 已有这个工具）在验证之后补记一次完整的记录（`notes` 写明生效前记录因旧版本没有工具而跳过）。
 
 `tsw host update` 只由用户在会话外的终端运行，任何会话（包括本会话）中运行都会被拒绝。只有主会话可以运行 `tsw host render` 与 `tsw dashboard restart`；worker、例行会话与其他目录的会话运行会被拒绝（`host_session_cli`）。`tsw setup install` 在主会话中可以运行（升级与修复，DN009 §8）；worker 与例行会话运行会被拒绝。
