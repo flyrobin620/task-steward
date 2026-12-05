@@ -358,6 +358,11 @@ class Gate:
         coverage, not_verified, report = catalog_check.check_coverage(
             ROOT, self.test_results, tiers_run
         )
+        if HOST:
+            # Other hosts' tests did not run: their use cases' coverage is the full run's to
+            # check (CI runs without --host); here it is only reported.
+            not_verified += [f"{p}（--host {HOST[0]} 只跑了核心与该宿主的测试）" for p in coverage]
+            coverage = []
         problems += coverage
         (self.results_dir / "catalog-coverage.json").write_text(
             json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8"

@@ -16,7 +16,7 @@ from typing import Any
 from tsw.commands import Command, CommitContext
 from tsw.errors import rejected
 from tsw.events import EventDraft
-from tsw.host.identity import binding_of
+from tsw.host.identity import binding_live, binding_of
 from tsw.ledger import Ledger
 
 # What attempt_start and routine_start write (tsw.machine.orchestrator._binding, routine_start).
@@ -38,6 +38,12 @@ def name(ledger: Ledger, session: str, binding: str, via: str) -> None:
             raise rejected("没有这个绑定标记", reason="unknown_binding", binding=binding)
         if found["session_id"] == session:
             return []  # named before (a retried call, or both the hook and whoami)
+        if not binding_live(ctx.conn, found):
+            raise rejected(
+                "这个绑定标记的 attempt 或例行代次已不再等待会话（已失效或已登记了别的会话）",
+                reason="binding_stale",
+                binding=binding,
+            )
         if found["session_id"]:
             raise rejected(
                 "这个绑定标记已由另一个会话关联", reason="binding_taken", binding=binding

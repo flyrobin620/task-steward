@@ -243,6 +243,12 @@ class HostIntegration(Protocol):
         """Why a worker may not write ``path`` (the host's memory), or None."""
         ...
 
+    def default_config(self) -> Mapping[str, Any]:
+        """Configuration a new data directory of this host starts with, over the core's defaults
+        (``tsw init --host``, DN049 §3.7): its session adapters for the roles, and capability
+        settings it needs (empty for the default host, whose values are the defaults)."""
+        ...
+
     def skills_dir(self, home: Home) -> Path:
         """Where the host's render puts the data directory's skills (a worker's brief lists
         them, DN049 §3.5)."""

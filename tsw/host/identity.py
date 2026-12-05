@@ -239,6 +239,18 @@ def resolve(conn: sqlite3.Connection, home: Home, env: Mapping[str, str], cwd: P
     # A session that named its binding mark before the main session registered it (DN049
     # §3.3): pending for that attempt or routine generation, even in the data directory.
     bound = _named_binding(conn, session) if session else None
+    if bound is not None and not bound["live"]:
+        # Its attempt or generation went on without it: it may only ask who it is.
+        routine_gen = f"routine-g{bound['generation']}" if bound["kind"] == "routine" else None
+        return Identity(
+            role="revoked",
+            session_id=session,
+            cwd=cwd,
+            task_id=None if routine_gen else str(bound["task_id"]),
+            attempt=routine_gen or str(bound["attempt"]),
+            phase=str(bound["phase"]),
+            cwd_consistent=False,
+        )
     if bound is not None:
         if bound["kind"] == "routine":
             return Identity(
@@ -397,8 +409,9 @@ def in_home_session(adapter: Any) -> bool:
 
 
 def _named_binding(conn: sqlite3.Connection, session: str) -> dict[str, Any] | None:
-    """The attempt or routine generation whose binding mark this session named and that has not
-    registered a session yet (DN049 §3.3)."""
+    """The attempt or routine generation whose binding mark this session named (DN049 §3.3),
+    with ``live``: whether it still waits for this session (starting, the same valid generation,
+    no session registered). A session whose mark went stale is revoked, never anyone else."""
     try:
         found = row_dict(
             conn.execute(
@@ -418,8 +431,12 @@ def _named_binding(conn: sqlite3.Connection, session: str) -> dict[str, Any] | N
                 (found["generation"],),
             ).fetchone()
         )
-        live = routine is not None and routine["status"] == "starting"
-        return found if live and routine is not None and routine["session_ref"] is None else None
+        live = (
+            routine is not None
+            and routine["status"] == "starting"
+            and routine["session_ref"] is None
+        )
+        return {**found, "live": live, "phase": "starting" if live else "replaced"}
     row = row_dict(
         conn.execute(
             "SELECT phase, generation, generation_valid, session_ref FROM attempts "
@@ -427,15 +444,14 @@ def _named_binding(conn: sqlite3.Connection, session: str) -> dict[str, Any] | N
             (found["task_id"], found["attempt"]),
         ).fetchone()
     )
-    if (
+    live = not (
         row is None
         or row["phase"] != "starting"
         or not row["generation_valid"]
         or int(row["generation"]) != int(found["generation"])
         or row["session_ref"] is not None
-    ):
-        return None
-    return {**found, "phase": row["phase"]}
+    )
+    return {**found, "live": live, "phase": str(row["phase"]) if row else "closed"}
 
 
 def _routine_marked(conn: sqlite3.Connection, generation: int) -> bool:
@@ -449,8 +465,36 @@ def _routine_marked(conn: sqlite3.Connection, generation: int) -> bool:
     return found is not None
 
 
+def binding_live(conn: sqlite3.Connection, found: Mapping[str, Any]) -> bool:
+    """Whether a binding mark's attempt or routine generation still waits for its session."""
+    if found["kind"] == "routine":
+        routine = row_dict(
+            conn.execute(
+                "SELECT status, session_ref FROM routine_sessions WHERE generation = ?",
+                (found["generation"],),
+            ).fetchone()
+        )
+        return (
+            routine is not None and routine["status"] == "starting" and not routine["session_ref"]
+        )
+    row = row_dict(
+        conn.execute(
+            "SELECT phase, generation, generation_valid, session_ref FROM attempts "
+            "WHERE task_id = ? AND attempt = ?",
+            (found["task_id"], found["attempt"]),
+        ).fetchone()
+    )
+    return (
+        row is not None
+        and row["phase"] == "starting"
+        and bool(row["generation_valid"])
+        and int(row["generation"]) == int(found["generation"])
+        and row["session_ref"] is None
+    )
+
+
 def binding_of(conn: sqlite3.Connection, binding: str) -> dict[str, Any] | None:
-    """The unclaimed binding mark ``binding``, if it still names a session being started."""
+    """The binding mark ``binding`` as recorded, if it exists."""
     try:
         found = row_dict(
             conn.execute("SELECT * FROM session_bindings WHERE binding = ?", (binding,)).fetchone()

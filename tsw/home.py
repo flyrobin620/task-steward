@@ -353,13 +353,28 @@ def _write_marker(root: Path, marker: dict[str, Any]) -> None:
         tmp.unlink(missing_ok=True)
 
 
-def record_host(home: Home, host: str) -> None:
+def record_host(home: Home, host: str, defaults: Mapping[str, Any] | None = None) -> None:
     """A new data directory's main host (``tsw init --host``, DN049 §3.7): written into its
-    configuration when it has none yet; an existing configuration is left as it is."""
+    configuration with the host's own defaults (its session adapters for the roles, the
+    capability settings it needs) when it has none yet; an existing configuration is left as it
+    is."""
     path = home.root / "config" / "task-steward.json"
     if path.exists():
         return
     path.parent.mkdir(parents=True, exist_ok=True)
-    data = {"version": 1, "plugins": {"host_integration": host}}
+    data = _merged(
+        {"version": 1}, _merged(dict(defaults or {}), {"plugins": {"host_integration": host}})
+    )
     text = json.dumps(data, ensure_ascii=False, indent=2)
     path.write_text(f"{text}\n", encoding="utf-8")
+
+
+def _merged(base: Mapping[str, Any], over: Mapping[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = dict(base)
+    for key, value in over.items():
+        found = out.get(key)
+        if isinstance(found, dict) and isinstance(value, dict):
+            out[key] = _merged(cast("dict[str, Any]", found), cast("dict[str, Any]", value))
+        else:
+            out[key] = value
+    return out

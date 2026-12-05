@@ -297,6 +297,18 @@ class FakeHost:
     def memory_file(self, path: Path) -> str | None:
         return "worker 不写 fake 的记忆" if ".fake-memory" in path.parts else None
 
+    def default_config(self) -> Mapping[str, Any]:
+        return {
+            "plugins": {"sessions": [ADAPTER, "codex-app-server", "codex-exec"]},
+            "roles": {
+                "orchestrator": {"session": ADAPTER},
+                "worker": {"session": ADAPTER},
+                "routine": {"session": ADAPTER},
+            },
+            "scheduling": {"spare": {"enabled": False, "count": 0}},
+            "update": {"auto_on_app_close": False},
+        }
+
     def skills_dir(self, home: Home) -> Path:
         return home.root / ".fake" / "skills"
 

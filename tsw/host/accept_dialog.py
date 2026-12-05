@@ -394,6 +394,14 @@ class Accepts:
                         **link,
                         "reason": outcome.detail or "写入时出错，不知道消息是否到达主会话",
                     }
+                elif outcome.state == delivery.UNSUPPORTED:
+                    # The host cannot deliver into sessions at all: a resend never would.
+                    known["message"] = {
+                        "state": "not_sent",
+                        "code": delivery.UNSUPPORTED,
+                        **link,
+                        "reason": outcome.detail,
+                    }
                 else:
                     known["message"] = {
                         "state": "not_sent",

@@ -140,6 +140,14 @@ class Requests:
                         "message": outcome.detail or "写入时出错，不知道消息是否到达主会话",
                     },
                 )
+            elif outcome.state == delivery.UNSUPPORTED:
+                # The host cannot deliver into sessions at all: the user types it there.
+                return 409, {
+                    "ok": False,
+                    "code": delivery.UNSUPPORTED,
+                    **link,
+                    "message": outcome.detail,
+                }
             else:
                 # Nothing was written: the orchestrator is not running (or its inbox refused).
                 return 409, {

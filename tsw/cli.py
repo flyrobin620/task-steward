@@ -132,7 +132,7 @@ def _cmd_init(args: argparse.Namespace) -> dict[str, Any]:
     )
     home, created = init_home(root, host.text_slots())
     if chosen and created:
-        record_host(home, host.name)
+        record_host(home, host.name, host.default_config())
     record_product_repo(home, REPO_ROOT)
     claimed = bool(getattr(args, "claim_sessions", False))
     if claimed:

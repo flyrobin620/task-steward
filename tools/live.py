@@ -277,6 +277,22 @@ def scenario_host(name: str) -> str:
     return str(scenario(name).get("host") or "claude-code")
 
 
+def _scenario_arg(args: list[str]) -> str | None:
+    """The scenario named on the command line: the first argument after the global options
+    (``--runs-dir <目录>``)."""
+    skip = False
+    for arg in args:
+        if skip:
+            skip = False
+            continue
+        if arg == "--runs-dir":
+            skip = True
+            continue
+        if not arg.startswith("-"):
+            return arg
+    return None
+
+
 def driver(host: str) -> Any:
     """The live driver of ``host`` (``tools/live/hosts/<host>.py``)."""
     module = host.replace("-", "_")
@@ -4044,7 +4060,7 @@ def operator_commands(steps: Any) -> None:
 def main(argv: list[str] | None = None) -> int:
     utf8_stdio()
     given = list(sys.argv[1:] if argv is None else argv)
-    named = next((a for a in given if not a.startswith("-")), None)
+    named = _scenario_arg(given)
     if named is not None:
         # A scenario of a host whose driver runs it (DN049 §3.8).
         own = getattr(driver(scenario_host(named)), "run", None)
