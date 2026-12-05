@@ -108,6 +108,7 @@ class ClaudeHookCodec:
             prompt_id=prompt_id if isinstance(prompt_id, str) and prompt_id else None,
             transcript=transcript if isinstance(transcript, str) else None,
             stop_again=bool(payload.get("stop_hook_active")),
+            source=str(payload.get("source") or ""),
             raw=payload,
         )
 

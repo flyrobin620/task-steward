@@ -71,6 +71,9 @@ class HookEvent:
     prompt_id: str | None = None
     transcript: str | None = None
     stop_again: bool = False  # the session is stopping again after a Stop that blocked
+    # How a session started (``startup``, ``resume``; ``compact``, ``clear`` after its context
+    # was compacted or cleared, DN012 §2, T409), when the host says.
+    source: str = ""
     raw: Mapping[str, Any] = field(default_factory=dict[str, Any])
 
 

@@ -43,7 +43,7 @@ from http import HTTPStatus
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, cast
 from urllib.parse import parse_qs, parse_qsl, unquote, urlencode, urlsplit
 
 from tsw import direct
@@ -84,6 +84,8 @@ WORK_RESOURCES = frozenset(
     {".css", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".ico", ".bmp"}
     | {".woff", ".woff2", ".ttf", ".otf"}
 )
+# Pages directly in an attempt's work directory, served without registration (DN029, T409).
+WORK_PAGES = frozenset({".md", ".html"})
 NOT_REGISTERED = "不是已登记的产出"
 WORK_GONE = "文件不存在（执行目录可能已清理）"
 MAX_BODY = 16 * 1024
@@ -155,6 +157,54 @@ def history(events: Iterable[Event]) -> dict[str, list[Revision]]:
             continue
         past.append(Revision(revision, event.time, how, goal, acceptance, words))
     return {task_id: past for task_id, past in out.items() if past}
+
+
+def attempt_repos(conn: sqlite3.Connection, parts: list[str]) -> frozenset[str] | None:
+    """For ``work/<task>/<attempt>/...`` of an attempt the ledger has, the names of the task's
+    repositories (primary and extra, DN039 §1), case-folded: the worktree directories in the
+    attempt's work directory (DN029, T409). None for any other path."""
+    if len(parts) < 4:
+        return None
+    row = conn.execute(
+        "SELECT t.repo, t.extra_repos FROM attempts a JOIN tasks t ON t.task_id = a.task_id"
+        " WHERE a.task_id = ? AND a.attempt = ?",
+        (parts[1], parts[2]),
+    ).fetchone()
+    if row is None:
+        return None
+    try:
+        extra: object = json.loads(row["extra_repos"] or "[]")
+    except ValueError:
+        extra = []
+    names = [str(row["repo"])]
+    if isinstance(extra, list):
+        names.extend(name for name in cast("list[object]", extra) if isinstance(name, str))
+    return frozenset(name.casefold() for name in names if name)
+
+
+def in_attempt(
+    rest: list[str], repos: frozenset[str], attempt_dir: Path | None = None
+) -> str | None:
+    """What the path ``rest`` below an attempt's work directory is when served without
+    registration (DN029, T409): ``"page"`` for a ``.md`` or ``.html`` page directly in it,
+    ``"resource"`` for a style, image or font outside the task's repository worktrees; None
+    otherwise, and for any segment starting with ``.``. With ``attempt_dir`` (the real
+    directory, ``rest`` then the real path below it) no directory on the way, the attempt's
+    own included, may be a git working tree."""
+    if not rest or any(part.startswith(".") for part in rest):
+        return None
+    suffix = PurePosixPath(rest[-1]).suffix.lower()
+    if len(rest) == 1 and suffix in WORK_PAGES:
+        kind = "page"
+    elif suffix in WORK_RESOURCES and rest[0].casefold() not in repos:
+        kind = "resource"
+    else:
+        return None
+    if attempt_dir is not None:
+        for depth in range(len(rest)):
+            if attempt_dir.joinpath(*rest[:depth], ".git").exists():
+                return None
+    return kind
 
 
 class StatusApp:
@@ -283,9 +333,11 @@ class StatusApp:
 
     def work_file(self, path: str) -> tuple[Path | None, str]:
         """The file a ``work/`` path names when it is a registered output or a style, image or
-        font in a registered output's directory (DN029, T341), else None and why. Links
-        and junctions are resolved: the file stays in its task's ``work/<task>/``, a resource
-        also in its output's directory."""
+        font in a registered output's directory (DN029, T341), or a page directly in an
+        attempt's work directory or a style, image or font that one may use (T409); else None
+        and why. Links and junctions are resolved: the file stays in its task's
+        ``work/<task>/``, a resource also in its output's directory, and what is served without
+        registration in the attempt's directory, out of its repositories and dot paths."""
         parts = work_parts(path)
         if parts is None:
             return None, NOT_REGISTERED
@@ -295,6 +347,34 @@ class StatusApp:
             rows = conn.execute(
                 "SELECT task_id, ref FROM outputs WHERE substr(ref, 1, 5) = 'work/'"
             ).fetchall()
+            repos = attempt_repos(conn, parts)
+        found, why = self._registered_work_file(path, parts, resource, rows)
+        kind = None if repos is None else in_attempt(parts[3:], repos)
+        if found is not None or repos is None or kind is None:
+            return found, why
+        target = self.home.root.joinpath(*parts)
+        if not target.exists():
+            return None, WORK_GONE
+        # The task's work directory bounds it too (DN029, as for registered outputs): an attempt
+        # directory that is itself a link out of it hands nothing out.
+        task_dir = self.home.root.joinpath(WORK_DIR, parts[1]).resolve()
+        attempt_dir = self.home.root.joinpath(*parts[:3]).resolve()
+        real = target.resolve()
+        if (
+            real.is_file()
+            and attempt_dir.is_relative_to(task_dir)
+            and real.is_relative_to(attempt_dir)
+            # The file a link leads to is of the kind asked for: a page name does not hand out
+            # an image, nor an image name a page.
+            and in_attempt(list(real.relative_to(attempt_dir).parts), repos, attempt_dir) == kind
+        ):
+            return real, ""
+        return None, NOT_REGISTERED
+
+    def _registered_work_file(
+        self, path: str, parts: list[str], resource: bool, rows: list[sqlite3.Row]
+    ) -> tuple[Path | None, str]:
+        """A registered output, or a resource in its directory (DN029, T341)."""
         # (task's work directory, directory the file must stay in, whether only resources pass)
         bounds: list[tuple[Path, Path, bool]] = []
         for row in rows:

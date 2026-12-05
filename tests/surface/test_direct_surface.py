@@ -812,3 +812,34 @@ def test_a_markdown_file_opened_directly_is_a_page_with_its_images(
     assert body.decode("utf-8").startswith("# 结论")
     # The same admission as every file: no cookie, no page.
     assert dashboard.request("GET", "/work/T001/a1/result.md", headers={"Cookie": ""})[0] == 403
+
+
+@mark.use_case("UC-DIRECT-010")
+def test_pages_directly_in_an_attempt_directory_need_no_registration(
+    h: Harness, dashboard: App
+) -> None:
+    """DN029 (T409): the report draft a worker links as ``../result.md`` opens unregistered;
+    a page in the attempt's repository worktree still needs registering."""
+    h.register("T001")
+    h.plan("T001")
+    h.dispatch("T001")
+    folder = h.home.root / "work" / "T001" / "a1"
+    (folder / "img").mkdir(parents=True, exist_ok=True)
+    (folder / "demo" / "docs").mkdir(parents=True, exist_ok=True)
+    (folder / "result.md").write_text("# 报告\n\n![图](img/fig.png)\n", encoding="utf-8")
+    (folder / "img" / "fig.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (folder / "demo" / "docs" / "DN001.md").write_text("# 仓库中的设计\n", encoding="utf-8")
+    (folder / "run.json").write_text("{}", encoding="utf-8")
+    handed_back(h)
+    dashboard.cookie = f"tsw_status_{dashboard.port}={dashboard.token}"
+    status, headers, body = dashboard.request("GET", "/work/T001/a1/result.md")
+    assert (status, headers["Content-Type"]) == (200, "text/html; charset=utf-8")
+    assert "script-src 'none'" in headers["Content-Security-Policy"]
+    assert (headers["X-Content-Type-Options"], headers["Cache-Control"]) == ("nosniff", "no-store")
+    assert '<img class="md-img" src="img/fig.png" alt="图">' in body.decode("utf-8")
+    status, headers, body = dashboard.request("GET", "/work/T001/a1/img/fig.png")
+    assert (status, headers["Content-Type"]) == (200, "image/png")
+    for path in ("/work/T001/a1/demo/docs/DN001.md", "/work/T001/a1/run.json"):
+        status, _, body = dashboard.request("GET", path)
+        assert (status, body.decode("utf-8")) == (404, "不是已登记的产出"), path
+    assert dashboard.request("GET", "/work/T001/a1/result.md", headers={"Cookie": ""})[0] == 403
