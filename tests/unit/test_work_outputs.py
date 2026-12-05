@@ -92,5 +92,11 @@ def test_the_board_and_the_task_view_link_the_work_output(conn: sqlite3.Connecti
 def test_the_worker_registers_the_files_a_question_needs_before_asking() -> None:
     rules = (REPO_ROOT / "plugin" / "roles" / "worker.md").read_text(encoding="utf-8")
     ask = next(line for line in rules.splitlines() if line.startswith("- **问用户**"))
-    assert "提问前先用 `output_link` 把这些文件登记为产出" in ask
+    # T409: a page directly in the work directory needs no registering; a file in the
+    # repository's worktree is registered before the question names it.
+    assert "执行目录顶层的 `.md`、`.html` 直接给链接" in ask
+    assert "仓库 worktree 中的文件" in ask and "先用 `output_link` 登记为产出" in ask
     assert "问题中写明产出编号" in ask and "DN029" in ask
+    links = next(line for line in rules.splitlines() if line.startswith("- **给用户看的文件链接**"))
+    assert "放在执行目录顶层" in links and "不用登记" in links
+    assert "不要把文件写到 `runs/`" in links and "先用 `output_link` 登记再给链接" in links

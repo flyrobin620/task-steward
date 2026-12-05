@@ -11,8 +11,8 @@ from tests.machine_harness import Harness
 from tsw.errors import TswError
 from tsw.home import Home, init_home
 from tsw.host.claude_code import render_instructions
-from tsw.host.guard import Guard
-from tsw.host.identity import SESSION_ENV
+from tsw.host.guard import Guard, context_lost_text
+from tsw.host.identity import SESSION_ENV, Identity
 from tsw.host.mcp import Server
 from tsw.ledger import Ledger
 from tsw.roles import worker_copy, worker_source
@@ -212,3 +212,54 @@ def test_a_session_hears_once_of_newer_instructions(h: Harness) -> None:
     ).unlink()
     first = context_of(guard(h, "w-1", workdir).run("SessionStart"))
     assert "还没有附上 worker 说明" in first and str(copy) in first
+
+
+@pytest.mark.parametrize("source", ["compact", "clear"])
+def test_a_worker_reads_the_instructions_again_after_its_context_was_lost(
+    h: Harness, source: str
+) -> None:
+    """DN012 §2 (T409): after the host compacted or cleared the context, the worker is told to
+    read the instructions and the brief in full again; resuming and starting are unchanged."""
+    h.register("T001")
+    h.plan("T001")
+    prestart(h, "T001", "w-1")
+    workdir = h.home.root / "work" / "T001" / "a1"
+    copy = str(worker_copy(h.home.root))
+    plain = context_of(guard(h, "w-1", workdir).run("SessionStart"))
+    for quiet in ("startup", "resume"):
+        assert context_of(guard(h, "w-1", workdir, source=quiet).run("SessionStart")) == plain
+    lost = context_of(guard(h, "w-1", workdir, source=source).run("SessionStart"))
+    assert lost.startswith(plain)
+    added = lost[len(plain) :]
+    assert f"（{source}）" in added and "完整阅读" in added
+    assert copy in added and "runs/T001/a1/brief.md" in added
+    # The newer version is part of that re-read: not told separately, then or on the next turn.
+    worker_copy(h.home.root).write_text(source_text() + "\n- 新的一条\n", encoding="utf-8")
+    again = context_of(guard(h, "w-1", workdir, source=source).run("SessionStart"))
+    assert "完整阅读" in again and "有更新" not in again
+    assert guard(h, "w-1", workdir, prompt="继续").run("UserPromptSubmit") is None
+
+
+def test_only_workers_are_told_to_read_again_after_compaction(h: Harness) -> None:
+    """The orchestrator's and the routine session's start are the same whatever the source."""
+    orchestrator = context_of(guard(h, "orch-1", h.home.root).run("SessionStart"))
+    assert "已持有调度租约" in orchestrator
+    for source in ("compact", "clear", "resume"):
+        out = guard(h, "orch-1", h.home.root, source=source).run("SessionStart")
+        assert context_of(out) == orchestrator, source
+    started = h.run("routine_start", user_turn=True)["events"][0]["data"]
+    h.run("routine_bind", generation=started["generation"], session_id="r-1")
+    routine = context_of(guard(h, "r-1", h.home.root / "routine").run("SessionStart"))
+    assert "routine_board" in routine
+    for source in ("compact", "clear"):
+        out = guard(h, "r-1", h.home.root / "routine", source=source).run("SessionStart")
+        assert context_of(out) == routine, source
+
+
+def test_a_worker_without_a_brief_reads_only_the_instructions_again(h: Harness) -> None:
+    """Bound to an attempt whose brief is not delivered yet: the re-read names no brief."""
+    who = Identity(role="worker", session_id="w-1", cwd=h.home.root, task_id="T001", attempt="a1")
+    text = context_lost_text("compact", who, h.home)
+    assert text is not None and str(worker_copy(h.home.root)) in text and "任务书 " not in text
+    assert context_lost_text("resume", who, h.home) is None
+    assert context_lost_text("startup", who, h.home) is None

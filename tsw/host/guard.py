@@ -301,6 +301,27 @@ def worker_start_text(who: Identity, home: Home) -> str:
     )
 
 
+# The SessionStart sources after which a session's context no longer holds its first prompt
+# (DN012 §2, T409): the host compacted it into a summary, or cleared it. ``resume`` restores
+# the context the session had, ``startup`` begins with the prompt.
+CONTEXT_LOST = {"compact": "上下文刚被压缩", "clear": "上下文刚被清空"}
+
+
+def context_lost_text(source: str, who: Identity, home: Home) -> str | None:
+    """What a worker is told on top of ``worker_start_text`` when its session starts again
+    after its context was compacted or cleared: read the instructions and the brief in full
+    again (DN012 §2, T409); None for any other start."""
+    why = CONTEXT_LOST.get(source)
+    if why is None:
+        return None
+    copy = home.root / RENDERED_DIR / WORKER
+    brief = f"与任务书 {who.brief_path}（数据目录 {home.root} 中）" if who.brief_path else ""
+    return (
+        f"{why}（{source}）：worker 说明与任务书的细则可能已不在上下文中。继续之前先完整阅读 "
+        f"{copy}{brief}，以它们为准（与上下文中的摘要不同时，以文件为准），再继续本任务的工作。"
+    )
+
+
 def same_dir(text: str, root: Path) -> bool:
     """Whether ``text`` names the directory ``root`` itself (case and separators aside)."""
     if not text.strip():
@@ -918,9 +939,13 @@ class Guard:
                 "（routine_board 的 orchestrator_session：当前持有调度租约的主会话）。",
             )
         if who.role == "worker":
+            # Checked (and the version given recorded) even when the context was lost: the full
+            # re-read asked for then includes the newest version, so only one of them is said.
             notice = self._instructions_notice(who)
             text = worker_start_text(who, self.home)
-            return context("SessionStart", f"{text}{notice}" if notice else text)
+            source = str(self.payload.get("source") or "")
+            extra = context_lost_text(source, who, self.home) or notice
+            return context("SessionStart", f"{text}{extra}" if extra else text)
         lines = [f"你是 TaskSteward 主会话（数据目录 {self.home.root}）。"]
         with self.ledger.view() as conn:
             stood = lease.stood_down(conn, who.session_id)
