@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="tsw-source-sha256" content="9c3466a2744e1a80084401a5115bcda795368991a8954c9f54674c8336a9e10a">
+<meta name="tsw-source-sha256" content="ecfe940fe50715943ad37c2a510324eef033c82a0b58f37e4076d71ea3fc2198">
 <title>CP001 GitHub Copilot app 宿主：范围、能力对照与阶段 0 探针</title>
 <style>
 :root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
@@ -42,10 +42,10 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 </head>
 <body>
 <div class="layout">
-<nav class="toc"><h2>目录</h2><a class="l2" href="#1-范围">1. 范围</a><a class="l2" href="#2-能力对照">2. 能力对照</a><a class="l2" href="#3-阶段-0-app-探针t404f-t403-1">3. 阶段 0 App 探针（T404，F-T403-1）</a><a class="l3" href="#31-环境">3.1 环境</a><a class="l3" href="#32-结果">3.2 结果</a><a class="l3" href="#33-与设计相关的其他观察">3.3 与设计相关的其他观察</a><a class="l3" href="#34-清理">3.4 清理</a><a class="l2" href="#4-待验证第-3-步-live-场景中实测">4. 待验证（第 3 步 live 场景中实测）</a></nav>
+<nav class="toc"><h2>目录</h2><a class="l2" href="#1-范围">1. 范围</a><a class="l2" href="#2-能力对照">2. 能力对照</a><a class="l2" href="#3-阶段-0-app-探针t404f-t403-1">3. 阶段 0 App 探针（T404，F-T403-1）</a><a class="l3" href="#31-环境">3.1 环境</a><a class="l3" href="#32-结果">3.2 结果</a><a class="l3" href="#33-与设计相关的其他观察">3.3 与设计相关的其他观察</a><a class="l3" href="#34-清理">3.4 清理</a><a class="l2" href="#4-待验证第-3-步-live-场景中实测">4. 待验证（第 3 步 live 场景中实测）</a><a class="l2" href="#5-版本基线与待验证项的实测t406">5. 版本基线与待验证项的实测（T406）</a></nav>
 <main>
 <h1>CP001 GitHub Copilot app 宿主：范围、能力对照与阶段 0 探针</h1>
-<ul><li>状态：设计草案（T404，待用户确认）；实现：第 2 步核心改造（T405，<a href="../DN049-host-neutral-core.html">DN049</a>），第 3 步 Copilot 插件（T406）</li><li>日期：2026-12-04</li><li>实现：<a href="../DN001-architecture.html">DN001 总体架构</a> · <a href="../DN006-plugin-layer.html">DN006 插件层</a></li><li>相关：<a href="CP006-plugins.html">CP006 插件与 render</a> · <a href="CP008-guardrails.html">CP008 护栏</a> · <a href="CP010-sessions.html">CP010 会话</a> · <a href="CP012-host-integration-and-hooks.html">CP012 宿主集成与 hooks</a> · <a href="CP013-session-adapter.html">CP013 会话适配器</a> · <a href="CP019-routine.html">CP019 例行会话</a> · <a href="CP004-reviewer.html">CP004 Copilot CLI 评审器</a> · Claude Code 的对应文档 <a href="../claude-code/CC001-sessions-and-hooks.html">CC001</a></li></ul>
+<ul><li>状态：已确认（T404）；实现：第 2 步核心改造（T405，<a href="../DN049-host-neutral-core.html">DN049</a>），第 3 步 Copilot 插件（T406）</li><li>日期：2026-12-04</li><li>实现：<a href="../DN001-architecture.html">DN001 总体架构</a> · <a href="../DN006-plugin-layer.html">DN006 插件层</a></li><li>相关：<a href="CP006-plugins.html">CP006 插件与 render</a> · <a href="CP008-guardrails.html">CP008 护栏</a> · <a href="CP010-sessions.html">CP010 会话</a> · <a href="CP012-host-integration-and-hooks.html">CP012 宿主集成与 hooks</a> · <a href="CP013-session-adapter.html">CP013 会话适配器</a> · <a href="CP019-routine.html">CP019 例行会话</a> · <a href="CP004-reviewer.html">CP004 Copilot CLI 评审器</a> · Claude Code 的对应文档 <a href="../claude-code/CC001-sessions-and-hooks.html">CC001</a></li></ul>
 <h2 id="1-范围">1. 范围</h2>
 <p>本组文档（CP001、CP006、CP008、CP010、CP012、CP013、CP019）是 GitHub Copilot 桌面 app（下称 App）作为主宿主时的实现设计：主会话在 App 中打开数据目录，worker 是 App 的子会话，hooks 与 tsw 的 MCP 由 tsw 的 Copilot 插件提供。评审器不在本组范围内（仍是 direct 的一次性会话，可以选 <code>copilot-cli</code>，见 <a href="CP004-reviewer.html">CP004</a>）。</p>
 <p>宿主无关的部分（接口、宿主建的 worktree 的接管、按调用取身份、护栏与宿主解析的分离、按宿主渲染、测试按宿主拆分）在 <a href="../DN049-host-neutral-core.html">DN049</a>，由第 2 步实现；本组文档只写 Copilot 插件要做的事，由第 3 步实现，只改 DN049 §5.1 列出的目录。</p>
@@ -65,6 +65,8 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 <ul><li>用户在 App 中删除临时项目 <code>home</code>、<code>repo</code>、<code>repo2</code> 与探针会话（T404 probe session、t404-w1、t404-w2、t404-w3；t404-wb3 已归档）。探针目录随执行目录保留到任务归档；<code>repo2</code> 中 App 留下的 <code>copilot-prewarm-*</code> worktree 与 <code>refs/copilot/*</code> 只在这个临时仓库中。</li><li>定时已清除；没有改用户设置；临时仓库没有远程，分支没有推送。</li></ul>
 <h2 id="4-待验证第-3-步-live-场景中实测">4. 待验证（第 3 步 live 场景中实测）</h2>
 <table><thead><tr><th>编号</th><th>假设</th><th>不成立时</th></tr></thead><tbody><tr><td>V1</td><td>用户级安装的 tsw 插件的 hooks 与 MCP 在 App 的所有会话中生效，包括仓库信任之前启动的运行实例（探针只测了项目级 hooks；首个运行实例中观察到非项目来源的 hook 在运行，见 §3.3 第 5 条）</td><td>规则强度降为 advisory，G-ACCEPT 增加写入范围核对（DN006 §7）；whoami 报告 <code>hooks: unseen</code> 时 worker 说明要求先结束一轮再继续（resume 后加载）</td></tr><tr><td>V2</td><td><code>create_session</code> 的 <code>base_branch</code> 接受本地分支（新 attempt 接手上一个 attempt 的分支）</td><td>worker 开工第一步在自己的 worktree 中 <code>git reset --hard &lt;上一个分支&gt;</code>（本地分支在所有 worktree 间共享），由 <code>attempt_start</code> 在任务书中给出</td></tr><tr><td>V3</td><td><code>notify_on_idle</code> 可以关掉（例行会话每轮结束不唤醒主会话）</td><td>例行会话用 <code>coordinate_with_creator: false</code> 创建；仍被唤醒时主会话忽略 <code>routine</code> 会话的 idle 通知（CP019）</td></tr><tr><td>V4</td><td>Markdown 中指向执行目录文件的链接在 App 中能打开</td><td>报告与提问中只给 Dashboard 的产出链接（DN029），不给相对路径链接（CP006 §3）</td></tr><tr><td>V5</td><td>用户确认过一次信任的仓库，之后新建的 worker 会话不再弹信任卡片，且首个运行实例就执行 hooks</td><td>每次派发后主会话提醒用户查看新会话；V1 的处理照旧</td></tr></tbody></table>
+<h2 id="5-版本基线与待验证项的实测t406">5. 版本基线与待验证项的实测（T406）</h2>
+<ul><li>实现时的本机版本：GitHub Copilot app 1.6.2（<code>github.exe</code> 的产品版本），会话运行时 <code>copilot</code> 1.0.122-1。App 升级后重跑 <code>copilot-e2e</code>（<code>tools/live.py copilot-e2e</code>）。</li><li>运行时 1.0.122 的更新说明写明个人 hooks 从 <code>~/.copilot/hooks</code> 加载；阶段 0 的会话日志中，用户级的 hooks 文件在仓库信任之前启动的首个运行实例中就已执行（<code>sessionStart</code>、<code>userPromptSubmitted</code>），这是 V1 成立的先兆。tsw 因此用个人 hooks 与 MCP 配置接入（CP006 §6）。</li><li>V1–V5 的实测结果在 <code>copilot-e2e</code> 运行之后写在这里（DN049 §5.4）。</li></ul>
 <footer>本页由同目录的 <a href="CP001-sessions-and-hooks.md">CP001-sessions-and-hooks.md</a> 生成，内容与 Markdown 版本一致。</footer>
 </main>
 </div>

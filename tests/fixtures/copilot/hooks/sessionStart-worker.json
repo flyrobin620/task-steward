@@ -1,0 +1,7 @@
+{
+ "sessionId": "5e1f0c2a-0000-4000-8000-0000000000a1",
+ "timestamp": 1796351030000,
+ "cwd": "\\\\?\\{worktree}",
+ "source": "new",
+ "initialPrompt": "<cross_session_message>\nfrom_project_session_id: 0000\nfrom_session_name: home\n\n{prompt}\n</cross_session_message>"
+}

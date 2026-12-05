@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="tsw-source-sha256" content="5d9b86e02b8d6a1b46c277e025f56bf4c735341530abc92a41811beea7a300c2">
+<meta name="tsw-source-sha256" content="defefe6ea3112d10ff0617d3db75a1000088c76719b05dfe0f4c0557bc55073d">
 <title>CP012 Copilot app 宿主集成与 hooks</title>
 <style>
 :root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
@@ -42,10 +42,10 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 </head>
 <body>
 <div class="layout">
-<nav class="toc"><h2>目录</h2><a class="l2" href="#1-宿主集成-copilot">1. 宿主集成 copilot</a><a class="l2" href="#2-hooks">2. hooks</a><a class="l3" href="#21-事件">2.1 事件</a><a class="l3" href="#22-身份">2.2 身份</a><a class="l3" href="#23-注入的文字">2.3 注入的文字</a></nav>
+<nav class="toc"><h2>目录</h2><a class="l2" href="#1-宿主集成-copilot">1. 宿主集成 copilot</a><a class="l2" href="#2-hooks">2. hooks</a><a class="l3" href="#21-事件">2.1 事件</a><a class="l3" href="#22-身份">2.2 身份</a><a class="l3" href="#23-注入的文字">2.3 注入的文字</a><a class="l2" href="#3-第-3-步的实现记录t406">3. 第 3 步的实现记录（T406）</a></nav>
 <main>
 <h1>CP012 Copilot app 宿主集成与 hooks</h1>
-<ul><li>状态：设计草案（T404，待用户确认）</li><li>实现：<a href="../DN012-host-integration.html">DN012 宿主集成</a> · 宿主无关的核心改造：<a href="../DN049-host-neutral-core.html">DN049</a></li><li>相关：<a href="CP006-plugins.html">CP006 插件与 render</a> · <a href="CP008-guardrails.html">CP008 护栏</a> · Claude Code 的对应文档 <a href="../claude-code/CC012-host-integration-and-hooks.html">CC012</a></li></ul>
+<ul><li>状态：已确认（T404）；第 3 步实现：T406（§3）</li><li>实现：<a href="../DN012-host-integration.html">DN012 宿主集成</a> · 宿主无关的核心改造：<a href="../DN049-host-neutral-core.html">DN049</a></li><li>相关：<a href="CP006-plugins.html">CP006 插件与 render</a> · <a href="CP008-guardrails.html">CP008 护栏</a> · Claude Code 的对应文档 <a href="../claude-code/CC012-host-integration-and-hooks.html">CC012</a></li></ul>
 <h2 id="1-宿主集成-copilot">1. 宿主集成 <code>copilot</code></h2>
 <p><code>plugins.host_integration: &quot;copilot&quot;</code>（DN049 §3.7）。实现在 <code>tsw/hosts/copilot/</code>，提供 DN049 §3.1 的 <code>HostIntegration</code>：</p>
 <table><thead><tr><th>接口</th><th>Copilot 的做法</th></tr></thead><tbody><tr><td><code>render_instructions</code></td><td>数据目录的 <code>AGENTS.md</code>（与 <code>CLAUDE.md</code> 同源）、项目 skill、<code>roles/worker.md</code> 的 Copilot 版本（CP006 §2）</td></tr><tr><td><code>render_tools</code>、<code>render_guards</code></td><td>生成 tsw 的 Copilot 插件：MCP 注册与 hooks（CP006 §1）</td></tr><tr><td><code>text_slots</code>、<code>vocabulary</code></td><td>说明中的宿主段落与工具名（CP006 §3）</td></tr><tr><td><code>hook_codec</code></td><td>Copilot 的 hook 输入与输出（§2、CP008 §3）</td></tr><tr><td><code>call_identity</code></td><td>§2.2</td></tr><tr><td><code>install_plugin</code>、<code>update_plugin</code>、<code>remove</code></td><td>安装、更新、卸载用户级插件（CP006 §1、§5）</td></tr><tr><td><code>apply_user_settings</code></td><td>不写 App 的设置；返回“无需改动”（Copilot 没有 Claude 的 auto 模式规则，放行由护栏的 <code>allow</code> 完成，CP008 §4）</td></tr></tbody></table>
@@ -61,6 +61,8 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 <p>MCP 注册带 <code>TSW_HOST=copilot</code>，由 Copilot 插件的 <code>call_identity</code> 解析（DN049 §3.3）。</p>
 <h3 id="23-注入的文字">2.3 注入的文字</h3>
 <p><code>sessionStart</code> 与 <code>userPromptSubmitted</code> 返回 <code>additionalContext</code>（实测会进入模型上下文）；注入内容与 Claude 相同，由核心生成，宿主相关的词取自 <code>vocabulary</code>（DN049 §3.6）。</p>
+<h2 id="3-第-3-步的实现记录t406">3. 第 3 步的实现记录（T406）</h2>
+<ul><li><code>tsw/hosts/copilot/__init__.py</code>：<code>Copilot</code>（宿主集成）、<code>CopilotApp</code>（会话适配器）、<code>register()</code>；<code>call_identity</code> 先读 <code>_meta</code> 的 <code>tsw/sessionId</code> 与 <code>tsw/cwd</code>，没有时读 MCP 进程环境的 <code>COPILOT_AGENT_SESSION_ID</code> 与 <code>COPILOT_SESSION_CWD</code>，都去掉 <code>\?\</code> 前缀。<code>HostCaps</code>：<code>enforced</code>（CP001 §4 V1 的实测见 CP001 §5），<code>dashboard_delivery</code> 与 <code>update_on_app_close</code> 为 false（<code>session_inbox()</code>、<code>app_process()</code> 为 None），<code>turns()</code> 不读 App 的记录（一轮的来源由 hook 记下的包装决定，CC008 CC-S6 的退路）。</li><li>注册的事件：<code>sessionStart</code>、<code>userPromptSubmitted</code>、<code>preToolUse</code>、<code>preMcpToolCall</code>、<code>postToolUse</code>、<code>agentStop</code>（CP006 §6 第 4 条：后两个在 PowerShell 中先过滤）。<code>sessionStart</code> 的首条提示取自输入的 <code>initialPrompt</code>，绑定标记在其中时按 DN049 §3.3 关联。</li><li><code>apply_user_settings</code> 写的是 tsw 的 hooks 文件与 MCP 服务器（CP006 §6 第 1、2 条），不是 App 的设置；<code>auto_mode_rules()</code> 为空。</li></ul>
 <footer>本页由同目录的 <a href="CP012-host-integration-and-hooks.md">CP012-host-integration-and-hooks.md</a> 生成，内容与 Markdown 版本一致。</footer>
 </main>
 </div>

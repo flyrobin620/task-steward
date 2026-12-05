@@ -1,6 +1,6 @@
 # CP008 Copilot app 上的护栏
 
-- 状态：设计草案（T404，待用户确认）
+- 状态：已确认（T404）；第 3 步实现：T406（§5）
 - 实现：[DN008 校验原则](../DN008-guardrails.md) · 宿主无关的核心改造：[DN049 §3.4](../DN049-host-neutral-core.md)
 - 相关：[CP012 宿主集成与 hooks](CP012-host-integration-and-hooks.md) · Claude Code 的对应文档 [CC008](../claude-code/CC008-guardrails.md)
 
@@ -46,3 +46,14 @@
 - 注入：`additionalContext`（CC-S* 的提醒在 `agentStop` 中给出，与 CC012 §2 相同）。
 - **没有 auto 模式规则**：Claude 宿主中 tsw 已把关的动作（worker 合并、例行会话的工具）靠用户设置中的 auto 模式规则放行（CC008 §6）。Copilot 的 worker 以 `kickoff.permission_mode: "auto"` 运行（CP013），App 不再逐次批准，tsw 不写任何 App 设置；被 tsw 规则允许的动作由 App 的权限模式决定，tsw 不在 `preToolUse` 中返回 `allow` 去越过 App 的批准（不放宽 tsw 不检查的动作，与 CC008 §6 同一原则）。
 - `permissionRequest` hook 不注册：它在每次需要批准时触发，tsw 不替用户批准。
+
+## 5. 第 3 步的实现记录（T406）
+
+实现在 `tsw/hosts/copilot/hooks.py`（`CopilotHookCodec`）。
+
+1. **两种输入形状**：逐个调用由 `decode` 解析；一批调用（`toolCalls`）由 `local` 处理：逐个转成单个调用的输入，经核心的 hook 入口（`tsw.host.guard.run_hook`）判断，第一个被拒的调用使整批被拒，拒绝信息前加“<工具>（<调用 ID>）：”。数据目录按 hook 命令设定的 `TSW_HOME` 找到（CP006 §6 第 3 条）。
+2. **shell 命令逐词检查**：`powershell` 的 `check_command` 为真（Claude 的 PowerShell 为假，CC008 §5）。App 只有 PowerShell 一种 shell，不检查就等于推送、建 PR 与合并都没有护栏；`tsw/host/shell.py` 已识别 PowerShell 的 cmdlet。worker 说明与 `gh-account` skill 的 Copilot 文字要求账号选择分两条命令（`$env:GH_TOKEN = …` 与单独的 `gh pr merge`）。
+3. **工具到中性动作**：按 §3 的表；另外 `str_replace_editor`、`write` 视为写入，`rg` 视为读取，`save_session_automation` 带 `{"clear": true}` 时是 `Other`（清除不安排提示），`<server>-<tool>` 形式的名字是 MCP 调用。`apply_patch` 的补丁正文取自 `toolArgs.input`（或 `patch`、`content`），解析不出路径时为 `Other`。
+4. **CC-B8**：核心的规则（DN049 §3.4，T405）仍要求定时提示以 `<scheduled-task>` 开头，Copilot 插件不改它；例行会话的定时提示由 `routine_board` 给出，本来就带这个标记，主会话的说明（槽位 `orchestrate-13`）写明同样的要求。§3 中“只检查 worker 不建定时”的放宽没有实现，属于核心改动。
+5. **消息来源**：App 注入的消息以 `<cross_session_message`、`<system_notification`、`<session_automation` 开头；codec 把开头的包装名换成核心认得的名字（`<cross-session-message`、`<task-notification`、`<scheduled-task`），正文不变，所以核心按原有规则把它们认作非用户的话。会话第一条用户消息被 App 包在 `Name this session based on the user's first message: <user_message>…</user_message>` 中，codec 交给核心的是 `<user_message>` 里的原话。
+6. **CC-B2**：数据目录中 render 生成的 `AGENTS.md`、`.github/skills/**`、`copilot/plugin/**` 由 `owned_file` 保护（`integration.is_generated`）。

@@ -1,0 +1,11 @@
+{
+ "sessionId": "5e1f0c2a-0000-4000-8000-0000000000a1",
+ "timestamp": 1796351042000,
+ "cwd": "\\\\?\\{worktree}",
+ "toolCallId": "call_5",
+ "toolName": "apply_patch",
+ "toolArgs": {
+  "input": "*** Begin Patch\n*** Update File: src/a.py\n@@\n-a\n+b\n*** Add File: {outside}\\b.md\n+hello\n*** End Patch\n"
+ },
+ "traceparent": "00-0-0-01"
+}

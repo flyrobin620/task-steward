@@ -1,0 +1,517 @@
+"""tsw's wiring in the GitHub Copilot app, and the app's part of ``tsw setup`` (CP006 §1, §5).
+
+The app loads personal hooks from ``<COPILOT_HOME>/hooks/*.json`` and personal MCP servers from
+``<COPILOT_HOME>/mcp-config.json`` (``COPILOT_HOME`` defaults to ``~/.copilot``) for every
+session, wherever it runs: a worker in the worktree the app made has only the repository's own
+files, so tsw cannot rely on a repository's ``.github/hooks`` (CP006 §1). This is CP006 §1's
+alternative to a plugin package: the app's plugin layout changed (the runtime's changelog: hooks
+only under ``com.github.copilot/``) and a local directory install is deprecated, while the
+personal hooks directory and MCP configuration are the documented places.
+
+- ``hooks/task-steward.json`` is tsw's own file: every hook runs one PowerShell line that starts
+  ``tsw_launch.py guard <event> --host copilot`` with the hook input and prints its answer; when
+  Python is missing, fails or prints nothing it prints ``{}`` (allow) and exits 0, because the
+  app's ``preToolUse`` stops the tool when a hook fails (CP008 §2). The line also skips the
+  calls tsw has nothing to say about (``postToolUse`` other than the routine session's fetch,
+  ``preMcpToolCall`` to other servers) without starting Python: each hook costs a process per
+  tool call (CP012 §2.1).
+- ``mcp-config.json`` gets the server ``tsw`` (``TSW_HOST=copilot``); the user's other servers
+  stay as they are, and the file is backed up before tsw changes it.
+
+``tsw host render`` writes the same two pieces into the data directory (``copilot/plugin/``) as
+the reference copy; ``tsw setup install`` (the ``user_settings`` step, after the data directory
+exists) and :func:`update_wiring` (after a render) put them into ``COPILOT_HOME``. tsw writes
+nothing else of the app's: no settings, no permission rules (CP008 §4).
+
+The ``plugin`` step of ``tsw setup`` has nothing to install for this host; :func:`find_claude`
+is the step's prerequisite, the app's executable.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any, cast
+
+from tsw.hosts.copilot import MCP_SERVER
+from tsw.storage.fs import atomic_write
+from tsw.winproc import no_window
+
+CHECKOUT = Path(__file__).resolve().parents[3]
+HOOKS_FILE = "task-steward.json"
+MCP_FILE = "mcp-config.json"
+# The reference copies ``tsw host render`` writes into the data directory (CP006 §1).
+PLUGIN_DIR = Path("copilot") / "plugin"
+REF_HOOKS = PLUGIN_DIR / "hooks.json"
+REF_MCP = PLUGIN_DIR / "mcp.json"
+HOOK_EVENTS = (
+    "sessionStart",
+    "userPromptSubmitted",
+    "preToolUse",
+    "preMcpToolCall",
+    "postToolUse",
+    "agentStop",
+)
+HOOK_TIMEOUT_SECONDS = 20  # CP008 §2: the app allows the tool when a hook times out
+# Hooks the PowerShell line answers ``{}`` without starting Python unless the input matches.
+HOOK_FILTERS = {
+    "postToolUse": r'"toolName"\s*:\s*"workiq-fetch"',
+    "preMcpToolCall": rf'"serverName"\s*:\s*"{MCP_SERVER}"',
+}
+COMMENT = "TaskSteward (tsw host render / tsw setup install); edits are overwritten"
+# The app's executable and the lowest version this host is designed for (CP001 §3.1).
+APP_EXE = Path("Programs") / "GitHub Copilot" / "github.exe"
+MIN_APP_VERSION = (1, 5, 0)
+RULE_NAMES: tuple[str, ...] = ()  # the app has no standing permission rules (CP008 §4)
+
+
+# ---------------------------------------------------------------------- places
+
+
+def copilot_home(env: Mapping[str, str]) -> Path:
+    explicit = env.get("COPILOT_HOME")
+    if explicit:
+        return Path(explicit).expanduser()
+    profile = env.get("USERPROFILE") or env.get("HOME")
+    return (Path(profile) if profile else Path.home()) / ".copilot"
+
+
+def hooks_path(env: Mapping[str, str]) -> Path:
+    return copilot_home(env) / "hooks" / HOOKS_FILE
+
+
+def mcp_path(env: Mapping[str, str]) -> Path:
+    return copilot_home(env) / MCP_FILE
+
+
+def launcher(checkout: Path | None = None) -> Path:
+    return (checkout or CHECKOUT) / "plugin" / "bin" / "tsw_launch.py"
+
+
+# ---------------------------------------------------------------------- the wiring
+
+
+def _ps(value: str) -> str:
+    """A PowerShell single-quoted string."""
+    return "'" + value.replace("'", "''") + "'"
+
+
+def powershell_line(event: str, home: Path, python: str, checkout: Path | None = None) -> str:
+    """The hook command for ``event``: the input to tsw, its answer out; ``{}`` on any failure."""
+    skip = HOOK_FILTERS.get(event)
+    guard = (
+        f"$o = $i | & {_ps(python)} -X utf8 {_ps(str(launcher(checkout)))} guard {event} "
+        "--host copilot --fallback '{}' 2>$null; "
+        'if ($LASTEXITCODE -eq 0 -and $o) { [Console]::Out.Write(($o -join "`n")) } '
+        "else { [Console]::Out.Write('{}') }"
+    )
+    parts = [
+        "try {",
+        "$u = New-Object System.Text.UTF8Encoding $false;",
+        "[Console]::InputEncoding = $u; [Console]::OutputEncoding = $u; $OutputEncoding = $u;",
+        "$i = [Console]::In.ReadToEnd();",
+    ]
+    if skip:
+        parts.append(f"if ($i -notmatch {_ps(skip)}) {{ [Console]::Out.Write('{{}}'); exit 0 }};")
+    parts += [
+        f"$env:TSW_HOME = {_ps(str(home))}; $env:TSW_HOST = 'copilot';",
+        guard,
+        "} catch { [Console]::Out.Write('{}') }; exit 0",
+    ]
+    return " ".join(parts)
+
+
+def bash_line(event: str, home: Path, python: str, checkout: Path | None = None) -> str:
+    """The same for a POSIX shell (the app on other systems; tsw targets Windows)."""
+    from shlex import quote  # noqa: PLC0415
+
+    run = (
+        f"TSW_HOME={quote(str(home))} TSW_HOST=copilot {quote(python)} -X utf8 "
+        f"{quote(str(launcher(checkout)))} guard {event} --host copilot --fallback '{{}}'"
+    )
+    return f"out=$({run} 2>/dev/null) && [ -n \"$out\" ] && printf '%s' \"$out\" || printf '{{}}'"
+
+
+def hooks_config(home: Path, python: str, checkout: Path | None = None) -> dict[str, Any]:
+    """tsw's personal hooks file (CP012 §2.1)."""
+    return {
+        "version": 1,
+        "hooks": {
+            event: [
+                {
+                    "type": "command",
+                    "powershell": powershell_line(event, home, python, checkout),
+                    "bash": bash_line(event, home, python, checkout),
+                    "timeoutSec": HOOK_TIMEOUT_SECONDS,
+                    "comment": COMMENT,
+                }
+            ]
+            for event in HOOK_EVENTS
+        },
+    }
+
+
+def mcp_server(home: Path, python: str, checkout: Path | None = None) -> dict[str, Any]:
+    """tsw's MCP server as the app's ``mcp-config.json`` lists it (CP006 §1)."""
+    root = checkout or CHECKOUT
+    return {
+        "type": "local",
+        "command": python,
+        "args": ["-X", "utf8", str(launcher(root)), "mcp"],
+        "env": {"TSW_HOST": "copilot", "TSW_REPO": str(root), "TSW_HOME": str(home)},
+        "tools": ["*"],
+    }
+
+
+def _dump(data: Mapping[str, Any]) -> bytes:
+    return (json.dumps(data, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+
+
+def write_reference(root: Path, env: Mapping[str, str] | None = None) -> list[Path]:
+    """The reference copy in the data directory (``tsw host render``), with the Python the
+    installed wiring of this data directory runs (else the reference's, else this one)."""
+    chosen = python_for(root, os.environ if env is None else env)
+    hooks = root / REF_HOOKS
+    mcp = root / REF_MCP
+    atomic_write(hooks, _dump(hooks_config(root, chosen)))
+    atomic_write(mcp, _dump({"mcpServers": {MCP_SERVER: mcp_server(root, chosen)}}))
+    return [hooks, mcp]
+
+
+def _read_json(path: Path) -> tuple[dict[str, Any] | None, bool]:
+    """A JSON object file: (its content, whether it exists); (None, True) when unreadable."""
+    if not path.is_file():
+        return {}, False
+    try:
+        loaded: Any = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None, True
+    return (cast("dict[str, Any]", loaded) if isinstance(loaded, dict) else None), True
+
+
+def _servers(data: Mapping[str, Any]) -> dict[str, Any]:
+    found: Any = data.get("mcpServers")
+    return dict(cast("dict[str, Any]", found)) if isinstance(found, dict) else {}
+
+
+def _server_python(server: object) -> str | None:
+    if isinstance(server, dict):
+        command = cast("dict[str, Any]", server).get("command")
+        if isinstance(command, str) and command:
+            return command
+    return None
+
+
+def python_for(root: Path, env: Mapping[str, str]) -> str:
+    """The Python tsw's wiring of the data directory ``root`` runs: the installed one's when it
+    is this data directory's, else the reference copy's, else the running one."""
+    installed = _installed_home(env)
+    if installed is not None and _same(installed, root):
+        data, _ = _read_json(mcp_path(env))
+        found = _server_python(_servers(data or {}).get(MCP_SERVER))
+        if found:
+            return found
+    data, _ = _read_json(root / REF_MCP)
+    return _server_python(_servers(data or {}).get(MCP_SERVER)) or sys.executable
+
+
+def _same(a: Path, b: Path) -> bool:
+    return os.path.normcase(str(Path(a).resolve())) == os.path.normcase(str(Path(b).resolve()))
+
+
+def _installed_home(env: Mapping[str, str]) -> Path | None:
+    """The data directory the installed MCP server names, if tsw's server is installed."""
+    data, _ = _read_json(mcp_path(env))
+    server: Any = _servers(data or {}).get(MCP_SERVER)
+    if not isinstance(server, dict):
+        return None
+    found: Any = cast("dict[str, Any]", server).get("env")
+    value = cast("dict[str, Any]", found).get("TSW_HOME") if isinstance(found, dict) else None
+    return Path(value) if isinstance(value, str) and value else None
+
+
+def wiring_state(env: Mapping[str, str], home: Path, python: str) -> dict[str, Any]:
+    """Whether the app's copy of tsw's hooks and MCP server is what ``home`` and ``python``
+    need: the differences, by piece."""
+    wanted_hooks = hooks_config(home, python)
+    wanted_server = mcp_server(home, python)
+    hooks, _ = _read_json(hooks_path(env))
+    mcp, readable = _read_json(mcp_path(env))
+    diff: list[dict[str, Any]] = []
+    if hooks != wanted_hooks:
+        diff.append({"key": "hooks", "file": str(hooks_path(env)), "state": "differs"})
+    if mcp is None and readable:
+        diff.append({"key": "mcp", "file": str(mcp_path(env)), "state": "unreadable"})
+    elif _servers(mcp or {}).get(MCP_SERVER) != wanted_server:
+        diff.append({"key": "mcp", "file": str(mcp_path(env)), "state": "differs"})
+    return {"diff": diff, "hooks": str(hooks_path(env)), "mcp": str(mcp_path(env))}
+
+
+def _backup(path: Path, backups: Path) -> str | None:
+    if not path.is_file():
+        return None
+    backups.mkdir(parents=True, exist_ok=True)
+    target = backups / f"{path.name}.{time.strftime('%Y%m%d-%H%M%S')}.bak"
+    shutil.copy2(path, target)
+    return str(target)
+
+
+def write_wiring(
+    env: Mapping[str, str], home: Path, python: str, backups: Path | None = None
+) -> dict[str, Any]:
+    """Put tsw's hooks file and MCP server into the app's personal configuration."""
+    hooks = hooks_path(env)
+    atomic_write(hooks, _dump(hooks_config(home, python)))
+    path = mcp_path(env)
+    data, existed = _read_json(path)
+    if data is None:
+        raise ValueError(f"{path} 不是合法的 JSON，没有修改")
+    backup = _backup(path, backups) if (existed and backups is not None) else None
+    servers = _servers(data)
+    servers[MCP_SERVER] = mcp_server(home, python)
+    atomic_write(path, _dump({**data, "mcpServers": servers}))
+    return {"hooks": str(hooks), "mcp": str(path), "backup": backup}
+
+
+def remove_wiring(env: Mapping[str, str], backups: Path | None = None) -> dict[str, Any]:
+    """Take tsw's hooks file and MCP server out of the app's configuration."""
+    removed: list[str] = []
+    hooks = hooks_path(env)
+    if hooks.is_file():
+        hooks.unlink()
+        removed.append(str(hooks))
+    path = mcp_path(env)
+    data, existed = _read_json(path)
+    backup = None
+    if existed and data is not None and MCP_SERVER in _servers(data):
+        backup = _backup(path, backups) if backups is not None else None
+        servers = _servers(data)
+        del servers[MCP_SERVER]
+        atomic_write(path, _dump({**data, "mcpServers": servers}))
+        removed.append(f"{path}#{MCP_SERVER}")
+    return {"removed": removed, "backup": backup}
+
+
+# ---------------------------------------------------------------------- after a render
+
+
+def update_wiring(env: Mapping[str, str]) -> dict[str, Any]:
+    """After ``tsw host render``: bring the installed wiring to the reference copy the render
+    wrote (``HostIntegration.update_plugin``), when tsw's wiring is installed at all."""
+    home = _installed_home(env)
+    if home is None:
+        return {
+            "updated": False,
+            "note": "Copilot app 中还没有 tsw 的 hooks 与 MCP：运行 tsw setup install（或 "
+            "tsw host install-hint 看手工步骤）",
+        }
+    python = python_for(home, env)
+    state = wiring_state(env, home, python)
+    if not state["diff"]:
+        return {"updated": False, "current": True, "home": str(home)}
+    try:
+        report = write_wiring(env, home, python)
+    except (OSError, ValueError) as exc:
+        return {"updated": False, "current": False, "note": str(exc)}
+    return {
+        "updated": True,
+        "current": True,
+        "home": str(home),
+        **report,
+        "next": "Copilot app 中新开始的一轮使用新的 hooks；MCP 在会话下次启动时生效",
+    }
+
+
+def installed_copies(env: Mapping[str, str]) -> list[dict[str, Any]]:
+    """The installed wiring and whether it is current (``tsw host status`` and the update)."""
+    home = _installed_home(env)
+    if home is None:
+        return []
+    python = python_for(home, env)
+    state = wiring_state(env, home, python)
+    return [
+        {
+            "path": state["hooks"],
+            "version": "copilot-wiring",
+            "current": not state["diff"],
+            "differs": [d["key"] for d in state["diff"]],
+        }
+    ]
+
+
+def session_hint(env: Mapping[str, str]) -> str | None:
+    """Told to a session at its start when the installed wiring is not the rendered one."""
+    copies = installed_copies(env)
+    if copies and not copies[0]["current"]:
+        return (
+            "tsw 在 Copilot app 中的 hooks 或 MCP 配置与数据目录 copilot/plugin/ 中的不一致"
+            f"（{', '.join(copies[0]['differs'])}）："
+            "请主会话运行 tsw host render（tsw-update skill）。"
+        )
+    return None
+
+
+# ---------------------------------------------------------------------- tsw setup
+
+
+def find_claude(env: Mapping[str, str], explicit: str | None = None) -> str | None:
+    """The app's executable (the ``plugin`` step's prerequisite, CP006 §5 item 1); the name is
+    the step interface's."""
+    if explicit and Path(explicit).is_file():
+        return explicit
+    local = env.get("LOCALAPPDATA")
+    if local and (Path(local) / APP_EXE).is_file():
+        return str(Path(local) / APP_EXE)
+    found = shutil.which("github", path=env.get("PATH"))
+    return found
+
+
+def app_version(executable: str) -> tuple[int, ...] | None:
+    """The app's product version from its executable (Windows file version)."""
+    if os.name != "nt":
+        return None
+    script = f"(Get-Item {_ps(executable)}).VersionInfo.ProductVersion"
+    try:
+        out = subprocess.run(
+            ["powershell", "-NoProfile", "-Command", script],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+            creationflags=no_window(),
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    parts: list[int] = []
+    for piece in out.split("."):
+        if not piece.isdigit():
+            break
+        parts.append(int(piece))
+    return tuple(parts) or None
+
+
+def desired_env(home: Path, python: str) -> dict[str, str]:
+    """What the ``user_settings`` step installs for: the data directory and the Python."""
+    return {"TSW_HOME": str(home), "TSW_PYTHON": python}
+
+
+def plugin_state(env: Mapping[str, str], checkout: Path) -> dict[str, Any]:
+    """The ``plugin`` step: nothing to install for this host (the wiring is the
+    ``user_settings`` step); the copies are the installed wiring."""
+    copies = installed_copies(env)
+    return {
+        "marketplace": None,
+        "installed": bool(copies),
+        "points_at_checkout": True,
+        "current": all(c["current"] for c in copies),
+        "copies": copies,
+        "checkout": str(checkout),
+    }
+
+
+def plugin_actions(state: Mapping[str, Any], checkout: Path) -> list[str]:
+    del state, checkout
+    return []
+
+
+def install_plugin(env: Mapping[str, str], claude: str, checkout: Path) -> dict[str, Any]:
+    del env, claude, checkout
+    return {"ok": True, "after": {}, "note": "Copilot app 不安装插件包（CP006 §1）"}
+
+
+def remove_plugin(env: Mapping[str, str], claude: str, owned: Mapping[str, Any]) -> dict[str, Any]:
+    del env, claude, owned
+    return {"ok": True, "ran": [], "notes": ["Copilot app 没有安装插件包"]}
+
+
+def settings_path(env: Mapping[str, str]) -> Path:
+    return hooks_path(env)
+
+
+def read_settings(env: Mapping[str, str]) -> tuple[dict[str, Any] | None, bool]:
+    """The installed wiring as the ``user_settings`` step compares it."""
+    data, existed = _read_json(mcp_path(env))
+    if data is None:
+        return None, existed
+    hooks, _ = _read_json(hooks_path(env))
+    return {"hooks": hooks, "mcpServers": _servers(data)}, existed
+
+
+def settings_diff(
+    data: Mapping[str, Any], values: Mapping[str, str], rules: Sequence[str]
+) -> list[dict[str, Any]]:
+    del rules
+    home, python = values.get("TSW_HOME"), values.get("TSW_PYTHON")
+    if not home or not python:
+        return []
+    diff: list[dict[str, Any]] = []
+    if data.get("hooks") != hooks_config(Path(home), python):
+        diff.append({"key": "hooks", "to": HOOKS_FILE})
+    servers: Any = data.get("mcpServers")
+    current = cast("dict[str, Any]", servers).get(MCP_SERVER) if isinstance(servers, dict) else None
+    if current != mcp_server(Path(home), python):
+        diff.append({"key": f"mcpServers.{MCP_SERVER}", "to": MCP_FILE})
+    return diff
+
+
+def settings_ownership(env: Mapping[str, str]) -> dict[str, Any]:
+    data, _ = _read_json(mcp_path(env))
+    return {
+        "hooks_before": hooks_path(env).is_file(),
+        "server_before": MCP_SERVER in _servers(data or {}),
+        "rules_before": [],
+    }
+
+
+def apply_user_settings(
+    env: Mapping[str, str],
+    values: Mapping[str, str],
+    rules: Sequence[str],
+    backups: Path,
+) -> dict[str, Any]:
+    del rules
+    home, python = Path(values["TSW_HOME"]), values["TSW_PYTHON"]
+    report = write_wiring(env, home, python, backups)
+    return {
+        "file": report["mcp"],
+        "changed": ["hooks", f"mcpServers.{MCP_SERVER}"],
+        "backup": report["backup"],
+    }
+
+
+def remove_user_settings(
+    env: Mapping[str, str], owned: Mapping[str, Any], backups: Path
+) -> dict[str, Any]:
+    del owned
+    report = remove_wiring(env, backups)
+    return {"file": str(mcp_path(env)), "changed": report["removed"], "backup": report["backup"]}
+
+
+def manual_settings_text(env_values: Mapping[str, str], rules: Sequence[str]) -> str:
+    del rules
+    home = Path(env_values.get("TSW_HOME") or "<数据目录>")
+    python = env_values.get("TSW_PYTHON") or "<python>"
+    return "\n".join(
+        [
+            f"把下面的内容写成 %USERPROFILE%\\.copilot\\hooks\\{HOOKS_FILE}：",
+            _dump(hooks_config(home, python)).decode("utf-8"),
+            f"再把 mcpServers.{MCP_SERVER} 合并进 %USERPROFILE%\\.copilot\\{MCP_FILE}：",
+            _dump({"mcpServers": {MCP_SERVER: mcp_server(home, python)}}).decode("utf-8"),
+        ]
+    )
+
+
+def user_auto_rules(env: Mapping[str, str]) -> list[str] | None:
+    del env
+    return []
+
+
+def stale_reference(root: Path) -> bool:
+    """Whether the data directory lacks the reference copy (a render is due)."""
+    return not all((root / p).is_file() for p in (REF_HOOKS, REF_MCP))

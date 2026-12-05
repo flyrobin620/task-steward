@@ -1,0 +1,7 @@
+{
+ "sessionId": "5e1f0c2a-0000-4000-8000-0000000000a1",
+ "timestamp": 1796351032000,
+ "cwd": "\\\\?\\{worktree}",
+ "prompt": "<cross_session_message>\nfrom_project_session_id: 0000\n\n已完成绑定，可以开始\n</cross_session_message>",
+ "traceparent": "00-0-0-01"
+}

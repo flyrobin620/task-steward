@@ -1,0 +1,7 @@
+{
+ "sessionId": "5e1f0c2a-0000-4000-8000-0000000000a1",
+ "timestamp": 1796351031000,
+ "cwd": "\\\\?\\{home}",
+ "prompt": "Name this session based on the user's first message:\n\n<user_message>\n开始执行待办\n</user_message>",
+ "traceparent": "00-0-0-01"
+}

@@ -1,6 +1,6 @@
 # CP010 Copilot app 上的会话
 
-- 状态：设计草案（T404，待用户确认）
+- 状态：已确认（T404）；第 3 步实现：T406
 - 实现：[DN010 会话模型](../DN010-session-model.md) · 宿主无关的核心改造：[DN049](../DN049-host-neutral-core.md)
 - 相关：[CP001](CP001-sessions-and-hooks.md) · [CP013 会话适配器](CP013-session-adapter.md) · Claude Code 的对应文档 [CC010](../claude-code/CC010-sessions.md)
 

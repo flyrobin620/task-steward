@@ -1,6 +1,6 @@
 # CP013 Copilot app 会话适配器
 
-- 状态：设计草案（T404，待用户确认）
+- 状态：已确认（T404）；第 3 步实现：T406（“实现记录”一节）
 - 实现：[DN013 会话适配器](../DN013-session-adapters.md)
 - 相关：[CP010 会话](CP010-sessions.md) · Claude Code 的对应文档 [CC013](../claude-code/CC013-session-adapter.md)
 
@@ -46,3 +46,9 @@
 | 唤醒主会话 | push：worker 用 `send_session_message` 发给 tsw 给出的当前持租主会话（`wake.session_id`）；兜底为 `notify_on_idle` 的 idle 通知（只到创建者） |
 
 **消息来源的识别**（DN016 §2、CC018 §1 的 Copilot 版本，`turn_origin`，DN049 §3.6）：用户在 App 中输入的消息是用户的 turn；以 `<cross_session_message>` 包裹的是其他会话的消息，`<system_notification>` 开头的是 idle 等 App 通知，`<session_automation>` 包裹的是定时触发，都不是用户的话。hook 只记录用户的 turn 中的消息（CP012 §2）。
+
+## 实现记录（T406）
+
+- 能力声明见 `tsw/hosts/copilot/__init__.py` 的 `COPILOT_APP`，与上表一致。中性权限的宿主名（`permission_names`）：`ask` 为 `interactive`，其余为 `auto`；主会话的 skill 按它决定 `kickoff.mode` 与 `kickoff.permission_mode`（槽位 `orchestrate-11`、`orchestrate-13`）。
+- `check_worktree`：回执的 `worktree.path` 必须是 `get_session` 返回的路径（不带 `\?\` 前缀）；其余校验由核心做（DN049 §3.2 第 3 条）。`session_href` 为 `ghapp://sessions/<会话 ID>`。
+- stop 的三步、observe、find 的做法写在主会话的 skill 中（Copilot 的槽位文字），tsw 一侧没有额外的代码。

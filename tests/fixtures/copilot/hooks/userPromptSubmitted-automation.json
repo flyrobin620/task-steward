@@ -1,0 +1,7 @@
+{
+ "sessionId": "5e1f0c2a-0000-4000-8000-0000000000a1",
+ "timestamp": 1796351034000,
+ "cwd": "\\\\?\\{home}",
+ "prompt": "<session_automation>\nThis prompt was triggered by a scheduled automation, not written by the user.\n</session_automation>",
+ "traceparent": "00-0-0-01"
+}

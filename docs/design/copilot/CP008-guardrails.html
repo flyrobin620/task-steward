@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="tsw-source-sha256" content="4b3834cb23bd9c042271978cde38651e1f477e70c991d49a580c09765b81d8aa">
+<meta name="tsw-source-sha256" content="7103901ea638fd8d049d0795514cae1e8fd4b7533532b129be1ec02bcb9c2d4e">
 <title>CP008 Copilot app 上的护栏</title>
 <style>
 :root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
@@ -42,10 +42,10 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 </head>
 <body>
 <div class="layout">
-<nav class="toc"><h2>目录</h2><a class="l2" href="#1-目标">1. 目标</a><a class="l2" href="#2-失败方式">2. 失败方式</a><a class="l2" href="#3-解析copilot-的工具与-hook-输入">3. 解析：Copilot 的工具与 hook 输入</a><a class="l2" href="#4-输出与放行">4. 输出与放行</a></nav>
+<nav class="toc"><h2>目录</h2><a class="l2" href="#1-目标">1. 目标</a><a class="l2" href="#2-失败方式">2. 失败方式</a><a class="l2" href="#3-解析copilot-的工具与-hook-输入">3. 解析：Copilot 的工具与 hook 输入</a><a class="l2" href="#4-输出与放行">4. 输出与放行</a><a class="l2" href="#5-第-3-步的实现记录t406">5. 第 3 步的实现记录（T406）</a></nav>
 <main>
 <h1>CP008 Copilot app 上的护栏</h1>
-<ul><li>状态：设计草案（T404，待用户确认）</li><li>实现：<a href="../DN008-guardrails.html">DN008 校验原则</a> · 宿主无关的核心改造：<a href="../DN049-host-neutral-core.html">DN049 §3.4</a></li><li>相关：<a href="CP012-host-integration-and-hooks.html">CP012 宿主集成与 hooks</a> · Claude Code 的对应文档 <a href="../claude-code/CC008-guardrails.html">CC008</a></li></ul>
+<ul><li>状态：已确认（T404）；第 3 步实现：T406（§5）</li><li>实现：<a href="../DN008-guardrails.html">DN008 校验原则</a> · 宿主无关的核心改造：<a href="../DN049-host-neutral-core.html">DN049 §3.4</a></li><li>相关：<a href="CP012-host-integration-and-hooks.html">CP012 宿主集成与 hooks</a> · Claude Code 的对应文档 <a href="../claude-code/CC008-guardrails.html">CC008</a></li></ul>
 <h2 id="1-目标">1. 目标</h2>
 <p>规则与 Claude 宿主相同：CC008 §3 的 block list（CC-B1–CC-B12）与 §4 的提醒（CC-S*）由第 2 步改写为对中性动作的规则（DN049 §3.4），Copilot 只提供解析与输出（<code>HookCodec</code>）。本文写 Copilot 的工具名、hook 输入与输出、失败方式，以及 Copilot 没有对应物的部分。规则编号沿用 CC 编号，拒绝信息与 escape 的做法相同（CC008 §3 末尾）。</p>
 <h2 id="2-失败方式">2. 失败方式</h2>
@@ -58,6 +58,9 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 <ul><li><strong>只看解析出的目标</strong>：hook 能看到完整的工具参数（实测 <code>create_session</code> 的 prompt 中出现标记字符串也被探针拦下）。规则只对上表解析出的路径与命令判断，不对整段参数文本匹配，否则任务书或 prompt 中提到的命令会让建会话被误拦。</li><li><strong>路径</strong>：去掉 <code>\\?\</code> 前缀后规范化；App 建的 worktree 在数据目录之外，CC-B3–CC-B7 中“任务的 worktree”取登记的 worktree（DN049 §3.2）。</li><li><strong>CC-B8 的 Copilot 版本</strong>：App 已经给定时触发的提示加 <code>&lt;session_automation&gt;</code> 包裹（实测），能与用户消息区分，所以不要求提示以 <code>&lt;scheduled-task&gt;</code> 开头；规则改为只检查 worker 不建定时（worker 的唤醒由主会话与例行会话负责）。</li><li><strong>CC-B2 的 Copilot 版本</strong>：保护的是 render 生成的 <code>copilot/plugin/**</code>、<code>AGENTS.md</code> 与 <code>.github/skills/**</code>（数据目录中），而不是 <code>.claude/settings*.json</code>。</li></ul>
 <h2 id="4-输出与放行">4. 输出与放行</h2>
 <ul><li>拒绝：<code>{&quot;permissionDecision&quot;: &quot;deny&quot;, &quot;permissionDecisionReason&quot;: &quot;&lt;规则编号&gt;：&lt;正确做法&gt;&quot;}</code>，模型收到 <code>Denied by preToolUse hook: &lt;理由&gt;</code>（实测）。</li><li>放行：输出 <code>{}</code>（不改变 App 的权限判断）。</li><li>注入：<code>additionalContext</code>（CC-S* 的提醒在 <code>agentStop</code> 中给出，与 CC012 §2 相同）。</li><li><strong>没有 auto 模式规则</strong>：Claude 宿主中 tsw 已把关的动作（worker 合并、例行会话的工具）靠用户设置中的 auto 模式规则放行（CC008 §6）。Copilot 的 worker 以 <code>kickoff.permission_mode: &quot;auto&quot;</code> 运行（CP013），App 不再逐次批准，tsw 不写任何 App 设置；被 tsw 规则允许的动作由 App 的权限模式决定，tsw 不在 <code>preToolUse</code> 中返回 <code>allow</code> 去越过 App 的批准（不放宽 tsw 不检查的动作，与 CC008 §6 同一原则）。</li><li><code>permissionRequest</code> hook 不注册：它在每次需要批准时触发，tsw 不替用户批准。</li></ul>
+<h2 id="5-第-3-步的实现记录t406">5. 第 3 步的实现记录（T406）</h2>
+<p>实现在 <code>tsw/hosts/copilot/hooks.py</code>（<code>CopilotHookCodec</code>）。</p>
+<ol><li><strong>两种输入形状</strong>：逐个调用由 <code>decode</code> 解析；一批调用（<code>toolCalls</code>）由 <code>local</code> 处理：逐个转成单个调用的输入，经核心的 hook 入口（<code>tsw.host.guard.run_hook</code>）判断，第一个被拒的调用使整批被拒，拒绝信息前加“&lt;工具&gt;（&lt;调用 ID&gt;）：”。数据目录按 hook 命令设定的 <code>TSW_HOME</code> 找到（CP006 §6 第 3 条）。</li><li><strong>shell 命令逐词检查</strong>：<code>powershell</code> 的 <code>check_command</code> 为真（Claude 的 PowerShell 为假，CC008 §5）。App 只有 PowerShell 一种 shell，不检查就等于推送、建 PR 与合并都没有护栏；<code>tsw/host/shell.py</code> 已识别 PowerShell 的 cmdlet。worker 说明与 <code>gh-account</code> skill 的 Copilot 文字要求账号选择分两条命令（<code>$env:GH_TOKEN = …</code> 与单独的 <code>gh pr merge</code>）。</li><li><strong>工具到中性动作</strong>：按 §3 的表；另外 <code>str_replace_editor</code>、<code>write</code> 视为写入，<code>rg</code> 视为读取，<code>save_session_automation</code> 带 <code>{&quot;clear&quot;: true}</code> 时是 <code>Other</code>（清除不安排提示），<code>&lt;server&gt;-&lt;tool&gt;</code> 形式的名字是 MCP 调用。<code>apply_patch</code> 的补丁正文取自 <code>toolArgs.input</code>（或 <code>patch</code>、<code>content</code>），解析不出路径时为 <code>Other</code>。</li><li><strong>CC-B8</strong>：核心的规则（DN049 §3.4，T405）仍要求定时提示以 <code>&lt;scheduled-task&gt;</code> 开头，Copilot 插件不改它；例行会话的定时提示由 <code>routine_board</code> 给出，本来就带这个标记，主会话的说明（槽位 <code>orchestrate-13</code>）写明同样的要求。§3 中“只检查 worker 不建定时”的放宽没有实现，属于核心改动。</li><li><strong>消息来源</strong>：App 注入的消息以 <code>&lt;cross_session_message</code>、<code>&lt;system_notification</code>、<code>&lt;session_automation</code> 开头；codec 把开头的包装名换成核心认得的名字（<code>&lt;cross-session-message</code>、<code>&lt;task-notification</code>、<code>&lt;scheduled-task</code>），正文不变，所以核心按原有规则把它们认作非用户的话。会话第一条用户消息被 App 包在 <code>Name this session based on the user&#x27;s first message: &lt;user_message&gt;…&lt;/user_message&gt;</code> 中，codec 交给核心的是 <code>&lt;user_message&gt;</code> 里的原话。</li><li><strong>CC-B2</strong>：数据目录中 render 生成的 <code>AGENTS.md</code>、<code>.github/skills/**</code>、<code>copilot/plugin/**</code> 由 <code>owned_file</code> 保护（<code>integration.is_generated</code>）。</li></ol>
 <footer>本页由同目录的 <a href="CP008-guardrails.md">CP008-guardrails.md</a> 生成，内容与 Markdown 版本一致。</footer>
 </main>
 </div>

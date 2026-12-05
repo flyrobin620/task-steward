@@ -34,6 +34,7 @@ from tsw.plugins.api import (
 PLUGINS = (
     "tsw.hosts.claude_code",
     "tsw.hosts.codex",
+    "tsw.hosts.copilot",
     "tsw.plugins.reviewers",
 )
 PLUGINS_ENV = "TSW_PLUGINS"

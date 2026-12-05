@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="tsw-source-sha256" content="f755173121b640aa794f190c07883c21153184d717a9dd31b751547cb82580ee">
+<meta name="tsw-source-sha256" content="137e7d04f7887f7edb4b37e23ab573c0630f65333f1d376f9646ab39b7291753">
 <title>CP010 Copilot app 上的会话</title>
 <style>
 :root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
@@ -45,7 +45,7 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 <nav class="toc"><h2>目录</h2><a class="l2" href="#1-主会话">1. 主会话</a><a class="l2" href="#2-worker-会话的创建">2. worker 会话的创建</a><a class="l2" href="#3-平台约束">3. 平台约束</a></nav>
 <main>
 <h1>CP010 Copilot app 上的会话</h1>
-<ul><li>状态：设计草案（T404，待用户确认）</li><li>实现：<a href="../DN010-session-model.html">DN010 会话模型</a> · 宿主无关的核心改造：<a href="../DN049-host-neutral-core.html">DN049</a></li><li>相关：<a href="CP001-sessions-and-hooks.html">CP001</a> · <a href="CP013-session-adapter.html">CP013 会话适配器</a> · Claude Code 的对应文档 <a href="../claude-code/CC010-sessions.html">CC010</a></li></ul>
+<ul><li>状态：已确认（T404）；第 3 步实现：T406</li><li>实现：<a href="../DN010-session-model.html">DN010 会话模型</a> · 宿主无关的核心改造：<a href="../DN049-host-neutral-core.html">DN049</a></li><li>相关：<a href="CP001-sessions-and-hooks.html">CP001</a> · <a href="CP013-session-adapter.html">CP013 会话适配器</a> · Claude Code 的对应文档 <a href="../claude-code/CC010-sessions.html">CC010</a></li></ul>
 <h2 id="1-主会话">1. 主会话</h2>
 <ul><li>数据目录登记为 App 的<strong>文件夹项目</strong>（安装时用户在 App 中添加一次，CP006 §5），主会话是这个项目中的普通会话，用户在其中对话。它不能是某个持久 Project（persistent Project）的子会话：持久 Project 的子会话不能再建会话，被持久 Project 占用的仓库也不能被别的会话使用（CP001 §3.2 第 2 项）。</li><li>主会话读 <code>tsw host render</code> 写进数据目录的 <code>AGENTS.md</code> 与项目 skill（CP006 §2）；二者与 Claude 的 <code>CLAUDE.md</code>、<code>orchestrate</code> skill 同源，按宿主渲染（DN049 §3.5）。</li><li>仓库登记：每个仓库第一次被 Copilot worker 使用之前，主会话调用 <code>add_repository(path=&lt;仓库检出&gt;)</code> 把检出登记为<strong>仓库项目</strong>（App 不弹确认，CP001 §3.2 第 2 项），再用 <code>config_change</code> 把返回的项目 ID 记为 <code>repositories.&lt;id&gt;.host_project</code>（DN049 §3.7）。已登记的仓库再次调用返回同一个项目（“Project ready”），可以作为核对。仓库已属于另一个持久 Project 时 <code>create_session</code> 报 “belongs to another Project”，主会话请用户在 App 中把它移出该 Project。</li></ul>
 <h2 id="2-worker-会话的创建">2. worker 会话的创建</h2>

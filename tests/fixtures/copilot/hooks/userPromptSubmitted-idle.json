@@ -1,0 +1,7 @@
+{
+ "sessionId": "5e1f0c2a-0000-4000-8000-0000000000a1",
+ "timestamp": 1796351033000,
+ "cwd": "\\\\?\\{home}",
+ "prompt": "<system_notification>\nSession \"t001-a1-g1\" (id: 0000) is idle.\n</system_notification>",
+ "traceparent": "00-0-0-01"
+}

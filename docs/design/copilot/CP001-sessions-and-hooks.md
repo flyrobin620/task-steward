@@ -1,6 +1,6 @@
 # CP001 GitHub Copilot app 宿主：范围、能力对照与阶段 0 探针
 
-- 状态：设计草案（T404，待用户确认）；实现：第 2 步核心改造（T405，[DN049](../DN049-host-neutral-core.md)），第 3 步 Copilot 插件（T406）
+- 状态：已确认（T404）；实现：第 2 步核心改造（T405，[DN049](../DN049-host-neutral-core.md)），第 3 步 Copilot 插件（T406）
 - 日期：2026-12-04
 - 实现：[DN001 总体架构](../DN001-architecture.md) · [DN006 插件层](../DN006-plugin-layer.md)
 - 相关：[CP006 插件与 render](CP006-plugins.md) · [CP008 护栏](CP008-guardrails.md) · [CP010 会话](CP010-sessions.md) · [CP012 宿主集成与 hooks](CP012-host-integration-and-hooks.md) · [CP013 会话适配器](CP013-session-adapter.md) · [CP019 例行会话](CP019-routine.md) · [CP004 Copilot CLI 评审器](CP004-reviewer.md) · Claude Code 的对应文档 [CC001](../claude-code/CC001-sessions-and-hooks.md)
@@ -77,3 +77,9 @@
 | V3 | `notify_on_idle` 可以关掉（例行会话每轮结束不唤醒主会话） | 例行会话用 `coordinate_with_creator: false` 创建；仍被唤醒时主会话忽略 `routine` 会话的 idle 通知（CP019） |
 | V4 | Markdown 中指向执行目录文件的链接在 App 中能打开 | 报告与提问中只给 Dashboard 的产出链接（DN029），不给相对路径链接（CP006 §3） |
 | V5 | 用户确认过一次信任的仓库，之后新建的 worker 会话不再弹信任卡片，且首个运行实例就执行 hooks | 每次派发后主会话提醒用户查看新会话；V1 的处理照旧 |
+
+## 5. 版本基线与待验证项的实测（T406）
+
+- 实现时的本机版本：GitHub Copilot app 1.6.2（`github.exe` 的产品版本），会话运行时 `copilot` 1.0.122-1。App 升级后重跑 `copilot-e2e`（`tools/live.py copilot-e2e`）。
+- 运行时 1.0.122 的更新说明写明个人 hooks 从 `~/.copilot/hooks` 加载；阶段 0 的会话日志中，用户级的 hooks 文件在仓库信任之前启动的首个运行实例中就已执行（`sessionStart`、`userPromptSubmitted`），这是 V1 成立的先兆。tsw 因此用个人 hooks 与 MCP 配置接入（CP006 §6）。
+- V1–V5 的实测结果在 `copilot-e2e` 运行之后写在这里（DN049 §5.4）。
