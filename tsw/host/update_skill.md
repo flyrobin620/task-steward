@@ -37,9 +37,9 @@ description: "TaskSteward 自我更新：拉取产品仓库、按改动决定步
 2. `git -C <repo> fetch origin`，目标为 `origin/main` 的提交（`git -C <repo> rev-parse origin/main`）。与 `HEAD` 相同时不用拉取，跳到第 2 节读检出中的流程，再从第 3 节继续（仍可能有未生效的改动；本会话也可能加载着旧的 skill，例如之前手工拉取过，或上次更新在快进后中断）。
 3. 确认目标提交在主分支上的 CI 结论为成功：`gh run list --commit <目标提交> -R <host>/<owner>/<name> --json name,status,conclusion,url`（仓库从 `git -C <repo> remote get-url origin` 得到；gh 当前账号不是仓库账号时按 `gh-account` skill 只对这一条命令选择账号）。没有运行、仍在运行或失败时停下，告诉用户（运行中的可以等它结束后再来）。
 <!-- slot: update-5 -->
-4. **预览**（不动检出）：`whoami` 取 `runtime`，运行 `tsw host update-plan --to <目标提交> --running <runtime.commit> --running <runtime.plugin_version> --json`（参数同第 3 步）。`terminal.recommended` 为 true，或 `actions` 中有 `ledger_rebuild` 时，都不快进，按下面“在哪里做”请用户在终端运行 `tsw host update`（它按同样的门槛自己拉取）；两者都没有时接着做第 5 项。要看 `ledger_rebuild` 本身：快进之前旧代码还读得了旧投影，它在预览中不算 `pending`，`update.reload` 为 `new_session` 时 `terminal.recommended` 不会因它为 true，而快进之后新的命令行与 hooks 立即拒绝旧投影。预览按提交差异判断；auto 模式规则仍按当前运行的代码比较，目标提交改了规则文本时要到快进后的第 3 步才看得出（见“在哪里做”）。
+4. **预览**（不动检出）：`whoami` 取 `runtime`，运行 `tsw host update-plan --to <目标提交> --running <runtime.commit> --running <runtime.plugin_version> --json`（参数同第 3 步）。`terminal.recommended` 为 true 时不快进，按下面“在哪里做”请用户在终端运行 `tsw host update`（它按同样的门槛自己拉取）；否则接着做第 5 项。预览按目标提交判断（DN030 §3.3）：改了投影版本时 `ledger_rebuild` 算作待做，auto 模式规则按目标提交中的规则文本比较。只有 `state.host_rules_source` 为 `running`（读不出目标的规则文本）时，规则变化要到快进后的第 3 步才看得出（见“在哪里做”）。`release_notes` 是这次更新带来的版本说明，可以先用一两句告诉用户。
 <!-- /slot -->
-5. `git -C <repo> merge --ff-only origin/main`，然后在同一轮中接着做完第 2–4 步（读新流程、计算、render 等），中间不停下等用户：检出已前进而还没有 render 时，`attempt_start` 会以 worker 说明不一致拒绝。
+5. `git -C <repo> merge --ff-only <目标提交>`（第 2 项记下的提交，不是 `origin/main`：主会话的新版本检查会在后台 `git fetch`，远端分支可能已前进到没有核对 CI 的提交），然后在同一轮中接着做完第 2–4 步（读新流程、计算、render 等），中间不停下等用户：检出已前进而还没有 render 时，`attempt_start` 会以 worker 说明不一致拒绝。
 
 ## 2. 读新版本的流程
 
@@ -56,13 +56,14 @@ description: "TaskSteward 自我更新：拉取产品仓库、按改动决定步
    - `sessions`：执行中的 worker attempt（`starting` / `standby` / `live`）与例行会话。
    - `terminal`：`recommended` 为 true 时本次更新优先由用户在终端完成（见下一节），`reasons` 说明原因。
    - `state.last_update`：用户上一次在终端运行 `tsw host update` 的记录（`via: terminal`）。
+   - `release_notes`：起点到终点之间的版本说明（DN030 §3.1），第 7 步告诉用户。
 3. 把类别、动作与需要用户做的事简要告诉用户（一两句即可，详细内容留在账本）。
 
 ## 在哪里做：会话中还是终端（DN031）
 
 <!-- slot: update-6 -->
 - `state.last_update` 的 `to` 已经等于 `to`（用户已在终端运行过 `tsw host update`）：拉取与终端能做的动作都已做完，不要再做；它的 `user_steps` 是还要用户做的事（重启 app 等）。确认用户已经做了（例如已重启 app，`whoami` 的 `runtime.commit` 是终点提交），然后直接到第 6 步验证。
-- `terminal.recommended` 为 true（要重建投影、按 `restart_host` 重启 Claude app，或用户设置中的 auto 模式规则要用户改）：不在会话中逐步做第 4、5 步。通常在第 1 步的预览中就看到（预览中 `actions` 有 `ledger_rebuild` 时同样按这一条），这时检出还没有动，`tsw host update` 自己拉取；快进后第 3 步才看到的（预览看不出的 auto 模式规则变化），拉取已做过，命令发现 `HEAD` 已是目标就不再拉取。先按第 5 步第 1 项报告执行中的会话会被打断哪些，再请用户在会话外的终端运行 `tsw host update`：它不会重复已做的拉取，按需要做 render、插件副本、Dashboard 重启、重跑安装与重建投影，改 auto 模式规则与需要重启时由它在终端里问用户；结束时列出剩下的步骤（通常是重启 Claude app），最后请用户回到主会话说一句。用 `wrap_up` 提问并设 `blocked: true`。用户回来后按上一条继续。用户不愿用终端时：计划中有 `ledger_rebuild` 的，不快进检出，暂停这次更新，告诉用户重建投影只能在终端完成（快进之后新的命令行与 hooks 立即拒绝旧投影）；没有的，照下面第 4、5 步在会话中做（检出还没有快进时先做第 1 步第 5 项；`ledger_rebuild` 与 auto 模式规则仍只能在终端）。
+- `terminal.recommended` 为 true（要重建投影、按 `restart_host` 重启 Claude app，或用户设置中的 auto 模式规则要用户改）：不在会话中逐步做第 4、5 步。通常在第 1 步的预览中就看到，这时检出还没有动，`tsw host update` 自己拉取；快进后第 3 步才看到的（预览读不出目标的规则文本时的 auto 模式规则变化），拉取已做过，命令发现 `HEAD` 已是目标就不再拉取。先按第 5 步第 1 项报告执行中的会话会被打断哪些，再请用户在会话外的终端运行 `tsw host update`：它不会重复已做的拉取，按需要做 render、插件副本、Dashboard 重启、重跑安装与重建投影，改 auto 模式规则与需要重启时由它在终端里问用户；结束时列出剩下的步骤（通常是重启 Claude app），最后请用户回到主会话说一句。用 `wrap_up` 提问并设 `blocked: true`。用户回来后按上一条继续。用户不愿用终端时：计划中有 `ledger_rebuild` 的，不快进检出，暂停这次更新，告诉用户重建投影只能在终端完成（快进之后新的命令行与 hooks 立即拒绝旧投影）；没有的，照下面第 4、5 步在会话中做（检出还没有快进时先做第 1 步第 5 项；`ledger_rebuild` 与 auto 模式规则仍只能在终端）。
 - 其他情况（不需要重启 Claude app）：在本会话中按第 4、5 步做完。
 <!-- /slot -->
 
@@ -118,7 +119,7 @@ description: "TaskSteward 自我更新：拉取产品仓库、按改动决定步
 <!-- slot: update-13 -->
 1. `update_record`（需要用户先做一步才能生效的方式——重启 app、`new_session`、`compact`、`clear`——按第 5 步先记一次 `verified: false`，生效后再记最终结果）：`from`、`to`、`categories`、`actions`（已做的动作）、`pending`（未完成的）、`user_steps`（需要用户做的事）、`verified`（第 6 步通过时为 true）、`notes`（例如重启方式、被打断的会话）。用户在终端运行过 `tsw host update` 时，终端已记了一条（`state.last_update.sequence`）：`actions` 写它做过的动作（`state.last_update.actions`）加上你做的，`notes` 引用它的序号。
 <!-- /slot -->
-2. 告诉用户：更新到哪个提交、做了什么、验证结果，以及还需要用户做的事。
+2. 告诉用户：更新到哪个提交、做了什么、验证结果，以及还需要用户做的事；再用几行列出这次更新带来的版本说明（按新功能、改进、修复，用户的语言），没有时不写：在本会话中拉取的，用第 3 步 `update-plan` 的 `release_notes`；用户在终端运行过 `tsw host update` 或关闭 Claude app 自动更新过的（`state.last_update`），重新打开后 render 记录与运行时都已是终点，`update-plan` 的起点等于终点、`release_notes` 为空，这时运行 `tsw host release-notes --from <state.last_update.from> --to <state.last_update.to> --json` 取说明。
 3. 本会话的 tsw 工具中还没有 `update_record`（MCP server 早于这个功能，例如第一次从 T282 之前的版本升级）时：生效前的记录跳过，在给用户的回复中写明起点与终点提交、已做的动作与待办；会话重新加载后（新的 MCP 已有这个工具）在验证之后补记一次完整的记录（`notes` 写明生效前记录因旧版本没有工具而跳过）。
 
 `tsw host update` 只由用户在会话外的终端运行，任何会话（包括本会话）中运行都会被拒绝。只有主会话可以运行 `tsw host render` 与 `tsw dashboard restart`；worker、例行会话与其他目录的会话运行会被拒绝（`host_session_cli`）。`tsw setup install` 在主会话中可以运行（升级与修复，DN009 §8）；worker 与例行会话运行会被拒绝。

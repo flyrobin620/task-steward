@@ -10,7 +10,9 @@
   - 删除继承的 `CLAUDE*`、`ANTHROPIC*`、`CODEX*` 变量（PoC 发现宿主变量会改变 `claude` 命令行的认证
     行为）；
   - 把 `HOME`、`USERPROFILE`、`CLAUDE_CONFIG_DIR`、`CODEX_HOME` 指向临时目录，确保读不到用户真实配置；
-  - 需要会话 ID 等宿主变量时由测试显式设置（例如 `CLAUDE_CODE_HOST_SESSION_ID`）。
+  - 需要会话 ID 等宿主变量时由测试显式设置（例如 `CLAUDE_CODE_HOST_SESSION_ID`）；
+  - 设 `TSW_UPDATE_CHECK=off`：测试中的主会话调用 `attention` 时不启动新版本检查（DN030 §3.2），不会对本仓库的
+    检出 `git fetch`；新版本检查的测试自己去掉它，检查的是复制出来的产品检出与本地的裸仓库。
 - 不联网，不调用模型，不访问 GitHub。临时 git 仓库没有远端，测试中不执行 push。
 - MCP server 与 hooks 走 stdio，不占用端口；需要端口时动态分配，不用固定端口。
 - 并发运行的测试不共享进程级环境变量、锁文件或数据目录。

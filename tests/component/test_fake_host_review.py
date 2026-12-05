@@ -26,7 +26,7 @@ from tsw.host.identity import SESSION_ENV, resolve
 from tsw.host.mcp import Server
 from tsw.plugins import registry
 
-pytestmark = pytest.mark.use_case("UC-HOST-014")
+pytestmark = pytest.mark.use_case("UC-HOST-015")
 FAKE = "tests.fixtures.fake_host"
 LAUNCHER = Path(__file__).resolve().parents[2] / "plugin" / "bin" / "tsw_launch.py"
 

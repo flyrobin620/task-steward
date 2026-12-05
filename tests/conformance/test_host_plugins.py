@@ -21,7 +21,7 @@ from tsw.host import render
 from tsw.plugins import registry
 from tsw.plugins.api import PLUGIN_API, HostIntegration, SessionAdapter
 
-pytestmark = pytest.mark.use_case("UC-HOST-014")
+pytestmark = pytest.mark.use_case("UC-HOST-015")
 FAKE = "tests.fixtures.fake_host"
 ROOT = Path(__file__).resolve().parents[2]
 # The words the core asks a host's vocabulary for: every ``w('key')`` and ``{w:key}`` in tsw/.

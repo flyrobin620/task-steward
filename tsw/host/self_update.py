@@ -37,7 +37,7 @@ from tsw.config import DEFAULTS, load_config
 from tsw.errors import TswError, rejected
 from tsw.events import EventDraft, utc_now
 from tsw.home import Home, read_marker, record_render, record_update
-from tsw.host import dashboard_service, update_plan, workdeck_sync
+from tsw.host import dashboard_service, release_notes, update_plan, workdeck_sync
 from tsw.host.version import REPO_ROOT, commit_of, git, render_record
 from tsw.ledger import Ledger
 from tsw.plugins import registry
@@ -269,7 +269,9 @@ def pull(
         )
     if before_merge is not None:
         before_merge(target)
-    if git(repo, "merge", "--ff-only", f"{REMOTE}/{MAIN_BRANCH}") is None:
+    # The commit whose CI was read, not the remote branch: a fetch meanwhile (the main session's
+    # new-version check, DN030 §3.2) may have moved it on to an unchecked commit (PR #137).
+    if git(repo, "merge", "--ff-only", target) is None:
         raise rejected("git merge --ff-only 失败，检出没有改变", reason="merge_failed")
     say(f"已快进：{before[:12]} → {target[:12]}")
     return {"pulled": True, "from": before, "to": target, "ci": ci}
@@ -789,9 +791,13 @@ def _finish(
         },
     )
     out: dict[str, Any] = {**data, "sequence": sequence, "results": results}
+    # What this update brings the user (DN030 §3.1, T400): shown, not recorded in the ledger.
+    out["release_notes"] = list(cast("list[Any]", plan.get("release_notes") or []))
     if failed or unexpected:
         out["ok"] = False
-    for line in summary(out):
+    config = load_config(home)
+    tag = config.get("control.language") if config.valid else ""
+    for line in summary(out, release_notes.language_key(str(tag or "zh"))):
         say(line)
     return out
 
@@ -817,7 +823,7 @@ def _record(ledger: Ledger, data: Mapping[str, Any], *, channel: str = "user-cli
     return result.last_sequence
 
 
-def summary(result: Mapping[str, Any]) -> list[str]:
+def summary(result: Mapping[str, Any], language: str = "zh") -> list[str]:
     """The closing lines a user reads in the terminal."""
     done = "、".join(result.get("actions") or []) or "无"
     lines = [
@@ -827,6 +833,10 @@ def summary(result: Mapping[str, Any]) -> list[str]:
         lines.append(f"失败：{'、'.join(result['failed'])}")
     if result.get("notes"):
         lines.append(f"注意：{result['notes']}")
+    notes = cast("list[dict[str, Any]]", result.get("release_notes") or [])
+    if notes:
+        lines.append("这次更新带来（新的在前）：")
+        lines += [f"  - {line}" for line in release_notes.lines(notes, language)]
     lines.append("接下来：")
     lines += [f"  {n}. {s}" for n, s in enumerate(result.get("user_steps") or [], 1)]
     return lines

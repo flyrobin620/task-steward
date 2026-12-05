@@ -1,0 +1,25 @@
+{
+  "notes": [
+    {
+      "n": 1,
+      "date": "2026-12-05",
+      "kind": "feature",
+      "zh": "主会话每天检查 tsw 有没有新版本，有就告诉你新功能和怎样完成更新；tsw host release-notes 列出版本说明",
+      "en": "The main session checks for a new tsw version daily and tells you what it brings and how to finish the update; tsw host release-notes lists the release notes"
+    },
+    {
+      "n": 2,
+      "date": "2026-12-05",
+      "kind": "feature",
+      "zh": "workdeck 门户的会话列表中，TaskSteward 会话显示为字母小圆圈（w 为 worker，o 为主会话），点圆圈打开任务卡片或看板",
+      "en": "In the workdeck session list, TaskSteward sessions show as letter circles (w worker, o main session); click one to open its task card or the board"
+    },
+    {
+      "n": 3,
+      "date": "2026-12-05",
+      "kind": "change",
+      "zh": "tsw 改为经宿主插件接入 Claude Code，为支持 GitHub Copilot app 做准备；Claude Code 中的用法不变",
+      "en": "tsw now reaches Claude Code through a host plugin, preparing for the GitHub Copilot app; nothing changes in how you use Claude Code"
+    }
+  ]
+}

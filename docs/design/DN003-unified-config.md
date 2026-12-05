@@ -1,6 +1,6 @@
 # DN003 统一配置
 
-- 状态：设计草案（T233 r5，已按 PoC 结果修订；T240 增加 §7 经 tsw 工具修改配置；T243 增加 `roles.routine` 与 `routine`；T251 §3.4 仓库任务的 worktree 与 `instructions`；T256 `plugins.human_channels` 的含义；T272 `sessions.title_on_accept` 与 `title_on_cancel`；T302 `sessions.title_on_standby`，`archive_on_archive` 也用于任务归档后；T279 §3.5a `control.language` 写进任务书；T283 §3.6 `update` 与 `dashboard`；T392 §3.4 `repositories.<id>.scheduling.max_code_tasks`；T398 `update.auto_on_app_close`）
+- 状态：设计草案（T233 r5，已按 PoC 结果修订；T240 增加 §7 经 tsw 工具修改配置；T243 增加 `roles.routine` 与 `routine`；T251 §3.4 仓库任务的 worktree 与 `instructions`；T256 `plugins.human_channels` 的含义；T272 `sessions.title_on_accept` 与 `title_on_cancel`；T302 `sessions.title_on_standby`，`archive_on_archive` 也用于任务归档后；T279 §3.5a `control.language` 写进任务书；T283 §3.6 `update` 与 `dashboard`；T392 §3.4 `repositories.<id>.scheduling.max_code_tasks`；T398 `update.auto_on_app_close`；T400 `update.check`）
 - 日期：2026-11-05
 - 相关：[DN001 总体架构](DN001-architecture.md) · [DN002 任务状态机](DN002-task-state-machine.md) · [DN004 worker 自评审](DN004-worker-self-review.md)
 
@@ -312,9 +312,10 @@
 | `update.reload` | `restart_host` | 运行时、插件等需要重新加载会话的改动怎样生效：`restart_host` 请用户重启宿主应用（所有会话重新加载，会打断各会话正在进行的一轮）；`new_session` 主会话创建接班主会话并让出调度租约，用户在新会话中继续（已有 worker 保持旧运行时直到结束）。用户要求默认重启宿主 |
 | `update.instructions` | `compact` | 只有主会话说明文件（Claude Code 为 `CLAUDE.md`）改变、不需要重新加载会话时，主会话怎样重新载入它：`compact` 请用户压缩主会话上下文（用户要求“主动 /compact”：主会话不能自己输入宿主的命令，在更新结束时请用户输入）；`clear` 主会话记账后清空自己的上下文；`reload` 按 `update.reload` 处理 |
 | `update.auto_on_app_close` | `true` | 用户关闭宿主应用时，由 Dashboard 常驻服务自动执行 tsw 更新（DN033，T398）：开启即同意这次更新中终端能做的全部步骤，包括重建投影与改用户设置中 TaskSteward 的 auto 模式规则（先备份）。只在 Dashboard 常驻服务已安装、宿主有实现时起作用；`false` 时不自动更新 |
+| `update.check` | `daily` | 主会话多久检查一次产品仓库有没有可更新的新版本（DN030 §3.2，T400）：`daily` 每天、`weekly` 每周、`off` 不检查。有新版本且带新的版本说明时，主会话告诉用户新功能与完成更新的方法，同一版本不重复提示 |
 | `dashboard.port` | `47800` | Dashboard 常驻服务监听的本机回环端口（DN022 §1），1024–65535；改端口后重启服务生效，已安装的 PWA 要按新地址重新安装。终端中临时运行的 `tsw dashboard` 不用它（仍由 `--port` 指定，默认任选） |
 
-各宿主中这些方式的具体做法见实现文档（Claude Code：CC030 §1）。`update.reload`、`update.instructions` 与 `dashboard.port` 不是权限类键（§7.2）：它们只决定更新与服务怎样执行，不扩大任何授权；主会话按用户的话用 `config_change` 修改。`update.auto_on_app_close` 是权限类键：开启时更新会在没有人确认的情况下改用户设置中的规则。
+各宿主中这些方式的具体做法见实现文档（Claude Code：CC030 §1）。`update.reload`、`update.instructions`、`update.check` 与 `dashboard.port` 不是权限类键（§7.2）：它们只决定更新与服务怎样执行，不扩大任何授权；主会话按用户的话用 `config_change` 修改。`update.auto_on_app_close` 是权限类键：开启时更新会在没有人确认的情况下改用户设置中的规则。
 
 ## 4. 校验规则
 

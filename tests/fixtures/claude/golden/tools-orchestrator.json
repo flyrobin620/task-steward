@@ -57,7 +57,7 @@
     "name": "inbox_ack"
   },
   {
-    "description": "只读自检：待判断、待答复、需对账、需停止、stale、待启动、因仓库 code 任务上限等待、待核验、暂停、待处理的 follow-up",
+    "description": "只读自检：待判断、待答复、需对账、需停止、stale、待启动、因仓库 code 任务上限等待、待核验、暂停、待处理的 follow-up；持有租约时按 update.check 在后台检查新版本，有带新版本说明的可更新版本时给一次 update 项（DN030 §3.2）",
     "inputSchema": {
       "properties": {},
       "type": "object"

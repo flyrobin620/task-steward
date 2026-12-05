@@ -1430,7 +1430,7 @@
       "id": "UC-HOST-009",
       "title": "自我更新按改动决定步骤：update-plan、render 记录、whoami runtime、update_record、接班主会话（T283，DN030 §1–§2，CC030 §1）",
       "actor": "主会话 / 用户",
-      "acceptance": "tsw host render 把产品仓库当时的 HEAD 记入 tsw-home.json 的 rendered（commit、dirty、at）；MCP server 启动时记下产品仓库的 HEAD 与 CLAUDE_PLUGIN_ROOT 的目录名，whoami 在 runtime 中返回；tsw host update-plan（只读，任何会话都可运行）以 --from 或 --running 与 render 记录中最旧的提交为起点（--running 可同时给出 MCP 的提交与会话加载的插件副本版本，不是提交的列为 unresolved；都没有时用可识别的插件副本版本，仍没有时以 from_unknown 拒绝）、--to（默认 HEAD）为终点，按文件把改动分为 docs / install / rendered / plugin / runtime / dashboard，按内容判定 projection（REDUCER_VERSION）、index（SCHEMA_VERSION）与 instructions（CLAUDE_MD 模板；claude_code.py 只有模板变化时不算 runtime），按顺序给出动作（ledger_rebuild、reinstall、render、plugin_copy、reread_skills、dashboard_restart、host_rules、reload 或 instructions），每项带 impact、who、how 与 pending；只有 MCP server 载入的运行时代码与插件包需要 reload（命令行专用模块的清单由测试核对 MCP server 不导入它们），reload 按 update.reload（restart_host 由用户、new_session 由主会话），只有 instructions 时按 update.instructions；列出提交标题中的任务及其报告、执行中的 worker attempt 与例行会话、render 记录、插件副本、Dashboard 服务与用户设置中缺少或过期的 auto 模式规则；重读 skill 与 compact / clear 是 manual（不进 pending）；render、需要重新加载的运行时与服务都是终点时 pending 为空；投影需要重建时仍输出计划、ledger_rebuild 在最前、会话列表不可用；update_record（主会话、持有租约）记 maintenance.performed（kind host_update）；主会话 start_session 的 cwd 就是数据目录本身时 CC-B9 放行（接班主会话），其他目录仍要求先 attempt_start；render 安装 tsw-update skill，orchestrate skill 引用它；ledger_rebuild 的 pending 按当前投影是否可读判定（可读即已重建），reinstall 为 manual；配置无效时按默认值计划并报告 config_problems；host_rules 由用户做时与 ledger_rebuild 都请用户在终端运行 tsw host update（不再要求手工复制 install-hint 的输出），terminal 在要重建投影、按 restart_host 重启或规则要由用户改时推荐终端，state.last_update 报告终端更新的记录（T367）；tsw-update skill 先看时机（有 worker 在跑 tools/gate.py 或 tools/live.py 时、产品仓库当天还有将要合并的任务时建议推迟），快进之前以 update-plan --to <目标提交> 预览，terminal.recommended 时不快进、由用户在终端运行 tsw host update 一步完成，否则快进后在同一轮中接着做完（T391）",
+      "acceptance": "tsw host render 把产品仓库当时的 HEAD 记入 tsw-home.json 的 rendered（commit、dirty、at）；MCP server 启动时记下产品仓库的 HEAD 与 CLAUDE_PLUGIN_ROOT 的目录名，whoami 在 runtime 中返回；tsw host update-plan（只读，任何会话都可运行）以 --from 或 --running 与 render 记录中最旧的提交为起点（--running 可同时给出 MCP 的提交与会话加载的插件副本版本，不是提交的列为 unresolved；都没有时用可识别的插件副本版本，仍没有时以 from_unknown 拒绝）、--to（默认 HEAD）为终点，按文件把改动分为 docs / install / rendered / plugin / runtime / dashboard，按内容判定 projection（REDUCER_VERSION）、index（SCHEMA_VERSION）与 instructions（CLAUDE_MD 模板；claude_code.py 只有模板变化时不算 runtime），按顺序给出动作（ledger_rebuild、reinstall、render、plugin_copy、reread_skills、dashboard_restart、host_rules、reload 或 instructions），每项带 impact、who、how 与 pending；只有 MCP server 载入的运行时代码与插件包需要 reload（命令行专用模块的清单由测试核对 MCP server 不导入它们），reload 按 update.reload（restart_host 由用户、new_session 由主会话），只有 instructions 时按 update.instructions；列出提交标题中的任务及其报告、执行中的 worker attempt 与例行会话、render 记录、插件副本、Dashboard 服务与用户设置中缺少或过期的 auto 模式规则；重读 skill 与 compact / clear 是 manual（不进 pending）；render、需要重新加载的运行时与服务都是终点时 pending 为空；投影需要重建时仍输出计划、ledger_rebuild 在最前、会话列表不可用；update_record（主会话、持有租约）记 maintenance.performed（kind host_update）；主会话 start_session 的 cwd 就是数据目录本身时 CC-B9 放行（接班主会话），其他目录仍要求先 attempt_start；render 安装 tsw-update skill，orchestrate skill 引用它；ledger_rebuild 的 pending 按当前投影是否可读判定（可读即已重建），reinstall 为 manual；配置无效时按默认值计划并报告 config_problems；host_rules 由用户做时与 ledger_rebuild 都请用户在终端运行 tsw host update（不再要求手工复制 install-hint 的输出），terminal 在要重建投影、按 restart_host 重启或规则要由用户改时推荐终端，state.last_update 报告终端更新的记录（T367）；tsw-update skill 先看时机（有 worker 在跑 tools/gate.py 或 tools/live.py 时、产品仓库当天还有将要合并的任务时建议推迟），快进之前以 update-plan --to <目标提交> 预览，terminal.recommended 时不快进、由用户在终端运行 tsw host update 一步完成，否则快进后在同一轮中接着做完（T391）；--to 不是检出 HEAD 时（预览）按目标提交判断：改动含 projection 时 ledger_rebuild 为 pending，host_rules 按目标提交中静态读出的 AUTO_MODE_RULES 文本比较（读不出时用运行中的代码，state.host_rules_source 为 running），terminal.recommended 因此在预览中准确；输出 release_notes（起点到终点的版本说明），tsw/release_notes.json 的改动归 docs（T400，DN030 §3.3）",
       "surfaces": [
         "cli",
         "mcp",
@@ -1541,6 +1541,31 @@
     },
     {
       "id": "UC-HOST-014",
+      "title": "版本说明与主会话的新版本检查（T400，DN030 §3，CC030 §3）",
+      "actor": "主会话 / 用户",
+      "acceptance": "tsw/release_notes.json 的格式由单元测试检查（编号从 1 起连续、日期不倒退、kind 为 feature / change / fix、zh 与 en 都有且不超过 80 / 160 个字符）；一次更新带来的说明是终点文件中编号大于起点文件最大编号的说明，没有文件的提交按没有说明计；tsw host release-notes（只读，任何会话）列出全部说明或 --from / --to 之间的，新的在前；tsw host update-check（只读，只 git fetch）以 --running 与 render 记录中最旧的提交为起点、origin/main 为目标，目标不新于起点为 current，CI 成功为 available（带待安装的说明与完成更新的方法 how：关闭 app 自动更新可用时 restart_app，否则 ask_update），CI 运行中或没有运行为 ci_pending、失败为 ci_failed、读不到为 error；主会话（持有调度租约）调用 attention 时，update.check（daily 默认 / weekly / off）到期（距上次有结论的检查满间隔、距上次尝试满 1 小时）就在后台以子进程运行 update-check 并把结果写进 cache/update-check.json，不让 attention 等待；之后的 attention 在 available 且有编号大于已提示的说明时返回一次 update 项（目标、说明、how、message）并记下已提示的编号，同一版本不再提示，没有更新、CI 未通过或只有内部改动（没有新说明）时没有 update 项；tsw host update 结束时列出这次更新带来的说明",
+      "surfaces": [
+        "cli",
+        "mcp"
+      ],
+      "claims": [
+        "cli:host release-notes",
+        "cli:host update-check"
+      ],
+      "component": "host",
+      "status": "active",
+      "requiredTiers": [
+        "unit",
+        "component",
+        "surface"
+      ],
+      "omittedTiers": {
+        "conformance": "不经过插件接口",
+        "live": "gh 的 CI 结论由替身代替（模拟）；真实产品仓库上的一次 tsw host update-check 与主会话在真实 app 中的提示在合并后核对，作为任务证据"
+      }
+    },
+    {
+      "id": "UC-HOST-015",
       "title": "另一个宿主只经插件接入核心（DN049，T405）",
       "actor": "宿主插件（测试用假宿主 tests/fixtures/fake_host）与主会话、worker",
       "acceptance": "插件注册表（tsw/plugins/registry.py，TSW_PLUGINS 追加）登记的宿主集成与会话适配器决定核心的行为，核心不按宿主名分支：配置的取值与校验、能力表来自注册表；render 用宿主的槽位文字（缺一个就拒绝并列出缺的槽位，Claude 的写法不漏进去）；open_existing_dir 为 false、host_worktree 为 true 的 worker 适配器 attempt_start 不建主仓库 worktree，返回 create（仓库、host_project、远程基线、分支），没有 host_project 时拒绝；attempt_reconcile 校验回执的 worktree（配置仓库的 worktree、顶层、分支、不在其他执行目录、未被其他未结束 attempt 登记）后记 attempt.worktree_adopted 并在其私有 git 目录写 tsw-claim，worker 的可写路径与会话目录一致性认它，评审取它；提示语带一次性绑定标记，whoami(binding) 记 attempt.session_seen，数据目录中的这个会话是待绑定的 worker 而不是主会话；同一个 MCP 进程按每次调用的 _meta 解析会话；hooks 由宿主的 HookCodec 解析成中性动作，规则对中性动作判断并按宿主格式输出，解析或规则出错时输出宿主自己的放行；close_deletes_dir 的会话在 worktree 有未提交或未推送的提交时 session_check 返回 hold；durable_delivery 为 false 时任务书的投递记为待确认，worker 的下一次 tsw 调用确认，sync 列出超时未确认的投递；Claude Code 宿主的渲染、hook、MCP 表面与工具输出与改动前逐字节相同（tests/fixtures/claude/golden）",
@@ -1616,7 +1641,7 @@
       "id": "UC-DIRECT-008",
       "title": "Dashboard 的会话标签端点：嵌入方门户查询会话属于哪个任务、attempt 与角色（T297，DN018 §2，workdeck DN005 §10）",
       "actor": "嵌入 Dashboard 应用的门户（workdeck daemon 经插件代理）",
-      "acceptance": "Dashboard 应用（tsw status serve、tsw dashboard 与常驻服务）提供 POST /workdeck/labels：与页面同样核对令牌 cookie 与本机 Host，Origin 缺省或为本应用，不要求 X-TSW-Token；请求体须为 JSON（否则 415）、至多 1 MiB（否则 400）、为带 sessions 数组的对象（否则 400）；忽略不认识的字段，id 不是 1–512 个字符的字符串或含不成对代理字符的条目跳过，重复的只算一次；回答 {labels: {<会话 ID>: [...]}}，请求中的每个会话一项（按请求顺序，没有标签为空数组）：attempts.session_ref 为 <任务> · <attempt> · worker（title 为 task、attempt、phase、role 四行，link 为 /tasks/<任务>，任务 ID 按路径段编码），leases.holder_session 为 orchestrator（title 为 role、lease 两行，link 为 /），routine_sessions.session_ref 为 routine g<代>（title 为 role、generation、phase 三行，无 link）；一个会话的多个标签按 worker、orchestrator、routine 排列；text 与 title 至多 256 个字符，每个会话至多 64 个标签；每次请求从追上账本末尾的投影读取，账本变化后下一次查询即反映（例如让出租约后主会话不再有标签）；查询不写账本；投影无法读取（SQLite 或文件错误）时返回 503 JSON，不含本机路径；GET 该路径 404",
+      "acceptance": "Dashboard 应用（tsw status serve、tsw dashboard 与常驻服务）提供 POST /workdeck/labels：与页面同样核对令牌 cookie 与本机 Host，Origin 缺省或为本应用，不要求 X-TSW-Token；请求体须为 JSON（否则 415）、至多 1 MiB（否则 400）、为带 sessions 数组的对象（否则 400）；忽略不认识的字段，id 不是 1–512 个字符的字符串或含不成对代理字符的条目跳过，重复的只算一次；回答 {labels: {<会话 ID>: [...]}}，请求中的每个会话一项（按请求顺序，没有标签为空数组）：attempts.session_ref 为 <任务> · <attempt> · worker（title 为 task、attempt、phase、role 四行，link 为 /tasks/<任务>，任务 ID 按路径段编码），leases.holder_session 为 orchestrator（title 为 role、lease 两行，link 为 /），routine_sessions.session_ref 为 routine g<代>（title 为 role、generation、phase 三行，无 link）；每个标签带 short（T415）：worker 为 w、orchestrator 为 o、routine 为 r、未认领的备用会话为 s、作为对话的为 c；一个会话的多个标签按 worker、orchestrator、routine 排列；text 与 title 至多 256 个字符，每个会话至多 64 个标签；每次请求从追上账本末尾的投影读取，账本变化后下一次查询即反映（例如让出租约后主会话不再有标签）；查询不写账本；投影无法读取（SQLite 或文件错误）时返回 503 JSON，不含本机路径；GET 该路径 404",
       "surfaces": [
         "cli"
       ],

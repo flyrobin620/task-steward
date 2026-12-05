@@ -2,21 +2,27 @@
 
 The contract is the embedding portal's (workdeck DN005 §10, decision 0023): the portal asks for
 the sessions it lists, ``{"sessions": [{"id": "<session id>"}, ...]}``, and shows the plain-text
-labels the plugin answers, ``{"labels": {"<session id>": [{"text", "title", "link"}]}}``. The
-labels are the ones workdeck's in-process tsw annotator made from this data directory's
-projection (``readAnnotations`` in its ``src/annotators/tsw.ts``), which the endpoint replaces:
+labels the plugin answers,
+``{"labels": {"<session id>": [{"text", "title", "link", "short"}]}}``. The labels are the ones
+workdeck's in-process tsw annotator made from this data directory's projection
+(``readAnnotations`` in its ``src/annotators/tsw.ts``), which the endpoint replaces:
 
-=============================  =========================  ===================
-session                        text                       link
-=============================  =========================  ===================
-``attempts.session_ref``       ``<task> · <attempt> ·     ``/tasks/<task>``
+=============================  =========================  ===================  =========
+session                        text                       link                 short
+=============================  =========================  ===================  =========
+``attempts.session_ref``       ``<task> · <attempt> ·     ``/tasks/<task>``    ``w``
                                worker``
-``leases.holder_session``      ``orchestrator``           ``/`` (the board)
-``routine_sessions.session_    ``routine g<generation>``  none
+``leases.holder_session``      ``orchestrator``           ``/`` (the board)    ``o``
+``routine_sessions.session_    ``routine g<generation>``  none                 ``r``
 ref``
-``spares.session_ref``         ``spare S<n>`` (waiting)   none
+``spares.session_ref``         ``spare S<n>`` (waiting)   none                 ``s`` / ``c``
                                or ``chat S<n>``
-=============================  =========================  ===================
+=============================  =========================  ===================  =========
+
+``short`` is the label's short form, one letter for the kind of session, which the portal shows
+as a circle in its session tree in place of the text, the circle opening the link (T413, workdeck
+DN005 §10; T415). Every kind carries one, so a tree of tsw sessions reads the same way; the whole
+label stays on hover. Portals from before it ignore the field (the contract only grows).
 
 A worker's label also names its ``parent``: the session the portal hangs it under when the host
 records no parent (Codex threads are peers; T369 POC, CX018 §1, DN013 §5). It is the session
@@ -86,10 +92,11 @@ def _title(detail: Iterable[tuple[str, Any]]) -> str:
     return "\n".join(f"{key}: {value}" for key, value in detail)
 
 
-def _label(text: str, title: str, link: str | None) -> Label:
+def _label(text: str, title: str, link: str | None, short: str) -> Label:
     out = {"text": text[:MAX_TEXT], "title": title[:MAX_TEXT]}
     if link is not None:
         out["link"] = link
+    out["short"] = short
     return out
 
 
@@ -108,7 +115,7 @@ def all_labels(conn: sqlite3.Connection) -> dict[str, list[Label]]:
     ):
         task, attempt = str(row["task_id"]), str(row["attempt"])
         detail = (("task", task), ("attempt", attempt), ("phase", row["phase"]), ("role", "worker"))
-        label = _label(f"{task} · {attempt} · worker", _title(detail), "/" + task_href(task))
+        label = _label(f"{task} · {attempt} · worker", _title(detail), "/" + task_href(task), "w")
         candidates = [*controllers, row["controller"]]
         parent = next((str(c) for c in candidates if c and str(c) != str(row["session_ref"])), None)
         if parent is not None:
@@ -118,25 +125,23 @@ def all_labels(conn: sqlite3.Connection) -> dict[str, list[Label]]:
         "SELECT name, holder_session FROM leases WHERE holder_session IS NOT NULL ORDER BY rowid"
     ):
         detail = (("role", "orchestrator"), ("lease", row["name"]))
-        add(row["holder_session"], _label("orchestrator", _title(detail), "/"))
+        add(row["holder_session"], _label("orchestrator", _title(detail), "/", "o"))
     for row in conn.execute(
         "SELECT generation, status, session_ref FROM routine_sessions "
         "WHERE session_ref IS NOT NULL ORDER BY generation"
     ):
         generation = row["generation"]
         detail = (("role", "routine"), ("generation", generation), ("phase", row["status"]))
-        add(row["session_ref"], _label(f"routine g{generation}", _title(detail), None))
+        add(row["session_ref"], _label(f"routine g{generation}", _title(detail), None, "r"))
     for row in conn.execute(
         "SELECT spare_id, status, claimed_as, session_ref FROM spares "
         "WHERE session_ref IS NOT NULL AND (status = 'available' OR claimed_as = 'chat') "
         "ORDER BY number"
     ):
         sid = str(row["spare_id"])
-        chat = row["claimed_as"] == "chat"
-        detail = (("role", "chat" if chat else "spare"), ("spare", sid), ("state", row["status"]))
-        add(
-            row["session_ref"], _label(f"{'chat' if chat else 'spare'} {sid}", _title(detail), None)
-        )
+        kind = "chat" if row["claimed_as"] == "chat" else "spare"
+        detail = (("role", kind), ("spare", sid), ("state", row["status"]))
+        add(row["session_ref"], _label(f"{kind} {sid}", _title(detail), None, kind[0]))
     return out
 
 

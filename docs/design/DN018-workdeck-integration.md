@@ -23,15 +23,17 @@
 3. 请求：`{"sessions": [{"id": "<会话 ID>"}, ...]}`。会话 ID 是宿主的会话 ID，即 attempt 的 `session_ref`（Claude app 为 `local_…`）。按契约忽略不认识的字段；`id` 不是 1–512 个字符的字符串（或含不成对的代理字符，不能以 UTF-8 写回）的条目跳过；请求体不是带 `sessions` 数组的 JSON 对象时返回 400（嵌入方保留上次的标签）。
 4. 数据来源：每次请求从账本投影读取三类记录（与页面同一读取：投影先追上账本末尾；不写账本）：
 
-   | 会话 | 来源 | `text` | `title` | `link` |
-   | --- | --- | --- | --- | --- |
-   | worker | `attempts.session_ref`（每个 attempt 一个，按记录顺序） | `<任务> · <attempt> · worker` | `task: <任务>`、`attempt: <attempt>`、`phase: <阶段>`、`role: worker` 四行 | `/tasks/<任务>`（单任务视图，任务 ID 按 URL 路径段编码） |
-   | 主会话 | `leases.holder_session`（持有租约的会话） | `orchestrator` | `role: orchestrator`、`lease: <租约名>` 两行 | `/`（看板） |
-   | 例行会话 | `routine_sessions.session_ref` | `routine g<代>` | `role: routine`、`generation: <代>`、`phase: <状态>` 三行 | 无：例行会话不处理某个任务 |
-   | 备用会话（T363，DN038） | `spares.session_ref`（未认领与作为对话的；派给任务的按 worker 标注） | `spare S<n>`（未认领）或 `chat S<n>`（作为对话） | `role: spare`、`spare: S<n>`、`state: <状态>` 三行 | 无 |
+   | 会话 | 来源 | `text` | `title` | `link` | `short` |
+   | --- | --- | --- | --- | --- | --- |
+   | worker | `attempts.session_ref`（每个 attempt 一个，按记录顺序） | `<任务> · <attempt> · worker` | `task: <任务>`、`attempt: <attempt>`、`phase: <阶段>`、`role: worker` 四行 | `/tasks/<任务>`（单任务视图，任务 ID 按 URL 路径段编码） | `w` |
+   | 主会话 | `leases.holder_session`（持有租约的会话） | `orchestrator` | `role: orchestrator`、`lease: <租约名>` 两行 | `/`（看板） | `o` |
+   | 例行会话 | `routine_sessions.session_ref` | `routine g<代>` | `role: routine`、`generation: <代>`、`phase: <状态>` 三行 | 无：例行会话不处理某个任务 | `r` |
+   | 备用会话（T363，DN038） | `spares.session_ref`（未认领与作为对话的；派给任务的按 worker 标注） | `spare S<n>`（未认领）或 `chat S<n>`（作为对话） | `role: spare`（作为对话时为 `chat`）、`spare: S<n>`、`state: <状态>` 三行 | 无 | `s`（未认领）或 `c`（作为对话） |
 
    与 workdeck annotator（`src/annotators/tsw.ts` 的 `readAnnotations`）读同样的三张表、给出同样的文字与链接目标；`title` 就是门户为 annotator 标签显示的提示（它的 `detail` 逐行写成 `键: 值`）。一个会话可以有多个标签（例如主会话同时是某个 attempt 的会话），顺序为 worker、主会话、例行会话。annotator 的链接文字（「任务 T…」「任务看板」）不在契约中，门户按自己的方式显示链接。
-5. 回答：`{"labels": {"<会话 ID>": [{"text": "…", "title": "…", "link": "/…"}]}}`，请求中的每个会话都有一项，没有标签的为空数组。`text`、`title` 是纯文本，各至多 256 个字符（超出截断），每个会话至多 64 个标签；`link` 是本应用 URL 空间中以 `/` 开头的路径，嵌入方加上挂载前缀（`/plugins/<id>`），没有链接时不带这个字段。投影无法读取时返回 503（JSON，带原因），嵌入方保留上次的标签。
+5. 回答：`{"labels": {"<会话 ID>": [{"text": "…", "title": "…", "link": "/…", "short": "w"}]}}`，请求中的每个会话都有一项，没有标签的为空数组。`text`、`title` 是纯文本，各至多 256 个字符（超出截断），每个会话至多 64 个标签；`link` 是本应用 URL 空间中以 `/` 开头的路径，嵌入方加上挂载前缀（`/plugins/<id>`），没有链接时不带这个字段。worker 标签另有 `parent`（宿主没有父子会话时门户把它挂在哪个会话下，T369）。投影无法读取时返回 503（JSON，带原因），嵌入方保留上次的标签。
+   - `short`（T415，配合 workdeck T413，workdeck DN005 §10 与 DN010 第 22 节）：标签的简写，门户在会话树中把有 `short` 的标签显示为一个圆圈，有链接时点圆圈打开链接（取代原来的「文字 + ↗」），完整标签在悬停与长按时显示。契约要求一到两个字符、不含空白与控制字符，否则门户丢弃它、照旧显示文字。本应用每种会话都给一个小写字母：worker `w`、主会话 `o`、例行会话 `r`、未认领的备用会话 `s`、作为对话的备用会话 `c`。没有链接的三种也给：会话树中 tsw 的会话统一成圆圈、行更短，这些会话本来就只有标记作用（门户中点击没有链接的圆圈等于点这一行），代数与备用编号在悬停时仍能看到。字母只按角色区分，不含任务或编号：同一会话的多个标签（例如主会话同时是某个 attempt 的会话）各自一个圆圈。
+   - 只增字段：旧版门户按契约忽略不认识的 `short`，照旧显示 `text` 与 ↗；本应用不依赖门户版本。
 6. 刷新与开销：嵌入方每个刷新间隔（默认 10 秒）对全部列出的会话查询一次，超时 2 秒。每次请求读三张小表并按 ID 过滤，不读账本全文，不渲染页面。
 7. 契约：按 workdeck DN009 的规则只增不删，双方忽略不认识的字段，新字段可选；本应用的单任务视图地址 `tasks/<任务 ID>` 本来就是契约（见上方“会话链接”）。
 

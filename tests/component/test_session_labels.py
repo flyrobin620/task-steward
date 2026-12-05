@@ -51,6 +51,7 @@ def test_sessions_recorded_by_the_tools_are_labelled(home: Home) -> None:
                     "text": "orchestrator",
                     "title": "role: orchestrator\nlease: scheduler",
                     "link": "/",
+                    "short": "o",
                 }
             ],
             "local_w1": [
@@ -58,6 +59,7 @@ def test_sessions_recorded_by_the_tools_are_labelled(home: Home) -> None:
                     "text": "T001 · a1 · worker",
                     "title": f"task: T001\nattempt: a1\nphase: {phase['T001']}\nrole: worker",
                     "link": "/tasks/T001",
+                    "short": "w",
                     # the lease holder the portal hangs the worker under (T369)
                     "parent": "orch-1",
                 }
@@ -67,6 +69,7 @@ def test_sessions_recorded_by_the_tools_are_labelled(home: Home) -> None:
                     "text": "T002 · a1 · worker",
                     "title": f"task: T002\nattempt: a1\nphase: {phase['T002']}\nrole: worker",
                     "link": "/tasks/T002",
+                    "short": "w",
                     # the lease holder the portal hangs the worker under (T369)
                     "parent": "orch-1",
                 }
@@ -75,6 +78,7 @@ def test_sessions_recorded_by_the_tools_are_labelled(home: Home) -> None:
                 {
                     "text": f"routine g{started['generation']}",
                     "title": f"role: routine\ngeneration: {started['generation']}\nphase: bound",
+                    "short": "r",
                 }
             ],
             "local_other": [],

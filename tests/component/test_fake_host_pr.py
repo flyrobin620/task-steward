@@ -22,7 +22,7 @@ from tsw.host.identity import SESSION_ENV, resolve
 from tsw.host.mcp import Server
 from tsw.plugins import registry, words
 
-pytestmark = pytest.mark.use_case("UC-HOST-014")
+pytestmark = pytest.mark.use_case("UC-HOST-015")
 
 
 @pytest.fixture(autouse=True)

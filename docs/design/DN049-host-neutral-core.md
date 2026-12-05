@@ -329,7 +329,7 @@ Copilot app 的 `create_session` 没有目录参数，只能在已登记的项�
 ### 7.8 测试按宿主（§3.8）
 
 - 只测 Claude 宿主的测试文件移到 `tests/<层级>/hosts/claude_code/`（unit：`test_auto_update`、`test_workdeck_source`、`test_setup_rules`；component：`test_auto_update`、`test_host`、`test_worker_instructions`、`test_setup`、`test_workdeck_source`、`test_claude_golden`（新）；surface：`test_auto_update_surface`、`test_host_surface`、`test_setup_surface`）。
-- 假宿主插件 `tests/fixtures/fake_host/`；核心能力的测试 `tests/component/test_fake_host.py`，一致性套件 `tests/conformance/test_host_plugins.py`（按注册表的每个宿主与适配器参数化）；use case `UC-HOST-014`。
+- 假宿主插件 `tests/fixtures/fake_host/`；核心能力的测试 `tests/component/test_fake_host.py`，一致性套件 `tests/conformance/test_host_plugins.py`（按注册表的每个宿主与适配器参数化）；use case `UC-HOST-015`。
 - Claude 的不变证据：`tests/fixtures/claude/golden/`（§4 第 1 条，在改动前从 main 生成）与 `tests/component/hosts/claude_code/test_claude_golden.py`；`TSW_TEST_TRACE=<目录>` 记录每个测试在进程内看到的 hook 输出、工具结果与 MCP 结果，改动前后各跑一次比较（§4 第 2、3 条）。
 - `tools/gate.py --host`：其他宿主的测试不运行，目录检查的覆盖问题只作为“未验证”报告，完整的覆盖检查由不带 `--host` 的运行（CI）做。
 - live：场景 JSON 带 `host`（默认 `claude-code`）；`tools/live.py` 按它加载 `tools/live/hosts/<宿主>.py`，驱动定义了 `run(argv)` 时整个场景交给驱动（第 3 步的 Copilot 驱动这样做），Claude 的驱动不定义，照旧由 `tools/live.py` 运行。

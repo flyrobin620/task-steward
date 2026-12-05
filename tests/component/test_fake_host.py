@@ -33,7 +33,7 @@ from tsw.plugins import registry, words
 from tsw.review import run as review_run
 from tsw.roles import worker_copy
 
-pytestmark = pytest.mark.use_case("UC-HOST-014")
+pytestmark = pytest.mark.use_case("UC-HOST-015")
 FAKE = "tests.fixtures.fake_host"
 
 

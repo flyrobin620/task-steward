@@ -38,7 +38,9 @@ from tsw.home import (
 from tsw.host import (
     auto_update,
     dashboard_service,
+    release_notes,
     self_update,
+    update_check,
     workdeck,
     workdeck_sync,
 )
@@ -713,6 +715,40 @@ def _ask_yes_no(prompt: str, default: bool) -> bool | None:
     return default if not answer else answer in ("y", "yes", "是")
 
 
+def _language(home: Home) -> str:
+    config = load_config(home)
+    tag = config.get("control.language") if config.valid else DEFAULTS["control"]["language"]
+    return release_notes.language_key(str(tag or ""))
+
+
+def _cmd_host_release_notes(args: argparse.Namespace) -> dict[str, Any]:
+    """Read-only: the release notes, newest first (DN030 §3.1, T400)."""
+    start, end = getattr(args, "from"), args.to
+    # Without --from and --to: the checkout's own file (uncommitted notes included).
+    notes = release_notes.between(start, end or "HEAD") if start or end else release_notes.at(None)
+    listed = sorted(notes, key=lambda n: -int(n["n"]))
+    if not args.json:
+        try:
+            language = _language(_home(args))
+        except TswError:  # no data directory: the notes still read
+            language = release_notes.language_key(DEFAULTS["control"]["language"])
+        for line in release_notes.lines(listed, language) or ["（没有版本说明）"]:
+            print(line)
+        return {"_silent": True}
+    return {"notes": listed}
+
+
+def _cmd_host_update_check(args: argparse.Namespace) -> dict[str, Any]:
+    """Read-only (``git fetch`` and ``gh`` aside): is there a newer version (DN030 §3.2)?"""
+    home = _home(args)
+    result = update_check.check(home, os.environ, running=args.running or [], gh_user=args.gh_user)
+    if not args.json:
+        for line in update_check.summary(result, _language(home)):
+            print(line)
+        return {"_silent": True}
+    return result
+
+
 def _cmd_host_update(args: argparse.Namespace) -> dict[str, Any]:
     """The self-update from a terminal in one command (DN031, CC031; T367), or by
     the Dashboard service on closing Claude app (``--auto``, DN033; T398)."""
@@ -1278,6 +1314,26 @@ def build_parser() -> argparse.ArgumentParser:
         metavar="COMMIT",
         help="主会话运行时（whoami 的 runtime.commit）的提交，可重复",
     )
+    notes = add(
+        host,
+        "release-notes",
+        _cmd_host_release_notes,
+        "版本说明，新的在前（只读，DN030 §3.1）",
+    )
+    notes.add_argument("--from", help="只列这个提交之后新增的说明")
+    notes.add_argument(
+        "--to", help="到这个提交为止（默认 HEAD；不给 --from 与 --to 时读检出中的文件）"
+    )
+    check = add(
+        host,
+        "update-check",
+        _cmd_host_update_check,
+        "检查产品仓库有没有可更新的新版本及其版本说明（只读，只 git fetch，DN030 §3.2）",
+    )
+    check.add_argument(
+        "--running", action="append", metavar="COMMIT", help="主会话运行时的提交，可重复"
+    )
+    check.add_argument("--gh-user", help="读 CI 结论用的 gh 账号（默认与仓库 owner 同名的账号）")
     update = add(
         host,
         "update",
