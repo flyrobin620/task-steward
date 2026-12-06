@@ -52,6 +52,7 @@ from tsw.setup.questions import (
     config_differences,
     config_layer,
     found_hosts,
+    implemented_reviewers,
     no_host_problem,
     normalize,
     questions,
@@ -191,13 +192,15 @@ def context(
         and not answers_file
         and reviewer is not None
         and raw.get("reviewer") in LEGACY_REVIEWERS
-        and raw.get("reviewer") not in reviewer.choices
+        and raw.get("reviewer") not in implemented_reviewers()
     ):
         # Saved by an earlier version that offered a reviewer this version does not have
         # (review r10 F2): the rerun takes its replacement, else the default; an existing data
         # directory's configuration is not changed by the install (DN009 §5 step 3).
         instead = LEGACY_REVIEWERS[raw["reviewer"]]
-        if instead not in reviewer.choices:
+        # An answer is checked against the reviewers this version implements, not the ones this
+        # machine has (T406): the replacement stays even without its command line (check warns).
+        if instead not in implemented_reviewers():
             instead = reviewer.default
         warnings.append(
             f"reviewer：答案中的评审器 {raw['reviewer']} 本版本没有了，改用 {instead}；"
