@@ -136,11 +136,11 @@ description: "按仓库选用 gh 账号（GitHub Copilot app）：确定仓库�
 <!-- /slot -->
 
 <!-- slot: orchestrate-17 -->
-1. `get_session(<会话 ID>)`，把返回原样作为 `observed` 交给 `session_check`（`task_id`、`attempt`）；会话不存在时把报错原文作为 `observed` 并给 `missing: true`。`session_check` 返回 `action: hold` 时（app 归档会删除它建的 worktree，而 worktree 还有未提交的改动或提交没有推送，DN049 §3.2 第 7 条）不归档，把原因告诉用户。
+1. `get_session(<会话 ID>)`；它的返回没有 `title`，把返回加上 `"title": <返回的 name>` 后作为 `observed` 交给 `session_check`（`task_id`、`attempt`）；会话不存在时把报错原文作为 `observed` 并给 `missing: true`。`session_check` 返回 `action: hold` 时（app 归档会删除它建的 worktree，而 worktree 还有未提交的改动或提交没有推送，DN049 §3.2 第 7 条）不归档，把原因告诉用户。
 <!-- /slot -->
 
 <!-- slot: orchestrate-18 -->
-   - `rename`：`rename_session`（会话 ID 与返回的 `title` 原样）；再 `session_record`（`action: title`、同一个 `title`、`ok` 为是否改名成功、`result` 为工具返回原文）。
+   - `rename`：Copilot app 的 `rename_session` 只能改当前会话自己的名称，不能改 worker 会话：不调用，直接 `session_record`（`action: title`、同一个 `title`、`ok: false`、`result` 写“Copilot app 只能改当前会话的名称”），这一项就不再列出。
    - `archive`：`archive_session(<会话 ID>)`（它停止会话、删除 app 建的 worktree，保留分支与提交；tsw 只在任务已验收、取消或归档且分支已合并或推送、没有未提交改动时给出这一项），再 `session_record`（`action: archive`、`ok`、`result`）。
 <!-- /slot -->
 

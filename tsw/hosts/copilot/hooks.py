@@ -169,6 +169,30 @@ def tool_call(name: str, args: Mapping[str, Any], cwd: str | None = None) -> Too
     return ToolCall(kind="other", paths=paths, **common)
 
 
+# Blocks the app adds around a message the user typed (the time, its own notices and reminders):
+# the user's words are what is left (found by the live copilot-e2e run, T406).
+_APP_BLOCKS = re.compile(
+    r"\s*<(system_notification|system_reminder|current_datetime)>.*?</\1>\s*", re.DOTALL
+)
+
+
+def _without_app_blocks(text: str) -> str:
+    """``text`` without the app's blocks at its start and end."""
+    while True:
+        lead = _APP_BLOCKS.match(text)
+        if lead is None or lead.start() != 0:
+            break
+        text = text[lead.end() :]
+    while True:
+        tail = None
+        for found in _APP_BLOCKS.finditer(text):
+            tail = found
+        if tail is None or tail.end() != len(text) or not text[: tail.start()].strip():
+            break
+        text = text[: tail.start()]
+    return text
+
+
 def user_prompt(prompt: str) -> str:
     """A prompt as the core reads it: the app's wrapper of an injected message named as the
     core names it, the user's first message without the app's naming instruction."""
@@ -181,8 +205,8 @@ def user_prompt(prompt: str) -> str:
     if stripped.startswith("Name this session"):
         first = _FIRST_MESSAGE.search(stripped)
         if first is not None:
-            return first.group(1)
-    return prompt
+            return _without_app_blocks(first.group(1))
+    return _without_app_blocks(prompt)
 
 
 def _cwd(payload: Mapping[str, Any]) -> str:

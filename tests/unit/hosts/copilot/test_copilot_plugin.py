@@ -256,3 +256,24 @@ def test_sessions_are_created_interactive_so_answers_reach_them() -> None:
     assert 'kickoff.mode: "interactive"' in texts["orchestrate-11"]
     assert 'kickoff.mode: "interactive"' in texts["orchestrate-13"]
     assert '"autopilot"' not in texts["orchestrate-11"].replace("不用 `autopilot`", "")
+
+
+def test_the_apps_blocks_around_a_typed_message_are_not_the_users_words() -> None:
+    prompt = (
+        "只要 int\n\n<system_notification>\n<copilot_pr_assessment_preference>\nThe Agent "
+        "assessment setting is turned off.\n</copilot_pr_assessment_preference>\n"
+        "</system_notification>"
+    )
+    event = hooks.CODEC.decode("userPromptSubmitted", {"sessionId": "s", "prompt": prompt})
+    assert event.prompt == "只要 int"
+    dated = "<current_datetime>2026-12-06T16:36:34+08:00</current_datetime>\n\n验收 T001"
+    assert hooks.user_prompt(dated) == "验收 T001"
+    # A block in the middle of the user's words stays.
+    middle = "前 <system_reminder>x</system_reminder> 后"
+    assert hooks.user_prompt(middle) == middle
+
+
+def test_session_titles_are_not_renamed_across_sessions() -> None:
+    texts = slots.texts()
+    assert '"title": <返回的 name>' in texts["orchestrate-17"]
+    assert "只能改当前会话" in texts["orchestrate-18"]
