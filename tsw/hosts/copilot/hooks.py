@@ -59,6 +59,9 @@ WRAPPERS = (
     ("<system_notification", "<task-notification"),
     ("<session_automation", "<scheduled-task"),
 )
+# What the app sends a session in autopilot when a turn ends before ``task_complete``: its
+# continuation, never the user's words (found by the live copilot-e2e run, T406).
+AUTOPILOT_CONTINUATIONS = ("You have not yet marked the task as complete",)
 _FIRST_MESSAGE = re.compile(r"<user_message>\n?(.*?)\n?</user_message>", re.DOTALL)
 _PATCH_PATHS = re.compile(
     r"^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+?)\s*$", re.MULTILINE
@@ -173,6 +176,8 @@ def user_prompt(prompt: str) -> str:
     for ours, core in WRAPPERS:
         if stripped.startswith(ours):
             return core + stripped[len(ours) :]
+    if stripped.startswith(AUTOPILOT_CONTINUATIONS):
+        return "<task-notification autopilot>\n" + stripped
     if stripped.startswith("Name this session"):
         first = _FIRST_MESSAGE.search(stripped)
         if first is not None:

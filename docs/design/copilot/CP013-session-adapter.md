@@ -28,7 +28,7 @@
 | `timer` / `timer_days` | 是 / 无限制 | `save_session_automation`（第 5 项）；没有看到过期规则 |
 | `detach` | 否 | 没有解除创建关系的工具；例行会话不用它（CP019） |
 
-**中性权限映射**：`ask` → `kickoff.mode: "interactive"`、不传 `permission_mode`；`edits` 与 `auto` → `kickoff.mode: "autopilot"`、`kickoff.permission_mode: "auto"`；`full` → 同 `auto`（App 没有更高的一级）。写入范围由 tsw 的护栏负责（CP008），不依赖权限模式。
+**中性权限映射**：`kickoff.mode` 总是 `interactive`（不用 `autopilot`，CP010 §2）；`ask` → 不传 `permission_mode`；`edits`、`auto` 与 `full` → `kickoff.permission_mode: "auto"`（App 没有更高的一级）。写入范围由 tsw 的护栏负责（CP008），不依赖权限模式。
 
 **interactive 动作**：
 

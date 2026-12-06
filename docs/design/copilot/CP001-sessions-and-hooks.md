@@ -82,4 +82,5 @@
 
 - 实现时的本机版本：GitHub Copilot app 1.6.2（`github.exe` 的产品版本），会话运行时 `copilot` 1.0.122-1。App 升级后重跑 `copilot-e2e`（`tools/live.py copilot-e2e`）。
 - 运行时 1.0.122 的更新说明写明个人 hooks 从 `~/.copilot/hooks` 加载；阶段 0 的会话日志中，用户级的 hooks 文件在仓库信任之前启动的首个运行实例中就已执行（`sessionStart`、`userPromptSubmitted`），这是 V1 成立的先兆。tsw 因此用个人 hooks 与 MCP 配置接入（CP006 §6）。
+- `copilot-e2e` 第一次运行（live-20261206T052041Z-8bd7d1）的发现：worker 以 `kickoff.mode: "autopilot"` 创建时，每结束一轮 App 就注入“You have not yet marked the task as complete…”自动续跑（至多 5 次，之后报 `autopilot_continuation_limit`），这些提示经 `userPromptSubmitted` 到达、没有包装；App 的系统提示还要求“需要人决定时用 ask_user”，worker 改用 App 内置的 `ask_user` 表单，用户的选择只作为工具结果返回，hook 记不下来。处理：会话改以 `interactive` 创建（CP010 §2），codec 把续跑提示认作非用户的话，worker 说明写明不用 App 的提问表单。同一次运行中已验证：`add_repository` 与 `host_project` 写入、`create_session` 建 worktree 并登记（`attempt.worktree_adopted`）、`whoami(binding)` 报到、任务书投递的确认（`attempt.delivery_confirmed`）、`rename_branch`、用户级 MCP 在 worker 中可用（`mcpConfigSource: user`）。
 - V1–V5 的实测结果在 `copilot-e2e` 运行之后写在这里（DN049 §5.4）。

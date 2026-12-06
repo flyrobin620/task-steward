@@ -8,7 +8,7 @@ DN019 在 Copilot app 上的做法。与 Claude 一样，例行表的执行者�
 
 ## 1. 启动
 
-1. `routine_start` 返回会话名 `routine-g<K>`、执行目录 `routine/` 与 `create_session` 的参数：`project_id` 为数据目录的文件夹项目（不传 `workspace_type`），`kickoff.mode: "autopilot"`、`kickoff.model` 为 `roles.routine.model`、映射后的权限模式（CP013），`coordinate_with_creator: false`、不设 `notify_on_idle`（CP001 §4 V3），`kickoff.prompt` 与 Claude 相同的短指令。
+1. `routine_start` 返回会话名 `routine-g<K>`、执行目录 `routine/` 与 `create_session` 的参数：`project_id` 为数据目录的文件夹项目（不传 `workspace_type`），`kickoff.mode: "interactive"`（不用 `autopilot`：每次定时运行结束都会被自动续跑，CP010 §2）、`kickoff.model` 为 `roles.routine.model`、映射后的权限模式（CP013），`coordinate_with_creator: false`、不设 `notify_on_idle`（CP001 §4 V3），`kickoff.prompt` 与 Claude 相同的短指令。
 2. 主会话调用 `create_session`，用返回的会话 ID 调用 `routine_bind`；结果未知时按会话名对账（CP013）。没有派发窗口限制，任何一轮都能启动（CP010 §3 第 1 条）。
 3. `detach=false`：Copilot 没有解除创建关系的工具，`routine_start` 返回 `detach: false`，不做 CC019 §1 第 3 步。以 `coordinate_with_creator: false` 创建，例行会话每轮结束不唤醒主会话；V3 不成立（仍收到 idle 通知）时，主会话对来自当前代次例行会话的 idle 通知不做任何事就结束这一轮（`attention` 中没有新的 reportable 事件时），费用按一次请求计（CP001 §3.3 第 2 条）。
 4. 会话目录是数据目录（文件夹项目的根），不是 `routine/`：例行会话按会话 ID 识别，会话目录为数据目录本身时视为一致（DN049 §3.2）。

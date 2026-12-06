@@ -238,3 +238,21 @@ def test_the_wiring_runs_the_checkout_it_is_given() -> None:
     line = install.hooks_config(Path("C:/home"), "py.exe", build)["hooks"]["preToolUse"][0]
     assert str(build / "plugin" / "bin" / "tsw_launch.py") in line["powershell"]
     assert install.mcp_server(Path("C:/home"), "py.exe", build)["env"]["TSW_REPO"] == str(build)
+
+
+def test_an_autopilot_continuation_is_not_the_users_words() -> None:
+    from tsw.machine.ask_user import is_automated  # noqa: PLC0415
+
+    nudge = (
+        "You have not yet marked the task as complete using the task_complete tool. If you "
+        "were planning changes the user asked for, stop planning and start implementing."
+    )
+    event = hooks.CODEC.decode("userPromptSubmitted", {"sessionId": "s", "prompt": nudge})
+    assert is_automated(event.prompt or "")
+
+
+def test_sessions_are_created_interactive_so_answers_reach_them() -> None:
+    texts = slots.texts()
+    assert 'kickoff.mode: "interactive"' in texts["orchestrate-11"]
+    assert 'kickoff.mode: "interactive"' in texts["orchestrate-13"]
+    assert '"autopilot"' not in texts["orchestrate-11"].replace("不用 `autopilot`", "")
