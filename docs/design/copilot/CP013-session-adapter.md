@@ -50,5 +50,5 @@
 ## 实现记录（T406）
 
 - 能力声明见 `tsw/hosts/copilot/__init__.py` 的 `COPILOT_APP`，与上表一致。中性权限的宿主名（`permission_names`）：`ask` 为 `interactive`，其余为 `auto`；主会话的 skill 按它决定 `kickoff.mode` 与 `kickoff.permission_mode`（槽位 `orchestrate-11`、`orchestrate-13`）。
-- `check_worktree`：回执的 `worktree.path` 必须是 `get_session` 返回的路径（不带 `\?\` 前缀）；其余校验由核心做（DN049 §3.2 第 3 条）。`session_href` 为 `ghapp://sessions/<会话 ID>`。
+- `check_worktree`：回执的 `worktree.path` 必须是 `get_session` 返回的路径（不带 `\\?\` 前缀）；其余校验由核心做（DN049 §3.2 第 3 条）。`session_href` 为 `ghapp://sessions/<会话 ID>`。
 - stop 的三步、observe、find 的做法写在主会话的 skill 中（Copilot 的槽位文字），tsw 一侧没有额外的代码。

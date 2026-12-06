@@ -325,3 +325,20 @@ def test_a_render_brings_outdated_wiring_up_to_date(home: Home, copilot_env: Pat
     assert install.session_hint(env)
     report = install.update_wiring(env)
     assert report["updated"] is True and install.installed_copies(env)[0]["current"] is True
+
+
+def test_the_main_session_may_start_its_successor_but_no_unrecorded_worker(home: Home) -> None:
+    harness(home, None)
+    base = {"sessionId": "orch-1", "cwd": "\\\\?\\" + str(home.root), "toolCallId": "c1"}
+    successor = {
+        **base,
+        "toolName": "create_session",
+        "toolArgs": {"project_id": "proj-home", "name": "tsw-main-20261206-1200"},
+    }
+    assert hook(home, "preToolUse", successor) == {}
+    stranger = {
+        **base,
+        "toolName": "create_session",
+        "toolArgs": {"project_id": "proj-demo", "name": "t999-a1-g1", "workspace_type": "worktree"},
+    }
+    assert hook(home, "preToolUse", stranger)["permissionDecision"] == "deny"

@@ -139,8 +139,13 @@ def tool_call(name: str, args: Mapping[str, Any], cwd: str | None = None) -> Too
         return ToolCall(
             kind="start_session",
             name=str(args.get("name") or ""),
-            # create_session has no directory: the project decides it (CP010 §2).
-            cwd=str(args.get("project_id") or ""),
+            # create_session has no directory: the project decides it (CP010 §2). Without
+            # ``workspace_type`` the session starts in the creator's folder project (the data
+            # directory for the main session: a successor, CC-B9); with it, in a worktree the
+            # app makes for the project.
+            cwd=str(cwd or "")
+            if not args.get("workspace_type")
+            else str(args.get("project_id") or ""),
             **common,
         )
     if name == SCHEDULER:
@@ -191,18 +196,29 @@ class CopilotHookCodec:
             prompt = str(payload.get("prompt") or "")
         transcript = payload.get("transcriptPath")
         session = payload.get("sessionId")
+        raw: Mapping[str, Any] = payload
+        response: Any = payload.get("toolResult")
+        if kind == "post_tool":
+            # The core reads a call's arguments as ``tool_input`` (the routine session's fetch
+            # cache, CP019 §4) and its result as text: the app gives ``toolArgs`` and
+            # ``toolResult.textResultForLlm``.
+            raw = {**payload, "tool_input": dict(_args(payload.get("toolArgs")))}
+            if isinstance(response, dict) and isinstance(
+                text := cast("dict[str, Any]", response).get("textResultForLlm"), str
+            ):
+                response = text
         return HookEvent(
             kind=kind,
             name=event,
             cwd=Path(cwd),
             session_id=session if isinstance(session, str) and session else None,
             tool=call,
-            tool_response=payload.get("toolResult"),
+            tool_response=response,
             prompt=user_prompt(prompt) if prompt else "",
             transcript=transcript if isinstance(transcript, str) else None,
             stop_again=bool(payload.get("stop_hook_active") or payload.get("stopHookActive")),
             source=str(payload.get("source") or ""),
-            raw=payload,
+            raw=raw,
         )
 
     def encode(self, event: HookEvent, decision: Decision | None) -> HookOutput:

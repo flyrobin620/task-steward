@@ -268,18 +268,23 @@ def _backup(path: Path, backups: Path) -> str | None:
 
 
 def write_wiring(
-    env: Mapping[str, str], home: Path, python: str, backups: Path | None = None
+    env: Mapping[str, str],
+    home: Path,
+    python: str,
+    backups: Path | None = None,
+    checkout: Path | None = None,
 ) -> dict[str, Any]:
-    """Put tsw's hooks file and MCP server into the app's personal configuration."""
+    """Put tsw's hooks file and MCP server into the app's personal configuration; ``checkout``
+    is the product checkout they run (this one by default; a live run's branch build)."""
     hooks = hooks_path(env)
-    atomic_write(hooks, _dump(hooks_config(home, python)))
+    atomic_write(hooks, _dump(hooks_config(home, python, checkout)))
     path = mcp_path(env)
     data, existed = _read_json(path)
     if data is None:
         raise ValueError(f"{path} 不是合法的 JSON，没有修改")
     backup = _backup(path, backups) if (existed and backups is not None) else None
     servers = _servers(data)
-    servers[MCP_SERVER] = mcp_server(home, python)
+    servers[MCP_SERVER] = mcp_server(home, python, checkout)
     atomic_write(path, _dump({**data, "mcpServers": servers}))
     return {"hooks": str(hooks), "mcp": str(path), "backup": backup}
 
@@ -401,6 +406,22 @@ def app_version(executable: str) -> tuple[int, ...] | None:
     return tuple(parts) or None
 
 
+def app_warning(executable: str | None) -> str | None:
+    """A warning for ``tsw setup check`` when the app is older than this host is designed for
+    (CP006 §5 item 1); None when it is new enough or its version cannot be read."""
+    if not executable:
+        return None
+    found = app_version(executable)
+    if found is None or found >= MIN_APP_VERSION:
+        return None
+    shown = ".".join(map(str, found))
+    wanted = ".".join(map(str, MIN_APP_VERSION))
+    return (
+        f"copilot：GitHub Copilot app 为 {shown}，"
+        f"tsw 的 Copilot 宿主按 {wanted} 或更高设计；先升级 app"
+    )
+
+
 def desired_env(home: Path, python: str) -> dict[str, str]:
     """What the ``user_settings`` step installs for: the data directory and the Python."""
     return {"TSW_HOME": str(home), "TSW_PYTHON": python}
@@ -520,3 +541,7 @@ def user_auto_rules(env: Mapping[str, str]) -> list[str] | None:
 def stale_reference(root: Path) -> bool:
     """Whether the data directory lacks the reference copy (a render is due)."""
     return not all((root / p).is_file() for p in (REF_HOOKS, REF_MCP))
+
+
+# What ``tsw setup check`` says when this host is chosen and its app is not found.
+APP_MISSING = f"copilot：找不到 GitHub Copilot app（{APP_SEARCH}）"

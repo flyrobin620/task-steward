@@ -428,7 +428,10 @@ def normalize(answers: Mapping[str, Any], qs: list[Question]) -> tuple[dict[str,
             out[q.id] = number
         elif q.kind == "choice":
             text = str(value).strip()
-            if text not in q.choices:
+            # An answers file may name a reviewer this machine lacks the command line of: it is
+            # offered only when found, but accepted, and ``check`` warns (DN009 §6, T406).
+            allowed = implemented_reviewers() if q.id == "reviewer" else q.choices
+            if text not in allowed:
                 problems.append(f"{q.id}：须为 {' / '.join(q.choices)} 之一（{value}）")
                 continue
             out[q.id] = text

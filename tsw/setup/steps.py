@@ -51,6 +51,7 @@ from tsw.setup.questions import (
     Question,
     config_differences,
     config_layer,
+    found_hosts,
     no_host_problem,
     normalize,
     questions,
@@ -142,7 +143,7 @@ class Context:
     @property
     def host(self) -> HostIntegration:
         """The host the install is for (the answer ``host``, else the recorded one)."""
-        return _host_of(self.answers, self.record)
+        return _host_of(self.answers, self.record, self.env)
 
     @property
     def host_setup(self) -> Any:
@@ -215,13 +216,15 @@ def context(
         )
     chosen_python = python or sys.executable
     recorded_claude = record.get("claude")
-    found_claude = _host_of(normalized, record).setup_steps().find_claude(environ, claude) or (
+    found_claude = _host_of(normalized, record, environ).setup_steps().find_claude(
+        environ, claude
+    ) or (
         recorded_claude
         if isinstance(recorded_claude, str) and Path(recorded_claude).is_file()
         else None
     )
     # The install speaks in its host's words (DN049 §3.6).
-    words.adopt(_host_of(normalized, record))
+    words.adopt(_host_of(normalized, record, environ))
     return Context(
         env=environ,
         checkout=checkout,
@@ -283,6 +286,7 @@ def check(ctx: Context, *, with_questions: bool = False) -> dict[str, Any]:
         # (T406, M-T406-5); otherwise the chosen host's is missing.
         problems.append(
             no_host_problem(ctx.env)
+            or getattr(ctx.host_setup, "APP_MISSING", None)
             or "claude：找不到 Claude Code 的命令行（先查 PATH，再查 %LOCALAPPDATA%\\Programs\\"
             "ClaudeCode\\claude.exe）；用 --claude 指定，或先安装 Claude Code"
         )
@@ -319,6 +323,7 @@ def check(ctx: Context, *, with_questions: bool = False) -> dict[str, Any]:
             *ctx.warnings,
             *[w for w in (reviewer_warning(ctx.env, ctx.answers.get("reviewer")),) if w],
             *[w for w in (same_host_reviewer_warning(ctx.env, ctx.host.name),) if w],
+            *[w for w in (_app_warning(ctx),) if w],
             *_model_warning(ctx.answers),
         ],
         # Not "ok": check only reports, so a problem is not a failure of the command.
@@ -327,6 +332,12 @@ def check(ctx: Context, *, with_questions: bool = False) -> dict[str, Any]:
     if with_questions:
         result["questions"] = [q.to_dict() for q in ctx.questions]
     return result
+
+
+def _app_warning(ctx: Context) -> str | None:
+    """The host's own warning about its application (its version, CP006 §5), if it has one."""
+    warn = getattr(ctx.host_setup, "app_warning", None)
+    return warn(ctx.claude) if callable(warn) else None
 
 
 def _model_warning(answers: Mapping[str, Any]) -> list[str]:
@@ -1227,8 +1238,14 @@ def is_windows() -> bool:
     return sys.platform == "win32"
 
 
-def _host_of(answers: Mapping[str, Any], record: InstallRecord) -> HostIntegration:
+def _host_of(
+    answers: Mapping[str, Any], record: InstallRecord, env: Mapping[str, str] | None = None
+) -> HostIntegration:
     """The host integration an install is for: the answers' ``host``, else the recorded one,
-    else the default (DN049 §3.7)."""
+    else the first host this machine has (``env``), else the default (DN049 §3.7, T406)."""
     chosen = answers.get("host") or record.get("host")
+    if not (isinstance(chosen, str) and chosen):
+        # Nothing said yet: the host this machine has (the host question's default, T406).
+        found = found_hosts(env) if env is not None else ()
+        chosen = found[0] if found else None
     return registry.host(str(chosen) if isinstance(chosen, str) and chosen else None)

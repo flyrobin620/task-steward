@@ -204,3 +204,34 @@ def test_the_settings_diff_names_what_the_install_would_write() -> None:
     assert install.settings_diff(current, values, ()) == []
     assert install.plugin_actions({}, Path()) == []
     assert install.user_auto_rules({}) == []
+
+
+def test_post_tool_use_hands_the_core_the_arguments_and_the_result_text() -> None:
+    from tsw.machine import routine  # noqa: PLC0415
+
+    body = {
+        "sessionId": "s-1",
+        "cwd": "C:/h",
+        "toolName": "workiq-fetch",
+        "toolArgs": {"entityUrls": ["/me/chats/48:notes/messages?$top=5"]},
+        "toolResult": {"textResultForLlm": '{"value": []}', "resultType": "success"},
+    }
+    event = hooks.CODEC.decode("postToolUse", body)
+    assert routine.capture_key(event.raw.get("tool_input")) is not None
+    assert routine.tool_text(event.tool_response) == '{"value": []}'
+
+
+def test_create_session_without_a_worktree_starts_in_the_creators_folder() -> None:
+    folder = hooks.tool_call("create_session", {"name": "tsw-main-1", "project_id": "p"}, "C:/h")
+    assert folder.cwd == "C:/h"
+    worktree = hooks.tool_call(
+        "create_session", {"name": "x", "project_id": "p", "workspace_type": "worktree"}, "C:/h"
+    )
+    assert worktree.cwd == "p"
+
+
+def test_the_wiring_runs_the_checkout_it_is_given() -> None:
+    build = Path("C:/run/build")
+    line = install.hooks_config(Path("C:/home"), "py.exe", build)["hooks"]["preToolUse"][0]
+    assert str(build / "plugin" / "bin" / "tsw_launch.py") in line["powershell"]
+    assert install.mcp_server(Path("C:/home"), "py.exe", build)["env"]["TSW_REPO"] == str(build)

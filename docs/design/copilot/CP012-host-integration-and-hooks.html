@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="tsw-source-sha256" content="defefe6ea3112d10ff0617d3db75a1000088c76719b05dfe0f4c0557bc55073d">
+<meta name="tsw-source-sha256" content="d7cebed9c33d52872e95cbb0ead0fe3aeef2812e05da50c797e1407940c8a6cd">
 <title>CP012 Copilot app 宿主集成与 hooks</title>
 <style>
 :root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
@@ -62,7 +62,7 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 <h3 id="23-注入的文字">2.3 注入的文字</h3>
 <p><code>sessionStart</code> 与 <code>userPromptSubmitted</code> 返回 <code>additionalContext</code>（实测会进入模型上下文）；注入内容与 Claude 相同，由核心生成，宿主相关的词取自 <code>vocabulary</code>（DN049 §3.6）。</p>
 <h2 id="3-第-3-步的实现记录t406">3. 第 3 步的实现记录（T406）</h2>
-<ul><li><code>tsw/hosts/copilot/__init__.py</code>：<code>Copilot</code>（宿主集成）、<code>CopilotApp</code>（会话适配器）、<code>register()</code>；<code>call_identity</code> 先读 <code>_meta</code> 的 <code>tsw/sessionId</code> 与 <code>tsw/cwd</code>，没有时读 MCP 进程环境的 <code>COPILOT_AGENT_SESSION_ID</code> 与 <code>COPILOT_SESSION_CWD</code>，都去掉 <code>\?\</code> 前缀。<code>HostCaps</code>：<code>enforced</code>（CP001 §4 V1 的实测见 CP001 §5），<code>dashboard_delivery</code> 与 <code>update_on_app_close</code> 为 false（<code>session_inbox()</code>、<code>app_process()</code> 为 None），<code>turns()</code> 不读 App 的记录（一轮的来源由 hook 记下的包装决定，CC008 CC-S6 的退路）。</li><li>注册的事件：<code>sessionStart</code>、<code>userPromptSubmitted</code>、<code>preToolUse</code>、<code>preMcpToolCall</code>、<code>postToolUse</code>、<code>agentStop</code>（CP006 §6 第 4 条：后两个在 PowerShell 中先过滤）。<code>sessionStart</code> 的首条提示取自输入的 <code>initialPrompt</code>，绑定标记在其中时按 DN049 §3.3 关联。</li><li><code>apply_user_settings</code> 写的是 tsw 的 hooks 文件与 MCP 服务器（CP006 §6 第 1、2 条），不是 App 的设置；<code>auto_mode_rules()</code> 为空。</li></ul>
+<ul><li><code>tsw/hosts/copilot/__init__.py</code>：<code>Copilot</code>（宿主集成）、<code>CopilotApp</code>（会话适配器）、<code>register()</code>；<code>call_identity</code> 先读 <code>_meta</code> 的 <code>tsw/sessionId</code> 与 <code>tsw/cwd</code>，没有时读 MCP 进程环境的 <code>COPILOT_AGENT_SESSION_ID</code> 与 <code>COPILOT_SESSION_CWD</code>，都去掉 <code>\\?\</code> 前缀。<code>HostCaps</code>：<code>enforced</code>（CP001 §4 V1 的实测见 CP001 §5），<code>dashboard_delivery</code> 与 <code>update_on_app_close</code> 为 false（<code>session_inbox()</code>、<code>app_process()</code> 为 None），<code>turns()</code> 不读 App 的记录（一轮的来源由 hook 记下的包装决定，CC008 CC-S6 的退路）。</li><li>注册的事件：<code>sessionStart</code>、<code>userPromptSubmitted</code>、<code>preToolUse</code>、<code>preMcpToolCall</code>、<code>postToolUse</code>、<code>agentStop</code>（CP006 §6 第 4 条：后两个在 PowerShell 中先过滤）。<code>sessionStart</code> 的首条提示取自输入的 <code>initialPrompt</code>，绑定标记在其中时按 DN049 §3.3 关联。</li><li><code>apply_user_settings</code> 写的是 tsw 的 hooks 文件与 MCP 服务器（CP006 §6 第 1、2 条），不是 App 的设置；<code>auto_mode_rules()</code> 为空。</li></ul>
 <footer>本页由同目录的 <a href="CP012-host-integration-and-hooks.md">CP012-host-integration-and-hooks.md</a> 生成，内容与 Markdown 版本一致。</footer>
 </main>
 </div>

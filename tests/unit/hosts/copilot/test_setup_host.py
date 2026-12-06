@@ -97,3 +97,32 @@ def test_a_single_reviewer_of_the_hosts_own_vendor_is_a_warning(tmp_path: Path) 
     # Another reviewer besides it: no warning.
     (tmp_path / "bin" / "codex.exe").write_bytes(b"")
     assert q.same_host_reviewer_warning(env, "claude-code") is None
+
+
+def test_a_machine_with_only_the_copilot_app_installs_for_copilot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tsw.setup import steps  # noqa: PLC0415
+
+    env = {**machine(tmp_path, claude=False, copilot=True), "TSW_STATE_DIR": str(tmp_path / "s")}
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    ctx = steps.context(env, answers={}, require_answers=False)
+    assert ctx.host.name == "copilot" and ctx.claude
+    checked = steps.check(ctx)
+    assert not any(p.startswith("claude：") or p.startswith("host：") for p in checked["problems"])
+    # The chosen host's own app missing names it, not Claude Code.
+    (tmp_path / "bare").mkdir()
+    none = machine(tmp_path / "bare", claude=False, copilot=False)
+    bare = steps.check(steps.context(none, answers={"host": "copilot"}, require_answers=False))
+    assert any(p.startswith("host：") for p in bare["problems"])
+
+
+def test_an_answers_file_may_name_a_reviewer_the_machine_lacks(tmp_path: Path) -> None:
+    env = machine(tmp_path, claude=True, copilot=False)
+    qs = q.questions(env, CHECKOUT)
+    answers, problems = q.normalize({"home": str(tmp_path / "data"), "reviewer": "copilot-cli"}, qs)
+    assert problems == [] and answers["reviewer"] == "copilot-cli"
+    assert "copilot" in str(q.reviewer_warning(env, "copilot-cli"))
+    _, refused = q.normalize({"home": str(tmp_path / "data"), "reviewer": "gpt"}, qs)
+    assert any(p.startswith("reviewer：") for p in refused)

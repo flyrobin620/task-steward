@@ -28,5 +28,5 @@ DN019 在 Copilot app 上的做法。与 Claude 一样，例行表的执行者�
 ## 4. 第 3 步的实现记录（T406）
 
 - 启动、绑定、关闭的做法写在主会话 skill 的槽位 `orchestrate-13` 中（`create_session` 的参数、`routine_bind`、`detach: false`、空闲通知的处理、`save_session_automation` 的清除）。
-- 取数缓存：`postToolUse` 的 hook 只在工具为 `workiq-fetch` 时启动 tsw（CP006 §6 第 4 条），核心按词表的 `teams_fetch` 识别取数工具。
+- 取数缓存：`postToolUse` 的 hook 只在工具为 `workiq-fetch` 时启动 tsw（CP006 §6 第 4 条），核心按词表的 `teams_fetch` 识别取数工具。codec 把 App 的 `toolArgs` 交给核心读取参数的位置（`tool_input`），把 `toolResult.textResultForLlm` 作为结果文本。
 - 上下文清理：Copilot 没有清空会话的工具。`context_reset_hours` 到期时核心给例行会话的指令仍是“清空本会话”，词表的 `clear_session` 在工具名前写明“Copilot app 没有清空会话的工具，按 DN019 §8 换代”；按能力把这条指令换成换代属于核心改动（DN049 §5.2），记为 follow-up。

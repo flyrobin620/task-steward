@@ -190,7 +190,7 @@ def wire(args: argparse.Namespace) -> int:
     )
     if mcp.is_file():
         shutil.copy2(mcp, backups / "mcp-config.json.before")
-    report = install.write_wiring(env, run.home, sys.executable, backups)
+    report = install.write_wiring(env, run.home, sys.executable, backups, checkout=run.product)
     run.record("copilot-wiring", "user", state="created", **report)
     print(json.dumps({"wired": report}, ensure_ascii=False))
     return 0
