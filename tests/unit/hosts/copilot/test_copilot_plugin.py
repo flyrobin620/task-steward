@@ -228,6 +228,9 @@ def test_create_session_without_a_worktree_starts_in_the_creators_folder() -> No
         "create_session", {"name": "x", "project_id": "p", "workspace_type": "worktree"}, "C:/h"
     )
     assert worktree.cwd == "p"
+    # Any other name in the folder project must be recorded first (CC-B9).
+    other = hooks.tool_call("create_session", {"name": "x", "project_id": "p"}, "C:/h")
+    assert other.cwd == "p"
 
 
 def test_the_wiring_runs_the_checkout_it_is_given() -> None:

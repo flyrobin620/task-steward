@@ -342,3 +342,5 @@ def test_the_main_session_may_start_its_successor_but_no_unrecorded_worker(home:
         "toolArgs": {"project_id": "proj-demo", "name": "t999-a1-g1", "workspace_type": "worktree"},
     }
     assert hook(home, "preToolUse", stranger)["permissionDecision"] == "deny"
+    folder = {**stranger, "toolArgs": {"project_id": "proj-home", "name": "t999-a1-g1"}}
+    assert hook(home, "preToolUse", folder)["permissionDecision"] == "deny"

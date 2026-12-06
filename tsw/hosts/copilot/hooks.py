@@ -95,6 +95,16 @@ def patch_paths(patch: str, cwd: str | None) -> list[str]:
     return found
 
 
+SUCCESSOR_PREFIX = "tsw-main-"  # the successor main session's name (tsw-update skill)
+
+
+def is_successor(args: Mapping[str, Any]) -> bool:
+    """A ``create_session`` that starts the main session's successor in the creator's folder."""
+    return not args.get("workspace_type") and str(args.get("name") or "").startswith(
+        SUCCESSOR_PREFIX
+    )
+
+
 def tool_call(name: str, args: Mapping[str, Any], cwd: str | None = None) -> ToolCall:
     """An app tool call in neutral terms (CP008 §3)."""
     paths = tuple(
@@ -139,13 +149,11 @@ def tool_call(name: str, args: Mapping[str, Any], cwd: str | None = None) -> Too
         return ToolCall(
             kind="start_session",
             name=str(args.get("name") or ""),
-            # create_session has no directory: the project decides it (CP010 §2). Without
-            # ``workspace_type`` the session starts in the creator's folder project (the data
-            # directory for the main session: a successor, CC-B9); with it, in a worktree the
-            # app makes for the project.
-            cwd=str(cwd or "")
-            if not args.get("workspace_type")
-            else str(args.get("project_id") or ""),
+            # create_session has no directory: the project decides it (CP010 §2). Only the
+            # main session's successor (``tsw-main-*`` in its own folder project, no
+            # ``workspace_type``) is given the creator's folder, the data directory, as CC-B9
+            # allows; every other session's name must be recorded first.
+            cwd=str(cwd or "") if is_successor(args) else str(args.get("project_id") or ""),
             **common,
         )
     if name == SCHEDULER:
