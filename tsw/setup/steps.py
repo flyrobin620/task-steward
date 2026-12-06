@@ -337,7 +337,8 @@ def check(ctx: Context, *, with_questions: bool = False) -> dict[str, Any]:
 def _app_warning(ctx: Context) -> str | None:
     """The host's own warning about its application (its version, CP006 §5), if it has one."""
     warn = getattr(ctx.host_setup, "app_warning", None)
-    return warn(ctx.claude) if callable(warn) else None
+    found: Any = warn(ctx.claude) if callable(warn) else None
+    return str(found) if found else None
 
 
 def _model_warning(answers: Mapping[str, Any]) -> list[str]:
