@@ -51,9 +51,11 @@ from tsw.setup.questions import (
     Question,
     config_differences,
     config_layer,
+    no_host_problem,
     normalize,
     questions,
     reviewer_warning,
+    same_host_reviewer_warning,
 )
 from tsw.setup.record import (
     InstallRecord,
@@ -277,8 +279,11 @@ def check(ctx: Context, *, with_questions: bool = False) -> dict[str, Any]:
     if shutil.which("git", path=ctx.env.get("PATH")) is None:
         problems.append("git：找不到 git 命令")
     if ctx.claude is None:
+        # No host's application at all is an error of its own, saying how each is looked for
+        # (T406, M-T406-5); otherwise the chosen host's is missing.
         problems.append(
-            "claude：找不到 Claude Code 的命令行（先查 PATH，再查 %LOCALAPPDATA%\\Programs\\"
+            no_host_problem(ctx.env)
+            or "claude：找不到 Claude Code 的命令行（先查 PATH，再查 %LOCALAPPDATA%\\Programs\\"
             "ClaudeCode\\claude.exe）；用 --claude 指定，或先安装 Claude Code"
         )
     if state == "not_empty":
@@ -313,6 +318,7 @@ def check(ctx: Context, *, with_questions: bool = False) -> dict[str, Any]:
         "warnings": [
             *ctx.warnings,
             *[w for w in (reviewer_warning(ctx.env, ctx.answers.get("reviewer")),) if w],
+            *[w for w in (same_host_reviewer_warning(ctx.env, ctx.host.name),) if w],
             *_model_warning(ctx.answers),
         ],
         # Not "ok": check only reports, so a problem is not a failure of the command.

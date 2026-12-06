@@ -198,10 +198,12 @@ def test_the_model_questions_follow_the_reviewer_answer() -> None:
     assert seen == ["copilot-cli", "codex-app-server", "claude-headless"]
 
 
-def test_the_terminal_asks_the_model_and_effort_after_the_reviewer() -> None:
+def test_the_terminal_asks_the_model_and_effort_after_the_reviewer(tmp_path: Path) -> None:
+    # Only reviewers whose command line the machine has are offered (T406): copilot is here.
+    (tmp_path / "copilot.exe").write_bytes(b"")
     qs = [
         x
-        for x in q.questions({"PATH": ""}, Path.cwd())
+        for x in q.questions({"PATH": str(tmp_path), "PATHEXT": ".EXE"}, Path.cwd())
         if x.id in ("reviewer", "reviewer_model", "reviewer_effort", "language")
     ]
     replies = iter(["", "copilot-cli", "gpt-6.2-astra", "max"])

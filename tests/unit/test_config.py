@@ -236,11 +236,11 @@ def test_session_roles_need_loaded_adapters_with_the_right_capabilities(home: Ho
     problems = _problems(
         home,
         {
-            "plugins": {"sessions": ["claude-app", "copilot-app"]},
+            "plugins": {"sessions": ["claude-app", "gemini-app"]},
             "roles": {"reviewer": {"session": "claude-app", "fallback_session": "codex-exec"}},
         },
     )
-    assert "plugins.sessions: 本版本不提供会话适配器 copilot-app" in problems
+    assert "plugins.sessions: 本版本不提供会话适配器 gemini-app" in problems
     assert any("claude-app 不能做评审器" in p for p in problems)
     assert (
         "roles.reviewer.fallback_session: 必须是 plugins.sessions 中已加载的会话适配器" in problems

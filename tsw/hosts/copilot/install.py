@@ -68,6 +68,11 @@ COMMENT = "TaskSteward (tsw host render / tsw setup install); edits are overwrit
 # The app's executable and the lowest version this host is designed for (CP001 §3.1).
 APP_EXE = Path("Programs") / "GitHub Copilot" / "github.exe"
 MIN_APP_VERSION = (1, 5, 0)
+# How ``find_claude`` looks for the app, for the install's message when no host is found.
+APP_SEARCH = (
+    "GitHub Copilot app：先找 %LOCALAPPDATA%\\Programs\\GitHub Copilot\\github.exe，"
+    "再找 PATH 中的 github（安装 GitHub Copilot app 1.5.0 或更高）"
+)
 RULE_NAMES: tuple[str, ...] = ()  # the app has no standing permission rules (CP008 §4)
 
 

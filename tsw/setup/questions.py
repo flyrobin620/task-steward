@@ -124,10 +124,36 @@ def implemented_reviewers() -> tuple[str, ...]:
     return tuple(name for name in REVIEWERS if name in found or name == NO_REVIEW)
 
 
+def found_reviewers(env: Mapping[str, str]) -> tuple[str, ...]:
+    """The implemented reviewers whose command line this machine has, and ``none``: only these
+    are offered (T406, M-T406-5)."""
+    return tuple(
+        name
+        for name in implemented_reviewers()
+        if name == NO_REVIEW or reviewer_executable(env, name)
+    )
+
+
 def detected_reviewer(env: Mapping[str, str]) -> str:
-    """The first implemented reviewer (Codex); ``check`` warns when its command line is missing."""
-    del env
-    return implemented_reviewers()[0]
+    """The first reviewer this machine has (Codex first); ``none`` when it has none."""
+    return found_reviewers(env)[0]
+
+
+def same_host_reviewer_warning(env: Mapping[str, str], host: str | None) -> str | None:
+    """When the only reviewer this machine has belongs to the chosen host, the work and its
+    review come from the same vendor's models (T406, M-T406-5)."""
+    from tsw.plugins import registry  # noqa: PLC0415
+
+    found = [name for name in found_reviewers(env) if name != NO_REVIEW]
+    if len(found) != 1 or not host:
+        return None
+    adapter = registry.adapter(found[0])
+    if adapter is None or adapter.capabilities().host != host:
+        return None
+    return (
+        f"reviewer：本机只找到评审器 {found[0]}，它与宿主 {host} 是同一家的模型；自评审由同一类"
+        "模型做，独立性较弱。可以另装 codex 或其他评审器的命令行后重新运行安装"
+    )
 
 
 def reviewer_executable(
@@ -272,7 +298,7 @@ def questions(env: Mapping[str, str], checkout: Path) -> list[Question]:
             "choice",
             "roles.reviewer",
             default=detected_reviewer(env),
-            choices=implemented_reviewers(),
+            choices=found_reviewers(env),
             note="codex-app-server：Codex（需要已登录的 codex 命令行）；"
             "claude-headless：tsw 启动的只读 claude -p（需要已登录的 claude 命令行）；"
             "copilot-cli：GitHub Copilot CLI（需要已登录的 copilot 命令行）；"
@@ -304,15 +330,7 @@ def questions(env: Mapping[str, str], checkout: Path) -> list[Question]:
             choices=("in-session", "teams-chat"),
             note="teams-chat 表示会话中之外另加 Teams 自聊（需要 WorkIQ）",
         ),
-        Question(
-            "host",
-            "宿主",
-            "choice",
-            "plugins.host_integration、plugins.sessions",
-            default=HOST_INTEGRATIONS[0],
-            choices=tuple(HOST_INTEGRATIONS),
-            note="只有一个已实现的宿主时直接选定，不必问",
-        ),
+        host_question(env),
         Question(
             "dashboard",
             "是否把 Dashboard 装成登录时启动的常驻服务",
@@ -485,6 +503,67 @@ def config_differences(values: Mapping[str, Any], answers: Mapping[str, Any]) ->
     return found
 
 
+def found_hosts(env: Mapping[str, str]) -> tuple[str, ...]:
+    """The hosts whose application this machine has (each host plugin looks for its own,
+    ``setup_steps().find_claude``), in the registry's order (the default host first)."""
+    from tsw.plugins import registry  # noqa: PLC0415
+
+    found: list[str] = []
+    for name in HOST_INTEGRATIONS:
+        try:
+            located = registry.host(name).setup_steps().find_claude(env)
+        except Exception:  # a host that cannot tell is not offered
+            located = None
+        if located:
+            found.append(name)
+    return tuple(found)
+
+
+def host_question(env: Mapping[str, str]) -> Question:
+    """Which host the data directory is for: one per data directory (DN049 §3.7). Offered are
+    the hosts whose application this machine has; with one (or none) it is chosen and shown,
+    not asked, so the user sees which was found; with several the user picks, the default host
+    first (T406, M-T406-3)."""
+    default = HOST_INTEGRATIONS[0]
+    found = found_hosts(env)
+    if len(found) > 1:
+        note = f"本机找到 {'、'.join(found)}，选一个（默认 {found[0]}）"
+        choices = found
+    elif found:
+        note = f"本机只找到 {found[0]} 的 app；要用其他宿主时先安装它的 app 再运行安装"
+        choices = found
+    else:
+        note = "本机找不到任何宿主的 app：安装不能继续（见 check 的 problems）"
+        choices = (default,)
+    return Question(
+        "host",
+        "宿主",
+        "choice",
+        "plugins.host_integration、plugins.sessions",
+        default=choices[0],
+        choices=choices,
+        note=note,
+    )
+
+
+def no_host_problem(env: Mapping[str, str]) -> str | None:
+    """The install cannot go on when this machine has no host's application (T406, M-T406-5):
+    how tsw looks for each, so the user can install one or fix ``PATH`` first."""
+    if found_hosts(env):
+        return None
+    from tsw.plugins import registry  # noqa: PLC0415
+
+    searches = [
+        str(getattr(registry.host(name).setup_steps(), "APP_SEARCH", name))
+        for name in HOST_INTEGRATIONS
+    ]
+    return (
+        "host：本机找不到任何宿主的 app，安装不能继续。tsw 这样找："
+        + "；".join(searches)
+        + "。装好其中一个（或把它加进 PATH）后重新运行安装"
+    )
+
+
 def preset(q: Question) -> tuple[Any] | None:
     """The answer of a question that is not asked on this machine, in a 1-tuple: a single host
     is chosen without asking, and without a workdeck command there is nothing to ask (T309)."""
@@ -525,6 +604,8 @@ def ask(
         fixed = preset(q)
         if fixed is not None:
             answers[q.id] = fixed[0]
+            if q.id == "host":  # shown, so a host the machine did not find is noticed
+                say(f"{q.prompt}：{fixed[0]}（{q.note}）")
             continue
         default = starting_default(q, previous)
         while True:

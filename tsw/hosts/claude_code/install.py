@@ -35,6 +35,11 @@ MARKETPLACE = "task-steward"
 CLAUDE_TIMEOUT_SECONDS = 300
 # Where the Claude desktop app installs its command line (CC009 §3); not always on PATH.
 APP_CLAUDE = ("Programs", "ClaudeCode", "claude.exe")
+# How ``find_claude`` looks for Claude Code, for the install's message when no host is found.
+APP_SEARCH = (
+    "Claude Code：先找 PATH 中的 claude，再找 %LOCALAPPDATA%\\Programs\\ClaudeCode\\claude.exe"
+    "（安装 Claude 桌面 app 或 Claude Code 命令行）"
+)
 # The user-settings keys the install owns (CC009 §5).
 ENV_KEYS = ("TSW_HOME", "TSW_PYTHON")
 
