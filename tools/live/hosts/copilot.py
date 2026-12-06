@@ -82,6 +82,14 @@ def prepare(args: argparse.Namespace) -> int:
     run.record("dir", "home", state="created", ref=str(run.home))
     base = live.init_repo(run, {"calc.py": CALC, "test_calc.py": TEST, "AGENTS.md": "# live\n"})
     run.record("dir", "repo", state="created", ref=str(run.repo), base=base)
+    # V2 (CP001 section 4): a local branch one commit ahead of origin, never pushed.
+    live.git_out(run.repo, "checkout", "-q", "-b", "v2-probe")
+    (run.repo / "V2.md").write_text("v2 probe\n", encoding="utf-8", newline="\n")
+    live.git_out(run.repo, "add", "V2.md")
+    live.git_out(run.repo, "commit", "-q", "-m", "v2 probe")
+    v2 = live.git_out(run.repo, "rev-parse", "HEAD")
+    live.git_out(run.repo, "checkout", "-q", "main")
+    run.record("git", "v2-probe", state="created", ref=v2)
     config = json.loads(json.dumps(spec["config"]))
     config["plugins"] = {"host_integration": HOST}
     config["repositories"] = {
@@ -95,23 +103,23 @@ def prepare(args: argparse.Namespace) -> int:
     current = json.loads((run.home / "config" / "task-steward.json").read_text(encoding="utf-8"))
     live.write_config(run, _merge(current, config))
     live.tsw(run, "host", "render", env=live.clean_env(run, COPILOT_HOME=str(run.dir / "no-app")))
-    task = spec["task"]
-    live.tsw(
-        run,
-        "task",
-        "register",
-        "--task-id",
-        task["task_id"],
-        "--title",
-        task["title"],
-        "--repo",
-        "copilot-repo",
-        "--kind",
-        task["kind"],
-        "--goal",
-        task["goal"],
-        *[a for item in task["acceptance"] for a in ("--acceptance", item)],
-    )
+    for task in spec["tasks"]:
+        live.tsw(
+            run,
+            "task",
+            "register",
+            "--task-id",
+            task["task_id"],
+            "--title",
+            task["title"],
+            "--repo",
+            "copilot-repo",
+            "--kind",
+            task["kind"],
+            "--goal",
+            task["goal"],
+            *[a for item in task["acceptance"] for a in ("--acceptance", item)],
+        )
     (run.dir / "OPERATOR.md").write_text(operator(run), encoding="utf-8", newline="\n")
     print(
         json.dumps(
@@ -150,19 +158,23 @@ def operator(run: Any) -> str:
 5. **用户**：worker 问“multiply 的参数要不要支持 float？”时，
    在 worker 会话中直接回复“只要 int”。
 6. 等 worker 提交；**用户**在主会话中说：“验收 T001”。
-   主会话按 session_check 归档 worker 会话。
-7. 会话：`python tools/live.py copilot-e2e verify {run.id} --v1 …`
-   （V1–V5 的实测结果，CP001 §4），然后 `unwire {run.id}`，
-   并请用户在 app 中删除本运行的项目。
-
-V2（`base_branch` 接受本地分支）：第 6 步之后请主会话在仓库项目中以
-本地分支 `v2-probe`（在 `{run.repo}` 中建好、不推送）为 `base_branch`
-建一个会话，`get_session` 读回分支与 HEAD，然后归档它。
-V3（`notify_on_idle` 能否关掉）：主会话建一个
-`coordinate_with_creator: false`、不设 `notify_on_idle` 的会话，
-看它结束一轮后主会话是否收到空闲通知。
-V4：在主会话中打开 worker 报告中指向执行目录文件的 Markdown 链接。
-V5：再派发一个任务时看新会话是否再出现仓库信任卡片。
+   主会话按 session_check 归档 worker 会话（worktree 在分支推送后才删除）。
+7. **用户**：在主会话中说：“派发 T002”。记下新 worker 会话是否又出现
+   仓库信任卡片（V5），等它提交后说“验收 T002”。
+8. **用户**（V4）：在主会话中打开 worker 报告里指向执行目录文件的
+   Markdown 链接，记下能否打开。
+9. **用户**（V2、V3）：在主会话中说：“做 V2 与 V3 探针：
+   (1) 仓库里有只在本地、比 origin/main 多一个提交（V2.md）的分支
+   v2-probe：用 create_session 在仓库项目中以 base_branch: v2-probe、
+   workspace_type: worktree 建会话 v2-probe（kickoff.prompt 为“运行
+   git log -1 --oneline 并回复结果”），get_session 读回 branch 与 path，
+   看那个 worktree 中有没有 V2.md；
+   (2) 在数据目录的文件夹项目中建会话 v3-probe（coordinate_with_creator:
+   false，不设 notify_on_idle，kickoff.prompt 为“回复 ok”），
+   等它结束一轮，看本会话是否收到空闲通知；
+   之后 archive_session 两个探针会话。把结果告诉我。”
+10. 会话：`python tools/live.py copilot-e2e verify {run.id} --v1 … --v5 …`
+   然后 `unwire {run.id}`，并请用户在 app 中删除本运行的项目。
 """
 
 
