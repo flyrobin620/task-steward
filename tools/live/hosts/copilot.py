@@ -257,6 +257,11 @@ def verify(args: argparse.Namespace) -> int:
         "A6": bool(of("worker.submitted")),
         "A7": bool(of("task.user_accepted")) and bool(archived),
         "A8": not of("attempt.lost"),
+        "A9": all(
+            any(e["task_id"] == "T002" for e in of(kind))
+            for kind in ("attempt.worktree_adopted", "worker.submitted", "task.user_accepted")
+        )
+        and any(e["task_id"] == "T002" for e in archived),
     }
     observed = {item.upper(): getattr(args, item) for item in V_ITEMS}
     result = {
