@@ -27,6 +27,20 @@
       "kind": "fix",
       "zh": "更新 tsw 后不再让可编辑安装的开发者重跑跑不起来的 tsw setup install：只在包的入口或依赖变了时提示 pip install -e .",
       "en": "Updates no longer ask editable installs to rerun tsw setup install, which could not run; pip install -e . only when entry points or dependencies change"
+    },
+    {
+      "n": 5,
+      "date": "2026-12-06",
+      "kind": "feature",
+      "zh": "可以在 GitHub Copilot app 中使用 TaskSteward：主会话派发 worker，app 为仓库任务新建 worktree",
+      "en": "TaskSteward runs in the GitHub Copilot app: the main session dispatches workers, and the app makes each repository task's worktree"
+    },
+    {
+      "n": 6,
+      "date": "2026-12-06",
+      "kind": "change",
+      "zh": "安装时按本机装了哪些 app 列出宿主与评审器：只找到一个宿主时直接选定，两个都没有时先请你安装",
+      "en": "The install offers the hosts and reviewers this machine has: a single host is chosen for you, and with none it asks you to install one first"
     }
   ]
 }
