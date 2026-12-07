@@ -176,20 +176,24 @@ _APP_BLOCKS = re.compile(
 )
 
 
+# What the app appends after the user's words, each starting a line: its notices, reminders and
+# the message's source reference (``<app_user_message_source_json>`` and the sentence that
+# explains it). Everything from the first of them on is the app's.
+_APP_TAIL = re.compile(
+    r"\n\s*<(system_notification|system_reminder|app_user_message_source_json)>", re.DOTALL
+)
+
+
 def _without_app_blocks(text: str) -> str:
-    """``text`` without the app's blocks at its start and end."""
+    """``text`` without the app's blocks before the user's words and what it appends after."""
     while True:
         lead = _APP_BLOCKS.match(text)
         if lead is None or lead.start() != 0:
             break
         text = text[lead.end() :]
-    while True:
-        tail = None
-        for found in _APP_BLOCKS.finditer(text):
-            tail = found
-        if tail is None or tail.end() != len(text) or not text[: tail.start()].strip():
-            break
-        text = text[: tail.start()]
+    tail = _APP_TAIL.search(text)
+    if tail is not None and text[: tail.start()].strip():
+        text = text[: tail.start()].rstrip()
     return text
 
 

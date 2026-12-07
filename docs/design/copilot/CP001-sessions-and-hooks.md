@@ -85,4 +85,12 @@
 - `copilot-e2e` 第一次运行（live-20261206T052041Z-8bd7d1）的发现：worker 以 `kickoff.mode: "autopilot"` 创建时，每结束一轮 App 就注入“You have not yet marked the task as complete…”自动续跑（至多 5 次，之后报 `autopilot_continuation_limit`），这些提示经 `userPromptSubmitted` 到达、没有包装；App 的系统提示还要求“需要人决定时用 ask_user”，worker 改用 App 内置的 `ask_user` 表单，用户的选择只作为工具结果返回，hook 记不下来。处理：会话改以 `interactive` 创建（CP010 §2），codec 把续跑提示认作非用户的话，worker 说明写明不用 App 的提问表单。同一次运行中已验证：`add_repository` 与 `host_project` 写入、`create_session` 建 worktree 并登记（`attempt.worktree_adopted`）、`whoami(binding)` 报到、任务书投递的确认（`attempt.delivery_confirmed`）、`rename_branch`、用户级 MCP 在 worker 中可用（`mcpConfigSource: user`）。
 - 同一次运行的后半段：用户在会话中直接回复的答复被 hook 记下并由 worker 登记，自评审（`copilot-cli`）、推送、`submit`、主会话核验与用户验收都通过。另外发现：App 在用户输入的消息前后加 `<current_datetime>`、`<system_notification>` 等块，进入了登记的原话（codec 现在去掉它们）；`get_session` 的返回没有 `title`，`session_check` 拒绝了它；`rename_session` 只能改当前会话，worker 会话的标题无法维护（CP013）；因 `session_check` 失败，这次没有走到归档。
 - V1（用户级 hooks 在所有会话中生效）：这次运行中成立。worker 会话只启动过一次，在用户确认仓库信任之后；tsw 的 `userPromptSubmitted` 与 `agentStop` 在主会话与 worker 中都执行了（账本中的 `input.session_message`、`worker.turn_ended`），MCP 来自用户级配置（`mcpConfigSource: user`）。
-- V1–V5 的实测结果在 `copilot-e2e` 运行之后写在这里（DN049 §5.4）。
+- 第二次运行（live-20261206T091823Z-68870b，构建 27369a5）：两个任务（T001 带一次提问，T002 不提问）在同一仓库项目中各自完成派发、App 建 worktree 与登记（`attempt.worktree_adopted`）、绑定标记关联（`attempt.session_seen`）、提问与答复（用户在会话中直接回复，hook 记下 `M-T001-1` 并由 worker 登记）、`copilot-cli` 自评审、推送、提交、主会话核验与用户验收。发现：App 还在用户消息后附加 `<app_user_message_source_json>` 与一段说明（codec 现在一并去掉）；`create_session` 的 `name` 是对账用的会话名，与 tsw 记下的标题不同，`session_check` 把它当作用户改过的标题，此后不再改名（改为 worker 给自己改名，见 CP013）。验收后的会话归档受 `sessions.archive_on_accept`（缺省为 false）控制，这次没有走到归档。
+
+| 编号 | 实测结果 | 证据与处理 |
+| --- | --- | --- |
+| V1 | 成立 | 两次运行中，用户级 hooks 与 MCP 在主会话与所有 worker 中生效，包括仓库信任确认之前创建、确认后才开始的首个运行实例（账本中的 `input.session_message`、`worker.turn_ended`、`attempt.session_seen` 都来自 tsw 的 hooks；App 记录 `mcpConfigSource: user`）。`HostCaps.enforcement` 保持 `enforced` |
+| V2 | 成立 | 在仓库项目中以只在本地、比 `origin/main` 多一个提交的分支 `v2-probe` 为 `base_branch` 创建会话，新 worktree 的 HEAD 就是该提交（`V2.md` 存在）。接手上一个 attempt 时可以直接以它的分支为基线，不需要 worker 重置分支 |
+| V3 | 成立 | `coordinate_with_creator: false` 且不设 `notify_on_idle` 时，探针会话结束一轮后创建者没有收到空闲通知。例行会话照 CP019 §1 创建，不唤醒主会话 |
+| V4 | 不成立 | 指向本机文件的 Markdown 链接在 App 中打不开，只有 App 的 `publish_chat_update` 与 Dashboard 的 http 链接可以。worker 与主会话说明改为只给 Dashboard 的链接（CP006 §6 第 9 条）；让 workdeck 支持 `publish_chat_update` 记为 follow-up |
+| V5 | 成立 | 同一仓库项目中第二个任务（T002）的 worker 会话没有再出现仓库信任卡片 |

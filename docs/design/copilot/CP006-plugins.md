@@ -85,3 +85,4 @@ App 退出时 MCP 与 hooks 拉起的子进程全部被结束，不能脱离 App
 6. **worker 的提问**：worker 说明要求在回复中写出问题与选项、结束这一轮，由用户在会话中直接回复；不用 App 内置的提问工具收集答复（它的答复是工具结果，`userPromptSubmitted` hook 记不下来，不能作为 `user_answer` 的来源）。词表的 `ask_box` 仍为 App 的 `ask_user`，只出现在主会话的说明中。
 7. **词表**：`create_session`、`send_session_message`、`rename_session`、`archive_session`、`get_session`、`save_session_automation`（删除为 `{"clear": true}`）、`workiq-fetch`；App 没有对应工具的 `detach_session`、`clear_session`、`change_directory` 在词中写明“没有此工具”（能力已关掉，核心不应请求它们）。
 8. **默认配置**（`tsw init --host copilot`）：主会话、worker、例行会话都用 `copilot-app`，模型 `gpt-6.1-sol`（阶段 0 实测 `kickoff.model` 接受），关掉预启动与备用会话池，`update.auto_on_app_close` 为 false（不识别 App 的退出，§4）。
+9. **链接**：App 打不开指向本机文件的 Markdown 链接（CP001 §5 的 V4），worker 说明（槽位 `worker-2`）只给 Dashboard 的 http 链接，替代 §3 表中“App 中 Markdown 文件链接能否打开见 V4”的写法。

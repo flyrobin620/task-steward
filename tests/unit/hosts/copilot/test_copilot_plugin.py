@@ -277,3 +277,25 @@ def test_session_titles_are_not_renamed_across_sessions() -> None:
     texts = slots.texts()
     assert '"title": <返回的 name>' in texts["orchestrate-17"]
     assert "只能改当前会话" in texts["orchestrate-18"]
+    # The worker renames itself when the main session asks (the app renames no peer).
+    assert (
+        "[TaskSteward 改名]" in texts["orchestrate-18"]
+        and "[TaskSteward 改名]" in texts["worker-1"]
+    )
+    assert "session_title" in texts["orchestrate-11"]
+    # Links in the app are the Dashboard's (V4).
+    assert "Dashboard 的 http 链接" in texts["worker-2"]
+
+
+def test_the_apps_message_source_reference_is_not_the_users_words() -> None:
+    raw = (
+        "只要 int\n\n<system_notification>\nnotice\n</system_notification>\n\n"
+        '<app_user_message_source_json>\n{"id":"1fbd","revision":1}\n'
+        "</app_user_message_source_json>\nThis reference identifies this direct user message. "
+        "To quote it, use relay_user_message where available."
+    )
+    assert hooks.user_prompt(raw) == "只要 int"
+    only = (
+        '验收 T001\n\n<app_user_message_source_json>\n{"id":"x"}\n</app_user_message_source_json>'
+    )
+    assert hooks.user_prompt(only) == "验收 T001"
