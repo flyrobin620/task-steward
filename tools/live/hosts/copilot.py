@@ -267,6 +267,13 @@ def _wiring_entry(run: Any) -> dict[str, Any] | None:
     return None
 
 
+def _wired_home(run: Any) -> Path:
+    """The data directory a run wires: a slot run's ``home`` slot, even when ``run.home`` reads
+    the ledger copied at ``finish``."""
+    named = run.manifest().get("slots")
+    return Path(named) / "home" if named else Path(run.home)
+
+
 def wire(args: argparse.Namespace) -> int:
     run = open_run(args.run_id, _slot_root(args))
     if not args.yes:
@@ -300,7 +307,9 @@ def wire(args: argparse.Namespace) -> int:
             hooks_existed=hooks.is_file(),
             server_existed=server is not None,
         )
-    report = install.write_wiring(env, run.home, sys.executable, backups, checkout=run.product)
+    report = install.write_wiring(
+        env, _wired_home(run), sys.executable, backups, checkout=run.product
+    )
     run.record("copilot-wiring", "user", state="created", **report)
     print(json.dumps({"wired": report}, ensure_ascii=False))
     return 0
@@ -316,7 +325,7 @@ def unwire(args: argparse.Namespace) -> int:
     install = _install()
     env = dict(os.environ)
     backups = run.dir / "copilot-backups"
-    report = install.remove_wiring(env, backups, run.home)
+    report = install.remove_wiring(env, backups, _wired_home(run))
     restored: list[str] = []
     hooks_before = backups / "hooks.json.before"
     if str(install.hooks_path(env)) in report["removed"] and hooks_before.is_file():
@@ -612,7 +621,7 @@ def start(args: argparse.Namespace) -> int:
     name = f"{run.id}-main"
     found = cs.named_session(app, name, home)
     if found is None:
-        run.record(SESSION_KIND, "main", name=name)
+        run.record(SESSION_KIND, "main", title=name)
         found = cs.ask_launcher(
             app,
             str(manifest["launcher"]),
@@ -621,7 +630,7 @@ def start(args: argparse.Namespace) -> int:
             timeout=args.start_minutes * 60,
         )
     session = str(found["id"])
-    run.record(SESSION_KIND, "main", state="created", ref=session, name=name)
+    run.record(SESSION_KIND, "main", state="created", ref=session, title=name)
     manifest = run.manifest()
     manifest["main"] = session
     run.save(manifest)
@@ -697,12 +706,12 @@ def finish(args: argparse.Namespace) -> int:
         )
     for session in left:
         run.record(SESSION_KIND, session, state="archived", ref=session)
-    archive = run.dir / "archive"
-    if (slots.home / "ledger").is_dir() and slots.state().get("current") == run.id:
-        shutil.copytree(slots.home / "ledger", archive / "ledger", dirs_exist_ok=True)
     entry = _wiring_entry(run)
     if entry is not None and entry.get("state") != "removed":
         unwire(argparse.Namespace(run_id=run.id, slots_dir=str(slots.root)))
+    archive = run.dir / "archive"
+    if (slots.home / "ledger").is_dir() and slots.state().get("current") == run.id:
+        shutil.copytree(slots.home / "ledger", archive / "ledger", dirs_exist_ok=True)
     print(json.dumps({"finished": run.id, "archived": left}, ensure_ascii=False))
     return 0
 

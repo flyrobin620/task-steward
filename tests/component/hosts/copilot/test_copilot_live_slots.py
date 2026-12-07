@@ -527,3 +527,25 @@ def test_the_slot_build_moves_to_head_in_place(
     assert git(slots.build, "rev-parse", "HEAD") == git(repo, "rev-parse", "HEAD")
     assert not (slots.build / "stray.pyc").exists()
     assert later.manifest()["build"]["path"] == str(slots.build)
+
+
+def test_a_finished_slot_run_reads_its_copied_ledger_but_unwires_the_slot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """After ``finish`` copied the ledger, the run reads the copy; the wiring still names the
+    slot's ``home`` and is taken out by that (a run once kept its wiring for comparing the copy)."""
+    drv = driver(monkeypatch)
+    slots = slots_at(tmp_path)
+    monkeypatch.setenv("TSW_LIVE_RUNS", str(tmp_path / "elsewhere"))
+    monkeypatch.delenv("TSW_HOME", raising=False)
+    monkeypatch.setenv("TSW_LIVE_RUNS", str(slots.runs))
+    run = live.Run.create("copilot-e2e")
+    manifest = run.manifest()
+    manifest["slots"] = str(slots.root)
+    run.save(manifest)
+    monkeypatch.setenv("TSW_LIVE_RUNS", str(tmp_path / "elsewhere"))
+    assert drv.open_run(run.id, slots.root).home == slots.home
+    (run.dir / "archive" / "ledger").mkdir(parents=True)
+    opened = drv.open_run(run.id, slots.root)
+    assert opened.home == run.dir / "archive"
+    assert drv._wired_home(opened) == slots.home
