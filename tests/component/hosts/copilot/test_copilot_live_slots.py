@@ -1,0 +1,524 @@
+"""copilot-e2e's two reusable folder slots (CP001 §7): reset, readiness, launcher and drive.
+
+The Copilot app is the platform outside this repository: its command line is replaced by an
+in-process stand-in (``FakeApp``) or a stand-in script, git and the file system are real.
+"""
+
+# The slot module is loaded from its file (tools/live/ is no package), so pyright sees it as
+# Any and cannot type the callbacks handed to it.
+# pyright: reportUnknownLambdaType=false
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import subprocess
+import sys
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+import pytest
+
+from tools import live, live_drive
+
+SLOTS_PY = live.LIVE / "hosts" / "copilot_slots.py"
+FILES = {"calc.py": "def add(a, b):\n    return a + b\n", ".gitignore": "__pycache__/\n"}
+
+
+def load() -> ModuleType:
+    found = sys.modules.get("tsw_live_copilot_slots")
+    if found is not None:
+        return found
+    spec = importlib.util.spec_from_file_location("tsw_live_copilot_slots", SLOTS_PY)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["tsw_live_copilot_slots"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+cs = load()
+
+
+def git(cwd: Path, *args: str) -> str:
+    proc = subprocess.run(
+        ["git", *live.GIT_ID, *args], cwd=cwd, capture_output=True, text=True, check=True
+    )
+    return proc.stdout.strip()
+
+
+def slots_at(tmp_path: Path) -> Any:
+    slots = cs.Slots(tmp_path / "slots")
+    slots.save({"created": "t"})
+    return slots
+
+
+# ---------------------------------------------------------------------- resetting the folders
+
+
+def test_reset_repo_puts_the_slot_back_on_the_same_baseline(tmp_path: Path) -> None:
+    slots = slots_at(tmp_path)
+    first = cs.reset_repo(slots, FILES)
+    repo = slots.repo
+    assert git(repo, "rev-parse", "HEAD") == first["base"]
+    assert git(repo, "show", "v2-probe:V2.md") == "v2 probe"
+    assert git(repo, "rev-parse", "v2-probe^") == first["base"]
+    assert git(repo, "rev-parse", "origin/main") == first["base"]
+    # What a run leaves: work on main, a pushed branch, the app's refs, a tag, untracked files.
+    (repo / "calc.py").write_text("changed\n", encoding="utf-8")
+    git(repo, "commit", "-q", "-am", "work")
+    git(repo, "checkout", "-q", "-b", "t001-a1")
+    git(repo, "push", "-q", "origin", "t001-a1")
+    git(repo, "update-ref", "refs/copilot/session/x", "HEAD")
+    git(repo, "tag", "v1")
+    (repo / "__pycache__").mkdir()
+    (repo / "__pycache__" / "calc.pyc").write_bytes(b"x")
+    (repo / "notes.txt").write_text("left\n", encoding="utf-8")
+    second = cs.reset_repo(slots, FILES)
+    # The same objects again: the trusted project sees the same content (CP001 §7.1 item 6).
+    assert second == first
+    assert git(repo, "branch", "--format=%(refname:short)").split() == ["main", "v2-probe"]
+    assert git(repo, "symbolic-ref", "--short", "HEAD") == "main"
+    assert not git(repo, "for-each-ref", "refs/copilot", "refs/tags")
+    assert not git(repo, "status", "--porcelain", "--ignored")
+    assert (repo / "calc.py").read_text(encoding="utf-8") == FILES["calc.py"]
+    heads = git(slots.origin, "for-each-ref", "--format=%(refname) %(objectname)")
+    assert heads == f"refs/heads/main {first['base']}"
+    assert git(repo, "rev-parse", "--abbrev-ref", "main@{upstream}") == "origin/main"
+
+
+def test_reset_repo_refuses_a_worktree_an_earlier_session_still_has(tmp_path: Path) -> None:
+    slots = slots_at(tmp_path)
+    cs.reset_repo(slots, FILES)
+    git(slots.repo, "worktree", "add", "-q", "-b", "w", str(tmp_path / "wt"))
+    with pytest.raises(SystemExit, match="worktree"):
+        cs.reset_repo(slots, FILES)
+    assert (tmp_path / "wt" / "calc.py").is_file()  # nothing of it was removed
+
+
+def test_empty_home_keeps_the_folder_and_only_in_a_registered_slot_root(tmp_path: Path) -> None:
+    bare = cs.Slots(tmp_path / "not-slots")
+    bare.home.mkdir(parents=True)
+    (bare.home / "keep.txt").write_text("x", encoding="utf-8")
+    with pytest.raises(SystemExit, match=cs.STATE):
+        cs.empty_home(bare)
+    assert (bare.home / "keep.txt").is_file()
+    slots = slots_at(tmp_path)
+    (slots.home / "ledger" / "events").mkdir(parents=True)
+    (slots.home / "ledger" / "events" / "0.jsonl").write_text("{}\n", encoding="utf-8")
+    (slots.home / "tsw-home.json").write_text("{}", encoding="utf-8")
+    (slots.home / "ro.txt").write_text("x", encoding="utf-8")
+    (slots.home / "ro.txt").chmod(0o444)
+    assert cs.empty_home(slots) == ["ledger", "ro.txt", "tsw-home.json"]
+    assert slots.home.is_dir() and not list(slots.home.iterdir())
+
+
+def test_slots_never_live_in_the_running_sessions_data_directory(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit, match="数据目录"):
+        cs.check_outside(tmp_path / "home" / "slots", str(tmp_path / "home"))
+    cs.check_outside(tmp_path / "slots", str(tmp_path / "home"))
+    assert cs.default_root({"TSW_LIVE_SLOTS": str(tmp_path / "s")}) == tmp_path / "s"
+    assert cs.default_root({"LOCALAPPDATA": str(tmp_path)}) == (
+        tmp_path / "tsw-live" / "copilot-slots"
+    )
+
+
+# ---------------------------------------------------------------------- the app, stood in for
+
+
+class FakeApp:
+    """The app as its command line shows it: projects, sessions (archived ones drop out of the
+    list) and each session's status; ``on_send`` plays the launcher or a session's turn."""
+
+    def __init__(self) -> None:
+        self.project_list: list[dict[str, Any]] = []
+        self.items: dict[str, dict[str, Any]] = {}
+        self.sent: list[tuple[str, str]] = []
+        self.on_send: dict[str, Any] = {}
+        self.receipt: dict[str, Any] = {"state": "delivered"}
+
+    def add(self, sid: str, **fields: Any) -> dict[str, Any]:
+        item = {"id": sid, "type": "session", "activity": {"status": "idle"}, **fields}
+        self.items[sid] = item
+        return item
+
+    def projects(self) -> list[dict[str, Any]]:
+        return list(self.project_list)
+
+    def sessions(self) -> list[dict[str, Any]]:
+        return [dict(s) for s in self.items.values() if not s.get("archived")]
+
+    def status(self, sid: str) -> dict[str, Any]:
+        return dict(self.items.get(sid) or {})
+
+    def send(self, sid: str, text: str) -> dict[str, Any]:
+        self.sent.append((sid, text))
+        hook = self.on_send.get(sid)
+        if hook is not None:
+            hook(text)
+        return dict(self.receipt)
+
+
+def registered_slots(tmp_path: Path, app: FakeApp) -> Any:
+    slots = slots_at(tmp_path)
+    app.project_list = [
+        {"id": "P-home", "container_kind": "folder", "main_repo_path": "\\\\?\\" + str(slots.home)},
+        {"id": "P-repo", "container_kind": "repository", "main_repo_path": str(slots.repo)},
+        {"id": "P-other", "container_kind": "folder", "main_repo_path": str(tmp_path / "x")},
+    ]
+    app.add("L", type="chat")
+    slots.update(projects={"home": "P-home", "repo": "P-repo"}, launcher="L", trusted_at="t")
+    return slots
+
+
+def test_a_run_starts_only_on_the_slots_the_setup_registered(tmp_path: Path) -> None:
+    app = FakeApp()
+    slots = registered_slots(tmp_path, app)
+    ready = cs.check_ready(app, slots)
+    assert ready == {
+        "projects": {"home": "P-home", "repo": "P-repo"},
+        "launcher": "L",
+        "leftovers": [],
+    }
+    # A session an earlier run left in a slot project is reported (its hooks name the same data
+    # directory); a session of another project is not the slots' business.
+    app.add("old-main", project_id="P-home")
+    app.add("other", project_id="P-other")
+    app.add("gone", project_id="P-repo", archived=True)
+    assert cs.check_ready(app, slots)["leftovers"] == ["old-main"]
+    app.items["L"]["archived"] = True
+    with pytest.raises(SystemExit, match="启动器"):
+        cs.check_ready(app, slots)
+    app.items["L"]["archived"] = False
+    app.project_list = app.project_list[1:]  # the user removed the home project
+    with pytest.raises(SystemExit, match="slots setup"):
+        cs.check_ready(app, slots)
+    slots.update(trusted_at=None)
+    with pytest.raises(SystemExit, match="还没有登记"):
+        cs.check_ready(app, slots)
+
+
+def test_the_launchers_work_is_read_back_from_the_app_not_taken_from_its_answer(
+    tmp_path: Path,
+) -> None:
+    app = FakeApp()
+    app.add("L", type="chat")
+    text = cs.create_text("P-home", "run-main", "qq: 调用 whoami", worktree=False)
+    assert "project_id 为 P-home" in text and "<prompt>qq: 调用 whoami</prompt>" in text
+    assert "worktree" not in text
+    assert 'workspace_type 为 "worktree"' in cs.create_text("P", "n", "p", worktree=True)
+    app.on_send["L"] = lambda _text: app.add("S1", name="run-main", project_id="P-home")
+    found = cs.ask_launcher(
+        app,
+        "L",
+        text,
+        lambda: cs.named_session(app, "run-main", "P-home"),
+        timeout=5,
+        poll=0,
+        sleep=lambda _s: None,
+    )
+    assert found["id"] == "S1"
+    # It answered but did nothing: the run stops instead of believing it.
+    app.on_send["L"] = lambda _text: None
+    with pytest.raises(SystemExit, match="没有做完"):
+        cs.ask_launcher(
+            app, "L", cs.archive_text(["S1"]), lambda: cs.all_archived(app, ["S1"]), timeout=0
+        )
+    app.receipt = {"state": "unknown", "detail": "?"}
+    with pytest.raises(SystemExit, match="没有送达"):
+        cs.ask_launcher(app, "L", text, lambda: True, timeout=0)
+
+
+# ---------------------------------------------------------------------- drive
+
+
+def rules() -> list[Any]:
+    spec = live.scenario("copilot-e2e")
+    return [live_drive.Rule.parse(r, {}) for r in spec["drive"]]
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def drive(
+    app: FakeApp, events: list[dict[str, Any]], tmp_path: Path, step: Any, timeout: float = 100
+) -> tuple[int, list[dict[str, Any]]]:
+    """Run the drive; ``step`` plays the sessions between two polls (it gets the poll count)."""
+    clock = Clock()
+    polls = {"n": 0}
+
+    def sleep(_s: float) -> None:
+        clock.now += 1
+        polls["n"] += 1
+        step(polls["n"])
+
+    log = tmp_path / "drive.jsonl"
+    code = cs.drive_loop(
+        app,
+        rules(),
+        live.scenario("copilot-e2e")["done"],
+        lambda: list(events),
+        main="M",
+        projects=["P-home", "P-repo"],
+        log_path=log,
+        timeout=timeout,
+        poll=1,
+        clock=clock,
+        sleep=sleep,
+        echo=lambda _t: None,
+        stamp=lambda: "t",
+    )
+    return code, cs.read_log(log)
+
+
+def ev(
+    type_: str, task: str | None = None, actor: str | None = None, **data: Any
+) -> dict[str, Any]:
+    return {"type": type_, "task_id": task, "actor": {"session_id": actor}, "data": data}
+
+
+def test_drive_sends_the_scenarios_messages_in_order_as_the_ledger_moves(tmp_path: Path) -> None:
+    """The whole copilot-e2e round: dispatch, answer in the worker, accept, the second task and
+    archiving; a busy session gets its message at its next turn boundary."""
+    app = FakeApp()
+    app.add("M", project_id="P-home")
+    events: list[dict[str, Any]] = [ev("controller.lease_acquired", actor="M")]
+    texts: dict[str, str] = {r.id: r.text for r in rules()}
+
+    def bind(task: str, session: str) -> None:
+        app.add(session, project_id="P-repo")
+        events.append(ev("attempt.bound", task, "M", session_ref=session))
+        events.append(ev("attempt.delivery_confirmed", task, session))
+
+    def step(_n: int) -> None:
+        said = [t for _s, t in app.sent]
+        if texts["dispatch-T001"] in said and "W1" not in app.items:
+            bind("T001", "W1")
+            events.append(ev("input.escalated", "T001", "W1", kind="in_session"))
+            app.items["M"]["activity"] = {"status": "busy"}  # the main session still at work
+        elif "W1" in app.items and app.items["M"]["activity"]["status"] == "busy":
+            app.items["M"]["activity"] = {"status": "idle"}
+        if texts["answer-T001"] in said and not any(e["type"] == "task.accepted" for e in events):
+            events.append(ev("task.accepted", "T001", "M"))
+        if texts["accept-T001"] in said and not any(
+            e["type"] == "task.user_accepted" for e in events
+        ):
+            events.append(ev("task.user_accepted", "T001", "M"))
+        if texts["dispatch-T002"] in said and "W2" not in app.items:
+            bind("T002", "W2")
+            events.append(ev("task.accepted", "T002", "M"))
+        if texts["accept-T002"] in said and not any(
+            e["type"] == "task.user_accepted" and e["task_id"] == "T002" for e in events
+        ):
+            events.append(ev("task.user_accepted", "T002", "M"))
+            events.append(ev("attempt.session_updated", "T002", "M", outcome="renamed"))
+        if texts["archive-on-accept"] in said and not any(
+            e["type"] == "attempt.closed" for e in events
+        ):
+            for task in ("T001", "T002"):
+                events.append(ev("attempt.closed", task, "M", disposition="archived"))
+
+    code, log = drive(app, events, tmp_path, step)
+    assert code == 0, log
+    delivered = [r["rule"] for r in log if r.get("state") == "delivered"]
+    assert delivered == [
+        "dispatch-T001",
+        "answer-T001",
+        "accept-T001",
+        "dispatch-T002",
+        "accept-T002",
+        "archive-on-accept",
+    ]
+    assert app.sent[1] == ("W1", "只要 int")  # the answer goes to the worker, not the main session
+    assert log[-1]["state"] == "finished"
+    assert not [r for r in log if r.get("state") == "needs-user"]
+
+
+def test_drive_stops_when_a_session_waits_for_the_users_trust(tmp_path: Path) -> None:
+    app = FakeApp()
+    app.add("M", project_id="P-home")
+    app.add("W1", project_id="P-repo", repository_trust={"requires_user_consent": True})
+    events = [ev("attempt.bound", "T001", "M", session_ref="W1")]
+    code, log = drive(app, events, tmp_path, lambda _n: None)
+    assert code == 2
+    assert log[-1]["state"] == "needs-user" and log[-1]["session"] == "W1"
+
+
+def test_drive_never_sends_outside_the_slots_nor_again_after_an_unknown_delivery(
+    tmp_path: Path,
+) -> None:
+    app = FakeApp()
+    app.add("M", project_id="P-other")
+    code, log = drive(app, [], tmp_path, lambda _n: None)
+    assert code == 1 and not app.sent
+    assert [r["state"] for r in log] == ["failed", "failed", "failed", "stopped"]
+    assert "不属于本槽位" in log[0]["detail"]
+    other = tmp_path / "again"
+    other.mkdir()
+    app.items["M"]["project_id"] = "P-home"
+    app.receipt = {"state": "unknown", "detail": "没有收到投递回执"}
+    code, log = drive(app, [], other, lambda _n: None)
+    assert code == 1 and len(app.sent) == 1  # never sent a second time
+    assert log[-1]["state"] == "stopped" and "不自动重发" in log[-1]["detail"]
+
+
+def test_the_scenarios_drive_rules_name_its_tasks_and_known_events() -> None:
+    spec = live.scenario("copilot-e2e")
+    tasks = {t["task_id"] for t in spec["tasks"]}
+    for rule in rules():
+        assert rule.to == "main" or rule.to in tasks
+        assert rule.tasks <= tasks
+    assert {c["task"] for c in spec["done"]} == tasks
+    assert all(c["data"] == {"disposition": "archived"} for c in spec["done"])
+
+
+# ---------------------------------------------------------------------- the command line
+
+
+STAND_IN = """
+import json, sys
+args = sys.argv[1:]
+if args[:2] == ["session", "send"]:
+    print({"ok": "Message sent to %s." % args[2], "other": "Queued."}[args[3]])
+elif args[:2] == ["session", "status"]:
+    print(json.dumps({"id": args[2], "archived": True, "activity": {"status": "idle"}}))
+elif args[:2] == ["project", "list"]:
+    print("not json")
+else:
+    sys.exit(3)
+"""
+
+
+def test_a_message_counts_as_delivered_only_on_the_apps_receipt(tmp_path: Path) -> None:
+    script = tmp_path / "github.py"
+    script.write_text(STAND_IN, encoding="utf-8")
+    command = cs.github_command({cs.GITHUB_ENV: str(script)})
+    assert command[-1] == str(script)
+    app = cs.App(command)
+    assert app.send("S1", "ok") == {"state": "delivered"}
+    unknown = app.send("S1", "other")
+    assert unknown["state"] == "unknown" and "Queued." in unknown["detail"]
+    assert app.send("S1", "missing")["state"] == "failed"
+    status = app.status("S1")
+    assert cs.archived(status) and not cs.busy(status)
+    with pytest.raises(SystemExit, match="不是 JSON"):
+        app.projects()
+
+
+def test_paths_trust_and_activity_as_the_app_reports_them(tmp_path: Path) -> None:
+    assert cs.same_path("\\\\?\\" + str(tmp_path / "a"), tmp_path / "a")
+    assert not cs.same_path("", tmp_path)
+    assert cs.inside(str(tmp_path / "a" / "b"), tmp_path / "a")
+    assert not cs.inside(str(tmp_path / "ab"), tmp_path / "a")
+    assert cs.trust_pending({"repository_trust": {"requires_user_consent": True}})
+    assert not cs.trust_pending({"repository_trust": {"requires_user_consent": False}})
+    assert cs.trust_pending({"activity": {"status": "awaiting_repository_trust"}})
+    assert not cs.trust_pending({"activity": {"status": "idle"}})
+    assert cs.busy({"activity": {"status": "busy"}}) and not cs.busy({})
+    assert cs.archived({"archived_at": "2026-12-07"}) and not cs.archived({"archived": False})
+    events = [
+        ev("attempt.bound", "T001", "M", session_ref="W1"),
+        ev("attempt.bound", "T001", "M", session_ref="W2"),
+    ]
+    assert cs.drive_target("T001", events, "M") == "W2"
+    assert cs.drive_target("main", events, "M") == "M"
+    assert cs.drive_target("T002", events, "M") is None
+    assert cs.bound_sessions(events) == ["W1", "W2"]
+    assert json.loads(json.dumps(cs.launcher_text("a"))).startswith(cs.LAUNCHER_TAG)
+
+
+# ---------------------------------------------------------------------- a slot run, prepared
+
+
+def driver(monkeypatch: pytest.MonkeyPatch) -> Any:
+    # The driver finds tools/live.py as the running script or loads its own copy: give it this
+    # one, so the test's settings reach it.
+    monkeypatch.setitem(sys.modules, "tsw_live_main", live)
+    return live.driver("copilot")
+
+
+def test_a_slot_run_resets_both_slots_and_uses_the_registered_repository_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    drv = driver(monkeypatch)
+    app = FakeApp()
+    slots = registered_slots(tmp_path, app)
+    slots.home.mkdir()
+    (slots.home / "left-by-an-earlier-run.txt").write_text("x", encoding="utf-8")
+    monkeypatch.setattr(cs, "App", lambda *_a, **_k: app)
+    monkeypatch.setattr(live, "committed_checkout", lambda: None)
+    monkeypatch.setattr(drv, "_build_in_slot", lambda _live, _run: None)  # tested below
+    monkeypatch.delenv("TSW_REPO", raising=False)
+    monkeypatch.setenv("TSW_HOME", str(tmp_path / "real"))
+    monkeypatch.setenv("TSW_LIVE_RUNS", str(tmp_path / "runs"))
+    args = argparse.Namespace(slots_dir=str(slots.root), archive_leftovers=False)
+    first = drv._prepare_slots(args)
+    assert first.dir.parent == slots.runs and first.home == slots.home
+    manifest = first.manifest()
+    assert manifest["slots"] == str(slots.root) and manifest["launcher"] == "L"
+    assert manifest["projects"] == {"home": "P-home", "repo": "P-repo"}
+    assert slots.state()["current"] == first.id
+    assert not (slots.home / "left-by-an-earlier-run.txt").exists()
+    config = json.loads((slots.home / "config" / "task-steward.json").read_text(encoding="utf-8"))
+    repository = config["repositories"]["copilot-repo"]
+    assert repository["host_project"] == "P-repo" and repository["path"] == str(slots.repo)
+    registered = [e["task_id"] for e in live.events(first) if e["type"] == "task.registered"]
+    assert registered == ["T001", "T002"]
+    base = git(slots.repo, "rev-parse", "main")
+    # A session an earlier run left behind stops the next run until the launcher archived it.
+    app.add("old-main", project_id="P-home")
+    with pytest.raises(SystemExit, match="old-main"):
+        drv._prepare_slots(args)
+
+    def archive(text: str) -> None:
+        assert "old-main" in text
+        app.items["old-main"]["archived"] = True
+
+    app.on_send["L"] = archive
+    monkeypatch.setattr(cs, "wait_for", lambda check, *_a, **_k: check())
+    second = drv._prepare_slots(
+        argparse.Namespace(slots_dir=str(slots.root), archive_leftovers=True)
+    )
+    assert second.id != first.id and slots.state()["current"] == second.id
+    assert [e["type"] for e in live.events(second)].count("task.registered") == 2
+    assert git(slots.repo, "rev-parse", "main") == base
+    # The first run is still found by its ID, in the slots' runs directory.
+    monkeypatch.setenv("TSW_LIVE_RUNS", str(tmp_path / "runs"))
+    assert drv.open_run(first.id, slots.root).dir == first.dir
+
+
+def test_the_slot_build_moves_to_head_in_place(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The build keeps its path (so the wiring is the same in every run) and follows HEAD."""
+    drv = driver(monkeypatch)
+    repo = tmp_path / "product"
+    repo.mkdir()
+    git(repo, "init", "-q", "--initial-branch=main")
+    (repo / "a.txt").write_text("1\n", encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "one")
+    monkeypatch.setattr(live, "ROOT", repo)
+    monkeypatch.setenv("TSW_LIVE_RUNS", str(tmp_path / "runs"))
+    monkeypatch.delenv("TSW_HOME", raising=False)
+    slots = slots_at(tmp_path)
+    run = live.Run.create("copilot-e2e")
+    drv._point(run, slots)
+    drv._build_in_slot(live, run)
+    assert git(slots.build, "rev-parse", "HEAD") == git(repo, "rev-parse", "HEAD")
+    (slots.build / "stray.pyc").write_bytes(b"x")
+    (repo / "a.txt").write_text("2\n", encoding="utf-8")
+    git(repo, "commit", "-q", "-am", "two")
+    later = live.Run.create("copilot-e2e")
+    drv._point(later, slots)
+    drv._build_in_slot(live, later)
+    assert git(slots.build, "rev-parse", "HEAD") == git(repo, "rev-parse", "HEAD")
+    assert not (slots.build / "stray.pyc").exists()
+    assert later.manifest()["build"]["path"] == str(slots.build)
