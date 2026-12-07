@@ -283,6 +283,8 @@ def test_session_titles_are_not_renamed_across_sessions() -> None:
         and "[TaskSteward 改名]" in texts["worker-1"]
     )
     assert "session_title" in texts["orchestrate-11"]
+    # The worker names itself at the start even when the main session's message did not say.
+    assert "任务书“标题”一行" in texts["worker-1"]
     # Links in the app are the Dashboard's (V4).
     assert "Dashboard 的 http 链接" in texts["worker-2"]
 

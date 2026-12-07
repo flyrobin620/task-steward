@@ -81,7 +81,11 @@ def prepare(args: argparse.Namespace) -> int:
     live.build_product(run)
     live.tsw(run, "init", "--claim-sessions", "--host", HOST)
     run.record("dir", "home", state="created", ref=str(run.home))
-    base = live.init_repo(run, {"calc.py": CALC, "test_calc.py": TEST, "AGENTS.md": "# live\n"})
+    files = {"calc.py": CALC, "test_calc.py": TEST, "AGENTS.md": "# live\n"}
+    # Running the tests leaves byte code; ignored as a real repository does, so the archive
+    # check (DN049 section 3.2 item 7) sees only real work.
+    files[".gitignore"] = "__pycache__/\n"
+    base = live.init_repo(run, files)
     run.record("dir", "repo", state="created", ref=str(run.repo), base=base)
     # V2 (CP001 section 4): a local branch one commit ahead of origin, never pushed.
     live.git_out(run.repo, "checkout", "-q", "-b", "v2-probe")
@@ -190,6 +194,13 @@ def rebuild(args: argparse.Namespace) -> int:
     live.git_out(run.build, "checkout", "-q", "--detach", head)
     live.tsw(run, "host", "render", env=live.clean_env(run, COPILOT_HOME=str(run.dir / "no-app")))
     run.record("build", "rebuild", state="created", ref=head)
+    ignore = run.repo / ".gitignore"
+    if not ignore.is_file():
+        # A run prepared before the repository ignored byte code (see prepare).
+        ignore.write_text("__pycache__/\n", encoding="utf-8", newline="\n")
+        live.git_out(run.repo, "add", ".gitignore")
+        live.git_out(run.repo, "commit", "-q", "-m", "ignore byte code")
+        live.git_out(run.repo, "push", "-q", "origin", "main")
     print(json.dumps({"rebuilt": head, "run": run.id}, ensure_ascii=False))
     return 0
 

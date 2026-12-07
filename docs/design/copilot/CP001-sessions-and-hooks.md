@@ -87,6 +87,8 @@
 - V1（用户级 hooks 在所有会话中生效）：这次运行中成立。worker 会话只启动过一次，在用户确认仓库信任之后；tsw 的 `userPromptSubmitted` 与 `agentStop` 在主会话与 worker 中都执行了（账本中的 `input.session_message`、`worker.turn_ended`），MCP 来自用户级配置（`mcpConfigSource: user`）。
 - 第二次运行（live-20261206T091823Z-68870b，构建 27369a5）：两个任务（T001 带一次提问，T002 不提问）在同一仓库项目中各自完成派发、App 建 worktree 与登记（`attempt.worktree_adopted`）、绑定标记关联（`attempt.session_seen`）、提问与答复（用户在会话中直接回复，hook 记下 `M-T001-1` 并由 worker 登记）、`copilot-cli` 自评审、推送、提交、主会话核验与用户验收。发现：App 还在用户消息后附加 `<app_user_message_source_json>` 与一段说明（codec 现在一并去掉）；`create_session` 的 `name` 是对账用的会话名，与 tsw 记下的标题不同，`session_check` 把它当作用户改过的标题，此后不再改名（改为 worker 给自己改名，见 CP013）。验收后的会话归档受 `sessions.archive_on_accept`（缺省为 false）控制，这次没有走到归档。
 
+- 同一次运行的补充测试（构建 96e7bdd）：开启 `sessions.archive_on_accept` 后，T001、T002 的会话没有归档，`session_check` 返回 `hold`：worktree 中有运行测试留下的未跟踪 `__pycache__/`，归档会删除 worktree，tsw 按 DN049 §3.2 第 7 条暂不归档（护栏按设计生效；live 仓库此后带 `.gitignore`）。T003 的 worker 没有改名：主会话的绑定消息漏掉了改名的半句，worker 说明改为开工时自己改名。
+
 | 编号 | 实测结果 | 证据与处理 |
 | --- | --- | --- |
 | V1 | 成立 | 两次运行中，用户级 hooks 与 MCP 在主会话与所有 worker 中生效，包括仓库信任确认之前创建、确认后才开始的首个运行实例（账本中的 `input.session_message`、`worker.turn_ended`、`attempt.session_seen` 都来自 tsw 的 hooks；App 记录 `mcpConfigSource: user`）。`HostCaps.enforcement` 保持 `enforced` |
