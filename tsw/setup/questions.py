@@ -124,19 +124,20 @@ def implemented_reviewers() -> tuple[str, ...]:
     return tuple(name for name in REVIEWERS if name in found or name == NO_REVIEW)
 
 
-def found_reviewers(env: Mapping[str, str]) -> tuple[str, ...]:
+def found_reviewers(env: Mapping[str, str], claude: str | None = None) -> tuple[str, ...]:
     """The implemented reviewers whose command line this machine has, and ``none``: only these
-    are offered (T406, M-T406-5)."""
+    are offered (T406, M-T406-5). ``claude`` is a Claude Code command line given to the install
+    (``--claude``): it counts for ``claude-headless`` like one on ``PATH``."""
     return tuple(
         name
         for name in implemented_reviewers()
-        if name == NO_REVIEW or reviewer_executable(env, name)
+        if name == NO_REVIEW or reviewer_executable(env, name, claude)
     )
 
 
-def detected_reviewer(env: Mapping[str, str]) -> str:
+def detected_reviewer(env: Mapping[str, str], claude: str | None = None) -> str:
     """The first reviewer this machine has (Codex first); ``none`` when it has none."""
-    return found_reviewers(env)[0]
+    return found_reviewers(env, claude)[0]
 
 
 def same_host_reviewer_warning(env: Mapping[str, str], host: str | None) -> str | None:
@@ -265,7 +266,7 @@ def workdeck_found(env: Mapping[str, str]) -> bool:
     return shutil.which("workdeck", path=env.get("PATH")) is not None
 
 
-def questions(env: Mapping[str, str], checkout: Path) -> list[Question]:
+def questions(env: Mapping[str, str], checkout: Path, claude: str | None = None) -> list[Question]:
     windows = sys.platform == "win32"
     return [
         Question(
@@ -299,8 +300,8 @@ def questions(env: Mapping[str, str], checkout: Path) -> list[Question]:
             "worker 自评审使用的评审器",
             "choice",
             "roles.reviewer",
-            default=detected_reviewer(env),
-            choices=found_reviewers(env),
+            default=detected_reviewer(env, claude),
+            choices=found_reviewers(env, claude),
             note="codex-app-server：Codex（需要已登录的 codex 命令行）；"
             "claude-headless：tsw 启动的只读 claude -p（需要已登录的 claude 命令行）；"
             "copilot-cli：GitHub Copilot CLI（需要已登录的 copilot 命令行）；"

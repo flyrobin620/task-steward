@@ -216,3 +216,15 @@ def test_the_uninstall_takes_the_wiring_back_after_the_app_is_gone(
     assert report["removed"]["plugin"]["ok"] is True
     assert len(report["removed"]["user_settings"]["changed"]) == 2
     assert not install.hooks_path(ctx.env).exists()
+
+
+def test_a_claude_given_to_the_install_offers_its_reviewer(tmp_path: Path) -> None:
+    env = machine(tmp_path, claude=False, copilot=True)
+    claude = tmp_path / "elsewhere" / "claude.exe"
+    claude.parent.mkdir()
+    claude.write_bytes(b"")
+    assert "claude-headless" not in q.found_reviewers(env)
+    # ``--claude`` names it: claude-headless is offered (and kept as an earlier answer).
+    reviewer = next(x for x in q.questions(env, CHECKOUT, str(claude)) if x.id == "reviewer")
+    assert "claude-headless" in reviewer.choices
+    assert q.starting_default(reviewer, {"reviewer": "claude-headless"}) == "claude-headless"

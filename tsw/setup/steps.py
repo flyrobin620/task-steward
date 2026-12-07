@@ -170,7 +170,8 @@ def context(
     environ = dict(env)
     record = InstallRecord.load(environ)
     checkout = REPO_ROOT
-    qs = questions(environ, checkout)
+    # A ``--claude`` given to the install is a reviewer's command line too (claude-headless).
+    qs = questions(environ, checkout, claude)
     raw: dict[str, Any] = {}
     if answers is not None:
         raw = dict(answers)
