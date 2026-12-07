@@ -443,10 +443,10 @@ def slots_setup(args: argparse.Namespace) -> int:
     slots.home.mkdir(exist_ok=True)
     if not slots.state():
         slots.save({"created": live.utc()})
-    if not slots.state().get("projects"):
+    if not slots.state().get("projects") or not (slots.repo / ".git").exists():
         cs.reset_repo(slots, REPO_FILES)  # a repository before it is added as one
     launcher = str(slots.state().get("launcher") or "")
-    if not launcher or cs.archived(app.status(launcher)):
+    if not launcher or cs.gone(app.status(launcher)):
         intro = cs.launcher_text("回复 ok（本 chat 是 TaskSteward live 测试槽位的启动器）")
         launcher = _new_chat(cs, app, intro, timeout)
         slots.update(launcher=launcher)
@@ -530,7 +530,7 @@ def slots_status(args: argparse.Namespace) -> int:
         out["registered"] = found
         out["leftovers"] = cs.slot_sessions(app, found.values())
         launcher = str(state.get("launcher") or "")
-        out["launcherArchived"] = cs.archived(app.status(launcher)) if launcher else None
+        out["launcherGone"] = cs.gone(app.status(launcher)) if launcher else None
     print(json.dumps(out, ensure_ascii=False, indent=2))
     return 0
 
@@ -690,28 +690,33 @@ def _echo(live: Any, run: Any) -> Any:
 
 def finish(args: argparse.Namespace) -> int:
     """Archive what is left of the run in the slot projects (read back), keep the ledger in the
-    run directory, take the wiring out."""
+    run directory, take the wiring out. The wiring and the ledger come first in any case: a
+    launcher that does not answer, or an app that went away, never leaves the user's Copilot
+    sessions wired to the slot (review of T420)."""
     cs = _slots()
     run, manifest = _slot_run(args)
-    app = cs.App()
     slots = cs.Slots(Path(manifest["slots"]))
-    left = [str(s["id"]) for s in cs.slot_sessions(app, manifest["projects"].values())]
-    if left:
-        cs.ask_launcher(
-            app,
-            str(manifest["launcher"]),
-            cs.archive_text(left),
-            lambda: cs.all_archived(app, left),
-            timeout=args.start_minutes * 60,
-        )
-    for session in left:
-        run.record(SESSION_KIND, session, state="archived", ref=session)
-    entry = _wiring_entry(run)
-    if entry is not None and entry.get("state") != "removed":
-        unwire(argparse.Namespace(run_id=run.id, slots_dir=str(slots.root)))
-    archive = run.dir / "archive"
-    if (slots.home / "ledger").is_dir() and slots.state().get("current") == run.id:
-        shutil.copytree(slots.home / "ledger", archive / "ledger", dirs_exist_ok=True)
+    left: list[str] = []
+    try:
+        app = cs.App()
+        left = [str(s["id"]) for s in cs.slot_sessions(app, manifest["projects"].values())]
+        if left:
+            cs.ask_launcher(
+                app,
+                str(manifest["launcher"]),
+                cs.archive_text(left),
+                lambda: cs.all_archived(app, left),
+                timeout=args.start_minutes * 60,
+            )
+        for session in left:
+            run.record(SESSION_KIND, session, state="archived", ref=session)
+    finally:
+        entry = _wiring_entry(run)
+        if entry is not None and entry.get("state") != "removed":
+            unwire(argparse.Namespace(run_id=run.id, slots_dir=str(slots.root)))
+        archive = run.dir / "archive"
+        if (slots.home / "ledger").is_dir() and slots.state().get("current") == run.id:
+            shutil.copytree(slots.home / "ledger", archive / "ledger", dirs_exist_ok=True)
     print(json.dumps({"finished": run.id, "archived": left}, ensure_ascii=False))
     return 0
 

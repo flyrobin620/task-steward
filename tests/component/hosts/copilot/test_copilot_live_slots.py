@@ -22,6 +22,7 @@ from typing import Any
 import pytest
 
 from tools import live, live_drive
+from tsw.hosts.copilot import install
 
 SLOTS_PY = live.LIVE / "hosts" / "copilot_slots.py"
 FILES = {"calc.py": "def add(a, b):\n    return a + b\n", ".gitignore": "__pycache__/\n"}
@@ -549,3 +550,58 @@ def test_a_finished_slot_run_reads_its_copied_ledger_but_unwires_the_slot(
     opened = drv.open_run(run.id, slots.root)
     assert opened.home == run.dir / "archive"
     assert drv._wired_home(opened) == slots.home
+
+
+def test_finish_unwires_and_keeps_the_ledger_even_when_the_launcher_does_not_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The wiring is per user: a launcher that never archives, or an app that went away, must
+    not leave every Copilot session wired to the slot (review of T420, finding F1)."""
+    drv = driver(monkeypatch)
+    app = FakeApp()
+    slots = registered_slots(tmp_path, app)
+    (slots.home / "ledger" / "events").mkdir(parents=True)
+    (slots.home / "ledger" / "events" / "0.jsonl").write_text("{}\n", encoding="utf-8")
+    monkeypatch.setattr(cs, "App", lambda *_a, **_k: app)
+    monkeypatch.setenv("COPILOT_HOME", str(tmp_path / "copilot"))  # never the user's ~/.copilot
+    monkeypatch.delenv("TSW_HOME", raising=False)
+    monkeypatch.setenv("TSW_LIVE_RUNS", str(slots.runs))
+    run = live.Run.create("copilot-e2e")
+    manifest = run.manifest()
+    manifest.update(slots=str(slots.root), projects={"home": "P-home", "repo": "P-repo"})
+    manifest["launcher"] = "L"
+    run.save(manifest)
+    slots.update(current=run.id)
+    drv._point(run, slots)
+    drv.wire(argparse.Namespace(run_id=run.id, yes=True, slots_dir=str(slots.root)))
+    hooks = tmp_path / "copilot" / "hooks" / "task-steward.json"
+    env = {"COPILOT_HOME": str(tmp_path / "copilot")}
+    assert install.wired_for(env, slots.home) == {"hooks": True, "mcp": True}
+    app.add("main", project_id="P-home")  # left, and the launcher will not archive it
+    monkeypatch.setattr(cs, "wait_for", lambda *_a, **_k: None)
+    step = argparse.Namespace(run_id=run.id, slots_dir=str(slots.root), start_minutes=0)
+    with pytest.raises(SystemExit, match="没有做完"):
+        drv.finish(step)
+    assert not hooks.exists()
+    mcp = json.loads((tmp_path / "copilot" / "mcp-config.json").read_text(encoding="utf-8"))
+    assert "tsw" not in mcp.get("mcpServers", {})
+    assert (run.dir / "archive" / "ledger" / "events" / "0.jsonl").is_file()
+
+
+def test_a_deleted_launcher_or_session_reads_as_gone(tmp_path: Path) -> None:
+    script = tmp_path / "github.py"
+    script.write_text(
+        "import sys\nprint('Error: session not found', file=sys.stderr)\nsys.exit(1)\n",
+        encoding="utf-8",
+    )
+    app = cs.App(cs.github_command({cs.GITHUB_ENV: str(script)}))
+    status = app.status("deleted")
+    assert status == {} and cs.gone(status) and not cs.archived(status)
+    assert cs.gone({"archived": True}) and not cs.gone({"id": "S"})
+    assert cs.check_target(status, ["P"]) == "App 中没有这个会话"
+    fake = FakeApp()
+    slots = registered_slots(tmp_path, fake)
+    del fake.items["L"]  # the user deleted the launcher chat
+    with pytest.raises(SystemExit, match="启动器"):
+        cs.check_ready(fake, slots)
+    assert cs.all_archived(fake, ["L"])

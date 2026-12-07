@@ -155,9 +155,9 @@
 | `origin.git/` | 不是项目 | — | 删除后重建，推送基线（App 以 `origin/main` 为 worktree 基线） |
 | `build/` | 不是项目 | 目录 | 移到当前 HEAD（`fetch` 后 `checkout --detach`，`clean -fdx`），路径不变，接线内容每次相同 |
 | `slots.json` | — | 两个项目 ID、启动器 chat 的 ID、基线提交、登记时间、当前运行 | 记下当前运行；同一槽位同时只有一个运行 |
-| `runs/<runId>/` | — | 每次运行的清单、`OPERATOR.md`、`drive.jsonl`、`result.json`、收尾时复制的账本 | 新建 |
+| `runs/<runId>/` | — | 每次运行的清单、`OPERATOR.md`、`drive.jsonl`、`result.json`、收尾时复制的账本（`archive/ledger/`） | 新建 |
 
-`home/` 中上一次运行的账本在下一次重置时删除，所以收尾（§7.4 第 6 步）先把它复制到 `runs/<runId>/ledger/`，`verify` 与报告都读这份复制。
+`home/` 中上一次运行的账本在下一次重置时删除，所以收尾（§7.4 第 6 步）先把它复制到 `runs/<runId>/archive/ledger/`，`verify` 与报告都读这份复制。
 
 ### 7.3 启动器 chat
 

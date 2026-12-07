@@ -154,8 +154,9 @@ GitHub Copilot app 的场景由 `tools/live/hosts/copilot.py` 驱动（设计与
   会话，也不能归档会话，这两件事由启动器按 `live.py` 写好的指令做，结果用 `project list`、
   `session list/status` 读回核对，不看它的回答。`drive` 按场景的 `drive` 规则发消息，只发给两个槽位项目中
   未归档的会话，目标忙时等它的下一轮；输出不是 App 的投递回执时停下、不重发；会话出现仓库信任卡片时停下
-  （退出码 2，记为 `needs-user`）。`verify` 的 `unattended` 列出 drive 发出的消息与需要用户的记录，二者都
-  为空之外的情况说明这次运行不是无人值守。
+  （退出码 2，记为 `needs-user`）。`verify` 的 `unattended` 列出 drive 发出的消息（`delivered`）、drive 是否
+  完成（`finished`）与需要用户的记录（`needsUser`）：`finished` 为 true 且 `needsUser` 为空，这次运行才是
+  无人值守。
 - 接线是用户级的（`~/.copilot/hooks` 与 `mcp-config.json`）：运行期间本机所有 Copilot 会话都经过本运行的
   hooks，所以每次运行接线、`finish` 拆线并放回原有配置，不在两次运行之间保留。`start` 等账本中出现主会话的
   租约（它的 SessionStart hook 领取），没有时报告 hooks 没有生效。

@@ -102,6 +102,11 @@ def archived(status: Mapping[str, Any]) -> bool:
     return bool(status.get("archived") or status.get("archived_at"))
 
 
+def gone(status: Mapping[str, Any]) -> bool:
+    """Archived, or no longer in the app at all (deleted: ``status`` is empty)."""
+    return not status or archived(status)
+
+
 def busy(status: Mapping[str, Any]) -> bool:
     activity = status.get("activity") or {}
     return str(activity.get("status") or "") not in ("", "idle")
@@ -159,7 +164,14 @@ class App:
         return [dict(s) for s in self.json("session", "list") or ()]
 
     def status(self, session: str) -> dict[str, Any]:
-        return dict(self.json("session", "status", session) or {})
+        """The session's status; empty when the app has no such session (deleted)."""
+        proc = self.run("session", "status", session, "--json")
+        if proc.returncode != 0:
+            return {}
+        try:
+            return dict(json.loads(proc.stdout) or {})
+        except json.JSONDecodeError as exc:
+            raise SystemExit(f"live: github session status 的输出不是 JSON：{exc}") from exc
 
     def send(self, session: str, text: str) -> dict[str, Any]:
         """One message, as the user's own words; ``delivered`` only on the app's own receipt."""
@@ -412,7 +424,7 @@ def check_ready(app: App, slots: Slots) -> dict[str, Any]:
             "项目被移除或换了目录时重新运行 slots setup"
         )
     launcher = str(state.get("launcher") or "")
-    if not launcher or archived(app.status(launcher)):
+    if not launcher or gone(app.status(launcher)):
         raise SystemExit("live: 启动器 chat 不在了；重新运行 slots setup（项目与信任保留）")
     return {
         "projects": expected,
@@ -501,7 +513,7 @@ def named_session(app: App, name: str, project: str) -> dict[str, Any] | None:
 
 
 def all_archived(app: App, sessions: Iterable[str]) -> bool:
-    return all(archived(app.status(s)) for s in sessions)
+    return all(gone(app.status(s)) for s in sessions)
 
 
 # ---------------------------------------------------------------------- drive
