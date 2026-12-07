@@ -263,11 +263,21 @@ def verify(args: argparse.Namespace) -> int:
 
     starts = of("attempt.start_requested")
     adopted = of("attempt.worktree_adopted")
-    answers = [e for e in of("input.resolved") if (e["data"] or {}).get("message_id")]
+    # An answer the worker registered from the user's words in its session (a hook's M-id).
+    answers = [
+        e
+        for e in of("input.resolved")
+        if str(((e["data"] or {}).get("source") or {}).get("message_ref") or "").startswith("M-")
+    ]
     archived = [
+        e for e in of("attempt.closed") if (e["data"] or {}).get("disposition") == "archived"
+    ]
+    renamed = [
         e
         for e in of("attempt.session_updated")
-        if (e["data"] or {}).get("action") == "archive" and (e["data"] or {}).get("ok")
+        if (e["data"] or {}).get("action") == "title"
+        and (e["data"] or {}).get("outcome") == "renamed"
+        and (e["data"] or {}).get("reason") == "accepted"
     ]
     checks = {
         "A1": bool(starts) and all((s["data"] or {}).get("create") for s in starts),
@@ -278,11 +288,14 @@ def verify(args: argparse.Namespace) -> int:
             for a in adopted
         ),
         "A3": bool(of("attempt.session_seen")),
-        "A4": bool(of("worker.question")) and bool(of("input.session_message")) and bool(answers),
+        "A4": bool(of("input.escalated") or of("worker.question"))
+        and bool(of("input.session_message"))
+        and bool(answers),
         "A5": bool(of("review.completed"))
         and any((e["data"] or {}).get("decision") == "finalize" for e in of("review.decision")),
         "A6": bool(of("worker.submitted")),
-        "A7": bool(of("task.user_accepted")) and bool(archived),
+        # Renamed at the user's acceptance; archived (the worktree with it) only when pushed.
+        "A7": bool(of("task.user_accepted")) and bool(renamed) and bool(archived),
         "A8": not of("attempt.lost"),
         "A9": all(
             any(e["task_id"] == "T002" for e in of(kind))

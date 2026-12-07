@@ -89,6 +89,8 @@
 
 - 同一次运行的补充测试（构建 96e7bdd）：开启 `sessions.archive_on_accept` 后，T001、T002 的会话没有归档，`session_check` 返回 `hold`：worktree 中有运行测试留下的未跟踪 `__pycache__/`，归档会删除 worktree，tsw 按 DN049 §3.2 第 7 条暂不归档（护栏按设计生效；live 仓库此后带 `.gitignore`）。T003 的 worker 没有改名：主会话的绑定消息漏掉了改名的半句，worker 说明改为开工时自己改名。
 
+- 同一次运行的最后一轮（构建 2ff148e，由运行 live 的会话用 `github session send` 代发用户消息）：T005 的 worker 开工时给自己改名为“T005 <任务书标题>”，与 tsw 记下的标题一字不差；用户验收后 tsw 给出改名，主会话请 worker 改为“[已验收] …”，`sessions.archive_on_accept` 为 false 时会话不归档、worktree 保留（任务归档时才归档）。此前开启 `archive_on_accept` 的一轮中，T001–T004 的会话在分支推送、`__pycache__` 清理后归档，App 删除了它们的 worktree。`copilot-e2e verify` 的 A1–A9 全部通过（`result.json`）。App 会把会话名截到约 40 个字符（“[已验收] T005 [copilot-repo] calc.py 加 mod”），之后 tsw 读到的名字与它的标题不同；验收后只剩归档，不影响结果，标题较长时的处理记在 F-T406-4 中。
+
 | 编号 | 实测结果 | 证据与处理 |
 | --- | --- | --- |
 | V1 | 成立 | 两次运行中，用户级 hooks 与 MCP 在主会话与所有 worker 中生效，包括仓库信任确认之前创建、确认后才开始的首个运行实例（账本中的 `input.session_message`、`worker.turn_ended`、`attempt.session_seen` 都来自 tsw 的 hooks；App 记录 `mcpConfigSource: user`）。`HostCaps.enforcement` 保持 `enforced` |

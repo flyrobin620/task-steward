@@ -36,7 +36,7 @@
     "A4": "worker 的提问（worker.question / input.requested）与用户答复（input.session_message 被 user_answer 引用）",
     "A5": "自评审至少一轮 review_complete 并 finalize",
     "A6": "worker.submitted，主会话核验（task.verified 或 task_accept 之前的核验记录）",
-    "A7": "用户验收（task.user_accepted），session_check 给出归档并 session_record(archive) 成功；归档在分支推送之后",
+    "A7": "用户验收（task.user_accepted）时会话改名为“[已验收] …”（attempt.session_updated outcome renamed）；会话归档（attempt.closed disposition archived）只在分支推送、worktree 干净时发生",
     "A8": "所有 tsw 写入都经 hooks 与 MCP：worker 的写入未越出可写路径（技术验收无越界）",
     "A9": "第二个任务（T002）在同一仓库项目中派发，worktree 登记、提交与验收后归档（V5 的观察见 OPERATOR.md）"
   },
