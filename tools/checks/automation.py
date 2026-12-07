@@ -3,9 +3,11 @@
 Commands written as ``python <path>.py …`` in inline code of ``AGENTS.md`` and
 ``docs/development/*.md`` must name a script of this repository, and each subcommand or option
 word after it (``render``, ``--tier``, ``unit``; placeholders such as ``<runId>`` are skipped) must
-appear in that script as a string literal. CI labels written as ``ci:<name>`` must be handled by a
-workflow under ``.github/workflows/``: the whole label, quoted, outside a YAML comment (where the
-workflow compares the pull request's labels with it). Whether a label exists on GitHub is not
+appear in that script as a string literal. For ``tools/live.py`` the host drivers it hands a
+scenario to (``tools/live/hosts/*.py``) count as part of the script: their steps are its commands.
+CI labels written as ``ci:<name>`` must be handled by a workflow under ``.github/workflows/``:
+the whole label, quoted, outside a YAML comment (where the workflow compares the pull request's
+labels with it). Whether a label exists on GitHub is not
 checked here.
 """
 
@@ -23,6 +25,15 @@ _LABEL = re.compile(r"^ci:[a-z0-9][a-z0-9-]*$")
 def _without_comment(line: str) -> str:
     """A workflow line without its YAML comment (a ``#`` at the start or after whitespace)."""
     return "" if line.lstrip().startswith("#") else re.split(r"\s#", line, maxsplit=1)[0]
+
+
+def _source(root: Path, script: Path) -> str:
+    """The script's text; ``tools/live.py`` with its host drivers (``tools/live/hosts``)."""
+    parts = [script.read_text(encoding="utf-8")]
+    if script.resolve() == (root / "tools" / "live.py").resolve():
+        drivers = sorted(root.glob("tools/live/hosts/*.py"))
+        parts += [p.read_text(encoding="utf-8") for p in drivers]
+    return "\n".join(parts)
 
 
 def rule_documents(root: Path) -> list[Path]:
@@ -52,7 +63,7 @@ def check(root: Path) -> list[str]:
                 if not script.is_file():
                     problems.append(f"{rel}:{number}: 命令的脚本不存在 {command.group(1)}")
                     continue
-                source = script.read_text(encoding="utf-8")
+                source = _source(root, script)
                 problems.extend(
                     f"{rel}:{number}: {command.group(1)} 不认识 {word}"
                     for word in command.group(2).split()

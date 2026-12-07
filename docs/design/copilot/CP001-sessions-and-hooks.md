@@ -175,7 +175,7 @@ App 的命令行不能在本地项目中建会话（§7.1 第 3 条），也不�
 1. 建槽位根目录、`home/`、带基线的 `repo/` 与 `origin.git/`，写 `slots.json`。
 2. `github chat new` 建启动器，请它用 `add_repository` 登记 `home/` 与 `repo/`（App 不弹确认，CP010 §1）；从 `github project list --json` 按路径读回两个项目 ID。
 3. 请启动器在两个项目中各建一个信任会话（`repo/` 用 `workspace_type: "worktree"`，与 worker 相同），kickoff 只回复 ok。
-4. **用户**：在出现信任卡片的会话中确认信任（只此一次）。`setup` 轮询 `session status`，两个会话都已运行完 kickoff 时记下登记完成，请启动器归档它们并读回。
+4. **用户**：在出现信任卡片的会话中确认信任（只此一次；实测只有 `repo/` 的会话出现卡片，文件夹项目 `home/` 的会话直接运行）。`setup` 轮询 `session status`（卡片待确认时有 `repository_trust`，`requires_user_consent: true`），两个会话都已运行完 kickoff 时记下登记完成，请启动器归档它们并读回。
 
 每次运行（`python tools/live.py copilot-e2e run`，可在后台运行；也可以逐步运行下面的子命令）：
 
