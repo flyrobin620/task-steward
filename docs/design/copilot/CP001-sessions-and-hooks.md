@@ -96,3 +96,32 @@
 | V3 | 成立 | `coordinate_with_creator: false` 且不设 `notify_on_idle` 时，探针会话结束一轮后创建者没有收到空闲通知。例行会话照 CP019 §1 创建，不唤醒主会话 |
 | V4 | 不成立 | 指向本机文件的 Markdown 链接在 App 中打不开，只有 App 的 `publish_chat_update` 与 Dashboard 的 http 链接可以。worker 与主会话说明改为只给 Dashboard 的链接（CP006 §6 第 9 条）；让 workdeck 支持 `publish_chat_update` 记为 follow-up |
 | V5 | 成立 | 同一仓库项目中第二个任务（T002）的 worker 会话没有再出现仓库信任卡片 |
+
+## 6. 在 Copilot app 上运行 live 测试（T406）
+
+`copilot-e2e`（`tools/live/hosts/copilot.py`，场景 `tools/live/scenarios/copilot-e2e.json`）在本机的 Copilot app 中跑完整流程。真实：App、它的 hooks 与 MCP、运行的分支构建、评审器；模拟：GitHub（运行目录中的裸仓库 `origin.git`，交付只推送，不开 PR、不合并）。
+
+1. **准备**（运行 live 的会话）：在已提交的检出中运行 `python tools/live.py --runs-dir <目录> copilot-e2e prepare`。运行目录不能放在当前会话的数据目录之内，惯例是 `%TEMP%\tsw-live-<任务>`。prepare 做这些事：
+   - 克隆 HEAD 为分支构建 `build/`；
+   - 以 `tsw init --claim-sessions --host copilot` 建数据目录 `home/`，并 render；
+   - 建测试仓库 `repo/` 与裸仓库 `origin.git`，测试仓库带 `.gitignore`，另有只在本地的 `v2-probe` 分支供 V2 使用；
+   - 登记场景中的任务，写出 `OPERATOR.md`。
+2. **接线**（先征得用户同意）：`… copilot-e2e wire <运行> --yes` 把这次运行的 hooks 写进 `~/.copilot/hooks/task-steward.json`，把 MCP 服务器 `tsw` 写进 `~/.copilot/mcp-config.json`；原文件先备份到运行目录。接线期间本机所有 Copilot 会话都会经过这些 hooks，不属于 tsw 的会话一律放行，每次工具调用多出约 1 秒。接好后完全退出并重新打开 App。
+3. **只能由用户做的**：
+   - 在 App 中把 `home/` 添加为文件夹项目并信任，在其中新建主会话，发出第一条消息；
+   - 第一个 worker 会话出现仓库信任卡片时确认。同一仓库之后的会话不再出现（V5）。
+4. **其余消息可以由运行 live 的会话代发**：App 1.6 起自带 `%LOCALAPPDATA%\Programs\GitHub Copilot\github.exe`，`github session send <会话 ID> <消息>` 把消息像用户一样送进会话，`github session list` 与 `github session status <会话 ID>` 读会话的列表与状态（包括会话名）。派发、验收、归档都发给主会话；worker 的提问在 worker 会话中直接回复，不要用 App 的提问表单（hook 记不下表单的答复）。
+5. **运行中修复**：提交修复后运行 `… copilot-e2e rebuild <运行>`。它把运行的分支构建移到 HEAD，为测试数据目录重新 render，并给早先准备的测试仓库补上 `.gitignore`。之后请主会话重读 `orchestrate` skill；新建的 worker 会话就拿到新的说明。
+6. **证据**：
+   - 运行数据目录的账本（`tools/live.py` 的 `events`）；
+   - App 的会话记录 `~/.copilot/session-state/<会话 ID>/events.jsonl`，只读，含 hook 的输入、工具调用与结果、App 的警告。不要外传：其中有本机路径，也可能有凭据（§3.3 第 6 条）；
+   - `… copilot-e2e verify <运行> --v1 … --v5 …` 写出 `result.json`，内容为 A1–A9 与 V1–V5 的观察。
+7. **清理**：
+   - `… copilot-e2e unwire <运行>` 删除 hooks 文件与 `mcpServers.tsw`，恢复备份的 `mcp-config.json`；
+   - 用户在 App 中归档剩余会话、删除运行的项目；
+   - App 建的 worktree 在 `~/.copilot/repos/copilot-worktrees/<仓库>/`，会话归档时由 App 删除。
+8. **注意**：
+   - 每次唤醒按一次请求计费（§3.3 第 2 条）；
+   - 会话以 `interactive` 创建，不用 `autopilot`（CP010 §2）；
+   - App 升级后重跑，并在 §5 记下版本；
+   - 进一步的自动化（按账本事件自动代发消息，规则仿 `tools/live_drive.py`），以及同步到规则文档 `docs/development/testing-layers.md`、`test-environments.md`，见 follow-up F-T406-6。
