@@ -67,6 +67,9 @@ class Run:
             LOCALAPPDATA=str(self.local),
             CLAUDE_CONFIG_DIR=str(self.config),
             PYTHONUTF8="1",
+            # The real workdeck is the user's: out of reach, so the install neither asks to
+            # wire it nor wires it (T309), and the terminal path's replies stay in order.
+            PATH=without_workdeck(env.get("PATH", "")),
         )
         if session:  # the markers Claude Code sets in a session's processes (simulated)
             env["CLAUDECODE"] = "1"
@@ -167,6 +170,16 @@ def claude() -> str:
     raise SystemExit("live: 找不到 claude 命令行")
 
 
+def without_workdeck(path: str) -> str:
+    """``path`` without the folders that hold a ``workdeck`` command."""
+    names = ("workdeck", "workdeck.cmd", "workdeck.exe", "workdeck.ps1")
+    return os.pathsep.join(
+        folder
+        for folder in path.split(os.pathsep)
+        if not (folder and any((Path(folder) / name).is_file() for name in names))
+    )
+
+
 # ---------------------------------------------------------------------- the two paths
 
 
@@ -178,7 +191,9 @@ def terminal_path(run: Run, source: str) -> None:
         run.run(["git", "clone", "-q", source, str(run.checkout)], env=env).returncode == 0,
     )
     a = answers(run)
-    replies = [a["home"], "", "", "", "否", "", "", "是"]
+    # language, reviewer, its model and effort (asked for any reviewer but none, DN041),
+    # channels, no Dashboard service, its port, user settings; then the plan's confirmation.
+    replies = [a["home"], "", "", "", "", "", "否", "", "", "是"]
     proc = run.run(
         [
             "powershell",
@@ -289,14 +304,15 @@ def after_install(run: Run, original_path: str | None) -> None:
         and head.startswith(version),
         {"source": source.get("source"), "version": version},
     )
+    from tsw.hosts.claude_code.integration import AUTO_MODE_RULES  # noqa: PLC0415
+
     settings = json.loads((run.config / "settings.json").read_text("utf-8"))
     names = [r.split(":")[0] for r in settings.get("autoMode", {}).get("allow", [])]
     run.check(
-        "S4 用户设置：env.TSW_HOME、env.TSW_PYTHON 与三条规则",
+        "S4 用户设置：env.TSW_HOME、env.TSW_PYTHON 与 tsw 的每条 auto 模式规则",
         settings.get("env", {}).get("TSW_HOME") == str(run.home)
         and bool(settings.get("env", {}).get("TSW_PYTHON"))
-        and names
-        == ["TaskSteward Worker Dispatch", "TaskSteward Worker Merge", "TaskSteward Routine"],
+        and names == [r.split(":")[0] for r in AUTO_MODE_RULES],
         names,
     )
     env = run.env()

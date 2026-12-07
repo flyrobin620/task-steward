@@ -41,6 +41,13 @@
       "kind": "change",
       "zh": "安装时按本机装了哪些 app 列出宿主与评审器：只找到一个宿主时直接选定，两个都没有时先请你安装",
       "en": "The install offers the hosts and reviewers this machine has: a single host is chosen for you, and with none it asks you to install one first"
+    },
+    {
+      "n": 7,
+      "date": "2026-12-07",
+      "kind": "fix",
+      "zh": "只装了 GitHub Copilot app、没有 Claude Code 的 Windows 机器也能用终端的 setup.ps1 安装",
+      "en": "setup.ps1 in a terminal now installs on Windows machines that have the GitHub Copilot app but no Claude Code"
     }
   ]
 }
