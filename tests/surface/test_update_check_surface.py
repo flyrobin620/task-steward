@@ -30,6 +30,8 @@ from tsw.host import update_notice as un
 
 UC = "UC-HOST-014"
 SLUG = "https://github.com/acme/task-steward.git"
+# The available version's note goes above the ones this checkout has, whatever they are now.
+AHEAD = rn.newest(rn.at(None)) + 1
 
 
 def _available() -> dict[str, Any]:
@@ -38,7 +40,9 @@ def _available() -> dict[str, Any]:
         "checked_at": "2026-12-05T00:00:00Z",
         "target": "b" * 40,
         "target_date": "2026-12-06",
-        "notes": [{"n": 7, "date": "2026-12-06", "kind": "fix", "zh": "修好了", "en": "Fixed it"}],
+        "notes": [
+            {"n": AHEAD, "date": "2026-12-06", "kind": "fix", "zh": "修好了", "en": "Fixed it"}
+        ],
         "how": "ask_update",
     }
 
@@ -85,7 +89,7 @@ def test_attention_tells_an_available_version_once(tmp_path: Path) -> None:
     assert first["update"]["notes"][0]["text"] == "修好了"
     assert first["update"]["how"] == "ask_update" and "更新 tsw" in first["update"]["message"]
     assert "update" not in second and "judgments" in second
-    assert json.loads(state.read_text(encoding="utf-8"))["told_n"] == 7
+    assert json.loads(state.read_text(encoding="utf-8"))["told_n"] == AHEAD
 
 
 @pytest.mark.use_case(UC)
