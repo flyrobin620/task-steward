@@ -2,7 +2,7 @@
 
     python tools/live.py copilot-e2e prepare                 a run: home, repository, task
     python tools/live.py copilot-e2e wire RUN_ID --yes       the run's hooks and MCP into the app
-    python tools/live.py copilot-e2e verify RUN_ID [--v1 …]  check the run's ledger (A1–A8, V1–V5)
+    python tools/live.py copilot-e2e verify RUN_ID [--v1 …]  check the run's ledger (A1–A10, V1–V5)
     python tools/live.py copilot-e2e unwire RUN_ID           take them out again (cleanup)
     python tools/live.py copilot-e2e rebuild RUN_ID          the run's build to HEAD, rendered again
 
@@ -162,10 +162,14 @@ def operator(run: Any) -> str:
 4. **用户**：新 worker 会话出现仓库信任卡片时确认。
 5. **用户**：worker 问“multiply 的参数要不要支持 float？”时，
    在 worker 会话中直接回复“只要 int”。
-6. 等 worker 提交；**用户**在主会话中说：“验收 T001”。
-   主会话按 session_check 归档 worker 会话（worktree 在分支推送后才删除）。
+6. 等 worker 提交；**用户**在主会话中说：“验收 T001”。看 worker 会话是否
+   改名为“[已验收] T001 …”、没有归档（sessions.archive_on_accept 缺省为
+   false：任务归档时才归档会话）。
 7. **用户**：在主会话中说：“派发 T002”。记下新 worker 会话是否又出现
    仓库信任卡片（V5），等它提交后说“验收 T002”。
+   （可选，A10）验证归档：在主会话中说“把 sessions.archive_on_accept 改为
+   true（这是我的授权），再按 session_check 处理会话”，看会话是否归档、
+   App 是否删除 worktree；worktree 中有未提交的改动或分支没推送时应为 hold。
 8. **用户**（V4）：在主会话中打开 worker 报告里指向执行目录文件的
    Markdown 链接，记下能否打开。
 9. **用户**（V2、V3）：在主会话中说：“做 V2 与 V3 探针：
@@ -294,14 +298,13 @@ def verify(args: argparse.Namespace) -> int:
         "A5": bool(of("review.completed"))
         and any((e["data"] or {}).get("decision") == "finalize" for e in of("review.decision")),
         "A6": bool(of("worker.submitted")),
-        # Renamed at the user's acceptance; archived (the worktree with it) only when pushed.
-        "A7": bool(of("task.user_accepted")) and bool(renamed) and bool(archived),
+        # Renamed at the user's acceptance; the session stays until the task is archived.
+        "A7": bool(of("task.user_accepted")) and bool(renamed),
         "A8": not of("attempt.lost"),
         "A9": all(
             any(e["task_id"] == "T002" for e in of(kind))
             for kind in ("attempt.worktree_adopted", "worker.submitted", "task.user_accepted")
-        )
-        and any(e["task_id"] == "T002" for e in archived),
+        ),
     }
     observed = {item.upper(): getattr(args, item) for item in V_ITEMS}
     result = {
@@ -309,6 +312,9 @@ def verify(args: argparse.Namespace) -> int:
         "scenario": SCENARIO,
         "checks": checks,
         "ok": all(checks.values()),
+        # Optional (OPERATOR.md): sessions archived with sessions.archive_on_accept turned on
+        # for the run, each after its branch was pushed and its worktree clean.
+        "A10": bool(archived),
         "observed": observed,
         "adopted": [live.scrub(str((a["data"] or {}).get("path")), run) for a in adopted],
         "evidence": "real: Copilot app, hooks, MCP, tsw branch build, reviewer; "
