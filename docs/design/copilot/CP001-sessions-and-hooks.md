@@ -1,6 +1,6 @@
 # CP001 GitHub Copilot app 宿主：范围、能力对照与阶段 0 探针
 
-- 状态：已确认（T404）；实现：第 2 步核心改造（T405，[DN049](../DN049-host-neutral-core.md)），第 3 步 Copilot 插件（T406）
+- 状态：已确认（T404）；实现：第 2 步核心改造（T405，[DN049](../DN049-host-neutral-core.md)），第 3 步 Copilot 插件（T406）；§7 测试槽位：T420（待确认）
 - 日期：2026-12-04
 - 实现：[DN001 总体架构](../DN001-architecture.md) · [DN006 插件层](../DN006-plugin-layer.md)
 - 相关：[CP006 插件与 render](CP006-plugins.md) · [CP008 护栏](CP008-guardrails.md) · [CP010 会话](CP010-sessions.md) · [CP012 宿主集成与 hooks](CP012-host-integration-and-hooks.md) · [CP013 会话适配器](CP013-session-adapter.md) · [CP019 例行会话](CP019-routine.md) · [CP004 Copilot CLI 评审器](CP004-reviewer.md) · Claude Code 的对应文档 [CC001](../claude-code/CC001-sessions-and-hooks.md)
@@ -127,4 +127,78 @@
    - 每次唤醒按一次请求计费（§3.3 第 2 条）；
    - 会话以 `interactive` 创建，不用 `autopilot`（CP010 §2）；
    - App 升级后重跑，并在 §5 记下版本；
-   - 进一步的自动化（按账本事件自动代发消息，规则仿 `tools/live_drive.py`），以及同步到规则文档 `docs/development/testing-layers.md`、`test-environments.md`，见 follow-up F-T406-6。
+   - 每次运行都新建 `home/` 与 `repo/`，用户每次都要添加项目、确认信任；无人值守的做法见 §7。
+
+## 7. 无人值守的 live：两个测试文件夹槽位（T420）
+
+§6 的每次运行都新建 `home/` 与 `repo/`，用户每次都要在 App 中添加项目、确认信任，还要建主会话、发第一条消息。本节让 `copilot-e2e` 复用两个固定路径的测试文件夹（**槽位**）：用户只在第一次登记槽位时确认一次信任，之后的运行从准备、派发、答复、验收到收尾都不需要用户操作。
+
+### 7.1 可行性依据（T420 实测，App 1.6.2）
+
+| # | 问题 | 结果 | 证据 |
+| --- | --- | --- | --- |
+| 1 | 信任按什么保存 | 按 App 项目（项目 ID）保存，项目按目录登记（`main_repo_path` 唯一）。仓库项目确认信任时一并接受“以后的配置变化”，之后不再询问。同一项目第二个会话不再出现信任卡片（§4 V5） | App 数据库的只读查询：项目表与按项目 ID 记录的信任表；T406 的 V5 |
+| 2 | 能否不经用户在文件夹项目中建会话 | 能：App 的 chat（不属于任何项目，权限 `allow-all`）用 `create_session` 在文件夹项目中建会话并启动 `kickoff.prompt`，不弹确认（项目已信任时） | 探针：`github chat new` 发出的 chat 建出 `t420-probe-main`，kickoff 运行完毕 |
+| 3 | 命令行能否直接建会话 | 不能用于本地项目：`github session new --repo` 只接受 GitHub 的 `OWNER/REPO`，本地路径或不存在的仓库静默失败（退出码 0，不建会话）；不带 `--repo` 只把提示填进首页输入框，不发送；`github open <目录> --new` 只打开草稿 | 实测与 `github <命令> --help` |
+| 4 | 能否不经用户归档会话 | 能：chat 用 `archive_session` 归档任意会话；`github session status <ID> --json` 读回 `archived: true` | 探针 |
+| 5 | 能否代替用户发消息、读状态 | 能：`github session send <ID> <消息>` 输出 `Message sent to <ID>.`，消息作为用户的话进入会话（T406 第二次运行由 hook 记下并登记）；`session status --json` 给出 `project_id`、`path`、`activity.status`（`busy` / `idle`）、`archived` | 实测，§5 |
+| 6 | 仓库能否原地重置 | 能：项目只认目录；目录与 `.git` 保留，内容重置到固定基线（基线提交的作者、时间固定，SHA 每次相同），信任配置的散列不变 | 设计；第一次与第二次运行核对 |
+
+### 7.2 槽位与目录
+
+槽位根目录缺省为 `%LOCALAPPDATA%\tsw-live\copilot-slots`（`--slots-dir` 或 `TSW_LIVE_SLOTS` 改到别处；与运行目录相同，不能在当前会话的数据目录之内）：
+
+| 路径 | App 中 | 跨运行 | 每次运行 |
+| --- | --- | --- | --- |
+| `home/`（槽位 1） | 文件夹项目：运行的数据目录，主会话所在 | 目录、项目 ID、信任 | 清空内容（保留目录本身），重新 `tsw init --claim-sessions --host copilot`、写配置、render、登记场景任务 |
+| `repo/`（槽位 2） | 仓库项目：测试仓库 | 目录、`.git`、项目 ID、信任 | `main` 重置到基线、`git clean -fdx`；删除其他本地分支、`refs/copilot/*` 与标签，重建 `v2-probe`；`git worktree prune` |
+| `origin.git/` | 不是项目 | — | 删除后重建，推送基线（App 以 `origin/main` 为 worktree 基线） |
+| `build/` | 不是项目 | 目录 | 移到当前 HEAD（`fetch` 后 `checkout --detach`，`clean -fdx`），路径不变，接线内容每次相同 |
+| `slots.json` | — | 两个项目 ID、启动器 chat 的 ID、基线提交、登记时间、当前运行 | 记下当前运行；同一槽位同时只有一个运行 |
+| `runs/<runId>/` | — | 每次运行的清单、`OPERATOR.md`、`drive.jsonl`、`result.json`、收尾时复制的账本 | 新建 |
+
+`home/` 中上一次运行的账本在下一次重置时删除，所以收尾（§7.4 第 6 步）先把它复制到 `runs/<runId>/ledger/`，`verify` 与报告都读这份复制。
+
+### 7.3 启动器 chat
+
+App 的命令行不能在本地项目中建会话（§7.1 第 3 条），也不能归档会话，这两件事交给槽位登记时建的一个 chat（**启动器**，`github chat new`）：
+
+- 它不属于任何项目，tsw 的 hooks 把它解析为无角色，一律放行；它不在任何运行的数据目录中，不是 tsw 的会话。
+- `live.py` 用 `github session send` 给它发写好的指令（登记目录、建会话、归档会话），每条只做一件事；结果不看它的回答，而是用 `github project list --json` 与 `github session list/status --json` 读回核对。读回不符时停下报告，不自动重发（与 drive 的规则相同，结果未知的投递不重发）。
+- 每条指令开始启动器的一轮，按一次请求计费（§3.3 第 2 条）；一次运行约 2 次（建主会话、收尾归档）。
+- 启动器丢失（被用户归档或删除）时 `slots setup` 重新建一个，不影响两个项目与信任。
+
+### 7.4 步骤
+
+一次性（`python tools/live.py copilot-e2e slots setup`）：
+
+1. 建槽位根目录、`home/`、带基线的 `repo/` 与 `origin.git/`，写 `slots.json`。
+2. `github chat new` 建启动器，请它用 `add_repository` 登记 `home/` 与 `repo/`（App 不弹确认，CP010 §1）；从 `github project list --json` 按路径读回两个项目 ID。
+3. 请启动器在两个项目中各建一个信任会话（`repo/` 用 `workspace_type: "worktree"`，与 worker 相同），kickoff 只回复 ok。
+4. **用户**：在出现信任卡片的会话中确认信任（只此一次）。`setup` 轮询 `session status`，两个会话都已运行完 kickoff 时记下登记完成，请启动器归档它们并读回。
+
+每次运行（`python tools/live.py copilot-e2e run`，可在后台运行；也可以逐步运行下面的子命令）：
+
+1. **检查**：`slots.json` 中的两个项目仍按原路径登记（`project list`）；两个项目中没有未归档的会话（上一次运行没有收尾时列出它们并停下，`--archive-leftovers` 请启动器归档后继续）；启动器存在。旧会话不归档就重置是危险的：它们的 hooks 与 MCP 仍指向同一个数据目录路径，被唤醒时会在新的账本中行动。
+2. **重置与准备**：按 §7.2 重置；配置中 `repositories.copilot-repo.host_project` 直接写 `repo/` 的项目 ID（主会话不必再 `add_repository`）；登记场景任务。
+3. **接线**：与 §6 第 2 步相同（备份、写入）；路径固定，内容与上一次相同。
+4. **建主会话**：请启动器在 `home/` 项目中 `create_session`（`name` 为 `<runId>-main`，`kickoff.mode: "interactive"`，`coordinate_with_creator: false`，kickoff 为“qq: 调用 whoami 与 lease_status”）；按名称从 `session list` 读回会话 ID，记入清单。
+5. **drive**：按场景的 `drive` 规则（与 `tools/live_drive.py` 相同：规则等待的账本事件都出现后发一次），用 `github session send` 把场景写好的话发给主会话或任务当前的 worker（派发、答复、验收、开启归档）。发送前用 `session status` 核对目标会话属于本槽位的两个项目、没有归档；输出不是 `Message sent to <ID>.` 时记为结果未知并停下。drive 还记录 worker 会话的 `repository_trust`：出现即说明需要用户（第一次之后不应出现，作为“无需用户操作”的证据），停下报告。
+6. **核对与收尾**：`verify`（A1–A10，与 §6 相同）；请启动器归档本运行仍未归档的会话（主会话与 worker），读回 `archived: true`；复制账本；`unwire`。
+
+### 7.5 主会话的第一条消息
+
+主会话的 kickoff 由启动器写入，没有 App 的包装，tsw 的 hooks 与用户亲手输入的消息一样记录（Copilot 的 hook 输入不区分 kickoff 与输入，CP013）；`github session send` 发来的消息同样如此。在 live 中二者都代替用户说话，与 Claude 上经 workdeck 代发（`tools/live_drive.py`）相同。kickoff 只做无副作用的查询，派发等动作都由 drive 发出，所以第一条消息的来源不影响检查项。
+
+### 7.6 做不到之处
+
+1. **第一次信任**只能由用户在信任卡片中确认（§3.2 第 2 项）。App 升级改变了信任的判定、用户在 App 中移除了项目或删除了槽位目录时，`run` 在第 1 步或 drive 看到 `repository_trust` 时停下，重新 `slots setup` 并由用户再确认一次。
+2. **接线是用户级的**：运行期间本机所有 Copilot 会话都经过 tsw 的 hooks（§6 第 2 步），所以每次运行接线、收尾拆线，不在两次运行之间保留。App 是否要重启才加载新写入的 hooks 与 MCP 配置，在 `slots setup` 中实测（接线后建的会话中 tsw 的 hook 有没有记账），结果记在 §7.7；需要重启时，`run` 在接线后停下请用户重启 App，这一步不能无人值守。
+3. **启动器是模型**：它按指令调用工具，结果由 `live.py` 读回核对，不符时停下，不会悄悄出错，但可能需要重跑。
+4. **App 重启或崩溃**：忙碌中的会话被中断、待投递的消息丢失（§3.2 第 6 项），drive 超时停下，这次运行作废，下一次运行照常重置。
+5. **V2–V4 的观察**仍按 §6 在运行之外手动做（它们是 App 本身的性质，T406 已有结论）；V5 由 drive 记录的 `repository_trust` 自动观察。
+6. **会话镜像**：每个会话的对话出现在 GitHub 的只读镜像中（§3.3 第 1 条），与 §6 相同。
+
+### 7.7 实测记录
+
+（实现后的运行填写：App 版本、接线后是否需要重启、两次运行的运行 ID 与结果。）
