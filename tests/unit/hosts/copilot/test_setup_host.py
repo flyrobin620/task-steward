@@ -228,3 +228,7 @@ def test_a_claude_given_to_the_install_offers_its_reviewer(tmp_path: Path) -> No
     reviewer = next(x for x in q.questions(env, CHECKOUT, str(claude)) if x.id == "reviewer")
     assert "claude-headless" in reviewer.choices
     assert q.starting_default(reviewer, {"reviewer": "claude-headless"}) == "claude-headless"
+    # The same-vendor warning counts it the same way.
+    assert q.same_host_reviewer_warning(env, "claude-code") is None
+    warning = q.same_host_reviewer_warning(env, "claude-code", str(claude))
+    assert warning is not None and "claude-headless" in warning

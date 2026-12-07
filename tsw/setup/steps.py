@@ -344,7 +344,7 @@ def check(ctx: Context, *, with_questions: bool = False) -> dict[str, Any]:
         "warnings": [
             *ctx.warnings,
             *[w for w in (reviewer_warning(ctx.env, ctx.answers.get("reviewer")),) if w],
-            *[w for w in (same_host_reviewer_warning(ctx.env, ctx.host.name),) if w],
+            *[w for w in (same_host_reviewer_warning(ctx.env, ctx.host.name, ctx.claude),) if w],
             *[w for w in (_app_warning(ctx),) if w],
             *_model_warning(ctx.answers),
         ],

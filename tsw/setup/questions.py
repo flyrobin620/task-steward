@@ -140,12 +140,15 @@ def detected_reviewer(env: Mapping[str, str], claude: str | None = None) -> str:
     return found_reviewers(env, claude)[0]
 
 
-def same_host_reviewer_warning(env: Mapping[str, str], host: str | None) -> str | None:
+def same_host_reviewer_warning(
+    env: Mapping[str, str], host: str | None, claude: str | None = None
+) -> str | None:
     """When the only reviewer this machine has belongs to the chosen host, the work and its
-    review come from the same vendor's models (T406, M-T406-5)."""
+    review come from the same vendor's models (T406, M-T406-5); found as the reviewer question
+    finds them (``claude``: the install's ``--claude``)."""
     from tsw.plugins import registry  # noqa: PLC0415
 
-    found = [name for name in found_reviewers(env) if name != NO_REVIEW]
+    found = [name for name in found_reviewers(env, claude) if name != NO_REVIEW]
     if len(found) != 1 or not host:
         return None
     adapter = registry.adapter(found[0])
