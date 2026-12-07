@@ -92,6 +92,11 @@ def test_reset_repo_puts_the_slot_back_on_the_same_baseline(tmp_path: Path) -> N
 def test_reset_repo_refuses_a_worktree_an_earlier_session_still_has(tmp_path: Path) -> None:
     slots = slots_at(tmp_path)
     cs.reset_repo(slots, FILES)
+    # The app's own pool of ready worktrees (detached, copilot-prewarm-*) is not a session's.
+    prewarm = tmp_path / "copilot-worktrees" / "copilot-prewarm-curly-broccoli"
+    git(slots.repo, "worktree", "add", "-q", "--detach", str(prewarm), "main")
+    cs.reset_repo(slots, FILES)
+    assert (prewarm / "calc.py").is_file()
     git(slots.repo, "worktree", "add", "-q", "-b", "w", str(tmp_path / "wt"))
     with pytest.raises(SystemExit, match="worktree"):
         cs.reset_repo(slots, FILES)

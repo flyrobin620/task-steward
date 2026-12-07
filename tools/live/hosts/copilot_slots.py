@@ -42,6 +42,7 @@ GITHUB_ENV = "TSW_LIVE_GITHUB"  # another app command line (tests use a stand-in
 SLOTS_ENV = "TSW_LIVE_SLOTS"
 STATE = "slots.json"
 LAUNCHER_TAG = "[tsw-live 启动器]"
+PREWARM = "copilot-prewarm-"  # the app's pool of ready worktrees
 # A fixed author, committer and date: the baseline commit is the same object in every run, so
 # the repository project the user trusted sees the same content again (CP001 §7.1 item 6).
 BASE_IDENTITY = {
@@ -286,10 +287,20 @@ def _refs(repo: Path, prefix: str) -> list[str]:
 
 
 def worktrees(repo: Path) -> list[str]:
-    """The repository's linked worktrees (paths), the main one left out."""
+    """The repository's linked worktrees that belong to a session (paths). The main one is left
+    out, and so are the app's own prewarmed worktrees (``copilot-prewarm-*``, detached, no
+    branch): a pool the app keeps for new sessions, not an earlier run's (T420 live run)."""
     out = _git(repo, "worktree", "list", "--porcelain")
-    paths = [line[len("worktree ") :] for line in out.splitlines() if line.startswith("worktree ")]
-    return [p for p in paths if not same_path(p, repo)]
+    found: list[str] = []
+    for block in out.split("\n\n"):
+        lines = block.splitlines()
+        path = next((x[len("worktree ") :] for x in lines if x.startswith("worktree ")), "")
+        if not path or same_path(path, repo):
+            continue
+        if Path(path).name.startswith(PREWARM) and "detached" in lines:
+            continue
+        found.append(path)
+    return found
 
 
 def reset_repo(slots: Slots, files: Mapping[str, str]) -> dict[str, str]:
