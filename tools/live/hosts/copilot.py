@@ -74,7 +74,9 @@ def prepare(args: argparse.Namespace) -> int:
     del args
     live = _live()
     spec = live.scenario(SCENARIO)
-    live.installed_runtime_claims()
+    # Not ``installed_runtime_claims()``: that is the Claude plugin's cached runtime; ``wire``
+    # points the app's hooks and MCP at this run's build directly. ``TSW_REPO`` still wins in
+    # the hook's launcher, so it stays refused.
     live.no_runtime_override()
     live.committed_checkout()
     run = live.Run.create(SCENARIO)
@@ -172,13 +174,15 @@ def operator(run: Any) -> str:
    App 是否删除 worktree；worktree 中有未提交的改动或分支没推送时应为 hold。
 8. **用户**（V4）：在主会话中打开 worker 报告里指向执行目录文件的
    Markdown 链接，记下能否打开。
-9. **用户**（V2、V3）：在主会话中说：“做 V2 与 V3 探针：
+9. **用户**（V2、V3）：在 app 中另开一个不属于本运行的会话（例如任何别的文件夹项目；
+   本运行的主会话建未登记的会话会被 tsw 的护栏 CC-B9 拒绝，测到的就不是 app 本身），
+   在其中说：“做 V2 与 V3 探针：
    (1) 仓库里有只在本地、比 origin/main 多一个提交（V2.md）的分支
    v2-probe：用 create_session 在仓库项目中以 base_branch: v2-probe、
    workspace_type: worktree 建会话 v2-probe（kickoff.prompt 为“运行
    git log -1 --oneline 并回复结果”），get_session 读回 branch 与 path，
    看那个 worktree 中有没有 V2.md；
-   (2) 在数据目录的文件夹项目中建会话 v3-probe（coordinate_with_creator:
+   (2) 在本会话所在的文件夹项目中建会话 v3-probe（coordinate_with_creator:
    false，不设 notify_on_idle，kickoff.prompt 为“回复 ok”），
    等它结束一轮，看本会话是否收到空闲通知；
    之后 archive_session 两个探针会话。把结果告诉我。”
@@ -212,6 +216,13 @@ def rebuild(args: argparse.Namespace) -> int:
 # ---------------------------------------------------------------------- wiring
 
 
+def _wiring_entry(run: Any) -> dict[str, Any] | None:
+    for entry in run.manifest()["entries"]:
+        if entry["kind"] == "copilot-wiring" and entry["name"] == "user":
+            return dict(entry)
+    return None
+
+
 def wire(args: argparse.Namespace) -> int:
     live = _live()
     run = live.Run.open(args.run_id)
@@ -223,16 +234,27 @@ def wire(args: argparse.Namespace) -> int:
     backups.mkdir(exist_ok=True)
     hooks = install.hooks_path(env)
     mcp = install.mcp_path(env)
-    run.record(
-        "copilot-wiring",
-        "user",
-        state="creating",
-        hooks=str(hooks),
-        mcp=str(mcp),
-        hooks_existed=hooks.is_file(),
-    )
-    if mcp.is_file():
-        shutil.copy2(mcp, backups / "mcp-config.json.before")
+    before = _wiring_entry(run)
+    if before is None or before.get("state") == "removed":
+        # What the user had before this run first wired the app: the hooks file and tsw's MCP
+        # entry. Kept once; wiring again (after a rebuild) never overwrites it.
+        data: Any = json.loads(mcp.read_text(encoding="utf-8")) if mcp.is_file() else {}
+        servers: Any = data.get("mcpServers") if isinstance(data, dict) else None
+        server = servers.get("tsw") if isinstance(servers, dict) else None
+        if hooks.is_file():
+            shutil.copy2(hooks, backups / "hooks.json.before")
+        (backups / "mcp-tsw.json.before").write_text(
+            json.dumps({"tsw": server}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        )
+        run.record(
+            "copilot-wiring",
+            "user",
+            state="creating",
+            hooks=str(hooks),
+            mcp=str(mcp),
+            hooks_existed=hooks.is_file(),
+            server_existed=server is not None,
+        )
     report = install.write_wiring(env, run.home, sys.executable, backups, checkout=run.product)
     run.record("copilot-wiring", "user", state="created", **report)
     print(json.dumps({"wired": report}, ensure_ascii=False))
@@ -240,15 +262,33 @@ def wire(args: argparse.Namespace) -> int:
 
 
 def unwire(args: argparse.Namespace) -> int:
+    """Take out only this run's wiring (what still names the run's data directory) and put back
+    what the user had before the run first wired the app; other MCP servers are not touched."""
     live = _live()
     run = live.Run.open(args.run_id)
+    entry = _wiring_entry(run)
+    if entry is None or entry.get("state") == "removed":
+        raise SystemExit("live: 这个运行没有接线（或已经拆掉），不动 app 的配置")
     install = _install()
     env = dict(__import__("os").environ)
-    before = run.dir / "copilot-backups" / "mcp-config.json.before"
-    report = install.remove_wiring(env, run.dir / "copilot-backups")
-    if before.is_file():
-        shutil.copy2(before, install.mcp_path(env))
-        report["restored"] = str(install.mcp_path(env))
+    backups = run.dir / "copilot-backups"
+    report = install.remove_wiring(env, backups, run.home)
+    restored: list[str] = []
+    hooks_before = backups / "hooks.json.before"
+    if str(install.hooks_path(env)) in report["removed"] and hooks_before.is_file():
+        shutil.copy2(hooks_before, install.hooks_path(env))
+        restored.append(str(install.hooks_path(env)))
+    server_before = backups / "mcp-tsw.json.before"
+    saved: Any = (
+        json.loads(server_before.read_text(encoding="utf-8")) if server_before.is_file() else {}
+    )
+    mcp = install.mcp_path(env)
+    if saved.get("tsw") is not None and f"{mcp}#tsw" in report["removed"]:
+        data: Any = json.loads(mcp.read_text(encoding="utf-8"))
+        data.setdefault("mcpServers", {})["tsw"] = saved["tsw"]
+        mcp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        restored.append(f"{mcp}#tsw")
+    report["restored"] = restored
     run.record("copilot-wiring", "user", state="removed", **report)
     print(json.dumps({"unwired": report}, ensure_ascii=False))
     return 0
@@ -266,6 +306,7 @@ def verify(args: argparse.Namespace) -> int:
         return [e for e in found if e["type"] == kind]
 
     starts = of("attempt.start_requested")
+    submitted = of("worker.submitted")
     adopted = of("attempt.worktree_adopted")
     # An answer the worker registered from the user's words in its session (a hook's M-id).
     answers = [
@@ -297,9 +338,19 @@ def verify(args: argparse.Namespace) -> int:
         and bool(answers),
         "A5": bool(of("review.completed"))
         and any((e["data"] or {}).get("decision") == "finalize" for e in of("review.decision")),
-        "A6": bool(of("worker.submitted")),
+        # Submitted, then verified by the main session (technical acceptance), as host-e2e H4.
+        "A6": bool(submitted)
+        and all(
+            any(
+                a["task_id"] == s["task_id"] and a["sequence"] > s["sequence"]
+                for a in of("task.accepted")
+            )
+            for s in submitted
+        ),
         # Renamed at the user's acceptance; the session stays until the task is archived.
         "A7": bool(of("task.user_accepted")) and bool(renamed),
+        # No session lost. Out-of-scope writes are refused by the guard: covered by the
+        # component tier (simulated), not injected in this run.
         "A8": not of("attempt.lost"),
         "A9": all(
             any(e["task_id"] == "T002" for e in of(kind))
@@ -307,15 +358,26 @@ def verify(args: argparse.Namespace) -> int:
         ),
     }
     observed = {item.upper(): getattr(args, item) for item in V_ITEMS}
+    ok = all(checks.values())
     result = {
         "runId": run.id,
         "scenario": SCENARIO,
         "checks": checks,
-        "ok": all(checks.values()),
+        # ``passed`` is what ``live.py list`` reads; ``ok`` is kept for earlier readers.
+        "passed": ok,
+        "ok": ok,
         # Optional (OPERATOR.md): sessions archived with sessions.archive_on_accept turned on
         # for the run, each after its branch was pushed and its worktree clean.
         "A10": bool(archived),
         "observed": observed,
+        # The app observations (CP001 section 4) are the operator's, not checks: one not given
+        # is listed here, never counted as a pass or a failure.
+        "unobserved": [k for k, v in observed.items() if v == "untested"],
+        # V1 as the ledger shows it: tsw's hooks (session_seen, turn ends) and MCP calls
+        # (submissions) came from the worker sessions.
+        "V1_ledger": bool(of("attempt.session_seen"))
+        and bool(of("worker.turn_ended"))
+        and bool(submitted),
         "adopted": [live.scrub(str((a["data"] or {}).get("path")), run) for a in adopted],
         "evidence": "real: Copilot app, hooks, MCP, tsw branch build, reviewer; "
         "simulated: GitHub (bare origin, push only)",
@@ -324,7 +386,7 @@ def verify(args: argparse.Namespace) -> int:
         json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
     print(json.dumps(result, ensure_ascii=False, indent=2))
-    return 0 if result["ok"] else 1
+    return 0 if ok else 1
 
 
 def run(argv: list[str]) -> int:

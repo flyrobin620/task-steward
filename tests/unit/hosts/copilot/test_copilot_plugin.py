@@ -193,10 +193,11 @@ def test_every_hook_falls_back_to_allow_without_python() -> None:
 
 def test_the_settings_diff_names_what_the_install_would_write() -> None:
     values = {"TSW_HOME": "C:\\home", "TSW_PYTHON": "py.exe"}
-    assert {d["key"] for d in install.settings_diff({}, values, ())} == {
-        "hooks",
-        "mcpServers.tsw",
-    }
+    # Each change as the setup screens show it: ``key：before → after`` (review of PR #140).
+    assert install.settings_diff({}, values, ()) == [
+        {"key": "hooks/task-steward.json", "before": "missing", "after": "current"},
+        {"key": "mcp-config.json#mcpServers.tsw", "before": "missing", "after": "current"},
+    ]
     current = {
         "hooks": install.hooks_config(Path("C:\\home"), "py.exe"),
         "mcpServers": {"tsw": install.mcp_server(Path("C:\\home"), "py.exe")},
@@ -301,3 +302,31 @@ def test_the_apps_message_source_reference_is_not_the_users_words() -> None:
         '验收 T001\n\n<app_user_message_source_json>\n{"id":"x"}\n</app_user_message_source_json>'
     )
     assert hooks.user_prompt(only) == "验收 T001"
+
+
+def test_the_hosts_defaults_list_every_reviewer_setup_may_offer() -> None:
+    from tsw.setup import questions  # noqa: PLC0415
+
+    sessions = copilot.Copilot().default_config()["plugins"]["sessions"]
+    assert {r for r in questions.implemented_reviewers() if r != "none"} <= set(sessions)
+
+
+def test_a_claude_code_path_is_not_taken_for_the_app(tmp_path: Path) -> None:
+    claude = tmp_path / "claude.exe"
+    claude.write_bytes(b"")
+    env = {"PATH": "", "LOCALAPPDATA": str(tmp_path / "none")}
+    # setup.ps1 passes the Claude Code it found as --claude, whatever the host.
+    assert install.find_claude(env, str(claude)) is None
+    app = tmp_path / "github.exe"
+    app.write_bytes(b"")
+    assert install.find_claude(env, str(app)) == str(app)
+
+
+def test_the_render_names_no_spare_session_and_gives_powershell_account_steps() -> None:
+    from tsw.hosts.copilot import integration  # noqa: PLC0415
+
+    text = integration.render_skill("orchestrate_skill.md").decode("utf-8")
+    assert "认领一个备用会话（DN038" not in text and "[备用] S<n>”改为基准标题" not in text
+    gh = integration.render_skill("gh_account_skill.md").decode("utf-8")
+    assert "PowerShell" in gh.split("```bash", 1)[0]
+    assert "Remove-Item Env:GH_TOKEN" in gh and "不运行原命令" in gh

@@ -35,9 +35,9 @@
     "A3": "worker 会话在登记前按绑定标记关联（attempt.session_seen）",
     "A4": "worker 的提问（worker.question / input.requested）与用户答复（input.session_message 被 user_answer 引用）",
     "A5": "自评审至少一轮 review_complete 并 finalize",
-    "A6": "worker.submitted，主会话核验（task.verified 或 task_accept 之前的核验记录）",
-    "A7": "用户验收（task.user_accepted）时会话改名为“[已验收] …”（attempt.session_updated outcome renamed）；会话归档（attempt.closed disposition archived）只在分支推送、worktree 干净时发生",
-    "A8": "所有 tsw 写入都经 hooks 与 MCP：worker 的写入未越出可写路径（技术验收无越界）",
+    "A6": "worker.submitted，之后主会话技术验收（同一任务在提交之后有 task.accepted）",
+    "A7": "用户验收（task.user_accepted）时会话改名为“[已验收] …”（attempt.session_updated outcome renamed）；会话不在验收时归档（sessions.archive_on_accept 缺省为 false，任务归档时才归档，见 A10）",
+    "A8": "没有会话丢失（无 attempt.lost）；worker 越界写入被护栏拒绝由 component 层覆盖（模拟），本运行不做故障注入",
     "A9": "第二个任务（T002）在同一仓库项目中派发、worktree 登记、提交与用户验收（V5 的观察见 OPERATOR.md）",
     "A10": "（可选）开启 sessions.archive_on_accept 后会话归档，只在分支推送、worktree 干净时发生"
   },

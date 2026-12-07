@@ -76,8 +76,25 @@ REWRITES: tuple[tuple[str, str, str], ...] = (
     (
         "orchestrate_skill.md",
         "4. 不在用户 turn 时不能新建会话。由 workdeck 消息开始的一轮也不是"
-        "（见“workdeck 发来的消息就是用户的话”）。",
-        "4. （Claude app 的做法，Copilot app 上不适用，见第 1 步。）",
+        "（见“workdeck 发来的消息就是用户的话”）。要派发的任务：有待命会话就照第 2 步投递；"
+        "没有时认领一个备用会话（DN038，见下面第 7 步的池）：",
+        "4. 认领待命会话或备用会话（Claude app 的做法）在 Copilot app 上不适用：任何一轮都照"
+        "第 1、2 步直接创建。",
+    ),
+    (
+        "orchestrate_skill.md",
+        "   4. 之后按“会话的标题与归档”把它的标题从“[备用] S<n>”改为基准标题"
+        "（`attention` 的 `sessions` 会列出）。",
+        "   2. 也没有“[备用] S<n>”标题要改。",
+    ),
+    (
+        "gh_account_skill.md",
+        "**A. `GH_TOKEN`（推荐）**\n",
+        "**A. `GH_TOKEN`（推荐）**\n\n"
+        "Copilot app 的 shell 是 PowerShell：本节与 §4、§5 的 bash 写法不能直接运行，按 §5 后"
+        "“单独运行”一条的 PowerShell 写法做（先设置环境变量并核对账号，再单独运行那条命令）。"
+        "核对的输出不是恰好 `<账号>`（包括 `gh auth token` 失败、`$env:GH_TOKEN` 为空：gh 会"
+        "回退到活动账号）时停下：`Remove-Item Env:GH_TOKEN`，不运行原命令，也不换做法重试。\n",
     ),
 )
 

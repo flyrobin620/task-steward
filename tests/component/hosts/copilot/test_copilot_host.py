@@ -344,3 +344,28 @@ def test_the_main_session_may_start_its_successor_but_no_unrecorded_worker(home:
     assert hook(home, "preToolUse", stranger)["permissionDecision"] == "deny"
     folder = {**stranger, "toolArgs": {"project_id": "proj-home", "name": "t999-a1-g1"}}
     assert hook(home, "preToolUse", folder)["permissionDecision"] == "deny"
+
+
+def test_the_uninstall_keeps_wiring_another_install_put_there(
+    home: Home, copilot_env: Path, tmp_path: Path
+) -> None:
+    env = {"COPILOT_HOME": str(copilot_env)}
+    other = tmp_path / "other-home"
+    install.write_wiring(env, other, "py.exe")
+    owned = {"written_env": install.desired_env(home.root, "py.exe")}
+    report = install.remove_user_settings(env, owned, tmp_path / "backups")
+    assert report["changed"] == [] and len(report["kept"]) == 2
+    assert install.wired_for(env, other) == {"hooks": True, "mcp": True}
+    # Its own wiring is taken back.
+    mine = {"written_env": install.desired_env(other, "py.exe")}
+    assert len(install.remove_user_settings(env, mine, tmp_path / "backups")["changed"]) == 2
+    assert not (copilot_env / "hooks" / "task-steward.json").exists()
+
+
+def test_an_unreadable_mcp_file_leaves_the_hooks_alone(home: Home, copilot_env: Path) -> None:
+    env = {"COPILOT_HOME": str(copilot_env)}
+    copilot_env.mkdir(parents=True)
+    (copilot_env / "mcp-config.json").write_text("{not json", encoding="utf-8")
+    with pytest.raises(ValueError, match="JSON"):
+        install.write_wiring(env, home.root, "py.exe")
+    assert not (copilot_env / "hooks" / "task-steward.json").exists()

@@ -273,6 +273,15 @@ def home_state(root: Path | None) -> str:
     return "not_empty"
 
 
+def _configured_host_name(root: Path) -> str | None:
+    """The host an existing data directory's configuration names (None when unreadable)."""
+    try:
+        name = load_config(open_home(root)).get("plugins.host_integration")
+    except Exception:  # an unreadable configuration is reported by the home step
+        return None
+    return str(name) if name else None
+
+
 def check(ctx: Context, *, with_questions: bool = False) -> dict[str, Any]:
     """Read-only: prerequisites, an existing install and data directory, the host's state."""
     version = python_version(ctx.python)
@@ -295,6 +304,15 @@ def check(ctx: Context, *, with_questions: bool = False) -> dict[str, Any]:
         )
     if state == "not_empty":
         problems.append(f"home：{root} 不是空目录，也不是 TaskSteward 数据目录")
+    if state == "existing" and root is not None:
+        # One host per data directory (DN049 §3.7): an existing one keeps its host; installing
+        # another host's wiring for it would leave the two apart (T406).
+        configured = _configured_host_name(root)
+        if configured and configured != ctx.host.name:
+            problems.append(
+                f"host：已有数据目录 {root} 的宿主是 {configured}，这次选了 {ctx.host.name}；"
+                f"选 {configured}，或换一个新的数据目录"
+            )
     if state == "missing_answer":
         problems.append("home：还没有给出数据目录位置（必填，没有默认值）")
     if root is not None and _inside(root, ctx.checkout):
@@ -462,6 +480,24 @@ def _plugin(ctx: Context, apply: bool) -> dict[str, Any]:
     return result
 
 
+def _new_config(ctx: Context) -> dict[str, Any]:
+    """A new data directory's configuration: the chosen host's defaults (its session adapters
+    and capability settings, as ``tsw init --host`` writes them, DN049 §3.7) under the answers
+    (T406; Claude Code's defaults are the core's, so its configuration is unchanged)."""
+    return _merged(dict(ctx.host.default_config()), config_layer(ctx.answers))
+
+
+def _merged(base: Mapping[str, Any], over: Mapping[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = dict(base)
+    for key, value in over.items():
+        found = out.get(key)
+        if isinstance(found, dict) and isinstance(value, dict):
+            out[key] = _merged(cast("dict[str, Any]", found), cast("dict[str, Any]", value))
+        else:
+            out[key] = value
+    return out
+
+
 def _home(ctx: Context, apply: bool) -> dict[str, Any]:
     root = ctx.home_root
     if root is None:
@@ -488,15 +524,15 @@ def _home(ctx: Context, apply: bool) -> dict[str, Any]:
             result["config_problems"] = config.problems
     if not apply:
         if state == "new":
-            result["config"] = config_layer(ctx.answers)
+            result["config"] = _new_config(ctx)
         return result
     entry = ctx.record.begin("home", {"home": str(root), "created": state == "new"})
-    home, _ = init_home(root)
+    home, _ = init_home(root, ctx.host.text_slots())
     record_product_repo(home, ctx.checkout)
     remember_home(ctx.checkout, home.root)
     written = False
     if entry.get("created") and not home.path(CONFIG_FILE).is_file():
-        layer = config_layer(ctx.answers)
+        layer = _new_config(ctx)
         config = load_config(home, main_layer=layer)
         if not config.valid:
             raise rejected(
@@ -1138,6 +1174,9 @@ def uninstall(ctx: Context) -> dict[str, Any]:
         done["plugin"] = {"ok": True, "note": "安装没有动过插件，保留"}
     elif ctx.claude is not None:
         done["plugin"] = ctx.host_setup.remove_plugin(ctx.env, ctx.claude, plugin)
+    elif not getattr(ctx.host_setup, "PLUGIN_NEEDS_APP", True):
+        # A host whose plugin step installed nothing removes it without its app (T406).
+        done["plugin"] = ctx.host_setup.remove_plugin(ctx.env, "", plugin)
     else:
         done["plugin"] = {"ok": False, "note": "找不到 claude 命令行，插件没有卸载"}
     if not done["plugin"].get("ok"):

@@ -108,18 +108,19 @@
    - 以 `tsw init --claim-sessions --host copilot` 建数据目录 `home/`，并 render；
    - 建测试仓库 `repo/` 与裸仓库 `origin.git`，测试仓库带 `.gitignore`，另有只在本地的 `v2-probe` 分支供 V2 使用；
    - 登记场景中的任务，写出 `OPERATOR.md`。
-2. **接线**（先征得用户同意）：`… copilot-e2e wire <运行> --yes` 把这次运行的 hooks 写进 `~/.copilot/hooks/task-steward.json`，把 MCP 服务器 `tsw` 写进 `~/.copilot/mcp-config.json`；原文件先备份到运行目录。接线期间本机所有 Copilot 会话都会经过这些 hooks，不属于 tsw 的会话一律放行，每次工具调用多出约 1 秒。接好后完全退出并重新打开 App。
+2. **接线**（先征得用户同意）：`… copilot-e2e wire <运行> --yes` 把这次运行的 hooks 写进 `~/.copilot/hooks/task-steward.json`，把 MCP 服务器 `tsw` 写进 `~/.copilot/mcp-config.json`。第一次接线时先把用户原有的 hooks 文件与 `mcpServers.tsw` 条目存到运行目录（之后重接不覆盖），两个文件都读过、备份后才写入。接线期间本机所有 Copilot 会话都会经过这些 hooks，不属于 tsw 的会话一律放行，每次工具调用多出约 1 秒。接好后完全退出并重新打开 App。
 3. **只能由用户做的**：
    - 在 App 中把 `home/` 添加为文件夹项目并信任，在其中新建主会话，发出第一条消息；
-   - 第一个 worker 会话出现仓库信任卡片时确认。同一仓库之后的会话不再出现（V5）。
+   - 第一个 worker 会话出现仓库信任卡片时确认。同一仓库之后的会话不再出现（V5）；
+   - V2、V3 的探针在不属于本运行的会话中做（`OPERATOR.md` 第 9 步）：本运行的主会话建未登记的会话会被护栏 CC-B9 拒绝。
 4. **其余消息可以由运行 live 的会话代发**：App 1.6 起自带 `%LOCALAPPDATA%\Programs\GitHub Copilot\github.exe`，`github session send <会话 ID> <消息>` 把消息像用户一样送进会话，`github session list` 与 `github session status <会话 ID>` 读会话的列表与状态（包括会话名）。派发、验收、归档都发给主会话；worker 的提问在 worker 会话中直接回复，不要用 App 的提问表单（hook 记不下表单的答复）。
 5. **运行中修复**：提交修复后运行 `… copilot-e2e rebuild <运行>`。它把运行的分支构建移到 HEAD，为测试数据目录重新 render，并给早先准备的测试仓库补上 `.gitignore`。之后请主会话重读 `orchestrate` skill；新建的 worker 会话就拿到新的说明。
 6. **证据**：
    - 运行数据目录的账本（`tools/live.py` 的 `events`）；
    - App 的会话记录 `~/.copilot/session-state/<会话 ID>/events.jsonl`，只读，含 hook 的输入、工具调用与结果、App 的警告。不要外传：其中有本机路径，也可能有凭据（§3.3 第 6 条）；
-   - `… copilot-e2e verify <运行> --v1 … --v5 …` 写出 `result.json`，内容为 A1–A9 与 V1–V5 的观察。
+   - `… copilot-e2e verify <运行> --v1 … --v5 …` 写出 `result.json`：A1–A9 的检查（`passed`）、可选的 A10、V1–V5 的观察（没给出的列在 `unobserved`，不算通过也不算失败）与账本中 V1 的证据 `V1_ledger`。A6 要求提交之后有主会话的技术验收（`task.accepted`）；A8 只核对没有会话丢失，越界写入被拒由 component 层覆盖（模拟）。
 7. **清理**：
-   - `… copilot-e2e unwire <运行>` 删除 hooks 文件与 `mcpServers.tsw`，恢复备份的 `mcp-config.json`；
+   - `… copilot-e2e unwire <运行>` 只删除仍指向本运行数据目录的 hooks 文件与 `mcpServers.tsw`，再放回接线前用户原有的 hooks 文件与 `tsw` 条目（`mcp-config.json` 中的其他服务器不动）；没有接线过的运行拒绝；
    - 用户在 App 中归档剩余会话、删除运行的项目；
    - App 建的 worktree 在 `~/.copilot/repos/copilot-worktrees/<仓库>/`，会话归档时由 App 删除。
 8. **注意**：

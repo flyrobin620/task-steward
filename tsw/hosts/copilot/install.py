@@ -67,6 +67,7 @@ HOOK_FILTERS = {
 COMMENT = "TaskSteward (tsw host render / tsw setup install); edits are overwritten"
 # The app's executable and the lowest version this host is designed for (CP001 §3.1).
 APP_EXE = Path("Programs") / "GitHub Copilot" / "github.exe"
+APP_NAMES = ("github.exe", "github")
 MIN_APP_VERSION = (1, 5, 0)
 # How ``find_claude`` looks for the app, for the install's message when no host is found.
 APP_SEARCH = (
@@ -275,37 +276,81 @@ def write_wiring(
     checkout: Path | None = None,
 ) -> dict[str, Any]:
     """Put tsw's hooks file and MCP server into the app's personal configuration; ``checkout``
-    is the product checkout they run (this one by default; a live run's branch build)."""
+    is the product checkout they run (this one by default; a live run's branch build).
+
+    Both files are read and backed up before either is written, and the hooks file is put
+    back when the MCP write fails: never hooks of one data directory with the MCP server of
+    another (review of PR #140)."""
     hooks = hooks_path(env)
-    atomic_write(hooks, _dump(hooks_config(home, python, checkout)))
     path = mcp_path(env)
     data, existed = _read_json(path)
     if data is None:
         raise ValueError(f"{path} 不是合法的 JSON，没有修改")
+    previous = hooks.read_bytes() if hooks.is_file() else None
     backup = _backup(path, backups) if (existed and backups is not None) else None
+    hooks_backup = _backup(hooks, backups) if backups is not None else None
     servers = _servers(data)
     servers[MCP_SERVER] = mcp_server(home, python, checkout)
-    atomic_write(path, _dump({**data, "mcpServers": servers}))
-    return {"hooks": str(hooks), "mcp": str(path), "backup": backup}
+    atomic_write(hooks, _dump(hooks_config(home, python, checkout)))
+    try:
+        atomic_write(path, _dump({**data, "mcpServers": servers}))
+    except OSError:
+        if previous is None:
+            hooks.unlink(missing_ok=True)
+        else:
+            atomic_write(hooks, previous)
+        raise
+    return {"hooks": str(hooks), "mcp": str(path), "backup": backup, "hooks_backup": hooks_backup}
 
 
-def remove_wiring(env: Mapping[str, str], backups: Path | None = None) -> dict[str, Any]:
-    """Take tsw's hooks file and MCP server out of the app's configuration."""
+def wired_for(env: Mapping[str, str], home: Path) -> dict[str, bool]:
+    """Which installed pieces still belong to ``home``: the hooks file sets it as
+    ``TSW_HOME``, the MCP server names it."""
+    data, _ = _read_json(hooks_path(env))
+    lines: list[str] = []
+    events: Any = (data or {}).get("hooks")
+    for entries in cast("dict[str, Any]", events).values() if isinstance(events, dict) else ():
+        for entry in cast("list[Any]", entries) if isinstance(entries, list) else ():
+            fields = cast("dict[str, Any]", entry) if isinstance(entry, dict) else {}
+            line: Any = fields.get("powershell")
+            if isinstance(line, str):
+                lines.append(line)
+    found = _installed_home(env)
+    marker = f"$env:TSW_HOME = {_ps(str(home))};"
+    return {
+        "hooks": bool(lines) and all(marker in line for line in lines),
+        "mcp": found is not None and _same(found, home),
+    }
+
+
+def remove_wiring(
+    env: Mapping[str, str], backups: Path | None = None, home: Path | None = None
+) -> dict[str, Any]:
+    """Take tsw's hooks file and MCP server out of the app's configuration; with ``home``, only
+    the pieces that still belong to it (another install's wiring is kept)."""
     removed: list[str] = []
+    kept: list[str] = []
+    mine = wired_for(env, home) if home is not None else {"hooks": True, "mcp": True}
     hooks = hooks_path(env)
-    if hooks.is_file():
+    if hooks.is_file() and mine["hooks"]:
+        if backups is not None:
+            _backup(hooks, backups)
         hooks.unlink()
         removed.append(str(hooks))
+    elif hooks.is_file():
+        kept.append(str(hooks))
     path = mcp_path(env)
     data, existed = _read_json(path)
     backup = None
-    if existed and data is not None and MCP_SERVER in _servers(data):
+    if existed and data is not None and MCP_SERVER in _servers(data) and not mine["mcp"]:
+        kept.append(f"{path}#{MCP_SERVER}")
+    elif existed and data is not None and MCP_SERVER in _servers(data):
         backup = _backup(path, backups) if backups is not None else None
         servers = _servers(data)
         del servers[MCP_SERVER]
         atomic_write(path, _dump({**data, "mcpServers": servers}))
         removed.append(f"{path}#{MCP_SERVER}")
-    return {"removed": removed, "backup": backup}
+    return {"removed": removed, "kept": kept, "backup": backup}
 
 
 # ---------------------------------------------------------------------- after a render
@@ -373,7 +418,9 @@ def session_hint(env: Mapping[str, str]) -> str | None:
 def find_claude(env: Mapping[str, str], explicit: str | None = None) -> str | None:
     """The app's executable (the ``plugin`` step's prerequisite, CP006 §5 item 1); the name is
     the step interface's."""
-    if explicit and Path(explicit).is_file():
+    # ``--claude`` (setup.ps1 passes the Claude Code it found) names this app only when it is
+    # the app's own executable.
+    if explicit and Path(explicit).is_file() and Path(explicit).name.lower() in APP_NAMES:
         return explicit
     local = env.get("LOCALAPPDATA")
     if local and (Path(local) / APP_EXE).is_file():
@@ -451,6 +498,11 @@ def install_plugin(env: Mapping[str, str], claude: str, checkout: Path) -> dict[
     return {"ok": True, "after": {}, "note": "Copilot app 不安装插件包（CP006 §1）"}
 
 
+# The ``plugin`` step installs nothing on this host: removing it needs no app (the uninstall
+# goes on to the wiring even when the app is gone).
+PLUGIN_NEEDS_APP = False
+
+
 def remove_plugin(env: Mapping[str, str], claude: str, owned: Mapping[str, Any]) -> dict[str, Any]:
     del env, claude, owned
     return {"ok": True, "ran": [], "notes": ["Copilot app 没有安装插件包"]}
@@ -477,12 +529,19 @@ def settings_diff(
     if not home or not python:
         return []
     diff: list[dict[str, Any]] = []
-    if data.get("hooks") != hooks_config(Path(home), python):
-        diff.append({"key": "hooks", "to": HOOKS_FILE})
+    # The setup screens show each change as ``key：before → after`` (tsw/setup/interactive.py):
+    # states, not the files' contents.
+    hooks: Any = data.get("hooks")
+    if hooks != hooks_config(Path(home), python):
+        before = "missing" if hooks is None else "outdated"
+        diff.append({"key": f"hooks/{HOOKS_FILE}", "before": before, "after": "current"})
     servers: Any = data.get("mcpServers")
     current = cast("dict[str, Any]", servers).get(MCP_SERVER) if isinstance(servers, dict) else None
     if current != mcp_server(Path(home), python):
-        diff.append({"key": f"mcpServers.{MCP_SERVER}", "to": MCP_FILE})
+        before = "missing" if current is None else "outdated"
+        diff.append(
+            {"key": f"{MCP_FILE}#mcpServers.{MCP_SERVER}", "before": before, "after": "current"}
+        )
     return diff
 
 
@@ -514,9 +573,18 @@ def apply_user_settings(
 def remove_user_settings(
     env: Mapping[str, str], owned: Mapping[str, Any], backups: Path
 ) -> dict[str, Any]:
-    del owned
-    report = remove_wiring(env, backups)
-    return {"file": str(mcp_path(env)), "changed": report["removed"], "backup": report["backup"]}
+    # Only what still belongs to the data directory this install wrote (``written_env``):
+    # wiring another install or a live run put there since is kept.
+    written: Any = owned.get("written_env")
+    found = cast("dict[str, Any]", written).get("TSW_HOME") if isinstance(written, dict) else None
+    home = Path(found) if isinstance(found, str) and found else None
+    report = remove_wiring(env, backups, home)
+    return {
+        "file": str(mcp_path(env)),
+        "changed": report["removed"],
+        "kept": report["kept"],
+        "backup": report["backup"],
+    }
 
 
 def manual_settings_text(env_values: Mapping[str, str], rules: Sequence[str]) -> str:

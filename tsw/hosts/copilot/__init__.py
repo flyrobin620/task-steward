@@ -253,7 +253,15 @@ class Copilot:
         return {
             "plugins": {
                 "host_integration": NAME,
-                "sessions": [ADAPTER, "codex-app-server", "codex-exec", "copilot-cli"],
+                # The reviewers setup offers (each found on the machine) must be listed here, or
+                # choosing one fails the configuration's check.
+                "sessions": [
+                    ADAPTER,
+                    "claude-headless",
+                    "codex-app-server",
+                    "codex-exec",
+                    "copilot-cli",
+                ],
             },
             "roles": {
                 "orchestrator": {"session": ADAPTER, "model": "gpt-6.1-sol"},

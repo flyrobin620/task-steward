@@ -126,3 +126,93 @@ def test_an_answers_file_may_name_a_reviewer_the_machine_lacks(tmp_path: Path) -
     assert "copilot" in str(q.reviewer_warning(env, "copilot-cli"))
     _, refused = q.normalize({"home": str(tmp_path / "data"), "reviewer": "gpt"}, qs)
     assert any(p.startswith("reviewer：") for p in refused)
+
+
+def test_a_reviewer_typed_must_be_one_offered(tmp_path: Path) -> None:
+    env = machine(tmp_path, claude=True, copilot=False)
+    reviewer = next(x for x in q.questions(env, CHECKOUT) if x.id == "reviewer")
+    assert "copilot-cli" not in reviewer.choices
+    assert q.typed(reviewer, "copilot-cli")[1]  # typed or offered as a default: refused
+    assert q.starting_default(reviewer, {"reviewer": "copilot-cli"}) == reviewer.default
+    assert q.typed(reviewer, "claude-headless") == ({"reviewer": "claude-headless"}, [])
+
+
+def test_the_copilot_app_is_not_listed_as_claude_code(tmp_path: Path) -> None:
+    env = machine(tmp_path, claude=False, copilot=True)
+    app = str(tmp_path / "local" / "Programs" / "GitHub Copilot" / "github.exe")
+    assert q.reviewer_executable(env, "claude-headless", app) is None
+    claude = tmp_path / "bin" / "claude.exe"
+    claude.write_bytes(b"")
+    assert q.reviewer_executable(env, "claude-headless", str(claude)) == str(claude)
+
+
+def _copilot_ctx(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **answers: object) -> object:
+    from tsw.setup import steps  # noqa: PLC0415
+
+    env = {**machine(tmp_path, claude=False, copilot=True), "TSW_STATE_DIR": str(tmp_path / "s")}
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    return steps.context(env, answers={"home": str(tmp_path / "data"), **answers})
+
+
+def test_a_new_copilot_data_directory_gets_the_hosts_defaults(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tsw.config import load_config  # noqa: PLC0415
+    from tsw.home import open_home  # noqa: PLC0415
+    from tsw.setup import steps  # noqa: PLC0415
+
+    ctx: steps.Context = _copilot_ctx(tmp_path, monkeypatch)  # type: ignore[assignment]
+    layer = steps._new_config(ctx)  # pyright: ignore[reportPrivateUsage]
+    assert layer["roles"]["worker"]["session"] == "copilot-app"
+    assert layer["update"]["auto_on_app_close"] is False
+    assert layer["plugins"]["host_integration"] == "copilot"
+    report = steps._home(ctx, apply=True)  # pyright: ignore[reportPrivateUsage]
+    assert report["config_valid"] is True, report.get("config_problems")
+    config = load_config(open_home(tmp_path / "data"))
+    assert config.get("roles.orchestrator.session") == "copilot-app"
+    # The worker instructions are written in the app's words.
+    assert "send_session_message" in (tmp_path / "data" / "roles" / "worker.md").read_text("utf-8")
+
+
+def test_an_existing_data_directory_keeps_its_host(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tsw.setup import steps  # noqa: PLC0415
+
+    ctx: steps.Context = _copilot_ctx(tmp_path, monkeypatch)  # type: ignore[assignment]
+    steps._home(ctx, apply=True)  # pyright: ignore[reportPrivateUsage]
+    (tmp_path / "bin" / "claude.exe").write_bytes(b"")
+    other = steps.context(
+        dict(ctx.env), answers={"home": str(tmp_path / "data"), "host": "claude-code"}
+    )
+    problems = steps.check(other)["problems"]
+    assert any(p.startswith("host：") and "copilot" in p for p in problems)
+    assert not any(p.startswith("host：") for p in steps.check(ctx)["problems"])
+
+
+def test_the_uninstall_takes_the_wiring_back_after_the_app_is_gone(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tsw.hosts.copilot import install  # noqa: PLC0415
+    from tsw.setup import steps  # noqa: PLC0415
+
+    monkeypatch.setenv("COPILOT_HOME", str(tmp_path / "copilot"))
+    ctx: steps.Context = _copilot_ctx(tmp_path, monkeypatch)  # type: ignore[assignment]
+    steps._home(ctx, apply=True)  # pyright: ignore[reportPrivateUsage]
+    values = ctx.desired_env()
+    ctx.record.begin("plugin", {})
+    ctx.record.finish("plugin", after={})
+    ctx.record.begin("user_settings", install.settings_ownership(ctx.env))
+    ctx.record.step("user_settings")["written_env"] = values
+    ctx.record.save()
+    install.apply_user_settings(ctx.env, values, (), tmp_path / "backups")
+    # The app is uninstalled first: the plugin step needs none on this host.
+    (tmp_path / "local" / "Programs" / "GitHub Copilot" / "github.exe").unlink()
+    # The saved answers name the host whose app is gone: still the install's host.
+    gone = steps.context(dict(ctx.env), answers={"home": str(tmp_path / "data"), "host": "copilot"})
+    assert gone.claude is None and gone.host.name == "copilot"
+    report = steps.uninstall(gone)
+    assert report["removed"]["plugin"]["ok"] is True
+    assert len(report["removed"]["user_settings"]["changed"]) == 2
+    assert not install.hooks_path(ctx.env).exists()

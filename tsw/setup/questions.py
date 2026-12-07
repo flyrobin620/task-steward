@@ -161,7 +161,9 @@ def reviewer_executable(
 ) -> str | None:
     """The command line a reviewer is listed with during the install: the ``claude`` the
     install found, else the reviewer's command on ``PATH``."""
-    if reviewer == "claude-headless" and claude:
+    # ``claude`` is the chosen host's application: Claude Code's command line only when the host
+    # is Claude Code (with Copilot chosen it is the Copilot app, T406).
+    if reviewer == "claude-headless" and claude and Path(claude).stem.lower() == "claude":
         return claude
     command = reviewer_models.COMMANDS.get(reviewer)
     return shutil.which(command, path=env.get("PATH")) if command else None
@@ -428,9 +430,18 @@ def normalize(answers: Mapping[str, Any], qs: list[Question]) -> tuple[dict[str,
             out[q.id] = number
         elif q.kind == "choice":
             text = str(value).strip()
-            # An answers file may name a reviewer this machine lacks the command line of: it is
-            # offered only when found, but accepted, and ``check`` warns (DN009 §6, T406).
-            allowed = implemented_reviewers() if q.id == "reviewer" else q.choices
+            # An answers file may name a reviewer this machine lacks the command line of, or a
+            # host whose app is gone (an uninstall after the app's): offered only when found,
+            # but accepted, and ``check`` says what is missing (DN009 §6, T406). Typed answers
+            # are held to the choices (:func:`typed`).
+            if q.id == "reviewer":
+                allowed: tuple[str, ...] = implemented_reviewers()
+            elif q.id == "host":
+                from tsw.plugins import registry  # noqa: PLC0415
+
+                allowed = tuple(registry.host_integrations())
+            else:
+                allowed = q.choices
             if text not in allowed:
                 problems.append(f"{q.id}：须为 {' / '.join(q.choices)} 之一（{value}）")
                 continue
@@ -577,12 +588,22 @@ def preset(q: Question) -> tuple[Any] | None:
     return None
 
 
+def typed(q: Question, value: Any) -> tuple[dict[str, Any], list[str]]:
+    """An answer typed in a terminal entry, or offered as its default: as :func:`normalize`, and
+    a choice must be one the question lists now (an answers file may still name a reviewer this
+    machine lacks, T406)."""
+    checked, problems = normalize({q.id: value}, [q])
+    if not problems and q.kind == "choice" and q.choices and checked[q.id] not in q.choices:
+        problems = [f"{q.id}：须为 {' / '.join(q.choices)} 之一（{value}）"]
+    return checked, problems
+
+
 def starting_default(q: Question, previous: Mapping[str, Any]) -> Any:
     """The answer offered first: an earlier answer this version still accepts, else the
     question's default."""
     default = previous.get(q.id, q.default)
-    if default not in (None, "") and normalize({q.id: default}, [q])[1]:
-        return q.default  # an earlier answer this version no longer accepts
+    if default not in (None, "") and typed(q, default)[1]:
+        return q.default  # an earlier answer this version (or this machine) no longer offers
     return default
 
 
@@ -630,7 +651,7 @@ def ask(
             if value in (None, ""):
                 say("  这一项必须由你给出。")
                 continue
-            checked, problems = normalize({q.id: value}, [q])
+            checked, problems = typed(q, value)
             if problems:
                 say("  " + "；".join(problems))
                 continue

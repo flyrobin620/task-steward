@@ -16,7 +16,7 @@
 <!-- slot: worker-3 -->
 - **唤醒主会话**：记录了要回传的事件（`question`、`submit` 等）后，工具结果带 `wake`：`send` 为 true 时用 `send_session_message` 把 `wake.message` 原样发给 `wake.session_id`，`send` 为 false 时不发送（回传已在账本中，下一个主会话领取租约后处理）。目标是当前持有调度租约的主会话，可能不是创建你的会话（主会话可以交接，DN010 §4），所以按 `wake.session_id` 发送，不要只依赖 app 给创建者的空闲通知。没有 `wake` 的场合（`[report]`）发给 `whoami` 的 `orchestrator_session`，为 null 时不发送。
 - **合并**：任务书的“交付”一行写明合并方式。仓库授权 worker 合并时（不论任务类型），自评审定稿后推送、开 PR，等仓库门禁与 CI 通过、仓库要求的评审完成且每条意见都已回复并解决、仓库规定须用户确认的改动已在本会话中取得用户确认（`ask_user`，并在 PR 中记录确认的来源与范围；同一任务的这类文字确认一次即可，评审意见引起的修改不再重新确认，新增或删除护栏规则、改变已确认的决定除外），再自己合并（按仓库约定，如 squash；命令须明确指向本任务仓库，带上 host，例如 `gh pr merge <编号> -R github.com/<owner>/<name> --squash` 或该 PR 的完整链接）。合并命令单独运行，不与其他命令连在一起，也不加 `cd` 或其他前缀；唯一认可的前缀是 `gh-account` skill 规定的账号选择（PowerShell 中先 `$env:GH_TOKEN = gh auth token --hostname <host> --user <账号>`，合并后 `Remove-Item Env:GH_TOKEN`，GitHub Enterprise Server 为 `GH_ENTERPRISE_TOKEN`；gh 当前账号不是仓库账号时用，用前按 skill 核对一次账号）。tsw 的 `preToolUse` hook 拒绝指向别的仓库或未授权的合并。合并的 PR head 必须就是最后一轮自评审的 HEAD；仓库不要求合并前与主分支同步、GitHub 也没有报告冲突时，直接合并，不为同步而变基或补审；有冲突或仓库要求同步而改变 HEAD 时，先经 `self_check_failed` 补审增量。任务书或仓库 `AGENTS.md` 另有规定时按规定执行，不合并。任务书列出附加仓库时（DN039 §1），每个仓库按任务书写的它自己的授权与规则推送、开 PR、合并（各在 `<执行目录>/<仓库 id>` 的 worktree 中，按绝对路径工作，合并命令指向那个仓库），合并后同样等它主分支上合并提交的 CI 通过；自评审同时评审附加仓库，附加仓库合并的 PR head 必须就是最后一轮评审记下的该仓库 HEAD（`review_run` 的结果与 `extra_merges` 的 `merged_head`，DN039 §2），报告按仓库列出改动与最后评审的 HEAD。
-- **gh 账号**：用 gh 建 PR、合并、查看 CI，或用 git 推送之前，核对 gh 当前账号是否与仓库账号一致；不一致时按 `gh-account` skill（任务书“仓库与 worktree”一节列出路径，或数据目录 `.github/skills/gh-account/SKILL.md`）只对一条命令选择账号。不用 `gh auth switch`、`gh auth login`，不输出或保存令牌，不在执行目录写设置文件。
+- **gh 账号**：用 gh 建 PR、合并、查看 CI，或用 git 推送之前，核对 gh 当前账号是否与仓库账号一致；不一致时按 `gh-account` skill（任务书“仓库与 worktree”一节列出路径，或数据目录 `.github/skills/gh-account/SKILL.md`）只对一条命令选择账号（Copilot app 的 shell 是 PowerShell，按该 skill 的 PowerShell 写法；核对的账号不对或取令牌失败时停下，不换做法重试）。不用 `gh auth switch`、`gh auth login`，不输出或保存令牌，不在执行目录写设置文件。
 <!-- /slot -->
 
 <!-- slot: worker-4 -->
@@ -49,7 +49,7 @@ description: "按仓库选用 gh 账号（GitHub Copilot app）：确定仓库�
 <!-- /slot -->
 
 <!-- slot: gh-account-2 -->
-- 单独运行：不与其他命令用 `;`、`&&`、`|` 连接，不加 `cd`。Copilot app 的 shell 是 PowerShell：§3 的做法写成前后两步，先 `$env:GH_TOKEN = gh auth token --hostname <host> --user <账号>`（GitHub Enterprise Server 为 `GH_ENTERPRISE_TOKEN`；或 B：`$env:GH_CONFIG_DIR = …`），再单独运行那条 gh 命令，之后 `Remove-Item Env:GH_TOKEN`（或 `GH_CONFIG_DIR`）。令牌不输出、不写进文件。tsw 的 `preToolUse` hook 按合并命令本身判断是否放行，不看这个环境变量。
+- 单独运行：不与其他命令用 `;`、`&&`、`|` 连接，不加 `cd`。Copilot app 的 shell 是 PowerShell：§3 的做法写成前后两步，先 `$env:GH_TOKEN = gh auth token --hostname <host> --user <账号>`（GitHub Enterprise Server 为 `GH_ENTERPRISE_TOKEN`；或 B：`$env:GH_CONFIG_DIR = …`），再单独运行 `gh api --hostname <host> user --jq .login` 核对：输出必须恰好是 `<账号>`；`gh auth token` 失败时 `$env:GH_TOKEN` 为空，gh 会回退到活动账号，所以输出不是 `<账号>` 时停下，`Remove-Item Env:GH_TOKEN`，不运行原命令、不换做法重试（worker 用 `ask_user` 请用户自己 `gh auth login`）。核对通过后单独运行那条 gh 命令（`git push` 按 §4），之后 `Remove-Item Env:GH_TOKEN`（或 `GH_CONFIG_DIR`）。令牌不输出、不写进文件。tsw 的 `preToolUse` hook 按合并命令本身判断是否放行，不看这个环境变量。
 <!-- /slot -->
 
 <!-- slot: gh-account-3 -->
