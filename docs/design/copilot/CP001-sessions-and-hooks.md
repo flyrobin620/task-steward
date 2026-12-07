@@ -1,6 +1,6 @@
 # CP001 GitHub Copilot app 宿主：范围、能力对照与阶段 0 探针
 
-- 状态：已确认（T404）；实现：第 2 步核心改造（T405，[DN049](../DN049-host-neutral-core.md)），第 3 步 Copilot 插件（T406）；§7 测试槽位：T420（待确认）
+- 状态：已确认（T404）；实现：第 2 步核心改造（T405，[DN049](../DN049-host-neutral-core.md)），第 3 步 Copilot 插件（T406）；§7 测试槽位：已确认（T420）
 - 日期：2026-12-04
 - 实现：[DN001 总体架构](../DN001-architecture.md) · [DN006 插件层](../DN006-plugin-layer.md)
 - 相关：[CP006 插件与 render](CP006-plugins.md) · [CP008 护栏](CP008-guardrails.md) · [CP010 会话](CP010-sessions.md) · [CP012 宿主集成与 hooks](CP012-host-integration-and-hooks.md) · [CP013 会话适配器](CP013-session-adapter.md) · [CP019 例行会话](CP019-routine.md) · [CP004 Copilot CLI 评审器](CP004-reviewer.md) · Claude Code 的对应文档 [CC001](../claude-code/CC001-sessions-and-hooks.md)
@@ -151,7 +151,7 @@
 | 路径 | App 中 | 跨运行 | 每次运行 |
 | --- | --- | --- | --- |
 | `home/`（槽位 1） | 文件夹项目：运行的数据目录，主会话所在 | 目录、项目 ID、信任 | 清空内容（保留目录本身），重新 `tsw init --claim-sessions --host copilot`、写配置、render、登记场景任务 |
-| `repo/`（槽位 2） | 仓库项目：测试仓库 | 目录、`.git`、项目 ID、信任 | `main` 重置到基线、`git clean -fdx`；删除其他本地分支、`refs/copilot/*` 与标签，重建 `v2-probe`；`git worktree prune` |
+| `repo/`（槽位 2） | 仓库项目：测试仓库 | 目录、`.git`、项目 ID、信任 | `main` 重置到基线、`git clean -fdx`；删除其他本地分支、`refs/copilot/*` 与标签，重建 `v2-probe`；`git worktree prune`。App 自己预热的 worktree（`copilot-prewarm-*`，游离 HEAD，不属于会话）保留；还有属于会话的 worktree 时拒绝重置 |
 | `origin.git/` | 不是项目 | — | 删除后重建，推送基线（App 以 `origin/main` 为 worktree 基线） |
 | `build/` | 不是项目 | 目录 | 移到当前 HEAD（`fetch` 后 `checkout --detach`，`clean -fdx`），路径不变，接线内容每次相同 |
 | `slots.json` | — | 两个项目 ID、启动器 chat 的 ID、基线提交、登记时间、当前运行 | 记下当前运行；同一槽位同时只有一个运行 |
@@ -193,7 +193,7 @@ App 的命令行不能在本地项目中建会话（§7.1 第 3 条），也不�
 ### 7.6 做不到之处
 
 1. **第一次信任**只能由用户在信任卡片中确认（§3.2 第 2 项）。App 升级改变了信任的判定、用户在 App 中移除了项目或删除了槽位目录时，`run` 在第 1 步或 drive 看到 `repository_trust` 时停下，重新 `slots setup` 并由用户再确认一次。
-2. **接线是用户级的**：运行期间本机所有 Copilot 会话都经过 tsw 的 hooks（§6 第 2 步），所以每次运行接线、收尾拆线，不在两次运行之间保留。App 是否要重启才加载新写入的 hooks 与 MCP 配置，在 `slots setup` 中实测（接线后建的会话中 tsw 的 hook 有没有记账），结果记在 §7.7；需要重启时，`run` 在接线后停下请用户重启 App，这一步不能无人值守。
+2. **接线是用户级的**：运行期间本机所有 Copilot 会话都经过 tsw 的 hooks（§6 第 2 步），所以每次运行接线、收尾拆线，不在两次运行之间保留。接线后新建的会话不需要重启 App 就加载新写入的 hooks 与 MCP 配置（§7.7）；`start` 仍核对账本中有主会话的租约，没有时报告 hooks 没有生效并停下（App 将来改变加载时机时，这一步要用户重启 App，不能无人值守）。
 3. **启动器是模型**：它按指令调用工具，结果由 `live.py` 读回核对，不符时停下，不会悄悄出错，但可能需要重跑。
 4. **App 重启或崩溃**：忙碌中的会话被中断、待投递的消息丢失（§3.2 第 6 项），drive 超时停下，这次运行作废，下一次运行照常重置。
 5. **V2–V4 的观察**仍按 §6 在运行之外手动做（它们是 App 本身的性质，T406 已有结论）；V5 由 drive 记录的 `repository_trust` 自动观察。
@@ -201,4 +201,10 @@ App 的命令行不能在本地项目中建会话（§7.1 第 3 条），也不�
 
 ### 7.7 实测记录
 
-（实现后的运行填写：App 版本、接线后是否需要重启、两次运行的运行 ID 与结果。）
+GitHub Copilot app 1.6.2，2026-12-07：
+
+- `slots setup`：启动器 chat 用 `add_repository` 登记了两个槽位（App 不弹确认）。只有仓库项目 `repo/` 的信任会话出现信任卡片（`session status` 中 `repository_trust.requires_user_consent: true`），用户确认一次；文件夹项目 `home/` 的会话直接运行，没有卡片。
+- 接线后**不需要重启 App**：启动器在接线之后新建的主会话第一轮就执行了 tsw 的 hooks（账本中它的 `controller.lease_acquired`），worker 也一样（`attempt.session_seen`、`worker.turn_ended`）。拆线后新会话不再经过 tsw 的 hooks。
+- App 在仓库项目中预热 worktree（`copilot-prewarm-*`，游离 HEAD），第一次重置把它当成上一次运行的遗留而拒绝；改为保留它们（§7.2）。
+- 第一次无人值守运行（live-20261207T110014Z-193a87，构建 6e5c938）：`verify` 的 A1–A9 与 A10 全部通过；drive 代发的 6 条消息（派发 T001、在 worker 中答复、验收 T001、派发 T002、验收 T002、开启验收后归档）都有 App 的投递回执，没有会话出现信任卡片（`unattended.needsUser` 为空，V5 自动记为成立）；收尾时启动器归档了主会话，worker 会话由 tsw 按 `sessions.archive_on_accept` 归档，接线已拆。从派发到全部归档约 40 分钟，用户没有操作。
+- 第二次运行在 PR 的最终 head 上进行，结果见 T420 的报告与 PR。
