@@ -11,7 +11,7 @@
 | `component` | 真实文件系统、SQLite、git 与子进程上的行为：账本提交锁、检查点与投影、`rebuild`、备份恢复、写入闸门、worktree 创建；崩溃恢复与并发 | 临时数据目录与临时 git 仓库；多进程用确定性屏障；故障注入点 | 真实；故障注入单独标注 | 本地门禁、CI |
 | `surface` | 对外表面：`tsw` CLI、stdio MCP server、hooks、插件包结构、Dashboard 页面 | CLI 作为独立进程运行，分别断言退出码、stdout、stderr；MCP 经真实 stdio 与 JSON-RPC 序列化；hooks 以独立进程读取录制的真实 payload；tsw 生成的 Dashboard 页面由 Playwright for Python（开发依赖）驱动本机的 Edge（channel `msedge`，不下载浏览器）以无界面方式打开，由页面内的检查脚本操作与测量（`tests/surface/test_dashboard_browser.py`；浏览器启动不了、页面抛出错误或检查没有写出结果时失败并给出原因，不跳过；`TSW_TEST_BROWSER` 可指定其他 Chromium 浏览器，见 [test-environments.md](test-environments.md)“浏览器测试”） | 真实（payload 为录制样本；浏览器中的输入事件由脚本发出） | 本地门禁、CI |
 | `conformance` | 每类插件接口的一致性套件（DN006 §5.2）：幂等、结果未知时对账、错误码、能力声明 | 对每个插件实现运行同一套件；本仓库之外的平台用 stub 或录制回放替代 | 模拟（stub / 录制回放） | 本地门禁、CI |
-| `live` | 真实宿主与真实评审器：Claude 桌面 app 中的主会话与 worker 全流程、`codex app-server`、Copilot CLI 与 `claude -p` 的只读评审 | 本机真实 app、真实 CLI 与模型；隔离的临时数据目录与临时仓库 | 真实 | 只在本机，绝不在 CI |
+| `live` | 真实宿主与真实评审器：Claude 桌面 app 与 GitHub Copilot app 中的主会话与 worker 全流程、`codex app-server`、Copilot CLI 与 `claude -p` 的只读评审 | 本机真实 app、真实 CLI 与模型；隔离的临时数据目录与临时仓库 | 真实 | 只在本机，绝不在 CI |
 
 - 每次汇报都写明运行了哪些层级（数量与结果），以及没有运行的层级和原因。
 - 真实、模拟和故障注入的证据分开写。替代外部平台的 stub 或录制回放属于模拟证据，不能写成真实证据。
@@ -22,9 +22,11 @@
 
 ## live 场景
 
-live 层级调用真实 app 与模型，有费用，并且需要用户在场：信任新文件夹、在 deeplink 打开的新会话中点发送
-只能由用户本人做（新目录的信任确认只能在用户看着时弹出）。其余步骤由脚本与运行 live 的会话完成，清点见
-[test-environments.md](test-environments.md) 的“操作者步骤”。
+live 层级调用真实 app 与模型，有费用。Claude app 上的场景需要用户在场：信任新文件夹、在 deeplink 打开的
+新会话中点发送只能由用户本人做（新目录的信任确认只能在用户看着时弹出）。其余步骤由脚本与运行 live 的会话
+完成，清点见 [test-environments.md](test-environments.md) 的“操作者步骤”。GitHub Copilot app 上的
+`copilot-e2e` 复用两个固定的测试文件夹槽位：用户只在第一次登记槽位时确认一次信任，之后的运行不需要用户
+（[test-environments.md](test-environments.md)“Copilot app 上的 live”，CP001 §7）。
 以下改动必须在合并前、在最终 head 上用分支构建在真实宿主上运行对应场景，并在 PR 中附证据。分支构建由
 `prepare` 完成：它把检出的 HEAD 克隆到运行目录的 `build/`，运行的数据目录把它记为产品仓库，运行中的所有
 会话（主会话、worker、例行会话）的 hooks 与 MCP 经已安装插件的启动器载入它；用户的数据目录、已安装的
@@ -42,6 +44,7 @@ live 是合并前的最后一步：CI 为绿、评审通过、每条意见都已
 | worker 会话的标题与归档（DN037：`session_check` / `session_record`、例行项 `session-scan`、主会话 Stop hook 的提醒） | `title-e2e`：预启动带“[待命]”前缀的会话派发后去掉它；用户在终端验收后例行会话转告主会话加“[已验收]”前缀；用户改过名的会话取消后不改名、不弹确认；用户归档已取消的任务后主会话按 `sessions.archive_on_archive` 归档其会话 |
 | P2 `claude-app` 适配器（会话创建、对账、投递、唤醒） | `host-e2e` |
 | P2 评审器适配器（`codex-app-server`、`claude-headless`、`copilot-cli`）或评审协议（DN004） | `reviewer`：每种已实现的评审器在固定样例上各做一次全量评审与一次增量评审，核对只读（目标目录无写入）与输出 schema；未实现的评审器报告为“未验证” |
+| GitHub Copilot app 宿主（`tsw/hosts/copilot/`、`copilot-app` 会话适配器、`tools/live/hosts/copilot*.py`） | `copilot-e2e`：App 建 worktree 与登记、绑定、会话内提问与答复、自评审、提交、主会话核验与用户验收、第二个任务、验收后归档（A1–A10），在槽位上无人值守运行 |
 | live 的分支构建与隔离（`tools/live.py` 的 `prepare`、检查 B1–B4） | `build-e2e`：主会话与一个 worker 各自报告 MCP 的运行时提交，与构建的提交相同 |
 | 发布前 | 全部场景 |
 
@@ -67,6 +70,7 @@ live 是合并前的最后一步：CI 为绿、评审通过、每条意见都已
 | `change-e2e` | `python tools/live.py change-e2e prepare`，按 `OPERATOR.md`：`open` 打开链接、后台运行 `drive`，再 `python tools/live.py change-e2e verify <runId>` | 需要：在 `repo/` 与 `home/` 两个由链接打开的会话中点发送并信任；追加要求与验收由 `drive` 发送 |
 | `title-e2e` | `python tools/live.py title-e2e prepare`，按 `OPERATOR.md`：`open` 打开链接、后台运行 `drive`，再 `python tools/live.py title-e2e verify <runId>`（在场观察时加 `--observed`） | 需要：在链接打开的会话中点发送并信任、在侧栏手动改一个会话的标题、在 Claude 之外的终端运行 `tsw task accept`；取消与归档 T002 由 `drive` 发送 |
 | `build-e2e` | `python tools/live.py build-e2e prepare`，按 `OPERATOR.md`：`open` 打开链接、后台运行 `drive`，再 `python tools/live.py build-e2e verify <runId>` | 需要：在 `home/` 由链接打开的主会话中点发送并信任；取消 T001 由 `drive` 发送 |
+| `copilot-e2e` | 一次：`python tools/live.py copilot-e2e slots setup`；每次：`python tools/live.py copilot-e2e run --yes`（准备、接线、建主会话、`drive`、`verify`、收尾一次做完，可在后台运行） | 只在 `slots setup` 时：在 App 中确认两个槽位的信任；之后不需要 |
 | 收尾 | 启动了例行会话的场景先 `python tools/live.py <场景> retire-routine <runId>`（给例行会话发消息后加 `--wait`）；`python tools/live.py <场景> sessions <runId>`，运行 live 的会话归档列出的会话，再 `python tools/live.py cleanup <runId> --archived <会话 ID>…`，`python tools/live.py discard <runId>` | 不需要：用户设置中加入 `python tools/live.py auto-mode-rule` 打印的规则之后（一次）；没有加时，在收尾前于运行 live 的会话中明确同意归档本运行的会话 |
 
 `verify` 逐项核对隔离账本中的事件（场景定义的 `checks`），把结果写进运行目录的 `result.json` 与可附在

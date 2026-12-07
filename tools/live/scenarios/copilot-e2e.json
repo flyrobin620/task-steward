@@ -63,5 +63,95 @@
         "分支已推送到 origin，自评审定稿"
       ]
     }
-  ]
+  ],
+  "drive": [
+    {
+      "id": "dispatch-T001",
+      "to": "main",
+      "text": "按 orchestrate skill 工作：规划并派发 T001（仓库 copilot-repo 已在 App 中登记为仓库项目，项目 ID 已写进 repositories.copilot-repo.host_project，不需要再 add_repository）",
+      "after": []
+    },
+    {
+      "id": "answer-T001",
+      "to": "T001",
+      "text": "只要 int",
+      "after": [
+        {
+          "event": "input.escalated",
+          "task": "T001",
+          "data": {
+            "kind": "in_session"
+          }
+        }
+      ]
+    },
+    {
+      "id": "accept-T001",
+      "to": "main",
+      "text": "验收 T001",
+      "after": [
+        {
+          "event": "task.accepted",
+          "task": "T001"
+        }
+      ]
+    },
+    {
+      "id": "dispatch-T002",
+      "to": "main",
+      "text": "派发 T002",
+      "after": [
+        {
+          "event": "task.user_accepted",
+          "task": "T001"
+        }
+      ]
+    },
+    {
+      "id": "accept-T002",
+      "to": "main",
+      "text": "验收 T002",
+      "after": [
+        {
+          "event": "task.accepted",
+          "task": "T002"
+        }
+      ]
+    },
+    {
+      "id": "archive-on-accept",
+      "to": "main",
+      "text": "把 sessions.archive_on_accept 改为 true（这是我的授权），再按 session_check 处理 T001 与 T002 的会话",
+      "after": [
+        {
+          "event": "task.user_accepted",
+          "task": "T002"
+        },
+        {
+          "event": "attempt.session_updated",
+          "task": "T002",
+          "data": {
+            "outcome": "renamed"
+          }
+        }
+      ]
+    }
+  ],
+  "done": [
+    {
+      "event": "attempt.closed",
+      "task": "T001",
+      "data": {
+        "disposition": "archived"
+      }
+    },
+    {
+      "event": "attempt.closed",
+      "task": "T002",
+      "data": {
+        "disposition": "archived"
+      }
+    }
+  ],
+  "slots": "两个测试文件夹槽位（CP001 §7）：copilot-e2e slots setup 一次（用户确认信任），之后 copilot-e2e run --yes 无人值守；drive 规则在槽位运行中由 github session send 发出"
 }

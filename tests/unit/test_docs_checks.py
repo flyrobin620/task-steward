@@ -103,6 +103,19 @@ def _rules(root: Path, text: str) -> None:
     _write(root / ".github" / "workflows" / "ci.yml", "if: contains(labels, 'ci:all')\n")
 
 
+def test_live_commands_may_be_steps_of_a_host_driver(tmp_path: Path) -> None:
+    """``tools/live.py`` hands a scenario to ``tools/live/hosts/<host>.py``: the driver's steps
+    are live.py's commands; a word neither knows still fails."""
+    _rules(
+        tmp_path,
+        "`python tools/live.py copilot-e2e slots setup` 与 `python tools/live.py x nope`\n",
+    )
+    _write(tmp_path / "tools" / "live.py", 'SCENARIO = "x"\n')
+    driver = tmp_path / "tools" / "live" / "hosts" / "copilot.py"
+    _write(driver, 'STEPS = ("copilot-e2e", "slots", "setup")\n')
+    assert automation.check(tmp_path) == ["docs/development/ci.md:1: tools/live.py 不认识 nope"]
+
+
 def test_named_commands_and_labels_that_exist_pass(tmp_path: Path) -> None:
     _rules(
         tmp_path,

@@ -129,6 +129,41 @@
 - 费用：`reviewer` 场景每次运行的模型调用次数写在场景定义中；超出时停止并报告，不自动重试。
   `host-e2e` 的会话与评审轮次上限也写在场景定义中，报告附费用估算。
 
+### Copilot app 上的 live（`copilot-e2e`）
+
+GitHub Copilot app 的场景由 `tools/live/hosts/copilot.py` 驱动（设计与实测见 CP001 §6、§7）。App 按项目
+（即文件夹路径）保存信任，所以 `copilot-e2e` 复用两个固定路径的测试文件夹**槽位**，用户只在第一次登记时
+确认一次信任：
+
+- 槽位根目录缺省为 `%LOCALAPPDATA%\tsw-live\copilot-slots`（`--slots-dir` 或 `TSW_LIVE_SLOTS` 改到别处，
+  与运行目录一样不能在启动它的会话的数据目录之中）。其中 `home/` 是文件夹项目，作运行的数据目录；
+  `repo/` 是仓库项目，作测试仓库。`origin.git/`、`build/`、`slots.json` 与每次运行的 `runs/<runId>/`
+  （清单、`drive.jsonl`、`result.json`、收尾时复制的账本 `archive/`）不是 App 项目。
+- 一次性：`python tools/live.py copilot-e2e slots setup`。它建一个**启动器** chat（不属于任何项目，tsw 的
+  hooks 把它解析为无角色），请它用 `add_repository` 登记两个槽位，再在两个项目中各建一个信任会话；用户在
+  App 中确认信任卡片后，`setup` 读回会话状态、记下登记完成并归档信任会话。App 中移除了项目、删除了槽位
+  目录或 App 升级后重新要求信任时，再运行一次。
+- 每次：`python tools/live.py copilot-e2e run --yes`（也可以逐步运行 `prepare --slots`、`wire`、`start`、
+  `drive`、`verify`、`finish`）。`prepare` 先核对两个项目仍按原路径登记、启动器存在、槽位项目中没有未归档
+  的会话（上一次运行的会话仍指向同一个数据目录路径，被唤醒时会在新的账本中行动；`--archive-leftovers`
+  请启动器归档），再原地重置：`home/` 清空后重新 `tsw init`；`repo/` 回到固定的基线提交（作者与时间固定，
+  每次是同一个提交）、删除其他分支与 App 留下的引用，`origin.git` 重建；`build/` 移到当前 HEAD，路径不变。
+  测试仓库的项目 ID 直接写进配置的 `host_project`。同一组槽位同时只有一个运行：`prepare` 原子地创建
+  `slots.lock`，`finish` 删除；不持有槽位的运行只能 `verify`，改动槽位的步骤一律拒绝。
+- 用户的消息不经 workdeck：App 自带的命令行（`%LOCALAPPDATA%\Programs\GitHub Copilot\github.exe`，
+  `TSW_LIVE_GITHUB` 可指定别的）的 `session send` 把消息作为用户的话送进会话。命令行不能在本地项目中建
+  会话，也不能归档会话，这两件事由启动器按 `live.py` 写好的指令做，结果用 `project list`、
+  `session list/status` 读回核对，不看它的回答。`drive` 按场景的 `drive` 规则发消息，只发给两个槽位项目中
+  未归档的会话，目标忙时等它的下一轮；输出不是 App 的投递回执时停下、不重发；会话出现仓库信任卡片时停下
+  （退出码 2，记为 `needs-user`）。`verify` 的 `unattended` 列出 drive 发出的消息（`delivered`）、drive 是否
+  完成（`finished`）与需要用户的记录（`needsUser`）：`finished` 为 true 且 `needsUser` 为空，这次运行才是
+  无人值守。
+- 接线是用户级的（`~/.copilot/hooks` 与 `mcp-config.json`）：运行期间本机所有 Copilot 会话都经过本运行的
+  hooks，所以每次运行接线、`finish` 拆线并放回原有配置，不在两次运行之间保留。`start` 等账本中出现主会话的
+  租约（它的 SessionStart hook 领取），没有时报告 hooks 没有生效。
+- 测试与工具不读 App 的数据库与会话记录；App 的状态只来自它的命令行。会话的对话会出现在 GitHub 的只读
+  镜像中（CP001 §3.3），不要在场景中放私有内容。
+
 ### 操作者步骤
 
 需要操作者的场景（`host-e2e`、`routine-e2e`、`handoff-e2e`、`change-e2e`、`title-e2e`）在场景定义的
@@ -174,6 +209,10 @@
 | routine | 在主会话中取消 T001、T002 | 用户 | drive | workdeck | — |
 | title | 侧栏标题与改名确认（`--observed`） | 用户观察，必须填写 | 可选；无人观察时检查记为未验证 | — | 改名确认只显示在 app 界面上 |
 | host、routine、handoff、change | 信任确认、权限确认与分类器拒绝（`--trust-prompted`、`--blocked`） | 用户观察，必须填写 | 可选；无人观察时检查记为未验证 | — | 只显示在 app 界面上，live 工具不读 transcript；无人值守时信任与权限确认会让会话停住，由账本检查间接覆盖 |
+| copilot | 添加 `home/`、`repo/` 为项目，新建主会话并发第一条消息 | 用户（每次运行） | 启动器 chat（`slots setup` 登记一次；每次运行建主会话） | `github chat new`、`session send` 给启动器 | — |
+| copilot | 确认仓库与文件夹的信任 | 用户（每次运行） | 用户，只在 `slots setup` 时一次 | — | 信任卡片只能由用户确认（CP001 §3.2 第 2 项）；槽位复用同一项目，信任保留 |
+| copilot | 派发、答复 T001、验收、派发 T002、开启验收后归档 | 用户或运行 live 的会话手动发 | `drive` | `github session send` | — |
+| copilot | 归档本运行的会话、拆线 | 用户与运行 live 的会话 | `finish` | 启动器 `archive_session`、`unwire` | — |
 | 全部 | `verify`、`cleanup` | 运行 live 的会话（用户提供观察） | 运行 live 的会话 | `live.py` | — |
 | 全部 | 归档本次运行的会话 | 用户 | 运行 live 的会话 | `sessions`、`archive_session`（归档主会话时连带归档它启动的 worker） | — |
 | 启动了例行会话的场景 | 归档例行会话 | 用户（侧栏） | 运行 live 的会话与隔离的主会话 | `retire-routine`（关闭例行会话、等 `routine.archived`）；例行会话按 `disarm` 删除定时任务后由主会话 `archive_session` | 带定时任务时 app 拒绝 `archive_session`，删除后放行（T345 实测） |
