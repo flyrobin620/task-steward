@@ -243,6 +243,8 @@ def wire(args: argparse.Namespace) -> int:
         server = servers.get("tsw") if isinstance(servers, dict) else None
         if hooks.is_file():
             shutil.copy2(hooks, backups / "hooks.json.before")
+        else:  # nothing to put back: an earlier wiring's copy is not this one's
+            (backups / "hooks.json.before").unlink(missing_ok=True)
         (backups / "mcp-tsw.json.before").write_text(
             json.dumps({"tsw": server}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
         )
