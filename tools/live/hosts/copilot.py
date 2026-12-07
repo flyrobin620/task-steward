@@ -4,6 +4,7 @@
     python tools/live.py copilot-e2e wire RUN_ID --yes       the run's hooks and MCP into the app
     python tools/live.py copilot-e2e verify RUN_ID [--v1 …]  check the run's ledger (A1–A8, V1–V5)
     python tools/live.py copilot-e2e unwire RUN_ID           take them out again (cleanup)
+    python tools/live.py copilot-e2e rebuild RUN_ID          the run's build to HEAD, rendered again
 
 The app has no command line that creates its sessions: the user adds the run's data directory as a
 folder project and opens the main session (``OPERATOR.md`` says each step and why it is the
@@ -178,6 +179,21 @@ def operator(run: Any) -> str:
 """
 
 
+def rebuild(args: argparse.Namespace) -> int:
+    """Move a run's branch build to this checkout's HEAD and render its data directory again
+    (a fix made during a run is verified in the same run, on the final head)."""
+    live = _live()
+    run = live.Run.open(args.run_id)
+    live.committed_checkout()
+    head = live.git_out(ROOT, "rev-parse", "HEAD")
+    live.git_out(run.build, "fetch", "-q", str(ROOT), head)
+    live.git_out(run.build, "checkout", "-q", "--detach", head)
+    live.tsw(run, "host", "render", env=live.clean_env(run, COPILOT_HOME=str(run.dir / "no-app")))
+    run.record("build", "rebuild", state="created", ref=head)
+    print(json.dumps({"rebuilt": head, "run": run.id}, ensure_ascii=False))
+    return 0
+
+
 # ---------------------------------------------------------------------- wiring
 
 
@@ -288,6 +304,9 @@ def run(argv: list[str]) -> int:
     parser.add_argument("scenario", choices=(SCENARIO,))
     steps = parser.add_subparsers(dest="step", required=True)
     steps.add_parser("prepare").set_defaults(handler=prepare)
+    rb = steps.add_parser("rebuild")
+    rb.add_argument("run_id")
+    rb.set_defaults(handler=rebuild)
     w = steps.add_parser("wire")
     w.add_argument("run_id")
     w.add_argument("--yes", action="store_true")
