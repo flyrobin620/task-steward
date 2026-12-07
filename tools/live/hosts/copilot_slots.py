@@ -41,6 +41,7 @@ from typing import Any
 GITHUB_ENV = "TSW_LIVE_GITHUB"  # another app command line (tests use a stand-in)
 SLOTS_ENV = "TSW_LIVE_SLOTS"
 STATE = "slots.json"
+LOCK = "slots.lock"  # the run that owns the slots, from prepare to finish
 LAUNCHER_TAG = "[tsw-live 启动器]"
 PREWARM = "copilot-prewarm-"  # the app's pool of ready worktrees
 # A fixed author, committer and date: the baseline commit is the same object in every run, so
@@ -167,7 +168,10 @@ class App:
         """The session's status; empty when the app has no such session (deleted)."""
         proc = self.run("session", "status", session, "--json")
         if proc.returncode != 0:
-            return {}
+            said = f"{proc.stdout}\n{proc.stderr}"
+            if f"{session} not found" in said:
+                return {}  # the app's own answer for a deleted session
+            raise SystemExit(f"live: github session status {session} 失败：{said.strip()[:300]}")
         try:
             return dict(json.loads(proc.stdout) or {})
         except json.JSONDecodeError as exc:
@@ -199,7 +203,7 @@ def default_root(env: Mapping[str, str] | None = None) -> Path:
     environ = os.environ if env is None else env
     named = environ.get(SLOTS_ENV)
     if named:
-        return Path(named).expanduser()
+        return Path(named).expanduser().resolve()
     base = environ.get("LOCALAPPDATA") or str(Path.home() / ".local" / "share")
     return Path(base) / "tsw-live" / "copilot-slots"
 
@@ -236,6 +240,39 @@ class Slots:
     def project_ids(self) -> dict[str, str]:
         projects = self.state().get("projects") or {}
         return {k: str(v) for k, v in projects.items() if v}
+
+
+def owner(slots: Slots) -> str | None:
+    path = slots.root / LOCK
+    return path.read_text(encoding="utf-8").strip() if path.is_file() else None
+
+
+def acquire(slots: Slots, run_id: str) -> None:
+    """Take the slots for ``run_id`` (atomically: one run at a time resets and uses them)."""
+    try:
+        fd = os.open(slots.root / LOCK, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        held = owner(slots)
+        raise SystemExit(
+            f"live: 槽位正由运行 {held} 使用（没有收尾）：先运行 finish {held}"
+        ) from None
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write(run_id + "\n")
+
+
+def release(slots: Slots, run_id: str) -> None:
+    if owner(slots) == run_id:
+        (slots.root / LOCK).unlink()
+
+
+def check_owner(slots: Slots, run_id: str) -> None:
+    """Only the run that owns the slots changes them (its build, wiring, sessions, ledger)."""
+    held = owner(slots)
+    if held != run_id:
+        raise SystemExit(
+            f"live: 运行 {run_id} 不是槽位当前的运行（当前：{held or '无'}），不改动槽位；"
+            "只读的 verify 仍可运行"
+        )
 
 
 def check_outside(root: Path, real_home: str | None) -> None:

@@ -478,6 +478,13 @@ def test_a_slot_run_resets_both_slots_and_uses_the_registered_repository_project
     registered = [e["task_id"] for e in live.events(first) if e["type"] == "task.registered"]
     assert registered == ["T001", "T002"]
     base = git(slots.repo, "rev-parse", "main")
+    assert cs.owner(slots) == first.id
+    with pytest.raises(SystemExit, match=f"正由运行 {first.id}"):
+        drv._prepare_slots(args)  # one run at a time, until the first one finished
+    step = argparse.Namespace(run_id=first.id, slots_dir=str(slots.root), start_minutes=0)
+    drv.finish(step)
+    assert cs.owner(slots) is None
+    assert (first.dir / "archive" / "ledger").is_dir()
     # A session an earlier run left behind stops the next run until the launcher archived it.
     app.add("old-main", project_id="P-home")
     with pytest.raises(SystemExit, match="old-main"):
@@ -495,6 +502,13 @@ def test_a_slot_run_resets_both_slots_and_uses_the_registered_repository_project
     assert second.id != first.id and slots.state()["current"] == second.id
     assert [e["type"] for e in live.events(second)].count("task.registered") == 2
     assert git(slots.repo, "rev-parse", "main") == base
+    # The first run is done: it no longer changes the slots (it would archive the second run's
+    # sessions or move its build), though it can still be read.
+    with pytest.raises(SystemExit, match="不是槽位当前的运行"):
+        drv.finish(step)
+    with pytest.raises(SystemExit, match="不是槽位当前的运行"):
+        drv.wire(argparse.Namespace(run_id=first.id, yes=True, slots_dir=str(slots.root)))
+    assert cs.owner(slots) == second.id
     # The first run is still found by its ID, in the slots' runs directory.
     monkeypatch.setenv("TSW_LIVE_RUNS", str(tmp_path / "runs"))
     assert drv.open_run(first.id, slots.root).dir == first.dir
@@ -572,6 +586,7 @@ def test_finish_unwires_and_keeps_the_ledger_even_when_the_launcher_does_not_ans
     manifest["launcher"] = "L"
     run.save(manifest)
     slots.update(current=run.id)
+    cs.acquire(slots, run.id)
     drv._point(run, slots)
     drv.wire(argparse.Namespace(run_id=run.id, yes=True, slots_dir=str(slots.root)))
     hooks = tmp_path / "copilot" / "hooks" / "task-steward.json"
@@ -586,17 +601,26 @@ def test_finish_unwires_and_keeps_the_ledger_even_when_the_launcher_does_not_ans
     mcp = json.loads((tmp_path / "copilot" / "mcp-config.json").read_text(encoding="utf-8"))
     assert "tsw" not in mcp.get("mcpServers", {})
     assert (run.dir / "archive" / "ledger" / "events" / "0.jsonl").is_file()
+    assert cs.owner(slots) is None
 
 
 def test_a_deleted_launcher_or_session_reads_as_gone(tmp_path: Path) -> None:
     script = tmp_path / "github.py"
     script.write_text(
-        "import sys\nprint('Error: session not found', file=sys.stderr)\nsys.exit(1)\n",
+        "import sys\n"
+        "if sys.argv[3] == 'down':\n"
+        "    print('could not reach the app', file=sys.stderr)\n"
+        "else:\n"
+        "    print('Session %s not found' % sys.argv[3])\n"
+        "sys.exit(1)\n",
         encoding="utf-8",
     )
     app = cs.App(cs.github_command({cs.GITHUB_ENV: str(script)}))
     status = app.status("deleted")
     assert status == {} and cs.gone(status) and not cs.archived(status)
+    # Any other failure is not a deleted session: never read as archived (review of PR 142).
+    with pytest.raises(SystemExit, match="could not reach the app"):
+        app.status("down")
     assert cs.gone({"archived": True}) and not cs.gone({"id": "S"})
     assert cs.check_target(status, ["P"]) == "App 中没有这个会话"
     fake = FakeApp()
@@ -605,3 +629,46 @@ def test_a_deleted_launcher_or_session_reads_as_gone(tmp_path: Path) -> None:
     with pytest.raises(SystemExit, match="启动器"):
         cs.check_ready(fake, slots)
     assert cs.all_archived(fake, ["L"])
+
+
+def test_setup_never_takes_an_existing_folder_for_the_slot_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    drv = driver(monkeypatch)
+    root = tmp_path / "work"
+    (root / "repo").mkdir(parents=True)
+    git(root / "repo", "init", "-q", "--initial-branch=main")
+    (root / "repo" / "mine.txt").write_text("keep\n", encoding="utf-8")
+    monkeypatch.delenv("TSW_HOME", raising=False)
+    monkeypatch.setattr(cs, "App", lambda *_a, **_k: pytest.fail("the app is never asked"))
+    args = argparse.Namespace(slots_dir=str(root), timeout_minutes=0)
+    with pytest.raises(SystemExit, match="不是空目录"):
+        drv.slots_setup(args)
+    assert not (root / cs.STATE).exists()
+    assert (root / "repo" / "mine.txt").read_text(encoding="utf-8") == "keep\n"
+    # A relative TSW_LIVE_SLOTS is made absolute once, so git never sees two different roots.
+    monkeypatch.chdir(tmp_path)
+    assert cs.default_root({"TSW_LIVE_SLOTS": "rel/slots"}) == (tmp_path / "rel" / "slots")
+
+
+def test_run_keeps_a_failed_run_when_asked_even_if_a_step_raised(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    drv = driver(monkeypatch)
+    finished: list[str] = []
+    fake = argparse.Namespace(id="R1", dir=tmp_path)
+    monkeypatch.setattr(drv, "_prepare_slots", lambda _a: fake)
+    monkeypatch.setattr(drv, "wire", lambda _a: 0)
+    monkeypatch.setattr(drv, "start", lambda _a: 0)
+
+    def boom(_a: argparse.Namespace) -> int:
+        raise TimeoutError("github session status timed out")
+
+    monkeypatch.setattr(drv, "drive", boom)
+    monkeypatch.setattr(drv, "finish", lambda a: finished.append(a.run_id) or 0)
+    for keep, expected in ((True, []), (False, ["R1"])):
+        finished.clear()
+        args = argparse.Namespace(yes=True, keep=keep)
+        with pytest.raises(TimeoutError):
+            drv.run_all(args)
+        assert finished == expected

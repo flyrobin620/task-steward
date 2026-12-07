@@ -240,6 +240,7 @@ def rebuild(args: argparse.Namespace) -> int:
     (a fix made during a run is verified in the same run, on the final head)."""
     live = _live()
     run = open_run(args.run_id, _slot_root(args))
+    _own(run)
     live.committed_checkout()
     head = live.git_out(ROOT, "rev-parse", "HEAD")
     live.git_out(run.build, "fetch", "-q", str(ROOT), head)
@@ -274,8 +275,17 @@ def _wired_home(run: Any) -> Path:
     return Path(named) / "home" if named else Path(run.home)
 
 
+def _own(run: Any) -> None:
+    """A slot run changes the slots only while it owns them (``slots.lock``)."""
+    named = run.manifest().get("slots")
+    if named:
+        cs = _slots()
+        cs.check_owner(cs.Slots(Path(named)), run.id)
+
+
 def wire(args: argparse.Namespace) -> int:
     run = open_run(args.run_id, _slot_root(args))
+    _own(run)
     if not args.yes:
         raise SystemExit("live: wire 会改动本机所有 Copilot 会话的 hooks 与 MCP：确认后加 --yes")
     install = _install()
@@ -437,6 +447,12 @@ def slots_setup(args: argparse.Namespace) -> int:
     cs = _slots()
     slots = cs.Slots(_slot_root(args))
     cs.check_outside(slots.root, os.environ.get("TSW_HOME"))
+    if slots.root.is_dir() and any(slots.root.iterdir()) and not slots.state_path.is_file():
+        # Never take an existing folder (or the repository in it) for a slot root.
+        raise SystemExit(f"live: {slots.root} 不是空目录，也不是槽位目录（没有 slots.json）")
+    held = cs.owner(slots)
+    if held:
+        raise SystemExit(f"live: 槽位正由运行 {held} 使用：先运行 finish {held}")
     app = cs.App()
     timeout = args.timeout_minutes * 60
     slots.root.mkdir(parents=True, exist_ok=True)
@@ -544,14 +560,10 @@ def _prepare_slots(args: argparse.Namespace) -> Any:
     slots = cs.Slots(_slot_root(args))
     cs.check_outside(slots.root, os.environ.get("TSW_HOME"))
     app = cs.App()
+    held = cs.owner(slots)
+    if held:
+        raise SystemExit(f"live: 槽位正由运行 {held} 使用（没有收尾）：先运行 finish {held}")
     ready = cs.check_ready(app, slots)
-    previous = slots.state().get("current")
-    if previous and (slots.runs / str(previous) / "manifest.json").is_file():
-        entry = _wiring_entry(open_run(str(previous), slots.root))
-        if entry is not None and entry.get("state") != "removed":
-            raise SystemExit(
-                f"live: 上一次运行 {previous} 还没有收尾（接线还在）：先运行 finish {previous}"
-            )
     leftovers = list(ready["leftovers"])
     if leftovers and not getattr(args, "archive_leftovers", False):
         raise SystemExit(
@@ -559,29 +571,36 @@ def _prepare_slots(args: argparse.Namespace) -> Any:
             + "、".join(leftovers)
             + "；确认后加 --archive-leftovers 由启动器归档"
         )
-    if leftovers:
-        cs.ask_launcher(
-            app,
-            ready["launcher"],
-            cs.archive_text(leftovers),
-            lambda: cs.all_archived(app, leftovers),
-        )
     os.environ["TSW_LIVE_RUNS"] = str(slots.runs)
     run = live.Run.create(SCENARIO)
-    _point(run, slots)
-    manifest = run.manifest()
-    manifest.update(slots=str(slots.root), projects=ready["projects"], launcher=ready["launcher"])
-    run.save(manifest)
-    slots.update(current=run.id)
-    _build_in_slot(live, run)
-    removed = cs.empty_home(slots)
-    live.tsw(run, "init", "--claim-sessions", "--host", HOST)
-    run.record("dir", "home", state="created", ref=str(run.home), emptied=len(removed))
-    refs = cs.reset_repo(slots, REPO_FILES)
-    run.record("dir", "repo", state="created", ref=str(run.repo), base=refs["base"])
-    run.record("git", "v2-probe", state="created", ref=refs["v2-probe"])
-    _configure(live, run, spec, host_project=ready["projects"]["repo"])
-    (run.dir / "OPERATOR.md").write_text(slot_operator(run), encoding="utf-8", newline="\n")
+    cs.acquire(slots, run.id)  # held until finish; a second run stops here
+    try:
+        if leftovers:
+            cs.ask_launcher(
+                app,
+                ready["launcher"],
+                cs.archive_text(leftovers),
+                lambda: cs.all_archived(app, leftovers),
+            )
+        _point(run, slots)
+        manifest = run.manifest()
+        manifest.update(
+            slots=str(slots.root), projects=ready["projects"], launcher=ready["launcher"]
+        )
+        run.save(manifest)
+        slots.update(current=run.id)
+        _build_in_slot(live, run)
+        removed = cs.empty_home(slots)
+        live.tsw(run, "init", "--claim-sessions", "--host", HOST)
+        run.record("dir", "home", state="created", ref=str(run.home), emptied=len(removed))
+        refs = cs.reset_repo(slots, REPO_FILES)
+        run.record("dir", "repo", state="created", ref=str(run.repo), base=refs["base"])
+        run.record("git", "v2-probe", state="created", ref=refs["v2-probe"])
+        _configure(live, run, spec, host_project=ready["projects"]["repo"])
+        (run.dir / "OPERATOR.md").write_text(slot_operator(run), encoding="utf-8", newline="\n")
+    except BaseException:
+        cs.release(slots, run.id)  # nothing of the run is in the app yet
+        raise
     return run
 
 
@@ -613,6 +632,7 @@ def start(args: argparse.Namespace) -> int:
     live = _live()
     cs = _slots()
     run, manifest = _slot_run(args)
+    _own(run)
     entry = _wiring_entry(run)
     if entry is None or entry.get("state") != "created":
         raise SystemExit(f"live: 运行 {run.id} 还没有接线：先 wire {run.id} --yes")
@@ -658,6 +678,7 @@ def drive(args: argparse.Namespace) -> int:
     live = _live()
     cs = _slots()
     run, manifest = _slot_run(args)
+    _own(run)
     main = manifest.get("main")
     if not main:
         raise SystemExit(f"live: 运行 {run.id} 还没有主会话：先 start {run.id}")
@@ -695,6 +716,7 @@ def finish(args: argparse.Namespace) -> int:
     sessions wired to the slot (review of T420)."""
     cs = _slots()
     run, manifest = _slot_run(args)
+    _own(run)  # an earlier run never archives a later run's sessions
     slots = cs.Slots(Path(manifest["slots"]))
     left: list[str] = []
     try:
@@ -715,8 +737,9 @@ def finish(args: argparse.Namespace) -> int:
         if entry is not None and entry.get("state") != "removed":
             unwire(argparse.Namespace(run_id=run.id, slots_dir=str(slots.root)))
         archive = run.dir / "archive"
-        if (slots.home / "ledger").is_dir() and slots.state().get("current") == run.id:
+        if (slots.home / "ledger").is_dir():
             shutil.copytree(slots.home / "ledger", archive / "ledger", dirs_exist_ok=True)
+        cs.release(slots, run.id)
     print(json.dumps({"finished": run.id, "archived": left}, ensure_ascii=False))
     return 0
 
@@ -740,6 +763,9 @@ def run_all(args: argparse.Namespace) -> int:
             code = drive(step)
         verified = verify(step)
         code = code or verified
+    except BaseException:
+        code = code or 1  # a step that raised is a failure: --keep keeps it
+        raise
     finally:
         if not (args.keep and code):
             finish(step)

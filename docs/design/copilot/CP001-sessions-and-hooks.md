@@ -154,7 +154,7 @@
 | `repo/`（槽位 2） | 仓库项目：测试仓库 | 目录、`.git`、项目 ID、信任 | `main` 重置到基线、`git clean -fdx`；删除其他本地分支、`refs/copilot/*` 与标签，重建 `v2-probe`；`git worktree prune`。App 自己预热的 worktree（`copilot-prewarm-*`，游离 HEAD，不属于会话）保留；还有属于会话的 worktree 时拒绝重置 |
 | `origin.git/` | 不是项目 | — | 删除后重建，推送基线（App 以 `origin/main` 为 worktree 基线） |
 | `build/` | 不是项目 | 目录 | 移到当前 HEAD（`fetch` 后 `checkout --detach`，`clean -fdx`），路径不变，接线内容每次相同 |
-| `slots.json` | — | 两个项目 ID、启动器 chat 的 ID、基线提交、登记时间、当前运行 | 记下当前运行；同一槽位同时只有一个运行 |
+| `slots.json`、`slots.lock` | — | 两个项目 ID、启动器 chat 的 ID、登记时间 | `slots.json` 记下当前运行；`slots.lock` 是持有槽位的运行（`prepare` 原子地创建、`finish` 删除），同一组槽位同时只有一个运行 |
 | `runs/<runId>/` | — | 每次运行的清单、`OPERATOR.md`、`drive.jsonl`、`result.json`、收尾时复制的账本（`archive/ledger/`） | 新建 |
 
 `home/` 中上一次运行的账本在下一次重置时删除，所以收尾（§7.4 第 6 步）先把它复制到 `runs/<runId>/archive/ledger/`，`verify` 与报告都读这份复制。
@@ -172,19 +172,19 @@ App 的命令行不能在本地项目中建会话（§7.1 第 3 条），也不�
 
 一次性（`python tools/live.py copilot-e2e slots setup`）：
 
-1. 建槽位根目录、`home/`、带基线的 `repo/` 与 `origin.git/`，写 `slots.json`。
+1. 建槽位根目录、`home/`、带基线的 `repo/` 与 `origin.git/`，写 `slots.json`。根目录已存在、不是空目录又没有 `slots.json` 时拒绝，不把已有的文件夹或仓库当作槽位。
 2. `github chat new` 建启动器，请它用 `add_repository` 登记 `home/` 与 `repo/`（App 不弹确认，CP010 §1）；从 `github project list --json` 按路径读回两个项目 ID。
 3. 请启动器在两个项目中各建一个信任会话（`repo/` 用 `workspace_type: "worktree"`，与 worker 相同），kickoff 只回复 ok。
 4. **用户**：在出现信任卡片的会话中确认信任（只此一次；实测只有 `repo/` 的会话出现卡片，文件夹项目 `home/` 的会话直接运行）。`setup` 轮询 `session status`（卡片待确认时有 `repository_trust`，`requires_user_consent: true`），两个会话都已运行完 kickoff 时记下登记完成，请启动器归档它们并读回。
 
 每次运行（`python tools/live.py copilot-e2e run`，可在后台运行；也可以逐步运行下面的子命令）：
 
-1. **检查**：`slots.json` 中的两个项目仍按原路径登记（`project list`）；两个项目中没有未归档的会话（上一次运行没有收尾时列出它们并停下，`--archive-leftovers` 请启动器归档后继续）；启动器存在。旧会话不归档就重置是危险的：它们的 hooks 与 MCP 仍指向同一个数据目录路径，被唤醒时会在新的账本中行动。
+1. **检查**：没有别的运行持有槽位（`slots.lock`；上一次运行没有 `finish` 时停下）；`slots.json` 中的两个项目仍按原路径登记（`project list`）；两个项目中没有未归档的会话（上一次运行没有收尾时列出它们并停下，`--archive-leftovers` 请启动器归档后继续）；启动器存在。旧会话不归档就重置是危险的：它们的 hooks 与 MCP 仍指向同一个数据目录路径，被唤醒时会在新的账本中行动。
 2. **重置与准备**：按 §7.2 重置；配置中 `repositories.copilot-repo.host_project` 直接写 `repo/` 的项目 ID（主会话不必再 `add_repository`）；登记场景任务。
 3. **接线**：与 §6 第 2 步相同（备份、写入）；路径固定，内容与上一次相同。
 4. **建主会话**：请启动器在 `home/` 项目中 `create_session`（`name` 为 `<runId>-main`，`kickoff.mode: "interactive"`，`coordinate_with_creator: false`，kickoff 为“qq: 调用 whoami 与 lease_status”）；按名称从 `session list` 读回会话 ID，记入清单。
 5. **drive**：按场景的 `drive` 规则（与 `tools/live_drive.py` 相同：规则等待的账本事件都出现后发一次），用 `github session send` 把场景写好的话发给主会话或任务当前的 worker（派发、答复、验收、开启归档）。发送前用 `session status` 核对目标会话属于本槽位的两个项目、没有归档；输出不是 `Message sent to <ID>.` 时记为结果未知并停下。drive 还记录 worker 会话的 `repository_trust`：出现即说明需要用户（第一次之后不应出现，作为“无需用户操作”的证据），停下报告。
-6. **核对与收尾**：`verify`（A1–A10，与 §6 相同）；请启动器归档本运行仍未归档的会话（主会话与 worker），读回 `archived: true`；复制账本；`unwire`。
+6. **核对与收尾**：`verify`（A1–A10，与 §6 相同）；请启动器归档本运行仍未归档的会话（主会话与 worker），读回 `archived: true`；无论归档是否成功都拆线、复制账本、释放 `slots.lock`。改动槽位的步骤（`wire`、`rebuild`、`start`、`drive`、`finish`）只在本运行持有槽位时进行：结束了的运行只能 `verify`，不会归档后一个运行的会话或移动它的构建。查询会话状态时只有 App 回答“Session … not found”才算会话已不存在，其他失败停下报告。
 
 ### 7.5 主会话的第一条消息
 

@@ -148,7 +148,8 @@ GitHub Copilot app 的场景由 `tools/live/hosts/copilot.py` 驱动（设计与
   的会话（上一次运行的会话仍指向同一个数据目录路径，被唤醒时会在新的账本中行动；`--archive-leftovers`
   请启动器归档），再原地重置：`home/` 清空后重新 `tsw init`；`repo/` 回到固定的基线提交（作者与时间固定，
   每次是同一个提交）、删除其他分支与 App 留下的引用，`origin.git` 重建；`build/` 移到当前 HEAD，路径不变。
-  测试仓库的项目 ID 直接写进配置的 `host_project`。
+  测试仓库的项目 ID 直接写进配置的 `host_project`。同一组槽位同时只有一个运行：`prepare` 原子地创建
+  `slots.lock`，`finish` 删除；不持有槽位的运行只能 `verify`，改动槽位的步骤一律拒绝。
 - 用户的消息不经 workdeck：App 自带的命令行（`%LOCALAPPDATA%\Programs\GitHub Copilot\github.exe`，
   `TSW_LIVE_GITHUB` 可指定别的）的 `session send` 把消息作为用户的话送进会话。命令行不能在本地项目中建
   会话，也不能归档会话，这两件事由启动器按 `live.py` 写好的指令做，结果用 `project list`、
