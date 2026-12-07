@@ -1,6 +1,6 @@
 # CP019 Copilot app 上的例行会话
 
-- 状态：设计草案（T404，待用户确认）
+- 状态：已确认（T404）；第 3 步实现：T406（§4）
 - 实现：[DN019 例行会话](../DN019-routine.md)
 - 相关：[CP013 会话适配器](CP013-session-adapter.md) · Claude Code 的对应文档 [CC019](../claude-code/CC019-routine.md)
 
@@ -8,7 +8,7 @@ DN019 在 Copilot app 上的做法。与 Claude 一样，例行表的执行者�
 
 ## 1. 启动
 
-1. `routine_start` 返回会话名 `routine-g<K>`、执行目录 `routine/` 与 `create_session` 的参数：`project_id` 为数据目录的文件夹项目（不传 `workspace_type`），`kickoff.mode: "autopilot"`、`kickoff.model` 为 `roles.routine.model`、映射后的权限模式（CP013），`coordinate_with_creator: false`、不设 `notify_on_idle`（CP001 §4 V3），`kickoff.prompt` 与 Claude 相同的短指令。
+1. `routine_start` 返回会话名 `routine-g<K>`、执行目录 `routine/` 与 `create_session` 的参数：`project_id` 为数据目录的文件夹项目（不传 `workspace_type`），`kickoff.mode: "interactive"`（不用 `autopilot`：每次定时运行结束都会被自动续跑，CP010 §2）、`kickoff.model` 为 `roles.routine.model`、映射后的权限模式（CP013），`coordinate_with_creator: false`、不设 `notify_on_idle`（CP001 §4 V3），`kickoff.prompt` 与 Claude 相同的短指令。
 2. 主会话调用 `create_session`，用返回的会话 ID 调用 `routine_bind`；结果未知时按会话名对账（CP013）。没有派发窗口限制，任何一轮都能启动（CP010 §3 第 1 条）。
 3. `detach=false`：Copilot 没有解除创建关系的工具，`routine_start` 返回 `detach: false`，不做 CC019 §1 第 3 步。以 `coordinate_with_creator: false` 创建，例行会话每轮结束不唤醒主会话；V3 不成立（仍收到 idle 通知）时，主会话对来自当前代次例行会话的 idle 通知不做任何事就结束这一轮（`attention` 中没有新的 reportable 事件时），费用按一次请求计（CP001 §3.3 第 2 条）。
 4. 会话目录是数据目录（文件夹项目的根），不是 `routine/`：例行会话按会话 ID 识别，会话目录为数据目录本身时视为一致（DN049 §3.2）。
@@ -24,3 +24,9 @@ DN019 在 Copilot app 上的做法。与 Claude 一样，例行表的执行者�
 - 关闭（`routine.enabled=false`）：例行会话先 `save_session_automation` 清除本会话的定时（实测 `{"clear": true}`），再由主会话 `archive_session`（文件夹项目中的会话没有 App 建的 worktree，归档不删除目录）。
 - App 重启后定时恢复（实测第二次触发在重启之后到达）；忙碌中被中断的运行不续跑，下一次定时照常运行。
 - 上下文清理（`context_reset_hours`）：Copilot 没有清空会话上下文的工具；到期时按 DN019 §8 换代（新建 `routine-g<K+1>`，旧代次清除定时后归档）。
+
+## 4. 第 3 步的实现记录（T406）
+
+- 启动、绑定、关闭的做法写在主会话 skill 的槽位 `orchestrate-13` 中（`create_session` 的参数、`routine_bind`、`detach: false`、空闲通知的处理、`save_session_automation` 的清除）。
+- 取数缓存：`postToolUse` 的 hook 只在工具为 `workiq-fetch` 时启动 tsw（CP006 §6 第 4 条），核心按词表的 `teams_fetch` 识别取数工具。codec 把 App 的 `toolArgs` 交给核心读取参数的位置（`tool_input`），把 `toolResult.textResultForLlm` 作为结果文本。
+- 上下文清理：Copilot 没有清空会话的工具。`context_reset_hours` 到期时核心给例行会话的指令仍是“清空本会话”，词表的 `clear_session` 在工具名前写明“Copilot app 没有清空会话的工具，按 DN019 §8 换代”；按能力把这条指令换成换代属于核心改动（DN049 §5.2），记为 follow-up。

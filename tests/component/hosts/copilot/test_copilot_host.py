@@ -1,0 +1,371 @@
+"""The Copilot app host plugin on the real core (CP006–CP019, T406): render, a worker in the
+worktree the app made, the guard on the app's hook input, the calling session from ``_meta``, and
+tsw's wiring in the app's personal configuration.
+
+The app is the platform replaced here: its worktree is made with git as the app does
+(``git worktree add`` off the remote), its hook input is the recorded shapes
+(tests/fixtures/copilot) and ``COPILOT_HOME`` is a temporary folder. The core is real.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from tests.fixtures.copilot import payload
+from tests.machine_harness import MACHINE, Harness
+from tsw import lease
+from tsw.home import Home
+from tsw.host.guard import run_hook
+from tsw.host.identity import SESSION_ENV, resolve
+from tsw.host.mcp import Server
+from tsw.hosts.copilot import install, integration
+from tsw.plugins import registry
+from tsw.roles import worker_copy
+
+pytestmark = pytest.mark.use_case("UC-HOST-015")
+WORKER = "5e1f0c2a-0000-4000-8000-0000000000a1"
+
+
+@pytest.fixture(autouse=True)
+def copilot_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    for key in ("COPILOT_AGENT_SESSION_ID", "COPILOT_SESSION_CWD", "TSW_HOST"):
+        monkeypatch.delenv(key, raising=False)
+    folder = tmp_path / "copilot-home"
+    monkeypatch.setenv("COPILOT_HOME", str(folder))
+    monkeypatch.setattr(lease, "this_machine", lambda: MACHINE)
+    return folder
+
+
+def git(path: Path, *args: str) -> str:
+    return subprocess.run(
+        ["git", "-C", str(path), *args], capture_output=True, text=True, check=True
+    ).stdout.strip()
+
+
+def checkout(tmp_path: Path) -> Path:
+    origin, repo = tmp_path / "origin.git", tmp_path / "src" / "demo"
+    git(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))
+    repo.mkdir(parents=True)
+    git(repo, "init", "-q", "-b", "main")
+    for key, value in (("user.name", "t"), ("user.email", "t@example.com")):
+        git(repo, "config", key, value)
+    (repo / "AGENTS.md").write_text("# demo\n", encoding="utf-8")
+    git(repo, "add", "AGENTS.md")
+    git(repo, "commit", "-q", "-m", "base")
+    git(repo, "remote", "add", "origin", str(origin))
+    git(repo, "push", "-q", "origin", "main")
+    return repo
+
+
+def app_worktree(repo: Path, tmp_path: Path, branch: str = "yanh-t001") -> Path:
+    """What the app does on ``create_session`` with ``workspace_type: "worktree"``."""
+    where = tmp_path / "copilot-worktrees" / "demo" / "probable-dollop"
+    git(repo, "worktree", "add", "-q", "-b", branch, str(where), "origin/main")
+    return where
+
+
+def harness(home: Home, repo: Path | None) -> Harness:
+    settings: dict[str, Any] = dict(registry.host("copilot").default_config())
+    settings["plugins"] = {**settings["plugins"], "human_channels": ["in-session"]}
+    settings["roles"] = {
+        **settings["roles"],
+        "reviewer": {"session": "codex-app-server"},
+    }
+    if repo is not None:
+        settings["repositories"] = {
+            "demo": {
+                "path": str(repo),
+                "host_project": "proj-demo",
+                "base_ref": "origin/main",
+            }
+        }
+    h = Harness(home, settings)
+    registry.host("copilot").render_instructions(home)
+    return h
+
+
+def dispatched(h: Harness, repo: Path, tmp_path: Path) -> tuple[dict[str, Any], Path]:
+    h.register("T001")
+    h.plan("T001")
+    h.run("task_dispatch", task_id="T001", user_turn=True)
+    started = h.run("attempt_start", task_id="T001", purpose="dispatch", user_turn=True)
+    made = app_worktree(repo, tmp_path)
+    data = started["events"][0]["data"]
+    h.run(
+        "attempt_reconcile",
+        task_id="T001",
+        attempt=data["attempt"],
+        generation=data["generation"],
+        outcome="created",
+        session_ref=WORKER,
+        brief_delivered=True,
+        worktree={"path": str(made), "branch": "yanh-t001"},
+    )
+    return started, made
+
+
+def hook(home: Home, event: str, body: dict[str, Any]) -> dict[str, Any]:
+    out = run_hook(event, home, {}, json.dumps(body), host="copilot")
+    assert out.exit_code == 0
+    return json.loads(out.stdout)
+
+
+# ---------------------------------------------------------------------- render (CP006 §2)
+
+
+def test_render_writes_the_apps_instructions_in_its_words(home: Home) -> None:
+    written = registry.host("copilot").render_instructions(home)
+    root = home.root
+    names = {p.relative_to(root).as_posix() for p in written}
+    assert {"AGENTS.md", "roles/worker.md", "copilot/plugin/hooks.json"} <= names
+    assert ".github/skills/orchestrate/SKILL.md" in names
+    assert not (root / ".claude").exists() and not (root / "CLAUDE.md").exists()
+    for found in [*(root / ".github" / "skills").rglob("SKILL.md"), worker_copy(root)]:
+        text = found.read_text(encoding="utf-8")
+        assert "<!-- slot" not in text and "mcp__ccd" not in text and "wrap_up" not in text
+        assert "<cross-session-message" not in text, found
+    orchestrate = (root / ".github" / "skills" / "orchestrate" / "SKILL.md").read_text("utf-8")
+    assert "create_session" in orchestrate and "list_sessions_and_chats" in orchestrate
+    # The reference wiring names this data directory and the product's launcher.
+    hooks_ref = json.loads((root / install.REF_HOOKS).read_text(encoding="utf-8"))
+    line = hooks_ref["hooks"]["preToolUse"][0]["powershell"]
+    assert str(root) in line and "tsw_launch.py" in line
+
+
+def test_a_rewrite_whose_sentence_is_gone_refuses_the_render(
+    home: Home, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tsw.errors import TswError  # noqa: PLC0415
+
+    monkeypatch.setattr(
+        integration,
+        "REWRITES",
+        (*integration.REWRITES, ("orchestrate_skill.md", "这句话不存在", "x")),
+    )
+    with pytest.raises(TswError) as refused:
+        registry.host("copilot").render_instructions(home)
+    assert refused.value.details["reason"] == "copilot_rewrite_missing"
+
+
+# ---------------------------------------------------------------- a worker (CP010 §2)
+
+
+def test_dispatch_registers_the_worktree_the_app_made(home: Home, tmp_path: Path) -> None:
+    repo = checkout(tmp_path)
+    h = harness(home, repo)
+    started, made = dispatched(h, repo, tmp_path)
+    create = started["create"]
+    assert create["host_project"] == "proj-demo" and create["base"] == "origin/main"
+    assert not (home.root / "work" / "T001" / "a1" / "demo").exists()
+    assert started["events"][0]["data"]["binding"] in started["prompt"]
+    with h.ledger.view() as conn:
+        who = resolve(conn, home, {SESSION_ENV: WORKER}, made)
+    assert who.role == "worker" and who.cwd_consistent
+    assert h.query("SELECT kind FROM deliveries") == [{"kind": "brief"}]  # durable_delivery
+
+
+def test_the_guard_reads_the_apps_hook_input(home: Home, tmp_path: Path) -> None:
+    repo = checkout(tmp_path)
+    h = harness(home, repo)
+    _, made = dispatched(h, repo, tmp_path)
+    outside = tmp_path / "elsewhere"
+    values = {"worktree": made, "outside": outside}
+    assert hook(home, "preToolUse", payload("preToolUse-create", **values)) == {}
+    denied = hook(home, "preToolUse", payload("preToolUse-create-outside", **values))
+    assert denied["permissionDecision"] == "deny"
+    assert "可写路径" in denied["permissionDecisionReason"]
+    # A patch is checked file by file, relative paths under the session's directory.
+    patched = hook(home, "preToolUse", payload("preToolUse-apply_patch", **values))
+    assert patched["permissionDecision"] == "deny"
+    inside = payload("preToolUse-apply_patch", worktree=made, outside=made / "docs")
+    assert hook(home, "preToolUse", inside) == {}
+    # The batch shape: denied as a whole, naming the call.
+    batch = hook(home, "preToolUse", payload("preToolUse-batch", **values))
+    assert batch["permissionDecision"] == "deny"
+    assert batch["permissionDecisionReason"].startswith("create（call_4）")
+    # A generated file of the data directory is nobody's to write (CC-B2, CP008 §3).
+    owned = hook(
+        home,
+        "preToolUse",
+        {
+            **payload("preToolUse-create", **values),
+            "toolArgs": {"path": str(home.root / "AGENTS.md")},
+        },
+    )
+    assert owned["permissionDecision"] == "deny"
+    # Input that cannot be read is allowed in the app's terms, never an error.
+    assert run_hook("preToolUse", home, {}, "not json", host="copilot").stdout == "{}"
+
+
+def test_a_worker_started_before_its_receipt_is_pending_by_its_binding(
+    home: Home, tmp_path: Path
+) -> None:
+    repo = checkout(tmp_path)
+    h = harness(home, repo)
+    h.register("T001")
+    h.plan("T001")
+    h.run("task_dispatch", task_id="T001", user_turn=True)
+    started = h.run("attempt_start", task_id="T001", purpose="dispatch", user_turn=True)
+    made = app_worktree(repo, tmp_path)
+    # The kickoff prompt reaches sessionStart wrapped as the creator's message.
+    first = payload("sessionStart-worker", worktree=made, prompt=started["prompt"])
+    context = hook(home, "sessionStart", first)["additionalContext"]
+    assert "T001" in context and "pending" in context
+    refused = hook(home, "preToolUse", payload("preToolUse-create", worktree=made))
+    assert refused["permissionDecision"] == "deny"
+
+
+def test_the_users_words_in_a_worker_are_recorded_and_others_are_not(
+    home: Home, tmp_path: Path
+) -> None:
+    repo = checkout(tmp_path)
+    h = harness(home, repo)
+    _, made = dispatched(h, repo, tmp_path)
+    server = Server(home, {"TSW_HOST": "copilot"}, made)
+    server.machine = MACHINE
+
+    def calls(name: str, meta: dict[str, str]) -> dict[str, Any]:
+        reply = server.handle(
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": name, "arguments": {}, "_meta": meta},
+            }
+        )
+        return json.loads(reply[0]["result"]["content"][0]["text"])
+
+    meta = {"tsw/sessionId": WORKER, "tsw/cwd": "\\\\?\\" + str(made)}
+    assert calls("whoami", meta)["role"] == "worker"
+    for name in ("peer", "idle", "automation"):
+        hook(
+            home,
+            "userPromptSubmitted",
+            payload(f"userPromptSubmitted-{name}", worktree=made, home=home.root),
+        )
+    assert h.query("SELECT message_id FROM session_messages") == []
+    told = hook(home, "userPromptSubmitted", payload("userPromptSubmitted-user", worktree=made))
+    recorded = h.query("SELECT message_id, text FROM session_messages")
+    assert len(recorded) == 1 and recorded[0]["text"] == "选 A，继续"
+    assert recorded[0]["message_id"] in json.dumps(told, ensure_ascii=False)
+
+
+def test_one_mcp_server_serves_each_calls_session(home: Home, tmp_path: Path) -> None:
+    repo = checkout(tmp_path)
+    h = harness(home, repo)
+    _, made = dispatched(h, repo, tmp_path)
+    server = Server(home, {"TSW_HOST": "copilot", "COPILOT_AGENT_SESSION_ID": "orch-1"}, home.root)
+    server.machine = MACHINE
+
+    def whoami(meta: dict[str, str]) -> dict[str, Any]:
+        reply = server.handle(
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": "whoami", "arguments": {}, "_meta": meta},
+            }
+        )
+        return json.loads(reply[0]["result"]["content"][0]["text"])
+
+    assert whoami({"tsw/sessionId": WORKER, "tsw/cwd": str(made)})["role"] == "worker"
+    # Without the hook's _meta the server's own environment names the session.
+    assert whoami({})["role"] == "orchestrator"
+    tools = {
+        t["name"]: t
+        for t in server.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})[0]["result"][
+            "tools"
+        ]
+    }
+    assert "create_session" in json.dumps(tools["attempt_start"], ensure_ascii=False)
+
+
+# ------------------------------------------------------------ wiring (CP006 §1, §5)
+
+
+def test_the_install_puts_tsws_wiring_beside_the_users_own(
+    home: Home, copilot_env: Path, tmp_path: Path
+) -> None:
+    env = {"COPILOT_HOME": str(copilot_env)}
+    copilot_env.mkdir(parents=True)
+    mcp = copilot_env / "mcp-config.json"
+    mcp.write_text(json.dumps({"mcpServers": {"mine": {"type": "stdio", "command": "x"}}}), "utf-8")
+    values = install.desired_env(home.root, "C:\\py\\python.exe")
+    data, _ = install.read_settings(env)
+    assert data is not None and install.settings_diff(data, values, ())
+    report = install.apply_user_settings(env, values, (), tmp_path / "backups")
+    assert report["backup"] and Path(report["backup"]).is_file()
+    servers = json.loads(mcp.read_text(encoding="utf-8"))["mcpServers"]
+    assert set(servers) == {"mine", "tsw"} and servers["tsw"]["env"]["TSW_HOME"] == str(home.root)
+    assert (copilot_env / "hooks" / "task-steward.json").is_file()
+    data, _ = install.read_settings(env)
+    assert data is not None and install.settings_diff(data, values, ()) == []
+    # A render keeps the installed Python; the installed copy is then current.
+    registry.host("copilot").render_instructions(home)
+    assert install.installed_copies(env)[0]["current"] is True
+    assert install.update_wiring(env)["updated"] is False
+    # The uninstall takes back only tsw's own.
+    install.remove_user_settings(env, {}, tmp_path / "backups")
+    assert not (copilot_env / "hooks" / "task-steward.json").exists()
+    assert set(json.loads(mcp.read_text(encoding="utf-8"))["mcpServers"]) == {"mine"}
+
+
+def test_a_render_brings_outdated_wiring_up_to_date(home: Home, copilot_env: Path) -> None:
+    env = {"COPILOT_HOME": str(copilot_env)}
+    assert install.update_wiring(env)["updated"] is False  # nothing installed: nothing done
+    install.write_wiring(env, home.root, "C:\\py\\python.exe")
+    hooks_file = copilot_env / "hooks" / "task-steward.json"
+    hooks_file.write_text("{}", encoding="utf-8")  # an outdated copy
+    assert install.installed_copies(env)[0]["current"] is False
+    assert install.session_hint(env)
+    report = install.update_wiring(env)
+    assert report["updated"] is True and install.installed_copies(env)[0]["current"] is True
+
+
+def test_the_main_session_may_start_its_successor_but_no_unrecorded_worker(home: Home) -> None:
+    harness(home, None)
+    base = {"sessionId": "orch-1", "cwd": "\\\\?\\" + str(home.root), "toolCallId": "c1"}
+    successor = {
+        **base,
+        "toolName": "create_session",
+        "toolArgs": {"project_id": "proj-home", "name": "tsw-main-20261206-1200"},
+    }
+    assert hook(home, "preToolUse", successor) == {}
+    stranger = {
+        **base,
+        "toolName": "create_session",
+        "toolArgs": {"project_id": "proj-demo", "name": "t999-a1-g1", "workspace_type": "worktree"},
+    }
+    assert hook(home, "preToolUse", stranger)["permissionDecision"] == "deny"
+    folder = {**stranger, "toolArgs": {"project_id": "proj-home", "name": "t999-a1-g1"}}
+    assert hook(home, "preToolUse", folder)["permissionDecision"] == "deny"
+
+
+def test_the_uninstall_keeps_wiring_another_install_put_there(
+    home: Home, copilot_env: Path, tmp_path: Path
+) -> None:
+    env = {"COPILOT_HOME": str(copilot_env)}
+    other = tmp_path / "other-home"
+    install.write_wiring(env, other, "py.exe")
+    owned = {"written_env": install.desired_env(home.root, "py.exe")}
+    report = install.remove_user_settings(env, owned, tmp_path / "backups")
+    assert report["changed"] == [] and len(report["kept"]) == 2
+    assert install.wired_for(env, other) == {"hooks": True, "mcp": True}
+    # Its own wiring is taken back.
+    mine = {"written_env": install.desired_env(other, "py.exe")}
+    assert len(install.remove_user_settings(env, mine, tmp_path / "backups")["changed"]) == 2
+    assert not (copilot_env / "hooks" / "task-steward.json").exists()
+
+
+def test_an_unreadable_mcp_file_leaves_the_hooks_alone(home: Home, copilot_env: Path) -> None:
+    env = {"COPILOT_HOME": str(copilot_env)}
+    copilot_env.mkdir(parents=True)
+    (copilot_env / "mcp-config.json").write_text("{not json", encoding="utf-8")
+    with pytest.raises(ValueError, match="JSON"):
+        install.write_wiring(env, home.root, "py.exe")
+    assert not (copilot_env / "hooks" / "task-steward.json").exists()

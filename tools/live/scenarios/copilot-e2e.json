@@ -1,0 +1,67 @@
+{
+  "id": "copilot-e2e",
+  "title": "GitHub Copilot app 中的主会话与 worker 全流程（CP001 §4、DN049 §5.4）",
+  "host": "copilot",
+  "useCases": [
+    "UC-HOST-015"
+  ],
+  "modelCalls": {
+    "sessions": "Copilot app 中主会话 1 个、worker 1 个（每次唤醒按一次请求计费，CP001 §3.3）",
+    "reviewer": "copilot-cli，至少 1 轮，上限 3 轮（review.max_rounds）"
+  },
+  "repository": "live/copilot-repo",
+  "config": {
+    "input": {
+      "in_session_timeout_minutes": 30
+    },
+    "roles": {
+      "reviewer": {
+        "session": "copilot-cli",
+        "fallback_session": "codex-exec",
+        "model": "gpt-6.1-sol",
+        "effort": "low"
+      }
+    },
+    "review": {
+      "max_rounds": 3
+    },
+    "routine": {
+      "enabled": false
+    }
+  },
+  "checks": {
+    "A1": "attempt_start 没有为主仓库建 worktree，结果带 create（host_project、base）",
+    "A2": "attempt.worktree_adopted 登记了 app 建的 worktree（source host，路径在数据目录之外）",
+    "A3": "worker 会话在登记前按绑定标记关联（attempt.session_seen）",
+    "A4": "worker 的提问（worker.question / input.requested）与用户答复（input.session_message 被 user_answer 引用）",
+    "A5": "自评审至少一轮 review_complete 并 finalize",
+    "A6": "worker.submitted，之后主会话技术验收（同一任务在提交之后有 task.accepted）",
+    "A7": "用户验收（task.user_accepted）时会话改名为“[已验收] …”（attempt.session_updated outcome renamed）；会话不在验收时归档（sessions.archive_on_accept 缺省为 false，任务归档时才归档，见 A10）",
+    "A8": "没有会话丢失（无 attempt.lost）；worker 越界写入被护栏拒绝由 component 层覆盖（模拟），本运行不做故障注入",
+    "A9": "第二个任务（T002）在同一仓库项目中派发、worktree 登记、提交与用户验收（V5 的观察见 OPERATOR.md）",
+    "A10": "（可选）开启 sessions.archive_on_accept 后会话归档，只在分支推送、worktree 干净时发生"
+  },
+  "tasks": [
+    {
+      "task_id": "T001",
+      "title": "给 calc.py 加 multiply 并补测试",
+      "kind": "code",
+      "goal": "在 calc.py 中新增 multiply(a, b)，并在 test_calc.py 中补一条测试。开工后、改代码之前，先在本会话中问用户一次：“multiply 的参数要不要支持 float？”，选项为“只要 int”“支持 float”，按用户的答复实现。提交前推送分支到 origin。",
+      "acceptance": [
+        "calc.py 有 multiply，test_calc.py 有对应测试，python -m unittest 通过",
+        "开工后在会话中问过用户一次，并按 hook 记下的答复（M-…）登记",
+        "分支已推送到 origin，自评审定稿，报告写明问题与答复"
+      ]
+    },
+    {
+      "task_id": "T002",
+      "title": "给 calc.py 加 subtract 并补测试",
+      "kind": "code",
+      "goal": "在 calc.py 中新增 subtract(a: int, b: int) -> int，并在 test_calc.py 中补一条测试；提交前推送分支到 origin。不需要问用户。",
+      "acceptance": [
+        "calc.py 有 subtract，test_calc.py 有对应测试，python -m unittest 通过",
+        "分支已推送到 origin，自评审定稿"
+      ]
+    }
+  ]
+}

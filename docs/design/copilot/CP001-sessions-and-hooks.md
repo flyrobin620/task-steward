@@ -1,6 +1,6 @@
 # CP001 GitHub Copilot app 宿主：范围、能力对照与阶段 0 探针
 
-- 状态：设计草案（T404，待用户确认）；实现：第 2 步核心改造（T405，[DN049](../DN049-host-neutral-core.md)），第 3 步 Copilot 插件（T406）
+- 状态：已确认（T404）；实现：第 2 步核心改造（T405，[DN049](../DN049-host-neutral-core.md)），第 3 步 Copilot 插件（T406）
 - 日期：2026-12-04
 - 实现：[DN001 总体架构](../DN001-architecture.md) · [DN006 插件层](../DN006-plugin-layer.md)
 - 相关：[CP006 插件与 render](CP006-plugins.md) · [CP008 护栏](CP008-guardrails.md) · [CP010 会话](CP010-sessions.md) · [CP012 宿主集成与 hooks](CP012-host-integration-and-hooks.md) · [CP013 会话适配器](CP013-session-adapter.md) · [CP019 例行会话](CP019-routine.md) · [CP004 Copilot CLI 评审器](CP004-reviewer.md) · Claude Code 的对应文档 [CC001](../claude-code/CC001-sessions-and-hooks.md)
@@ -77,3 +77,54 @@
 | V3 | `notify_on_idle` 可以关掉（例行会话每轮结束不唤醒主会话） | 例行会话用 `coordinate_with_creator: false` 创建；仍被唤醒时主会话忽略 `routine` 会话的 idle 通知（CP019） |
 | V4 | Markdown 中指向执行目录文件的链接在 App 中能打开 | 报告与提问中只给 Dashboard 的产出链接（DN029），不给相对路径链接（CP006 §3） |
 | V5 | 用户确认过一次信任的仓库，之后新建的 worker 会话不再弹信任卡片，且首个运行实例就执行 hooks | 每次派发后主会话提醒用户查看新会话；V1 的处理照旧 |
+
+## 5. 版本基线与待验证项的实测（T406）
+
+- 实现时的本机版本：GitHub Copilot app 1.6.2（`github.exe` 的产品版本），会话运行时 `copilot` 1.0.122-1。App 升级后重跑 `copilot-e2e`（`tools/live.py copilot-e2e`）。
+- 运行时 1.0.122 的更新说明写明个人 hooks 从 `~/.copilot/hooks` 加载；阶段 0 的会话日志中，用户级的 hooks 文件在仓库信任之前启动的首个运行实例中就已执行（`sessionStart`、`userPromptSubmitted`），这是 V1 成立的先兆。tsw 因此用个人 hooks 与 MCP 配置接入（CP006 §6）。
+- `copilot-e2e` 第一次运行（live-20261206T052041Z-8bd7d1）的发现：worker 以 `kickoff.mode: "autopilot"` 创建时，每结束一轮 App 就注入“You have not yet marked the task as complete…”自动续跑（至多 5 次，之后报 `autopilot_continuation_limit`），这些提示经 `userPromptSubmitted` 到达、没有包装；App 的系统提示还要求“需要人决定时用 ask_user”，worker 改用 App 内置的 `ask_user` 表单，用户的选择只作为工具结果返回，hook 记不下来。处理：会话改以 `interactive` 创建（CP010 §2），codec 把续跑提示认作非用户的话，worker 说明写明不用 App 的提问表单。同一次运行中已验证：`add_repository` 与 `host_project` 写入、`create_session` 建 worktree 并登记（`attempt.worktree_adopted`）、`whoami(binding)` 报到、任务书投递的确认（`attempt.delivery_confirmed`）、`rename_branch`、用户级 MCP 在 worker 中可用（`mcpConfigSource: user`）。
+- 同一次运行的后半段：用户在会话中直接回复的答复被 hook 记下并由 worker 登记，自评审（`copilot-cli`）、推送、`submit`、主会话核验与用户验收都通过。另外发现：App 在用户输入的消息前后加 `<current_datetime>`、`<system_notification>` 等块，进入了登记的原话（codec 现在去掉它们）；`get_session` 的返回没有 `title`，`session_check` 拒绝了它；`rename_session` 只能改当前会话，worker 会话的标题无法维护（CP013）；因 `session_check` 失败，这次没有走到归档。
+- V1（用户级 hooks 在所有会话中生效）：这次运行中成立。worker 会话只启动过一次，在用户确认仓库信任之后；tsw 的 `userPromptSubmitted` 与 `agentStop` 在主会话与 worker 中都执行了（账本中的 `input.session_message`、`worker.turn_ended`），MCP 来自用户级配置（`mcpConfigSource: user`）。
+- 第二次运行（live-20261206T091823Z-68870b，构建 27369a5）：两个任务（T001 带一次提问，T002 不提问）在同一仓库项目中各自完成派发、App 建 worktree 与登记（`attempt.worktree_adopted`）、绑定标记关联（`attempt.session_seen`）、提问与答复（用户在会话中直接回复，hook 记下 `M-T001-1` 并由 worker 登记）、`copilot-cli` 自评审、推送、提交、主会话核验与用户验收。发现：App 还在用户消息后附加 `<app_user_message_source_json>` 与一段说明（codec 现在一并去掉）；`create_session` 的 `name` 是对账用的会话名，与 tsw 记下的标题不同，`session_check` 把它当作用户改过的标题，此后不再改名（改为 worker 给自己改名，见 CP013）。验收后的会话归档受 `sessions.archive_on_accept`（缺省为 false）控制，这次没有走到归档。
+
+- 同一次运行的补充测试（构建 96e7bdd）：开启 `sessions.archive_on_accept` 后，T001、T002 的会话没有归档，`session_check` 返回 `hold`：worktree 中有运行测试留下的未跟踪 `__pycache__/`，归档会删除 worktree，tsw 按 DN049 §3.2 第 7 条暂不归档（护栏按设计生效；live 仓库此后带 `.gitignore`）。T003 的 worker 没有改名：主会话的绑定消息漏掉了改名的半句，worker 说明改为开工时自己改名。
+
+- 同一次运行的最后一轮（构建 2ff148e，由运行 live 的会话用 `github session send` 代发用户消息）：T005 的 worker 开工时给自己改名为“T005 <任务书标题>”，与 tsw 记下的标题一字不差；用户验收后 tsw 给出改名，主会话请 worker 改为“[已验收] …”，`sessions.archive_on_accept` 为 false 时会话不归档、worktree 保留（任务归档时才归档）。此前开启 `archive_on_accept` 的一轮中，T001–T004 的会话在分支推送、`__pycache__` 清理后归档，App 删除了它们的 worktree。`copilot-e2e verify` 的 A1–A9 全部通过（`result.json`）。App 会把会话名截到约 40 个字符（“[已验收] T005 [copilot-repo] calc.py 加 mod”），之后 tsw 读到的名字与它的标题不同；验收后只剩归档，不影响结果，标题较长时的处理记在 F-T406-4 中。
+
+| 编号 | 实测结果 | 证据与处理 |
+| --- | --- | --- |
+| V1 | 成立 | 两次运行中，用户级 hooks 与 MCP 在主会话与所有 worker 中生效，包括仓库信任确认之前创建、确认后才开始的首个运行实例（账本中的 `input.session_message`、`worker.turn_ended`、`attempt.session_seen` 都来自 tsw 的 hooks；App 记录 `mcpConfigSource: user`）。`HostCaps.enforcement` 保持 `enforced` |
+| V2 | 成立 | 在仓库项目中以只在本地、比 `origin/main` 多一个提交的分支 `v2-probe` 为 `base_branch` 创建会话，新 worktree 的 HEAD 就是该提交（`V2.md` 存在）。接手上一个 attempt 时可以直接以它的分支为基线，不需要 worker 重置分支 |
+| V3 | 成立 | `coordinate_with_creator: false` 且不设 `notify_on_idle` 时，探针会话结束一轮后创建者没有收到空闲通知。例行会话照 CP019 §1 创建，不唤醒主会话 |
+| V4 | 不成立 | 指向本机文件的 Markdown 链接在 App 中打不开，只有 App 的 `publish_chat_update` 与 Dashboard 的 http 链接可以。worker 与主会话说明改为只给 Dashboard 的链接（CP006 §6 第 9 条）；让 workdeck 支持 `publish_chat_update` 记为 follow-up |
+| V5 | 成立 | 同一仓库项目中第二个任务（T002）的 worker 会话没有再出现仓库信任卡片 |
+
+## 6. 在 Copilot app 上运行 live 测试（T406）
+
+`copilot-e2e`（`tools/live/hosts/copilot.py`，场景 `tools/live/scenarios/copilot-e2e.json`）在本机的 Copilot app 中跑完整流程。真实：App、它的 hooks 与 MCP、运行的分支构建、评审器；模拟：GitHub（运行目录中的裸仓库 `origin.git`，交付只推送，不开 PR、不合并）。
+
+1. **准备**（运行 live 的会话）：在已提交的检出中运行 `python tools/live.py --runs-dir <目录> copilot-e2e prepare`。运行目录不能放在当前会话的数据目录之内，惯例是 `%TEMP%\tsw-live-<任务>`。prepare 做这些事：
+   - 克隆 HEAD 为分支构建 `build/`；
+   - 以 `tsw init --claim-sessions --host copilot` 建数据目录 `home/`，并 render；
+   - 建测试仓库 `repo/` 与裸仓库 `origin.git`，测试仓库带 `.gitignore`，另有只在本地的 `v2-probe` 分支供 V2 使用；
+   - 登记场景中的任务，写出 `OPERATOR.md`。
+2. **接线**（先征得用户同意）：`… copilot-e2e wire <运行> --yes` 把这次运行的 hooks 写进 `~/.copilot/hooks/task-steward.json`，把 MCP 服务器 `tsw` 写进 `~/.copilot/mcp-config.json`。第一次接线时先把用户原有的 hooks 文件与 `mcpServers.tsw` 条目存到运行目录（之后重接不覆盖），两个文件都读过、备份后才写入。接线期间本机所有 Copilot 会话都会经过这些 hooks，不属于 tsw 的会话一律放行，每次工具调用多出约 1 秒。接好后完全退出并重新打开 App。
+3. **只能由用户做的**：
+   - 在 App 中把 `home/` 添加为文件夹项目并信任，在其中新建主会话，发出第一条消息；
+   - 第一个 worker 会话出现仓库信任卡片时确认。同一仓库之后的会话不再出现（V5）；
+   - V2、V3 的探针在不属于本运行的会话中做（`OPERATOR.md` 第 9 步）：本运行的主会话建未登记的会话会被护栏 CC-B9 拒绝。
+4. **其余消息可以由运行 live 的会话代发**：App 1.6 起自带 `%LOCALAPPDATA%\Programs\GitHub Copilot\github.exe`，`github session send <会话 ID> <消息>` 把消息像用户一样送进会话，`github session list` 与 `github session status <会话 ID>` 读会话的列表与状态（包括会话名）。派发、验收、归档都发给主会话；worker 的提问在 worker 会话中直接回复，不要用 App 的提问表单（hook 记不下表单的答复）。
+5. **运行中修复**：提交修复后运行 `… copilot-e2e rebuild <运行>`。它把运行的分支构建移到 HEAD，为测试数据目录重新 render，并给早先准备的测试仓库补上 `.gitignore`。之后请主会话重读 `orchestrate` skill；新建的 worker 会话就拿到新的说明。
+6. **证据**：
+   - 运行数据目录的账本（`tools/live.py` 的 `events`）；
+   - App 的会话记录 `~/.copilot/session-state/<会话 ID>/events.jsonl`，只读，含 hook 的输入、工具调用与结果、App 的警告。不要外传：其中有本机路径，也可能有凭据（§3.3 第 6 条）；
+   - `… copilot-e2e verify <运行> --v1 … --v5 …` 写出 `result.json`：A1–A9 的检查（`passed`）、可选的 A10、V1–V5 的观察（没给出的列在 `unobserved`，不算通过也不算失败）与账本中 V1 的证据 `V1_ledger`。A6 要求提交之后有主会话的技术验收（`task.accepted`）；A8 只核对没有会话丢失，越界写入被拒由 component 层覆盖（模拟）。
+7. **清理**：
+   - `… copilot-e2e unwire <运行>` 只删除仍指向本运行数据目录的 hooks 文件与 `mcpServers.tsw`，再放回接线前用户原有的 hooks 文件与 `tsw` 条目（`mcp-config.json` 中的其他服务器不动）；没有接线过的运行拒绝；
+   - 用户在 App 中归档剩余会话、删除运行的项目；
+   - App 建的 worktree 在 `~/.copilot/repos/copilot-worktrees/<仓库>/`，会话归档时由 App 删除。
+8. **注意**：
+   - 每次唤醒按一次请求计费（§3.3 第 2 条）；
+   - 会话以 `interactive` 创建，不用 `autopilot`（CP010 §2）；
+   - App 升级后重跑，并在 §5 记下版本；
+   - 进一步的自动化（按账本事件自动代发消息，规则仿 `tools/live_drive.py`），以及同步到规则文档 `docs/development/testing-layers.md`、`test-environments.md`，见 follow-up F-T406-6。

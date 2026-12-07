@@ -91,10 +91,10 @@ tsw 的工具服务在会话启动时载入（DN030 §1），用户级 PATH 的�
 | 数据目录位置 | **必填，没有默认值**：终端入口与会话入口都要求用户给出一个路径，空回答时再问；`install --answers` 的答案文件中缺少时拒绝运行，`check` 报告缺少这一项。用户给出已有的数据目录时复用它（§5 第 3 步） | `tsw init`、宿主用户设置中的数据目录位置 |
 | 产品检出位置；已有检出时是否复用 | 用户级程序目录下的固定位置（Windows：`%LOCALAPPDATA%\TaskSteward\task-steward`） | `install.json`、`product_repo` |
 | 交流语言 | `zh-CN` | `control.language` |
-| 评审器 | 只提供本版本已实现的评审器与不做自评审：`codex-app-server`（默认）、`claude-headless`（tsw 启动的 `claude -p`，DN006 §6.2）、`copilot-cli`（DN006 §6.3）、`none`（`review.self_review` 为 `off`，DN004 §9）；所选评审器的命令行找不到时 `check` 给出警告（安装照常完成，但任务完成不了自评审，请用户安装并登录）。用户 2026-11-20 决定只提供已实现的评审器（T308，M-T308-9）；T325 加入 Copilot CLI 与不做自评审，T331 把 Claude 评审器从子代理改为 `claude-headless`。早先版本保存的答案 `claude-subagent` 重跑时改为 `claude-headless` 并给出警告 | `roles.reviewer` |
+| 评审器 | 只提供本版本已实现、且本机找得到命令行的评审器（`codex-app-server` 找 `codex`，`claude-headless` 找 `claude`，`copilot-cli` 找 `copilot`；找不到的不列出，T406），以及不做自评审的 `none`（`review.self_review` 为 `off`，DN004 §9）。默认是找到的第一个（`codex-app-server` 在先），都找不到时为 `none`。只找到一个评审器、且它与所选宿主同属一家（`claude-headless` 与 `claude-code`，`copilot-cli` 与 `copilot`）时，`check` 给出警告：自评审由同一类模型做，独立性较弱（用户 2026-12-06）。答案文件中指定的评审器命令行找不到时，`check` 给出警告（安装照常完成，但任务完成不了自评审） | `roles.reviewer` |
 | 评审模型；推理强度（T330） | 选了评审器（不是 `none`）时问：从该评审器在本机实际可用的模型中选，再从所选模型支持的推理强度中选；预选现有配置或代码默认值（在列表中时），否则宿主自己的默认模型（DN041）。取不到列表时说明原因，用户可以输入模型 ID（未核实）。会话入口用 `tsw setup models --reviewer <评审器> --json` 取列表。答案中没有这两项时用代码默认值并警告 | `roles.reviewer.model`、`roles.reviewer.effort` |
 | 人类渠道：只在会话中，或另加外部渠道 | 只在会话中 | `plugins.human_channels`、`input.channels` |
-| 宿主（session provider） | 列出已实现宿主集成的宿主，只有一个时直接选定 | `plugins.host_integration`、`plugins.sessions` |
+| 宿主（session provider） | 一个数据目录只有一个宿主。列出本机找得到 app 的宿主（各宿主插件自己找：Claude Code 的命令行，GitHub Copilot app 的可执行文件）：两个都找到时由用户选，默认 `claude-code`；只找到一个时直接选定并显示出来（用户能看到选了哪个，发现漏检）；都找不到时是错误：`check` 的 problems 列出 tsw 找每个宿主 app 的方法，请用户先装好一个再运行安装（T406，用户 2026-12-06）。答案文件中的宿主只要是本版本的宿主插件就接受（app 已卸载后照样能卸载），`check` 报告找不到它的 app；已有数据目录的宿主与这次的选择不同时 `check` 报错。新数据目录的配置以所选宿主的默认值（`tsw init --host` 写入的那些）为底，再写入各项答案。Windows 终端入口 `setup.ps1` 目前仍先要求 Claude Code（F-T406-7） | `plugins.host_integration`、`plugins.sessions` |
 | 是否把 Dashboard 装成登录时启动的服务；端口 | 操作系统支持时是，`47800` | `tsw dashboard install`、`dashboard.port` |
 | 是否把 Dashboard 接入本机的 workdeck 门户（T309） | 找到 `workdeck` 命令时是，否则否 | `workdeck plugin add`、`install.json` |
 | 是否允许安装脚本维护宿主用户设置 | 是（备份后合并） | `install.json` |

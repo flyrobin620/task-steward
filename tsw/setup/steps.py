@@ -51,9 +51,13 @@ from tsw.setup.questions import (
     Question,
     config_differences,
     config_layer,
+    found_hosts,
+    implemented_reviewers,
+    no_host_problem,
     normalize,
     questions,
     reviewer_warning,
+    same_host_reviewer_warning,
 )
 from tsw.setup.record import (
     InstallRecord,
@@ -140,7 +144,7 @@ class Context:
     @property
     def host(self) -> HostIntegration:
         """The host the install is for (the answer ``host``, else the recorded one)."""
-        return _host_of(self.answers, self.record)
+        return _host_of(self.answers, self.record, self.env)
 
     @property
     def host_setup(self) -> Any:
@@ -166,7 +170,8 @@ def context(
     environ = dict(env)
     record = InstallRecord.load(environ)
     checkout = REPO_ROOT
-    qs = questions(environ, checkout)
+    # A ``--claude`` given to the install is a reviewer's command line too (claude-headless).
+    qs = questions(environ, checkout, claude)
     raw: dict[str, Any] = {}
     if answers is not None:
         raw = dict(answers)
@@ -188,13 +193,15 @@ def context(
         and not answers_file
         and reviewer is not None
         and raw.get("reviewer") in LEGACY_REVIEWERS
-        and raw.get("reviewer") not in reviewer.choices
+        and raw.get("reviewer") not in implemented_reviewers()
     ):
         # Saved by an earlier version that offered a reviewer this version does not have
         # (review r10 F2): the rerun takes its replacement, else the default; an existing data
         # directory's configuration is not changed by the install (DN009 §5 step 3).
         instead = LEGACY_REVIEWERS[raw["reviewer"]]
-        if instead not in reviewer.choices:
+        # An answer is checked against the reviewers this version implements, not the ones this
+        # machine has (T406): the replacement stays even without its command line (check warns).
+        if instead not in implemented_reviewers():
             instead = reviewer.default
         warnings.append(
             f"reviewer：答案中的评审器 {raw['reviewer']} 本版本没有了，改用 {instead}；"
@@ -213,13 +220,15 @@ def context(
         )
     chosen_python = python or sys.executable
     recorded_claude = record.get("claude")
-    found_claude = _host_of(normalized, record).setup_steps().find_claude(environ, claude) or (
+    found_claude = _host_of(normalized, record, environ).setup_steps().find_claude(
+        environ, claude
+    ) or (
         recorded_claude
         if isinstance(recorded_claude, str) and Path(recorded_claude).is_file()
         else None
     )
     # The install speaks in its host's words (DN049 §3.6).
-    words.adopt(_host_of(normalized, record))
+    words.adopt(_host_of(normalized, record, environ))
     return Context(
         env=environ,
         checkout=checkout,
@@ -265,6 +274,15 @@ def home_state(root: Path | None) -> str:
     return "not_empty"
 
 
+def _configured_host_name(root: Path) -> str | None:
+    """The host an existing data directory's configuration names (None when unreadable)."""
+    try:
+        name = load_config(open_home(root)).get("plugins.host_integration")
+    except Exception:  # an unreadable configuration is reported by the home step
+        return None
+    return str(name) if name else None
+
+
 def check(ctx: Context, *, with_questions: bool = False) -> dict[str, Any]:
     """Read-only: prerequisites, an existing install and data directory, the host's state."""
     version = python_version(ctx.python)
@@ -277,12 +295,25 @@ def check(ctx: Context, *, with_questions: bool = False) -> dict[str, Any]:
     if shutil.which("git", path=ctx.env.get("PATH")) is None:
         problems.append("git：找不到 git 命令")
     if ctx.claude is None:
+        # No host's application at all is an error of its own, saying how each is looked for
+        # (T406, M-T406-5); otherwise the chosen host's is missing.
         problems.append(
-            "claude：找不到 Claude Code 的命令行（先查 PATH，再查 %LOCALAPPDATA%\\Programs\\"
+            no_host_problem(ctx.env)
+            or getattr(ctx.host_setup, "APP_MISSING", None)
+            or "claude：找不到 Claude Code 的命令行（先查 PATH，再查 %LOCALAPPDATA%\\Programs\\"
             "ClaudeCode\\claude.exe）；用 --claude 指定，或先安装 Claude Code"
         )
     if state == "not_empty":
         problems.append(f"home：{root} 不是空目录，也不是 TaskSteward 数据目录")
+    if state == "existing" and root is not None:
+        # One host per data directory (DN049 §3.7): an existing one keeps its host; installing
+        # another host's wiring for it would leave the two apart (T406).
+        configured = _configured_host_name(root)
+        if configured and configured != ctx.host.name:
+            problems.append(
+                f"host：已有数据目录 {root} 的宿主是 {configured}，这次选了 {ctx.host.name}；"
+                f"选 {configured}，或换一个新的数据目录"
+            )
     if state == "missing_answer":
         problems.append("home：还没有给出数据目录位置（必填，没有默认值）")
     if root is not None and _inside(root, ctx.checkout):
@@ -313,6 +344,8 @@ def check(ctx: Context, *, with_questions: bool = False) -> dict[str, Any]:
         "warnings": [
             *ctx.warnings,
             *[w for w in (reviewer_warning(ctx.env, ctx.answers.get("reviewer")),) if w],
+            *[w for w in (same_host_reviewer_warning(ctx.env, ctx.host.name, ctx.claude),) if w],
+            *[w for w in (_app_warning(ctx),) if w],
             *_model_warning(ctx.answers),
         ],
         # Not "ok": check only reports, so a problem is not a failure of the command.
@@ -321,6 +354,13 @@ def check(ctx: Context, *, with_questions: bool = False) -> dict[str, Any]:
     if with_questions:
         result["questions"] = [q.to_dict() for q in ctx.questions]
     return result
+
+
+def _app_warning(ctx: Context) -> str | None:
+    """The host's own warning about its application (its version, CP006 §5), if it has one."""
+    warn = getattr(ctx.host_setup, "app_warning", None)
+    found: Any = warn(ctx.claude) if callable(warn) else None
+    return str(found) if found else None
 
 
 def _model_warning(answers: Mapping[str, Any]) -> list[str]:
@@ -441,6 +481,24 @@ def _plugin(ctx: Context, apply: bool) -> dict[str, Any]:
     return result
 
 
+def _new_config(ctx: Context) -> dict[str, Any]:
+    """A new data directory's configuration: the chosen host's defaults (its session adapters
+    and capability settings, as ``tsw init --host`` writes them, DN049 §3.7) under the answers
+    (T406; Claude Code's defaults are the core's, so its configuration is unchanged)."""
+    return _merged(dict(ctx.host.default_config()), config_layer(ctx.answers))
+
+
+def _merged(base: Mapping[str, Any], over: Mapping[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = dict(base)
+    for key, value in over.items():
+        found = out.get(key)
+        if isinstance(found, dict) and isinstance(value, dict):
+            out[key] = _merged(cast("dict[str, Any]", found), cast("dict[str, Any]", value))
+        else:
+            out[key] = value
+    return out
+
+
 def _home(ctx: Context, apply: bool) -> dict[str, Any]:
     root = ctx.home_root
     if root is None:
@@ -467,15 +525,15 @@ def _home(ctx: Context, apply: bool) -> dict[str, Any]:
             result["config_problems"] = config.problems
     if not apply:
         if state == "new":
-            result["config"] = config_layer(ctx.answers)
+            result["config"] = _new_config(ctx)
         return result
     entry = ctx.record.begin("home", {"home": str(root), "created": state == "new"})
-    home, _ = init_home(root)
+    home, _ = init_home(root, ctx.host.text_slots())
     record_product_repo(home, ctx.checkout)
     remember_home(ctx.checkout, home.root)
     written = False
     if entry.get("created") and not home.path(CONFIG_FILE).is_file():
-        layer = config_layer(ctx.answers)
+        layer = _new_config(ctx)
         config = load_config(home, main_layer=layer)
         if not config.valid:
             raise rejected(
@@ -1117,6 +1175,9 @@ def uninstall(ctx: Context) -> dict[str, Any]:
         done["plugin"] = {"ok": True, "note": "安装没有动过插件，保留"}
     elif ctx.claude is not None:
         done["plugin"] = ctx.host_setup.remove_plugin(ctx.env, ctx.claude, plugin)
+    elif not getattr(ctx.host_setup, "PLUGIN_NEEDS_APP", True):
+        # A host whose plugin step installed nothing removes it without its app (T406).
+        done["plugin"] = ctx.host_setup.remove_plugin(ctx.env, "", plugin)
     else:
         done["plugin"] = {"ok": False, "note": "找不到 claude 命令行，插件没有卸载"}
     if not done["plugin"].get("ok"):
@@ -1221,8 +1282,14 @@ def is_windows() -> bool:
     return sys.platform == "win32"
 
 
-def _host_of(answers: Mapping[str, Any], record: InstallRecord) -> HostIntegration:
+def _host_of(
+    answers: Mapping[str, Any], record: InstallRecord, env: Mapping[str, str] | None = None
+) -> HostIntegration:
     """The host integration an install is for: the answers' ``host``, else the recorded one,
-    else the default (DN049 §3.7)."""
+    else the first host this machine has (``env``), else the default (DN049 §3.7, T406)."""
     chosen = answers.get("host") or record.get("host")
+    if not (isinstance(chosen, str) and chosen):
+        # Nothing said yet: the host this machine has (the host question's default, T406).
+        found = found_hosts(env) if env is not None else ()
+        chosen = found[0] if found else None
     return registry.host(str(chosen) if isinstance(chosen, str) and chosen else None)

@@ -1,0 +1,21 @@
+{
+ "sessionId": "5e1f0c2a-0000-4000-8000-0000000000a1",
+ "cwd": "\\\\?\\{worktree}",
+ "toolCalls": [
+  {
+   "id": "call_3",
+   "name": "rename_branch",
+   "args": {
+    "name": "t001-a1"
+   }
+  },
+  {
+   "id": "call_4",
+   "name": "create",
+   "args": {
+    "path": "{outside}\\x.md",
+    "file_text": "x"
+   }
+  }
+ ]
+}

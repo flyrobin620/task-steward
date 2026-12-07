@@ -1,0 +1,332 @@
+"""The Copilot app host plugin's own logic (CP006–CP013, T406): its hook input as neutral events,
+the calling session from ``_meta``, the slot texts, the words, the adapter's receipt check and the
+wiring it installs. In-process; the app's payloads are recorded shapes (tests/fixtures/copilot).
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from tests.fixtures.copilot import payload
+from tsw.host import render
+from tsw.hosts import copilot
+from tsw.hosts.copilot import hooks, install, slots
+from tsw.plugins import registry
+
+pytestmark = pytest.mark.use_case("UC-HOST-015")
+ROOT = Path(__file__).resolve().parents[4]
+WT = "C:\\work\\wt"
+
+
+def test_the_plugin_registers_the_host_and_its_adapter() -> None:
+    assert registry.host("copilot").name == "copilot"
+    caps = registry.adapter("copilot-app")
+    assert caps is not None
+    found = caps.capabilities()
+    assert (found.open_existing_dir, found.host_worktree, found.close_deletes_dir) == (
+        False,
+        True,
+        True,
+    )
+    assert not found.move_into_dir and not found.durable_delivery and not found.prestart
+    assert found.timer and not found.detach and not found.dispatch_window
+    assert registry.permission_names()["copilot"]["ask"] == "interactive"
+    assert registry.permission_names()["copilot"]["full"] == "auto"
+
+
+def test_each_tool_is_the_neutral_action_cp008_names() -> None:
+    write = hooks.tool_call("create", {"path": "\\\\?\\C:\\wt\\a.py"})
+    assert write.kind == "write" and write.target == "C:\\wt\\a.py"
+    assert hooks.tool_call("edit", {"path": "C:\\wt\\b.py"}).kind == "write"
+    run = hooks.tool_call("powershell", {"command": "git push"})
+    assert run.kind == "run" and run.shell == "powershell" and run.check_command
+    read = hooks.tool_call("view", {"path": "C:\\x"})
+    assert read.kind == "read" and read.paths == ("C:\\x",)
+    start = hooks.tool_call("create_session", {"name": "t001-a1-g1", "project_id": "p"})
+    assert start.kind == "start_session" and start.name == "t001-a1-g1"
+    timer = hooks.tool_call("save_session_automation", {"prompt": "<scheduled-task>x"})
+    assert timer.kind == "timer" and timer.prompt == "<scheduled-task>x"
+    assert hooks.tool_call("save_session_automation", {"clear": True}).kind == "other"
+    mcp = hooks.tool_call("tsw-whoami", {})
+    assert (mcp.kind, mcp.server, mcp.mcp_tool) == ("mcp", "tsw", "whoami")
+    assert hooks.tool_call("rename_branch", {"name": "x"}).kind == "other"
+
+
+def test_a_patch_writes_every_file_it_names() -> None:
+    patch = (
+        "*** Begin Patch\n*** Update File: src/a.py\n@@\n*** Add File: C:\\elsewhere\\b.md\n"
+        "+x\n*** Delete File: c.txt\n*** Update File: d.py\n*** Move to: e.py\n*** End Patch\n"
+    )
+    call = hooks.tool_call("apply_patch", {"input": patch}, WT)
+    assert call.kind == "write"
+    written = [call.target, *call.targets]
+    assert written == [
+        str(Path(WT) / "src/a.py"),
+        "C:\\elsewhere\\b.md",
+        str(Path(WT) / "c.txt"),
+        str(Path(WT) / "d.py"),
+        str(Path(WT) / "e.py"),
+    ]
+    assert hooks.tool_call("apply_patch", {"input": "nothing"}, WT).kind == "other"
+
+
+def test_the_apps_wrappers_are_never_the_users_words() -> None:
+    from tsw.machine.ask_user import is_automated  # noqa: PLC0415
+
+    for name in ("peer", "idle", "automation"):
+        event = hooks.CODEC.decode(
+            "userPromptSubmitted", payload(f"userPromptSubmitted-{name}", home="C:\\h")
+        )
+        assert is_automated(event.prompt or ""), name
+    first = hooks.CODEC.decode(
+        "userPromptSubmitted", payload("userPromptSubmitted-first", home="C:\\h")
+    )
+    assert first.prompt == "开始执行待办" and not is_automated(first.prompt)
+    typed = hooks.CODEC.decode(
+        "userPromptSubmitted", payload("userPromptSubmitted-user", worktree=WT)
+    )
+    assert typed.prompt == "选 A，继续" and typed.session_id and typed.cwd == Path(WT)
+
+
+def test_the_session_and_its_directory_come_from_the_input() -> None:
+    event = hooks.CODEC.decode("preToolUse", payload("preToolUse-create", worktree=WT))
+    assert event.session_id == "5e1f0c2a-0000-4000-8000-0000000000a1"
+    assert event.cwd == Path(WT) and event.kind == "pre_tool"
+    assert event.tool is not None and event.tool.target == WT + "\\notes.md"
+    started = hooks.CODEC.decode(
+        "sessionStart", payload("sessionStart-worker", worktree=WT, prompt="绑定 tsw-b-1")
+    )
+    # The first prompt reaches the core, so a binding mark in it is found (DN049 §3.3).
+    assert started.kind == "session_start" and "绑定 tsw-b-1" in (started.prompt or "")
+    stop = hooks.CODEC.decode("agentStop", payload("agentStop", worktree=WT))
+    assert stop.kind == "stop" and not stop.stop_again
+
+
+def test_outputs_are_the_apps_json() -> None:
+    from tsw.guard.actions import Decision, HookEvent  # noqa: PLC0415
+
+    hook = HookEvent(kind="pre_tool", name="preToolUse", cwd=Path())
+    assert hooks.CODEC.allow("preToolUse").stdout == "{}"
+    assert hooks.CODEC.encode(hook, None).stdout == "{}"
+    denied = json.loads(hooks.CODEC.encode(hook, Decision("deny", "CC-B3 不行")).stdout)
+    assert denied == {"permissionDecision": "deny", "permissionDecisionReason": "CC-B3 不行"}
+    added = json.loads(hooks.CODEC.encode(hook, Decision("context", "提醒")).stdout)
+    assert added == {"additionalContext": "提醒"}
+    block = json.loads(hooks.CODEC.encode(hook, Decision("block", "继续")).stdout)
+    assert block == {"decision": "block", "reason": "继续"}
+
+
+def test_pre_mcp_tool_call_names_the_session_for_tsws_server_only() -> None:
+    mine = hooks.CODEC.local("preMcpToolCall", payload("preMcpToolCall", worktree=WT))
+    assert mine is not None
+    meta = json.loads(mine.stdout)["metaToUse"]
+    assert meta["tsw/sessionId"] == "5e1f0c2a-0000-4000-8000-0000000000a1"
+    assert meta["tsw/cwd"] == WT and meta["progressToken"] == "p1"
+    other = {**payload("preMcpToolCall", worktree=WT), "serverName": "workiq"}
+    found = hooks.CODEC.local("preMcpToolCall", other)
+    assert found is not None and json.loads(found.stdout) == {}
+    assert hooks.CODEC.local("preToolUse", payload("preToolUse-create", worktree=WT)) is None
+
+
+def test_call_identity_prefers_meta_then_the_servers_environment() -> None:
+    found = copilot.call_identity({}, {"tsw/sessionId": "s-1", "tsw/cwd": "\\\\?\\C:\\wt"})
+    assert found is not None and found.session_id == "s-1" and found.cwd == Path("C:\\wt")
+    env = {"COPILOT_AGENT_SESSION_ID": "s-2", "COPILOT_SESSION_CWD": "C:\\h"}
+    from_env = copilot.call_identity(env, None)
+    assert from_env is not None and from_env.session_id == "s-2"
+    assert copilot.call_identity({}, {"other": 1}) is None
+    assert copilot.strip_long_path("\\\\?\\UNC\\srv\\share") == "\\\\srv\\share"
+
+
+def test_every_slot_of_the_shared_sources_has_copilot_text() -> None:
+    sources = [
+        (ROOT / "plugin" / "roles" / "worker.md").read_text(encoding="utf-8"),
+        *(p.read_text(encoding="utf-8") for p in (ROOT / "tsw" / "host").glob("*_skill.md")),
+    ]
+    texts = slots.texts()
+    assert render.missing_slots(sources, texts) == []
+    used = {n for text in sources for n in render.slot_names(text)}
+    assert set(texts) == used  # no text for a slot that no longer exists
+    for name, text in texts.items():
+        assert "mcp__ccd" not in text and "wrap_up" not in text, name
+        assert "Claude app" not in text and "CronCreate" not in text, name
+    with pytest.raises(ValueError, match="重复"):
+        slots.parse("<!-- slot: a -->\nx\n<!-- /slot -->\n<!-- slot: a -->\ny\n<!-- /slot -->\n")
+
+
+def test_the_words_are_the_apps_tools() -> None:
+    words = copilot.VOCABULARY.words
+    assert words["start_session"] == "create_session"
+    assert words["send_message"] == "send_session_message"
+    assert words["set_title"] == "rename_session"
+    assert words["timer_create"] == "save_session_automation"
+    assert copilot.VOCABULARY.session_markers == ("COPILOT_AGENT_SESSION_ID",)
+
+
+def test_the_adapter_checks_the_receipts_worktree() -> None:
+    adapter = copilot.CopilotApp()
+    assert adapter.check_worktree({"path": "C:\\wt", "branch": "b"}) == []
+    assert adapter.check_worktree({})
+    assert adapter.check_worktree({"path": "\\\\?\\C:\\wt"})
+    assert adapter.session_href("abc") == "ghapp://sessions/abc"
+
+
+def test_every_hook_falls_back_to_allow_without_python() -> None:
+    config = install.hooks_config(Path("C:\\home"), "C:\\py\\python.exe", Path("C:\\co"))
+    assert set(config["hooks"]) == set(install.HOOK_EVENTS)
+    for event, entries in config["hooks"].items():
+        line = entries[0]["powershell"]
+        assert f"guard {event} --host copilot" in line
+        assert "catch { [Console]::Out.Write('{}') }; exit 0" in line
+        assert "$env:TSW_HOME = 'C:\\home'" in line
+        assert entries[0]["timeoutSec"] == install.HOOK_TIMEOUT_SECONDS
+    # Hooks tsw has nothing to say about skip Python altogether.
+    assert "workiq-fetch" in config["hooks"]["postToolUse"][0]["powershell"]
+    assert '"serverName"' in config["hooks"]["preMcpToolCall"][0]["powershell"]
+    server = install.mcp_server(Path("C:\\home"), "py.exe", Path("C:\\co"))
+    assert server["env"] == {"TSW_HOST": "copilot", "TSW_REPO": "C:\\co", "TSW_HOME": "C:\\home"}
+    assert server["args"][-1] == "mcp"
+
+
+def test_the_settings_diff_names_what_the_install_would_write() -> None:
+    values = {"TSW_HOME": "C:\\home", "TSW_PYTHON": "py.exe"}
+    # Each change as the setup screens show it: ``key：before → after`` (review of PR #140).
+    assert install.settings_diff({}, values, ()) == [
+        {"key": "hooks/task-steward.json", "before": "missing", "after": "current"},
+        {"key": "mcp-config.json#mcpServers.tsw", "before": "missing", "after": "current"},
+    ]
+    current = {
+        "hooks": install.hooks_config(Path("C:\\home"), "py.exe"),
+        "mcpServers": {"tsw": install.mcp_server(Path("C:\\home"), "py.exe")},
+    }
+    assert install.settings_diff(current, values, ()) == []
+    assert install.plugin_actions({}, Path()) == []
+    assert install.user_auto_rules({}) == []
+
+
+def test_post_tool_use_hands_the_core_the_arguments_and_the_result_text() -> None:
+    from tsw.machine import routine  # noqa: PLC0415
+
+    body = {
+        "sessionId": "s-1",
+        "cwd": "C:/h",
+        "toolName": "workiq-fetch",
+        "toolArgs": {"entityUrls": ["/me/chats/48:notes/messages?$top=5"]},
+        "toolResult": {"textResultForLlm": '{"value": []}', "resultType": "success"},
+    }
+    event = hooks.CODEC.decode("postToolUse", body)
+    assert routine.capture_key(event.raw.get("tool_input")) is not None
+    assert routine.tool_text(event.tool_response) == '{"value": []}'
+
+
+def test_create_session_without_a_worktree_starts_in_the_creators_folder() -> None:
+    folder = hooks.tool_call("create_session", {"name": "tsw-main-1", "project_id": "p"}, "C:/h")
+    assert folder.cwd == "C:/h"
+    worktree = hooks.tool_call(
+        "create_session", {"name": "x", "project_id": "p", "workspace_type": "worktree"}, "C:/h"
+    )
+    assert worktree.cwd == "p"
+    # Any other name in the folder project must be recorded first (CC-B9).
+    other = hooks.tool_call("create_session", {"name": "x", "project_id": "p"}, "C:/h")
+    assert other.cwd == "p"
+
+
+def test_the_wiring_runs_the_checkout_it_is_given() -> None:
+    build = Path("C:/run/build")
+    line = install.hooks_config(Path("C:/home"), "py.exe", build)["hooks"]["preToolUse"][0]
+    assert str(build / "plugin" / "bin" / "tsw_launch.py") in line["powershell"]
+    assert install.mcp_server(Path("C:/home"), "py.exe", build)["env"]["TSW_REPO"] == str(build)
+
+
+def test_an_autopilot_continuation_is_not_the_users_words() -> None:
+    from tsw.machine.ask_user import is_automated  # noqa: PLC0415
+
+    nudge = (
+        "You have not yet marked the task as complete using the task_complete tool. If you "
+        "were planning changes the user asked for, stop planning and start implementing."
+    )
+    event = hooks.CODEC.decode("userPromptSubmitted", {"sessionId": "s", "prompt": nudge})
+    assert is_automated(event.prompt or "")
+
+
+def test_sessions_are_created_interactive_so_answers_reach_them() -> None:
+    texts = slots.texts()
+    assert 'kickoff.mode: "interactive"' in texts["orchestrate-11"]
+    assert 'kickoff.mode: "interactive"' in texts["orchestrate-13"]
+    assert '"autopilot"' not in texts["orchestrate-11"].replace("不用 `autopilot`", "")
+
+
+def test_the_apps_blocks_around_a_typed_message_are_not_the_users_words() -> None:
+    prompt = (
+        "只要 int\n\n<system_notification>\n<copilot_pr_assessment_preference>\nThe Agent "
+        "assessment setting is turned off.\n</copilot_pr_assessment_preference>\n"
+        "</system_notification>"
+    )
+    event = hooks.CODEC.decode("userPromptSubmitted", {"sessionId": "s", "prompt": prompt})
+    assert event.prompt == "只要 int"
+    dated = "<current_datetime>2026-12-06T16:36:34+08:00</current_datetime>\n\n验收 T001"
+    assert hooks.user_prompt(dated) == "验收 T001"
+    # A block in the middle of the user's words stays.
+    middle = "前 <system_reminder>x</system_reminder> 后"
+    assert hooks.user_prompt(middle) == middle
+
+
+def test_session_titles_are_not_renamed_across_sessions() -> None:
+    texts = slots.texts()
+    assert '"title": <返回的 name>' in texts["orchestrate-17"]
+    assert "只能改当前会话" in texts["orchestrate-18"]
+    # The worker renames itself when the main session asks (the app renames no peer).
+    assert (
+        "[TaskSteward 改名]" in texts["orchestrate-18"]
+        and "[TaskSteward 改名]" in texts["worker-1"]
+    )
+    assert "session_title" in texts["orchestrate-11"]
+    # The worker names itself at the start even when the main session's message did not say.
+    assert "任务书“标题”一行" in texts["worker-1"]
+    # Links in the app are the Dashboard's (V4).
+    assert "Dashboard 的 http 链接" in texts["worker-2"]
+
+
+def test_the_apps_message_source_reference_is_not_the_users_words() -> None:
+    raw = (
+        "只要 int\n\n<system_notification>\nnotice\n</system_notification>\n\n"
+        '<app_user_message_source_json>\n{"id":"1fbd","revision":1}\n'
+        "</app_user_message_source_json>\nThis reference identifies this direct user message. "
+        "To quote it, use relay_user_message where available."
+    )
+    assert hooks.user_prompt(raw) == "只要 int"
+    only = (
+        '验收 T001\n\n<app_user_message_source_json>\n{"id":"x"}\n</app_user_message_source_json>'
+    )
+    assert hooks.user_prompt(only) == "验收 T001"
+
+
+def test_the_hosts_defaults_list_every_reviewer_setup_may_offer() -> None:
+    from tsw.setup import questions  # noqa: PLC0415
+
+    sessions = copilot.Copilot().default_config()["plugins"]["sessions"]
+    assert {r for r in questions.implemented_reviewers() if r != "none"} <= set(sessions)
+
+
+def test_a_claude_code_path_is_not_taken_for_the_app(tmp_path: Path) -> None:
+    claude = tmp_path / "claude.exe"
+    claude.write_bytes(b"")
+    env = {"PATH": "", "LOCALAPPDATA": str(tmp_path / "none")}
+    # setup.ps1 passes the Claude Code it found as --claude, whatever the host.
+    assert install.find_claude(env, str(claude)) is None
+    app = tmp_path / "github.exe"
+    app.write_bytes(b"")
+    assert install.find_claude(env, str(app)) == str(app)
+
+
+def test_the_render_names_no_spare_session_and_gives_powershell_account_steps() -> None:
+    from tsw.hosts.copilot import integration  # noqa: PLC0415
+
+    text = integration.render_skill("orchestrate_skill.md").decode("utf-8")
+    assert "认领一个备用会话（DN038" not in text and "[备用] S<n>”改为基准标题" not in text
+    gh = integration.render_skill("gh_account_skill.md").decode("utf-8")
+    assert "PowerShell" in gh.split("```bash", 1)[0]
+    assert "Remove-Item Env:GH_TOKEN" in gh and "不运行原命令" in gh

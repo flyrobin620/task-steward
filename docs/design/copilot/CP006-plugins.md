@@ -1,6 +1,6 @@
 # CP006 Copilot 插件：插件包、render、宿主文字、常驻进程与安装
 
-- 状态：设计草案（T404，待用户确认）
+- 状态：已确认（T404）；第 3 步实现：T406（§6）
 - 实现：[DN006 插件层](../DN006-plugin-layer.md) · 宿主无关的核心改造：[DN049](../DN049-host-neutral-core.md)
 - 相关：[CP001](CP001-sessions-and-hooks.md) · [CP012 宿主集成与 hooks](CP012-host-integration-and-hooks.md) · [CP008 护栏](CP008-guardrails.md) · Claude Code 的对应文档 [CC006](../claude-code/CC006-plugins.md)
 
@@ -72,3 +72,17 @@ App 退出时 MCP 与 hooks 拉起的子进程全部被结束，不能脱离 App
 5. 卸载：移除插件；数据目录项目与仓库项目由用户在 App 中删除（tsw 不删 App 的项目）。
 
 **项目脚本不用**：`.github/github-app.yml` 的 `session.create` / `session.archive` 脚本要改每个目标仓库，并需要用户在 App 中接受，`session.create` 在仓库信任之前不运行（实测）；App 项目设置中的 setup / archive 脚本只在本机，tsw 不依赖它们。worktree 由 tsw 用 `get_session` 登记，证据在执行目录，归档前的检查由 tsw 做（DN049 §3.2 第 7 条）。
+
+## 6. 第 3 步的实现记录（T406）
+
+实现在 `tsw/hosts/copilot/`（DN049 §5.1），注册表 `tsw/plugins/registry.py` 加一行 `tsw.hosts.copilot`。与 §1–§5 不一致处如下（DN049 §5.3 第 1 条：不一致处在这里记录）。
+
+1. **用户级 hooks 与 MCP 配置，不装插件包**（§1 的备选）：App 的运行时从 `<COPILOT_HOME>/hooks/*.json` 读个人 hooks（运行时 1.0.122 的更新说明：“Load personal hooks from ~/.copilot/hooks”），从 `<COPILOT_HOME>/mcp-config.json` 读个人 MCP；插件包的目录格式最近改过（hooks 只在 `com.github.copilot/` 下读取），本地目录安装已标为弃用。tsw 写自己的 `hooks/task-steward.json`，在 `mcp-config.json` 中只加或改 `mcpServers.tsw`（先备份，用户的其他服务器不动）；不写 App 的任何设置。`COPILOT_HOME` 缺省为 `~/.copilot`。
+2. **render 写参考副本**：`copilot/plugin/hooks.json` 与 `mcp.json`（不生成 `plugin.json` 与 `tsw-hook.ps1`）。`tsw setup install` 的“用户设置”一步（在数据目录建好之后）把它们装进 `COPILOT_HOME`；“插件”一步对这个宿主没有动作，前提检查找 App 的可执行文件（`%LOCALAPPDATA%\Programs\GitHub Copilot\github.exe`，再找 PATH 中的 `github`），版本低于 1.5.0 时 `check` 给出警告（§5 第 1 条）。`tsw host render` 之后 `update_plugin` 把已安装的副本更新为参考副本（只在 tsw 的 MCP 已安装时）；`installed_copies` 与会话开始时的提示报告两者是否一致。卸载只删除 tsw 的 hooks 文件与 `mcpServers.tsw`。
+3. **包装脚本内联在 hook 命令中**：每个事件的 `powershell` 命令是一行 PowerShell（同时给出 `bash` 写法），把 hook 输入交给 `<python> -X utf8 <检出>/plugin/bin/tsw_launch.py guard <事件> --host copilot --fallback {}`，输入输出都按 UTF-8；Python 不存在、检出移走、非零退出或没有输出时输出 `{}` 并退出 0。不单独放 `tsw-hook.ps1`：脚本文件本身被删除或移走时 App 的 `preToolUse` 会拦下所有工具（fail-closed）。命令中设 `TSW_HOME` 为数据目录，hooks 与批量调用的分派都按它找数据目录。
+4. **跳过与 tsw 无关的调用**：`postToolUse` 只在输入是 `workiq-fetch` 时、`preMcpToolCall` 只在服务器是 `tsw` 时才启动 Python，其余由 PowerShell 直接输出 `{}`（App 没有 matcher，每个 hook 每次工具调用一个进程，CP012 §2.1）。
+5. **槽位文字**：52 个槽位的 Copilot 文字在 `tsw/hosts/copilot/slots.md`。共用来源中槽位之外还有几句 Claude 的写法（`<cross-session-message>` 包装、`list_sessions {linked: true}`、“不在用户 turn 时不能新建会话”），由 `integration.py` 的 `REWRITES` 逐句替换；某句在来源中找不到时 render 失败，不会把 Claude 的写法漏进 Copilot 的 skill。需要新槽位而不是替换句子时，按 DN049 §5.2 另开核心任务。
+6. **worker 的提问**：worker 说明要求在回复中写出问题与选项、结束这一轮，由用户在会话中直接回复；不用 App 内置的提问工具收集答复（它的答复是工具结果，`userPromptSubmitted` hook 记不下来，不能作为 `user_answer` 的来源）。词表的 `ask_box` 仍为 App 的 `ask_user`，只出现在主会话的说明中。
+7. **词表**：`create_session`、`send_session_message`、`rename_session`、`archive_session`、`get_session`、`save_session_automation`（删除为 `{"clear": true}`）、`workiq-fetch`；App 没有对应工具的 `detach_session`、`clear_session`、`change_directory` 在词中写明“没有此工具”（能力已关掉，核心不应请求它们）。
+8. **默认配置**（`tsw init --host copilot`）：主会话、worker、例行会话都用 `copilot-app`，模型 `gpt-6.1-sol`（阶段 0 实测 `kickoff.model` 接受），关掉预启动与备用会话池，`update.auto_on_app_close` 为 false（不识别 App 的退出，§4）。
+9. **链接**：App 打不开指向本机文件的 Markdown 链接（CP001 §5 的 V4），worker 说明（槽位 `worker-2`）只给 Dashboard 的 http 链接，替代 §3 表中“App 中 Markdown 文件链接能否打开见 V4”的写法。

@@ -361,7 +361,7 @@ def _ask_all(
             continue
         position = sum(1 for earlier in qs[:i] if _asked(earlier, answers)) + 1
         default = answers.get(q.id, setup_questions.starting_default(q, previous))
-        if default not in (None, "") and setup_questions.normalize({q.id: default}, [q])[1]:
+        if default not in (None, "") and setup_questions.typed(q, default)[1]:
             default = q.default  # an answer for another reviewer or model
         value = _ask_one(screen, q, default, f"{position}/{total}", back=position > 1)
         if value is _BACK:
@@ -423,7 +423,7 @@ def _ask_one(screen: _Screen, q: Question, default: Any, position: str, *, back:
         if value in (None, ""):
             error = "这一项必须由你给出。"
             continue
-        checked, problems = setup_questions.normalize({q.id: value}, [q])
+        checked, problems = setup_questions.typed(q, value)
         if problems:
             error = "；".join(problems)
             continue
@@ -464,7 +464,7 @@ def _change_one(
             answers.pop(q.id, None)
             continue
         current = answers.get(q.id)
-        if current is None or setup_questions.normalize({q.id: current}, [bound])[1]:
+        if current is None or setup_questions.typed(bound, current)[1]:
             current = bound.default
         value = _ask_one(screen, bound, current, "修改", back=True)
         if value is _BACK:

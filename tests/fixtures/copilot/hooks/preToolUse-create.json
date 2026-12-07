@@ -1,0 +1,12 @@
+{
+ "sessionId": "5e1f0c2a-0000-4000-8000-0000000000a1",
+ "timestamp": 1796351040000,
+ "cwd": "\\\\?\\{worktree}",
+ "toolCallId": "call_1",
+ "toolName": "create",
+ "toolArgs": {
+  "path": "{worktree}\\notes.md",
+  "file_text": "x\n"
+ },
+ "traceparent": "00-0-0-01"
+}

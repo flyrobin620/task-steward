@@ -124,10 +124,40 @@ def implemented_reviewers() -> tuple[str, ...]:
     return tuple(name for name in REVIEWERS if name in found or name == NO_REVIEW)
 
 
-def detected_reviewer(env: Mapping[str, str]) -> str:
-    """The first implemented reviewer (Codex); ``check`` warns when its command line is missing."""
-    del env
-    return implemented_reviewers()[0]
+def found_reviewers(env: Mapping[str, str], claude: str | None = None) -> tuple[str, ...]:
+    """The implemented reviewers whose command line this machine has, and ``none``: only these
+    are offered (T406, M-T406-5). ``claude`` is a Claude Code command line given to the install
+    (``--claude``): it counts for ``claude-headless`` like one on ``PATH``."""
+    return tuple(
+        name
+        for name in implemented_reviewers()
+        if name == NO_REVIEW or reviewer_executable(env, name, claude)
+    )
+
+
+def detected_reviewer(env: Mapping[str, str], claude: str | None = None) -> str:
+    """The first reviewer this machine has (Codex first); ``none`` when it has none."""
+    return found_reviewers(env, claude)[0]
+
+
+def same_host_reviewer_warning(
+    env: Mapping[str, str], host: str | None, claude: str | None = None
+) -> str | None:
+    """When the only reviewer this machine has belongs to the chosen host, the work and its
+    review come from the same vendor's models (T406, M-T406-5); found as the reviewer question
+    finds them (``claude``: the install's ``--claude``)."""
+    from tsw.plugins import registry  # noqa: PLC0415
+
+    found = [name for name in found_reviewers(env, claude) if name != NO_REVIEW]
+    if len(found) != 1 or not host:
+        return None
+    adapter = registry.adapter(found[0])
+    if adapter is None or adapter.capabilities().host != host:
+        return None
+    return (
+        f"reviewer：本机只找到评审器 {found[0]}，它与宿主 {host} 是同一家的模型；自评审由同一类"
+        "模型做，独立性较弱。可以另装 codex 或其他评审器的命令行后重新运行安装"
+    )
 
 
 def reviewer_executable(
@@ -135,7 +165,9 @@ def reviewer_executable(
 ) -> str | None:
     """The command line a reviewer is listed with during the install: the ``claude`` the
     install found, else the reviewer's command on ``PATH``."""
-    if reviewer == "claude-headless" and claude:
+    # ``claude`` is the chosen host's application: Claude Code's command line only when the host
+    # is Claude Code (with Copilot chosen it is the Copilot app, T406).
+    if reviewer == "claude-headless" and claude and Path(claude).stem.lower() == "claude":
         return claude
     command = reviewer_models.COMMANDS.get(reviewer)
     return shutil.which(command, path=env.get("PATH")) if command else None
@@ -237,7 +269,7 @@ def workdeck_found(env: Mapping[str, str]) -> bool:
     return shutil.which("workdeck", path=env.get("PATH")) is not None
 
 
-def questions(env: Mapping[str, str], checkout: Path) -> list[Question]:
+def questions(env: Mapping[str, str], checkout: Path, claude: str | None = None) -> list[Question]:
     windows = sys.platform == "win32"
     return [
         Question(
@@ -271,8 +303,8 @@ def questions(env: Mapping[str, str], checkout: Path) -> list[Question]:
             "worker 自评审使用的评审器",
             "choice",
             "roles.reviewer",
-            default=detected_reviewer(env),
-            choices=implemented_reviewers(),
+            default=detected_reviewer(env, claude),
+            choices=found_reviewers(env, claude),
             note="codex-app-server：Codex（需要已登录的 codex 命令行）；"
             "claude-headless：tsw 启动的只读 claude -p（需要已登录的 claude 命令行）；"
             "copilot-cli：GitHub Copilot CLI（需要已登录的 copilot 命令行）；"
@@ -304,15 +336,7 @@ def questions(env: Mapping[str, str], checkout: Path) -> list[Question]:
             choices=("in-session", "teams-chat"),
             note="teams-chat 表示会话中之外另加 Teams 自聊（需要 WorkIQ）",
         ),
-        Question(
-            "host",
-            "宿主",
-            "choice",
-            "plugins.host_integration、plugins.sessions",
-            default=HOST_INTEGRATIONS[0],
-            choices=tuple(HOST_INTEGRATIONS),
-            note="只有一个已实现的宿主时直接选定，不必问",
-        ),
+        host_question(env),
         Question(
             "dashboard",
             "是否把 Dashboard 装成登录时启动的常驻服务",
@@ -410,7 +434,19 @@ def normalize(answers: Mapping[str, Any], qs: list[Question]) -> tuple[dict[str,
             out[q.id] = number
         elif q.kind == "choice":
             text = str(value).strip()
-            if text not in q.choices:
+            # An answers file may name a reviewer this machine lacks the command line of, or a
+            # host whose app is gone (an uninstall after the app's): offered only when found,
+            # but accepted, and ``check`` says what is missing (DN009 §6, T406). Typed answers
+            # are held to the choices (:func:`typed`).
+            if q.id == "reviewer":
+                allowed: tuple[str, ...] = implemented_reviewers()
+            elif q.id == "host":
+                from tsw.plugins import registry  # noqa: PLC0415
+
+                allowed = tuple(registry.host_integrations())
+            else:
+                allowed = q.choices
+            if text not in allowed:
                 problems.append(f"{q.id}：须为 {' / '.join(q.choices)} 之一（{value}）")
                 continue
             out[q.id] = text
@@ -485,6 +521,67 @@ def config_differences(values: Mapping[str, Any], answers: Mapping[str, Any]) ->
     return found
 
 
+def found_hosts(env: Mapping[str, str]) -> tuple[str, ...]:
+    """The hosts whose application this machine has (each host plugin looks for its own,
+    ``setup_steps().find_claude``), in the registry's order (the default host first)."""
+    from tsw.plugins import registry  # noqa: PLC0415
+
+    found: list[str] = []
+    for name in HOST_INTEGRATIONS:
+        try:
+            located = registry.host(name).setup_steps().find_claude(env)
+        except Exception:  # a host that cannot tell is not offered
+            located = None
+        if located:
+            found.append(name)
+    return tuple(found)
+
+
+def host_question(env: Mapping[str, str]) -> Question:
+    """Which host the data directory is for: one per data directory (DN049 §3.7). Offered are
+    the hosts whose application this machine has; with one (or none) it is chosen and shown,
+    not asked, so the user sees which was found; with several the user picks, the default host
+    first (T406, M-T406-3)."""
+    default = HOST_INTEGRATIONS[0]
+    found = found_hosts(env)
+    if len(found) > 1:
+        note = f"本机找到 {'、'.join(found)}，选一个（默认 {found[0]}）"
+        choices = found
+    elif found:
+        note = f"本机只找到 {found[0]} 的 app；要用其他宿主时先安装它的 app 再运行安装"
+        choices = found
+    else:
+        note = "本机找不到任何宿主的 app：安装不能继续（见 check 的 problems）"
+        choices = (default,)
+    return Question(
+        "host",
+        "宿主",
+        "choice",
+        "plugins.host_integration、plugins.sessions",
+        default=choices[0],
+        choices=choices,
+        note=note,
+    )
+
+
+def no_host_problem(env: Mapping[str, str]) -> str | None:
+    """The install cannot go on when this machine has no host's application (T406, M-T406-5):
+    how tsw looks for each, so the user can install one or fix ``PATH`` first."""
+    if found_hosts(env):
+        return None
+    from tsw.plugins import registry  # noqa: PLC0415
+
+    searches = [
+        str(getattr(registry.host(name).setup_steps(), "APP_SEARCH", name))
+        for name in HOST_INTEGRATIONS
+    ]
+    return (
+        "host：本机找不到任何宿主的 app，安装不能继续。tsw 这样找："
+        + "；".join(searches)
+        + "。装好其中一个（或把它加进 PATH）后重新运行安装"
+    )
+
+
 def preset(q: Question) -> tuple[Any] | None:
     """The answer of a question that is not asked on this machine, in a 1-tuple: a single host
     is chosen without asking, and without a workdeck command there is nothing to ask (T309)."""
@@ -495,12 +592,22 @@ def preset(q: Question) -> tuple[Any] | None:
     return None
 
 
+def typed(q: Question, value: Any) -> tuple[dict[str, Any], list[str]]:
+    """An answer typed in a terminal entry, or offered as its default: as :func:`normalize`, and
+    a choice must be one the question lists now (an answers file may still name a reviewer this
+    machine lacks, T406)."""
+    checked, problems = normalize({q.id: value}, [q])
+    if not problems and q.kind == "choice" and q.choices and checked[q.id] not in q.choices:
+        problems = [f"{q.id}：须为 {' / '.join(q.choices)} 之一（{value}）"]
+    return checked, problems
+
+
 def starting_default(q: Question, previous: Mapping[str, Any]) -> Any:
     """The answer offered first: an earlier answer this version still accepts, else the
     question's default."""
     default = previous.get(q.id, q.default)
-    if default not in (None, "") and normalize({q.id: default}, [q])[1]:
-        return q.default  # an earlier answer this version no longer accepts
+    if default not in (None, "") and typed(q, default)[1]:
+        return q.default  # an earlier answer this version (or this machine) no longer offers
     return default
 
 
@@ -525,6 +632,8 @@ def ask(
         fixed = preset(q)
         if fixed is not None:
             answers[q.id] = fixed[0]
+            if q.id == "host":  # shown, so a host the machine did not find is noticed
+                say(f"{q.prompt}：{fixed[0]}（{q.note}）")
             continue
         default = starting_default(q, previous)
         while True:
@@ -546,7 +655,7 @@ def ask(
             if value in (None, ""):
                 say("  这一项必须由你给出。")
                 continue
-            checked, problems = normalize({q.id: value}, [q])
+            checked, problems = typed(q, value)
             if problems:
                 say("  " + "；".join(problems))
                 continue

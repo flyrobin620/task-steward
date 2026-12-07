@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="tsw-source-sha256" content="11d03f4bc2f8f21f19d47c0cedf384906827823d1619583efac79363a4dc3c97">
+<meta name="tsw-source-sha256" content="c178a57bc1c49af3c8f6598691d8e20b01fcb3b4ce90077d2cd71f6dbe29242c">
 <title>CP019 Copilot app 上的例行会话</title>
 <style>
 :root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
@@ -42,17 +42,19 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 </head>
 <body>
 <div class="layout">
-<nav class="toc"><h2>目录</h2><a class="l2" href="#1-启动">1. 启动</a><a class="l2" href="#2-每次运行">2. 每次运行</a><a class="l2" href="#3-关闭与重启">3. 关闭与重启</a></nav>
+<nav class="toc"><h2>目录</h2><a class="l2" href="#1-启动">1. 启动</a><a class="l2" href="#2-每次运行">2. 每次运行</a><a class="l2" href="#3-关闭与重启">3. 关闭与重启</a><a class="l2" href="#4-第-3-步的实现记录t406">4. 第 3 步的实现记录（T406）</a></nav>
 <main>
 <h1>CP019 Copilot app 上的例行会话</h1>
-<ul><li>状态：设计草案（T404，待用户确认）</li><li>实现：<a href="../DN019-routine.html">DN019 例行会话</a></li><li>相关：<a href="CP013-session-adapter.html">CP013 会话适配器</a> · Claude Code 的对应文档 <a href="../claude-code/CC019-routine.html">CC019</a></li></ul>
+<ul><li>状态：已确认（T404）；第 3 步实现：T406（§4）</li><li>实现：<a href="../DN019-routine.html">DN019 例行会话</a></li><li>相关：<a href="CP013-session-adapter.html">CP013 会话适配器</a> · Claude Code 的对应文档 <a href="../claude-code/CC019-routine.html">CC019</a></li></ul>
 <p>DN019 在 Copilot app 上的做法。与 Claude 一样，例行表的执行者是一个 App 子会话，由会话内定时唤醒：<code>copilot-app</code> 声明 <code>timer</code>，定时用 <code>save_session_automation</code>（实测每 10 分钟唤醒同一会话，CP001 §3.2 第 5 项）。</p>
 <h2 id="1-启动">1. 启动</h2>
-<ol><li><code>routine_start</code> 返回会话名 <code>routine-g&lt;K&gt;</code>、执行目录 <code>routine/</code> 与 <code>create_session</code> 的参数：<code>project_id</code> 为数据目录的文件夹项目（不传 <code>workspace_type</code>），<code>kickoff.mode: &quot;autopilot&quot;</code>、<code>kickoff.model</code> 为 <code>roles.routine.model</code>、映射后的权限模式（CP013），<code>coordinate_with_creator: false</code>、不设 <code>notify_on_idle</code>（CP001 §4 V3），<code>kickoff.prompt</code> 与 Claude 相同的短指令。</li><li>主会话调用 <code>create_session</code>，用返回的会话 ID 调用 <code>routine_bind</code>；结果未知时按会话名对账（CP013）。没有派发窗口限制，任何一轮都能启动（CP010 §3 第 1 条）。</li><li><code>detach=false</code>：Copilot 没有解除创建关系的工具，<code>routine_start</code> 返回 <code>detach: false</code>，不做 CC019 §1 第 3 步。以 <code>coordinate_with_creator: false</code> 创建，例行会话每轮结束不唤醒主会话；V3 不成立（仍收到 idle 通知）时，主会话对来自当前代次例行会话的 idle 通知不做任何事就结束这一轮（<code>attention</code> 中没有新的 reportable 事件时），费用按一次请求计（CP001 §3.3 第 2 条）。</li><li>会话目录是数据目录（文件夹项目的根），不是 <code>routine/</code>：例行会话按会话 ID 识别，会话目录为数据目录本身时视为一致（DN049 §3.2）。</li></ol>
+<ol><li><code>routine_start</code> 返回会话名 <code>routine-g&lt;K&gt;</code>、执行目录 <code>routine/</code> 与 <code>create_session</code> 的参数：<code>project_id</code> 为数据目录的文件夹项目（不传 <code>workspace_type</code>），<code>kickoff.mode: &quot;interactive&quot;</code>（不用 <code>autopilot</code>：每次定时运行结束都会被自动续跑，CP010 §2）、<code>kickoff.model</code> 为 <code>roles.routine.model</code>、映射后的权限模式（CP013），<code>coordinate_with_creator: false</code>、不设 <code>notify_on_idle</code>（CP001 §4 V3），<code>kickoff.prompt</code> 与 Claude 相同的短指令。</li><li>主会话调用 <code>create_session</code>，用返回的会话 ID 调用 <code>routine_bind</code>；结果未知时按会话名对账（CP013）。没有派发窗口限制，任何一轮都能启动（CP010 §3 第 1 条）。</li><li><code>detach=false</code>：Copilot 没有解除创建关系的工具，<code>routine_start</code> 返回 <code>detach: false</code>，不做 CC019 §1 第 3 步。以 <code>coordinate_with_creator: false</code> 创建，例行会话每轮结束不唤醒主会话；V3 不成立（仍收到 idle 通知）时，主会话对来自当前代次例行会话的 idle 通知不做任何事就结束这一轮（<code>attention</code> 中没有新的 reportable 事件时），费用按一次请求计（CP001 §3.3 第 2 条）。</li><li>会话目录是数据目录（文件夹项目的根），不是 <code>routine/</code>：例行会话按会话 ID 识别，会话目录为数据目录本身时视为一致（DN049 §3.2）。</li></ol>
 <h2 id="2-每次运行">2. 每次运行</h2>
 <ul><li>定时：<code>routine_board</code> 的 <code>arm</code> 动作给出 <code>save_session_automation</code> 的参数：对本会话、<code>every_minutes</code> 为 <code>routine.interval_minutes</code>、提示为“调用 routine_board，逐行执行例行项，原样转发结果；没有例行项就结束这一轮。”。App 给触发的提示加 <code>&lt;session_automation&gt;</code> 包裹，所以不需要 Claude 的 <code>&lt;scheduled-task&gt;</code> 标记（CP008 §3 的 CC-B8）。没有看到过期规则（<code>timer_days</code> 不设），<code>renew_after_days</code> 的续期照旧无害。</li><li>取数：与 CC019 §2 相同的例行项；WorkIQ 的工具在 Copilot 中的名字由词表给出（DN049 §3.6），<code>postToolUse</code> 的取数缓存与 CC012 §2 相同（CP012 §2.1）。WorkIQ 是否在 App 的会话中可用、名字是什么，第 3 步实测；不可用时 <code>teams-replies</code> 与 <code>chat-watch</code> 例行项不启用（配置校验给出警告，DN014 §3 的渠道降级）。</li><li>转发：<code>send_session_message</code> 发给 tsw 给出的持租主会话（CP013）。</li></ul>
 <h2 id="3-关闭与重启">3. 关闭与重启</h2>
 <ul><li>关闭（<code>routine.enabled=false</code>）：例行会话先 <code>save_session_automation</code> 清除本会话的定时（实测 <code>{&quot;clear&quot;: true}</code>），再由主会话 <code>archive_session</code>（文件夹项目中的会话没有 App 建的 worktree，归档不删除目录）。</li><li>App 重启后定时恢复（实测第二次触发在重启之后到达）；忙碌中被中断的运行不续跑，下一次定时照常运行。</li><li>上下文清理（<code>context_reset_hours</code>）：Copilot 没有清空会话上下文的工具；到期时按 DN019 §8 换代（新建 <code>routine-g&lt;K+1&gt;</code>，旧代次清除定时后归档）。</li></ul>
+<h2 id="4-第-3-步的实现记录t406">4. 第 3 步的实现记录（T406）</h2>
+<ul><li>启动、绑定、关闭的做法写在主会话 skill 的槽位 <code>orchestrate-13</code> 中（<code>create_session</code> 的参数、<code>routine_bind</code>、<code>detach: false</code>、空闲通知的处理、<code>save_session_automation</code> 的清除）。</li><li>取数缓存：<code>postToolUse</code> 的 hook 只在工具为 <code>workiq-fetch</code> 时启动 tsw（CP006 §6 第 4 条），核心按词表的 <code>teams_fetch</code> 识别取数工具。codec 把 App 的 <code>toolArgs</code> 交给核心读取参数的位置（<code>tool_input</code>），把 <code>toolResult.textResultForLlm</code> 作为结果文本。</li><li>上下文清理：Copilot 没有清空会话的工具。<code>context_reset_hours</code> 到期时核心给例行会话的指令仍是“清空本会话”，词表的 <code>clear_session</code> 在工具名前写明“Copilot app 没有清空会话的工具，按 DN019 §8 换代”；按能力把这条指令换成换代属于核心改动（DN049 §5.2），记为 follow-up。</li></ul>
 <footer>本页由同目录的 <a href="CP019-routine.md">CP019-routine.md</a> 生成，内容与 Markdown 版本一致。</footer>
 </main>
 </div>

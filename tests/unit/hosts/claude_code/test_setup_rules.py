@@ -45,7 +45,8 @@ def test_answers_get_defaults_and_are_checked() -> None:
     answers, problems = q.normalize({"home": home, "dashboard": "否", "user_settings": "yes"}, qs())
     assert problems == []
     assert answers["language"] == "zh-CN"
-    assert answers["reviewer"] == "codex-app-server"  # the default reviewer
+    # The default reviewer is the first one this machine has: none on an empty PATH (T406).
+    assert answers["reviewer"] == "none"
     assert answers["dashboard"] is False and answers["user_settings"] is True
     assert answers["dashboard_port"] == 47800 and answers["host"] == "claude-code"
     assert answers["checkout"] == str(CHECKOUT)
@@ -349,14 +350,21 @@ def test_the_workdeck_question_is_asked_only_where_workdeck_is_found(tmp_path: P
 
 
 @pytest.mark.use_case(UC)
-def test_only_implemented_reviewers_are_offered_and_a_missing_codex_is_a_warning() -> None:
-    reviewer = next(x for x in qs() if x.id == "reviewer")
+def test_only_implemented_reviewers_are_offered_and_a_missing_codex_is_a_warning(
+    tmp_path: Path,
+) -> None:
+    # Offered are the implemented reviewers whose command line the machine has (T406).
+    for command in ("codex", "claude", "copilot"):
+        (tmp_path / f"{command}.exe").write_bytes(b"")
+    env = {"PATH": str(tmp_path), "PATHEXT": ".EXE"}
+    reviewer = next(x for x in q.questions(env, CHECKOUT) if x.id == "reviewer")
     assert reviewer.choices == ("codex-app-server", "claude-headless", "copilot-cli", "none")
     assert reviewer.default == "codex-app-server"
+    assert next(x for x in qs() if x.id == "reviewer").choices == ("none",)
     _, problems = q.normalize({"home": str(Path.cwd() / "d"), "reviewer": "claude-subagent"}, qs())
     assert any(p.startswith("reviewer：") for p in problems)
     # The install goes on; tasks cannot review until the chosen reviewer's command is there.
-    assert "codex" in str(q.reviewer_warning({"PATH": ""}))
+    assert "codex" in str(q.reviewer_warning({"PATH": ""}, "codex-app-server"))
     assert "copilot" in str(q.reviewer_warning({"PATH": ""}, "copilot-cli"))
     assert "claude -p" in str(q.reviewer_warning({"PATH": ""}, "claude-headless"))
     assert q.reviewer_warning({"PATH": ""}, "none") is None

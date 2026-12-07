@@ -1,6 +1,6 @@
 # CP013 Copilot app 会话适配器
 
-- 状态：设计草案（T404，待用户确认）
+- 状态：已确认（T404）；第 3 步实现：T406（“实现记录”一节）
 - 实现：[DN013 会话适配器](../DN013-session-adapters.md)
 - 相关：[CP010 会话](CP010-sessions.md) · Claude Code 的对应文档 [CC013](../claude-code/CC013-session-adapter.md)
 
@@ -28,7 +28,7 @@
 | `timer` / `timer_days` | 是 / 无限制 | `save_session_automation`（第 5 项）；没有看到过期规则 |
 | `detach` | 否 | 没有解除创建关系的工具；例行会话不用它（CP019） |
 
-**中性权限映射**：`ask` → `kickoff.mode: "interactive"`、不传 `permission_mode`；`edits` 与 `auto` → `kickoff.mode: "autopilot"`、`kickoff.permission_mode: "auto"`；`full` → 同 `auto`（App 没有更高的一级）。写入范围由 tsw 的护栏负责（CP008），不依赖权限模式。
+**中性权限映射**：`kickoff.mode` 总是 `interactive`（不用 `autopilot`，CP010 §2）；`ask` → 不传 `permission_mode`；`edits`、`auto` 与 `full` → `kickoff.permission_mode: "auto"`（App 没有更高的一级）。写入范围由 tsw 的护栏负责（CP008），不依赖权限模式。
 
 **interactive 动作**：
 
@@ -41,8 +41,14 @@
 | observe | `get_session`（`was_interrupted`、`awaiting_user_input`、`repository_trust`）；`get_sessions_status` 看本会话协调的全部会话 |
 | find | `list_sessions_and_chats` 按名称过滤（结果很大，要自己过滤） |
 | close（归档） | `archive_session`：停止会话、删除 App 建的 worktree，保留分支与提交（另写 `refs/copilot/*`，未提交的改动存成 `copilot:dirty-archive` 提交）。只在 DN049 §3.2 第 7 条的条件满足后执行：任务已验收、取消或归档，且分支已合并或已推送、没有未提交改动 |
-| 改标题（DN037） | `rename_session(title)` |
+| 改标题（DN037） | 不能跨会话直接改，由 worker 自己改：`rename_session` 只改当前会话自己的名称（“Renames only the current session, never a peer”，运行时 1.0.122 的工具说明）。主会话对 `session_check` 的 `rename` 项给 worker 会话发“[TaskSteward 改名] …”，由 worker 自己 `rename_session`（T406 live 实测可行），worker 开工时先把自己改名为绑定消息给出的标题，没有给出时为“<任务 ID> <任务书标题>”（与 tsw 的缺省标题相同；主会话的绑定消息曾漏掉改名，会话名停在创建时的会话名，tsw 便把它当作用户改过的标题、不再改名）；`get_session` 的返回没有 `title`，交给 `session_check` 时以 `name` 作为 `title`（T406 live 实测） |
 | 会话地址（Dashboard 与 workdeck 中的链接） | `ghapp://sessions/<会话 ID>`（`create_session` 返回文本中给出） |
 | 唤醒主会话 | push：worker 用 `send_session_message` 发给 tsw 给出的当前持租主会话（`wake.session_id`）；兜底为 `notify_on_idle` 的 idle 通知（只到创建者） |
 
 **消息来源的识别**（DN016 §2、CC018 §1 的 Copilot 版本，`turn_origin`，DN049 §3.6）：用户在 App 中输入的消息是用户的 turn；以 `<cross_session_message>` 包裹的是其他会话的消息，`<system_notification>` 开头的是 idle 等 App 通知，`<session_automation>` 包裹的是定时触发，都不是用户的话。hook 只记录用户的 turn 中的消息（CP012 §2）。
+
+## 实现记录（T406）
+
+- 能力声明见 `tsw/hosts/copilot/__init__.py` 的 `COPILOT_APP`，与上表一致。中性权限的宿主名（`permission_names`）：`ask` 为 `interactive`，其余为 `auto`；主会话的 skill 按它决定 `kickoff.mode` 与 `kickoff.permission_mode`（槽位 `orchestrate-11`、`orchestrate-13`）。
+- `check_worktree`：回执的 `worktree.path` 必须是 `get_session` 返回的路径（不带 `\\?\` 前缀）；其余校验由核心做（DN049 §3.2 第 3 条）。`session_href` 为 `ghapp://sessions/<会话 ID>`。
+- stop 的三步、observe、find 的做法写在主会话的 skill 中（Copilot 的槽位文字），tsw 一侧没有额外的代码。
