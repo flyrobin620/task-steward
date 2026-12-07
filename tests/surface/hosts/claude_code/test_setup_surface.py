@@ -211,6 +211,10 @@ def test_the_pre_tool_use_hook_refuses_a_worker_running_setup(tmp_path: Path) ->
 
 
 def powershell(script: Path, *args: str, env: dict[str, str], stdin: str = "") -> Any:
+    # In the test's folder (the parent of its LOCALAPPDATA): with the test's USERPROFILE,
+    # PowerShell cannot resolve the user's local application data and writes its module
+    # analysis cache (Microsoft\Windows\PowerShell) under the current directory when it
+    # searches modules for a command it does not find, such as a missing claude (T422).
     return subprocess.run(
         [POWERSHELL, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(script), *args],
         input=stdin,
@@ -219,6 +223,7 @@ def powershell(script: Path, *args: str, env: dict[str, str], stdin: str = "") -
         encoding="utf-8",
         errors="replace",
         env=env,
+        cwd=str(Path(env["LOCALAPPDATA"]).parent),
         timeout=slack(300),
         check=False,
     )

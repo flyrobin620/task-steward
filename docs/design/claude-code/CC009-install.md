@@ -87,8 +87,8 @@ claude plugin install task-steward@task-steward
 - `setup.ps1`（Windows PowerShell 5.1 自带）：
   - Python：`Get-Command python`，版本不低于 3.10，路径不在 `WindowsApps` 下（Microsoft Store 占位程序）；缺少时问用户是否 `winget install Python.Python.3.12`，装好后用完整路径继续（新装的解释器不在当前进程的 PATH 中），并提示在“应用执行别名”中关闭 `python.exe` / `python3.exe`；
   - git：`git --version`；缺少时问是否 `winget install Git.Git`；
-  - `claude`：先查 PATH，再查 `%LOCALAPPDATA%\Programs\ClaudeCode\claude.exe`；缺少时给出 Claude Code 的安装方法并停止；
-  - 然后运行 `python -X utf8 -m tsw setup install --interactive --python <路径> --claude <路径>`。
+  - `claude`：先查 PATH，再查 `%LOCALAPPDATA%\Programs\ClaudeCode\claude.exe`；缺少时提示 Claude Code 的安装方法后继续，不停下：宿主由 tsw setup 按本机找到的 app 决定（只装了 GitHub Copilot app 的机器选 copilot，都找不到时由 tsw setup 报错，DN009 §6，T422）；
+  - 然后运行 `python -X utf8 -m tsw setup install --interactive --python <路径>`，找到 `claude` 时加 `--claude <路径>`。
 - 垫片写在 `%LOCALAPPDATA%\TaskSteward\bin`，并加入 `HKCU\Environment` 的 `Path`：
   - `tsw.cmd`：`@"<python>" -X utf8 "<检出>\plugin\bin\tsw_launch.py" %*`（cmd、PowerShell）；
   - `tsw`（无扩展名的 sh 脚本）：`exec "<python>" -X utf8 "<检出>/plugin/bin/tsw_launch.py" "$@"`（Git Bash，即 Claude 的 Bash 工具）。

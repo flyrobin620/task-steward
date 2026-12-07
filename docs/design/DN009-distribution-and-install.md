@@ -49,7 +49,7 @@
 ### 4.1 终端路径
 
 1. 用户克隆产品仓库到固定目录（已有检出时跳过）。
-2. 运行终端入口：探测解释器（版本不低于 3.10，不是系统占位程序）、git 与宿主的命令行；缺少的逐项问用户是否用系统包管理器安装，否则给出安装方法并停止。
+2. 运行终端入口：探测解释器（版本不低于 3.10，不是系统占位程序）、git 与宿主的命令行；缺少解释器或 git 时逐项问用户是否用系统包管理器安装，否则给出安装方法并停止。找不到某个宿主的命令行不在这里停下：宿主由第 3 步按本机找到的 app 决定（§6，T422）。
 3. 入口用找到的解释器运行 `tsw setup install --interactive`：先 `check`，再在终端逐项提问（§6），显示 `plan` 并请用户确认，然后执行 §5 的全部步骤，最后 `verify`。
 4. 告诉用户重新加载宿主，在数据目录中打开主会话；之后在新的终端或主会话中做重新加载之后的 `verify`（§9）。
 
@@ -94,7 +94,7 @@ tsw 的工具服务在会话启动时载入（DN030 §1），用户级 PATH 的�
 | 评审器 | 只提供本版本已实现、且本机找得到命令行的评审器（`codex-app-server` 找 `codex`，`claude-headless` 找 `claude`，`copilot-cli` 找 `copilot`；找不到的不列出，T406），以及不做自评审的 `none`（`review.self_review` 为 `off`，DN004 §9）。默认是找到的第一个（`codex-app-server` 在先），都找不到时为 `none`。只找到一个评审器、且它与所选宿主同属一家（`claude-headless` 与 `claude-code`，`copilot-cli` 与 `copilot`）时，`check` 给出警告：自评审由同一类模型做，独立性较弱（用户 2026-12-06）。答案文件中指定的评审器命令行找不到时，`check` 给出警告（安装照常完成，但任务完成不了自评审） | `roles.reviewer` |
 | 评审模型；推理强度（T330） | 选了评审器（不是 `none`）时问：从该评审器在本机实际可用的模型中选，再从所选模型支持的推理强度中选；预选现有配置或代码默认值（在列表中时），否则宿主自己的默认模型（DN041）。取不到列表时说明原因，用户可以输入模型 ID（未核实）。会话入口用 `tsw setup models --reviewer <评审器> --json` 取列表。答案中没有这两项时用代码默认值并警告 | `roles.reviewer.model`、`roles.reviewer.effort` |
 | 人类渠道：只在会话中，或另加外部渠道 | 只在会话中 | `plugins.human_channels`、`input.channels` |
-| 宿主（session provider） | 一个数据目录只有一个宿主。列出本机找得到 app 的宿主（各宿主插件自己找：Claude Code 的命令行，GitHub Copilot app 的可执行文件）：两个都找到时由用户选，默认 `claude-code`；只找到一个时直接选定并显示出来（用户能看到选了哪个，发现漏检）；都找不到时是错误：`check` 的 problems 列出 tsw 找每个宿主 app 的方法，请用户先装好一个再运行安装（T406，用户 2026-12-06）。答案文件中的宿主只要是本版本的宿主插件就接受（app 已卸载后照样能卸载），`check` 报告找不到它的 app；已有数据目录的宿主与这次的选择不同时 `check` 报错。新数据目录的配置以所选宿主的默认值（`tsw init --host` 写入的那些）为底，再写入各项答案。Windows 终端入口 `setup.ps1` 目前仍先要求 Claude Code（F-T406-7） | `plugins.host_integration`、`plugins.sessions` |
+| 宿主（session provider） | 一个数据目录只有一个宿主。列出本机找得到 app 的宿主（各宿主插件自己找：Claude Code 的命令行，GitHub Copilot app 的可执行文件）：两个都找到时由用户选，默认 `claude-code`；只找到一个时直接选定并显示出来（用户能看到选了哪个，发现漏检）；都找不到时是错误：`check` 的 problems 列出 tsw 找每个宿主 app 的方法，请用户先装好一个再运行安装（T406，用户 2026-12-06）。答案文件中的宿主只要是本版本的宿主插件就接受（app 已卸载后照样能卸载），`check` 报告找不到它的 app；已有数据目录的宿主与这次的选择不同时 `check` 报错。新数据目录的配置以所选宿主的默认值（`tsw init --host` 写入的那些）为底，再写入各项答案。Windows 终端入口 `setup.ps1` 找不到 Claude Code 时不停下，由这里决定宿主；找到时以 `--claude` 传入（T422） | `plugins.host_integration`、`plugins.sessions` |
 | 是否把 Dashboard 装成登录时启动的服务；端口 | 操作系统支持时是，`47800` | `tsw dashboard install`、`dashboard.port` |
 | 是否把 Dashboard 接入本机的 workdeck 门户（T309） | 找到 `workdeck` 命令时是，否则否 | `workdeck plugin add`、`install.json` |
 | 是否允许安装脚本维护宿主用户设置 | 是（备份后合并） | `install.json` |

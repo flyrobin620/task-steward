@@ -10,7 +10,9 @@
   先探测 Python 3.10+、git 与 Claude Code 命令行（与会话入口共用 plugin\setup\prereq.ps1），缺少
   Python 或 git 时请你用方向键选择是否用 winget 安装；然后用找到的解释器运行
   tsw setup install --interactive：逐项提问（选择题用方向键，数据目录位置必须由你给出）、显示计划
-  并请你确认，再执行全部步骤并核对。做完后请重启 Claude app，在数据目录中打开主会话。
+  并请你确认，再执行全部步骤并核对。做完后请重启宿主 app，在数据目录中打开主会话。
+  找不到 Claude Code 不在这里停下：宿主由 tsw setup 按本机找到的 app 决定（只装了 GitHub Copilot
+  app 的机器选 copilot，都找不到时由它报错并列出寻找方法，DN009 §6）；找到时以 --claude 传给它。
   -Plain 时全部用逐行文字问答、不用颜色；输入或输出被重定向时自动如此。
 #>
 param(
@@ -112,7 +114,8 @@ foreach ($name in 'python', 'git') {
     }
 }
 foreach ($note in $found.notes) { Write-TswMark 'warn' $note }
-if (-not $found.claude) { exit 1 }
+# No Claude Code is not the end here: tsw setup picks the host from the apps this machine has
+# (a machine with only the GitHub Copilot app gets copilot) and stops when it finds none (T422).
 
 # A newly installed git is not on this process's PATH yet; tsw runs git by name.
 $gitDir = Split-Path -Parent $found.git.path
@@ -120,7 +123,8 @@ if (($env:Path -split ';') -notcontains $gitDir) { $env:Path = "$env:Path;$gitDi
 
 $launcher = Join-Path $PSScriptRoot 'plugin\bin\tsw_launch.py'
 $arguments = @('-X', 'utf8', $launcher, 'setup', 'install', '--interactive',
-    '--python', $found.python.path, '--claude', $found.claude.path)
+    '--python', $found.python.path)
+if ($found.claude) { $arguments += @('--claude', $found.claude.path) }
 if ($NoBrowser) { $arguments += '--no-browser' }
 if ($Plain) { $arguments += '--plain' }
 & $found.python.path @arguments
