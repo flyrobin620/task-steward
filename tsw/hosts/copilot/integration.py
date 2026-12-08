@@ -123,8 +123,10 @@ orchestrator 时，忽略二者：worker 按任务书工作，例行会话按会
   `[result.md](D:/tsw-home/runs/T001/a1/result.md)（Copilot app 中右键选 Open link：`
   `[Dashboard](http://127.0.0.1:47800/runs/T001/a1/result.md)）`
 
-  `running` 为 false 时只给第一个链接，并告诉用户要先在终端运行 `tsw dashboard install`
-  （或 `tsw dashboard open`）。不用 App 的 `publish_chat_update` 或 `open_canvas` 发布文件。
+  `running` 为 false 时只给第一个链接，并告诉用户先在终端启动 Dashboard：`installed` 为
+  false 时运行 `tsw dashboard install --home <数据目录>`，为 true 时运行
+  `tsw dashboard restart --home <数据目录>`，之后用 `tsw dashboard open --home <数据目录>`
+  在系统浏览器中登录一次。不用 App 的 `publish_chat_update` 或 `open_canvas` 发布文件。
 - 回复用户使用{language}。
 """
 

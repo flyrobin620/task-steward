@@ -347,6 +347,9 @@ def test_file_links_name_the_local_path_and_the_dashboard() -> None:
     assert "本机绝对路径" in links and "writable_roots" in links
     assert "tsw dashboard status --json --home <数据目录>" in links
     assert "`running` 为 false 时只给第一个链接" in links
+    # open only signs in; a stopped or missing service is started first (PR #145 review).
+    assert "tsw dashboard install --home <数据目录>" in links
+    assert "tsw dashboard restart --home <数据目录>" in links
     # A plain click opens the app's own browser, which has no Dashboard sign-in (T424 live).
     assert "右键选 Open link" in links
     # A file in the app's worktree is copied to the attempt directory first.
@@ -364,3 +367,4 @@ def test_the_main_sessions_agents_md_gives_both_links(tmp_path: Path) -> None:
     assert "tsw dashboard status --json --home <数据目录>" in text
     assert "runs/T001/a1/result.md" in text and "publish_chat_update" in text
     assert "右键选 Open link" in text
+    assert "tsw dashboard restart --home <数据目录>" in text
