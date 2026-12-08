@@ -254,6 +254,13 @@ CREATE TABLE IF NOT EXISTS routine_detached(
     detached_at TEXT NOT NULL,
     note TEXT
 );
+-- Generations that deleted their timer to be replaced, their context being due on a host that
+-- cannot clear it (DN019 §7, T423). Only routine.disarmed with rotate writes it, so a projection
+-- made before it stays valid.
+CREATE TABLE IF NOT EXISTS routine_rotations(
+    generation INTEGER PRIMARY KEY,
+    requested_at TEXT NOT NULL
+);
 -- The spare-session pool (DN038, T363). Only spare.* events write it, so a projection made
 -- before it stays valid.
 CREATE TABLE IF NOT EXISTS spares(

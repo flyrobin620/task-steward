@@ -2258,7 +2258,7 @@
     "name": "routine_start"
   },
   {
-    "description": "worker 会话的标题与归档（DN037）：交上 get_session 的返回原样，tsw 比较当前标题与它记下的标题，返回下一步（rename / archive / none）；用户改过的标题、会话不存在、已是应有标题时直接记录，不再调用宿主工具",
+    "description": "worker 会话的标题与归档（DN037）：交上 get_session 的返回原样，tsw 比较当前标题与应有的标题，返回下一步（rename / archive / none）；改名尽力而为，会话不存在、已是应有标题时直接记录，不再调用宿主工具",
     "inputSchema": {
       "properties": {
         "attempt": {

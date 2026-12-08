@@ -1020,7 +1020,17 @@ def test_title_e2e_checks_read_the_receipts_not_the_requests(
         user_source=h.source("T002", 1, "cancel"),
         worker_stopped=True,
     )
+    # Best effort (DN037, T423): the user's title is renamed too; here the user refuses.
     h.run("session_check", task_id="T002", attempt="a1", observed=seen("w-T002", "我的 T002"))
+    h.run(
+        "session_record",
+        task_id="T002",
+        attempt="a1",
+        action="title",
+        title="[已取消] T002 短标题",
+        ok=False,
+        result="The user declined the rename",
+    )
     h.run("task_archive", task_id="T002", user_source=h.source("T002", 1, "archive"))
     out = h.run("session_check", task_id="T002", attempt="a1", observed=seen("w-T002", "我的 T002"))
     assert out["action"] == "archive"

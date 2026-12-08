@@ -958,11 +958,18 @@ class Rules:
                 "返回 next 时按 next 的 tool 与 arguments 取数，再用 "
                 "next.run 调用 routine_run，直到不再返回 next（不管多少次，一次一步；"
                 "读哪一页、哪些消息由 tsw 决定，不要自己转抄、截断或合并）。"
-                f"有 disarm 时（关闭了例行会话）按它的 do 做：{w('timer_delete')} 删除 job_ref，再 "
-                "routine_disarmed 登记，按结果的 forward 把消息发给主会话，不执行例行项。"
-                "有 clear_context 时最后调用 "
-                f'{w("clear_session")}(session_id="self")。'
-                "不作任何判断，不改文件、不运行命令、不建会话；遇到问题发消息告诉主会话"
+                + (
+                    "有 disarm 时（关闭了例行会话）按它的 do 做："
+                    f"{w('timer_delete')} 删除 job_ref，"
+                    "再 routine_disarmed 登记，按结果的 forward 把消息发给主会话，不执行例行项。"
+                    "有 clear_context 时最后调用 "
+                    f'{w("clear_session")}(session_id="self")。'
+                    if routine_mod.can_clear(self.config)
+                    else "有 disarm 时（关闭了例行会话，或上下文到期要换代：本宿主不能清空会话）"
+                    f"按它的 do 做：{w('timer_delete')} 删除 job_ref，再 routine_disarmed 登记，"
+                    "按结果的 forward 把消息发给主会话，不执行例行项。"
+                )
+                + "不作任何判断，不改文件、不运行命令、不建会话；遇到问题发消息告诉主会话"
                 "（routine_board 的 orchestrator_session：当前持有调度租约的主会话）。",
             )
         if who.role == "worker":
@@ -1086,6 +1093,16 @@ class Rules:
             # would be recorded as the user's answer (found by the live host-e2e scenario,
             # DN016 §2), and the orchestrator's would count as the user's turn, where the Stop
             # hook asks for prestarts that cannot be made (CC008 CC-S6).
+            if self.host.capabilities().timer_marked:
+                # The host marks what its timers send (CP008 §3): the tag is not needed, and a
+                # worker's waking is the orchestrator's and the routine session's to do.
+                if who.role == "worker":
+                    return deny(
+                        "PreToolUse",
+                        "CC-B8 worker 不设定时：等待用户或其他会话时结束这一轮，由主会话与例行会话"
+                        "负责唤醒（会话内问题超时由例行会话转交，Teams 中的回复用 chat_watch_add）",
+                    )
+                return None
             prompt = call.prompt or ""
             if not prompt.lstrip().startswith(SCHEDULED_TAG):
                 return deny(
@@ -1099,6 +1116,8 @@ class Rules:
                 # A successor main session (CC030 §1.4, T283): opened in the data directory it
                 # resolves as the orchestrator, and the scheduling lease keeps one writer.
                 return None
+            if call.project is not None:
+                return self._successor_problem(call.project)
             name = call.name or ""
             with self.ledger.view() as conn:
                 row = conn.execute(
@@ -1126,6 +1145,29 @@ class Rules:
                     "会话名必须是当前有效代次的名称",
                 )
         return None
+
+    def _successor_problem(self, project: str) -> Decision | None:
+        """A successor main session in a host that starts sessions in projects: allowed only in
+        the data directory's own project, ``control.host_project`` (CC-B9, DN003 §3.5b, T423)."""
+        home_project = str(self.config.get("control.host_project") or "")
+        if home_project and project == home_project:
+            return None
+        get = w("get_session_short")
+        register = (
+            f"先用 {get}(<本会话 ID>) 读出 project_id，核对 path 是数据目录 {self.home.root}，再用 "
+            "config_change 把它写入 control.host_project，然后重新创建"
+        )
+        if not home_project:
+            return deny(
+                "PreToolUse",
+                "CC-B9 接班主会话只能建在数据目录的项目中，而 control.host_project 还没有登记："
+                + register,
+            )
+        return deny(
+            "PreToolUse",
+            f"CC-B9 接班主会话只能建在数据目录的项目（control.host_project：{home_project}）中，"
+            f"project_id {project} 不是它；登记的项目不对时{register}",
+        )
 
     def _write_problem(self, who: Identity, target: Path) -> str | None:
         """Why writing ``target`` is refused, if it is (CC008 CC-B1, CC-B2)."""
@@ -1402,13 +1444,34 @@ class Rules:
                     "按返回改名"
                     f"（{w('set_title_short')}）或归档（{w('archive_session_short')}）→ session_r"
                     "ecord。"
-                    "用户改过的标题 session_check 会直接跳过，不要自己改名。"
+                    "改名尽力而为：session_check 给出的标题原样使用，失败记 ok: false，"
+                    "不在同一轮反复重试。"
+                )
+            if state == "rotating":
+                # Not limited to the user's turn: archiving creates no session, and a host that
+                # cannot clear a session can start one in any turn (DN019 §7).
+                item = routine[0]
+                gen, sid = item.get("generation"), item.get("session_id")
+                reasons.append(
+                    f"例行会话 routine-g{gen}（{sid}）上下文到期、已删除定时任务，"
+                    "等待换代（attention "
+                    f"的 routine 为 rotating）：{w('archive_session')}(session_id={sid})，成功后 "
+                    f"routine_archived（generation: {gen}，result 为返回原文），再按 orchestrate "
+                    f"skill 启动新的例行会话：routine_start → {w('start_session')} → routine_bind。"
                 )
             if state == "missing" and user_turn:
                 reasons.append(
                     "这是用户的 turn：例行会话还没有启动（attention 的 routine 为 missing）。"
                     "按 orchestrate skill 启动：routine_start（user_turn: true）→"
                     f" {w('start_session')} → "
+                    "routine_bind。用户关闭了例行会话时说明原因后直接结束。"
+                )
+            elif state == "missing" and not routine_mod.start_window(self.config):
+                # A host whose sessions can be created in any turn (no dispatch window): the
+                # routine session is started now, for instance after it was replaced (DN019 §8).
+                reasons.append(
+                    "例行会话还没有启动（attention 的 routine 为 missing）。按 orchestrate skill "
+                    f"启动：routine_start（user_turn 照实填）→ {w('start_session')} → "
                     "routine_bind。用户关闭了例行会话时说明原因后直接结束。"
                 )
             if prestart:

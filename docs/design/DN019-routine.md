@@ -65,7 +65,7 @@
 | 结果 | 新出现的待处置项（任务、attempt、会话、动作、应有的标题、原因） |
 | 转发 | `if_any`：“以下 worker 会话的标题或归档还没跟上任务状态，按 orchestrate skill 处理：…” |
 
-为什么不由例行会话自己改名（用户 2026-11-12 比较过）：tsw 用标题比较识别用户改过的标题（DN037），万一漏判（用户改成的标题恰好与 tsw 记下的相同，或在读取与改名之间改名），宿主会弹出确认；Claude app 在定时触发的一轮中同样弹出并中断这一轮（T272 实测），没有人看着的例行会话就停在那里，之后的定时运行不再触发，问题转交与 Teams 答复回收随之停止。主会话中弹出的确认用户能看到。另外例行会话改名还要扩展用户设置中的 auto 模式规则，而派发去掉待命标记、在主会话中验收时本来就由主会话执行。代价是终端与 STATUS 的每次验收唤醒主会话一次。
+为什么不由例行会话自己改名（用户 2026-11-12 比较过）：改用户设定的标题时宿主会弹出确认（T423 起改名尽力而为，用户改过的标题也改，DN037）；Claude app 在定时触发的一轮中同样弹出并中断这一轮（T272 实测），没有人看着的例行会话就停在那里，之后的定时运行不再触发，问题转交与 Teams 答复回收随之停止。主会话中弹出的确认用户能看到。另外例行会话改名还要扩展用户设置中的 auto 模式规则，而派发去掉待命标记、在主会话中验收时本来就由主会话执行。代价是终端与 STATUS 的每次验收唤醒主会话一次。
 
 ## 6. Teams 例行项：`teams-replies`
 
@@ -96,6 +96,7 @@
 | 执行者需要定时唤醒 | 第一次运行时返回 `arm`（间隔 `routine.interval_minutes`、定时提示全文），执行者设定后用 `routine_armed` 登记 |
 | 宿主的定时任务有期限（Claude Code 为 7 天） | 超过 `routine.renew_after_days`（默认 6）后返回 `arm`，先删旧任务再设新任务 |
 | 上下文随运行增长 | 每 `routine.context_reset_hours`（默认 24）返回一次 `clear_context`。例行表与脚本都在 tsw 中，执行者每次运行只依赖定时提示与 `routine_board` 的返回，清空不丢失状态 |
+| 上下文随运行增长，宿主不能清空会话（适配器的 `clear_context` 为 false，DN049 §8） | 到期时换代：`routine_board` 不返回 `clear_context`，改为返回 `disarm`（带 `rotate: true`），不列出例行项；执行者删除定时任务后用 `routine_disarmed` 登记（`routine.disarmed` 带 `rotate: true`，删除没有得到确认也照样换代），按结果把“请换代”转给主会话。`attention` 的 `routine` 随即为 `rotating`（`generation`、会话 ID）：主会话在任何一轮（不需要用户 turn）归档这一代（`routine_archived`），再按 §8 启动下一代 `routine-g<K+1>`。换代只让执行者的缓存（Teams 的已判定记录等）重新开始，状态都在账本中。登记之后这一代仍被定时唤醒时（删除没有生效），`routine_board` 照常列出例行项，不再要求换代 |
 | 定时任务失效（宿主重启、清空时丢失、设定失败） | 超过 `routine.stale_after_intervals`（默认 3）个间隔没有运行记录时，`attention` 把例行会话标为 `stale`；主会话下次运行时给它发消息，它运行 `routine_board`，后者判定失效并返回 `arm` |
 | 绑定后一直没有设定定时任务（第一次运行没有完成） | 过了同样的失效窗口，同样标为 `stale`，由主会话发消息让它运行 |
 | 仍挂在主会话名下（适配器声明 `detach`，已绑定但没有 `routine.detached`） | `attention` 标为 `attached`；主会话在任何一轮（不限用户 turn）分离它并用 `routine_detached` 记录。分离之前它每轮结束都会唤醒主会话，所以主会话最迟在下一次被它唤醒时补做；本版本之前启动的例行会话也这样迁移 |
@@ -104,7 +105,7 @@
 
 ## 8. 启动与参数
 
-例行会话在用户第一次要求执行待办的那一轮由主会话启动：`routine_start` 记录 `routine.start_requested`（代次、会话名 `routine-g<K>`、执行目录 `routine/`）并返回创建会话的参数，主会话用会话适配器创建会话后用 `routine_bind` 记录 `routine.bound`；结果未知时按会话名对账（DN006 §4.1）。适配器声明 `detach` 时（`routine_start` 返回 `detach: true`），主会话随即把会话从自己名下分离，再用 `routine_detached` 记录 `routine.detached`；分离之后例行会话不再随主会话归档，转发仍按会话 ID 发给调度租约的持有者，主会话也仍按会话 ID 给它发消息，按会话名对账只在分离之前进行。会话 ID 等于当前代次的例行会话时角色为例行会话，旧代次的为已撤销（DN011 §1）。`attention` 的 `routine` 给出状态：`missing`、`starting`、`attached`、`unarmed`、`ok`、`stale`（`attached` 先于后两者报告；`ok` 不列出），关闭后还有没归档的例行会话时为 `retiring`（`step`：`disarm` 或 `archive`，§7），其后是每个连续读取失败的 Teams chat 一项 `fetch_failing`（§6），以及每个连续读取失败的 chat 监视项一项（带 `watch_id`，DN020）。
+例行会话在用户第一次要求执行待办的那一轮由主会话启动：`routine_start` 记录 `routine.start_requested`（代次、会话名 `routine-g<K>`、执行目录 `routine/`）并返回创建会话的参数，主会话用会话适配器创建会话后用 `routine_bind` 记录 `routine.bound`；结果未知时按会话名对账（DN006 §4.1）。适配器声明 `detach` 时（`routine_start` 返回 `detach: true`），主会话随即把会话从自己名下分离，再用 `routine_detached` 记录 `routine.detached`；分离之后例行会话不再随主会话归档，转发仍按会话 ID 发给调度租约的持有者，主会话也仍按会话 ID 给它发消息，按会话名对账只在分离之前进行。会话 ID 等于当前代次的例行会话时角色为例行会话，旧代次的为已撤销（DN011 §1）。`routine` 为 `missing` 时，会话适配器有派发窗口（`dispatch_window`）的宿主只在用户 turn 重新启动；没有派发窗口的宿主（换代之后即是这种情形）在任何一轮启动，主会话的 Stop hook 在这种宿主上任何一轮都提醒。`attention` 的 `routine` 给出状态：`missing`、`starting`、`attached`、`rotating`（上下文到期换代，§7）、`unarmed`、`ok`、`stale`（`attached` 先于后几者报告，`rotating` 先于后三者；`ok` 不列出），关闭后还有没归档的例行会话时为 `retiring`（`step`：`disarm` 或 `archive`，§7），其后是每个连续读取失败的 Teams chat 一项 `fetch_failing`（§6），以及每个连续读取失败的 chat 监视项一项（带 `watch_id`，DN020）。
 
 参数见 DN003 §3.1b：`roles.routine`（会话适配器、模型，默认 `claude-sonnet-5-5`、effort `low`、权限模式）与 `routine`（`enabled`、`interval_minutes` 默认 10、`renew_after_days`、`context_reset_hours`、`stale_after_intervals`；`teams_lookback_hours` 已弃用）。承载例行会话的会话适配器须为 `interactive`，并声明 `timer`（会话内的定时唤醒）。
 

@@ -144,10 +144,15 @@ REPO_FILES = {
 }
 
 
-def _configure(live: Any, run: Any, spec: Mapping[str, Any], host_project: str = "") -> None:
+def _configure(
+    live: Any, run: Any, spec: Mapping[str, Any], host_project: str = "", home_project: str = ""
+) -> None:
     """The run's configuration (the scenario's, the repository) and its tasks."""
     config = json.loads(json.dumps(spec["config"]))
     config["plugins"] = {"host_integration": HOST}
+    if home_project:
+        # The slot's folder project is the data directory's (DN003 section 3.5b).
+        config["control"] = {**config.get("control", {}), "host_project": home_project}
     repository: dict[str, Any] = {
         "path": str(run.repo),
         "repository": str(spec["repository"]),
@@ -596,7 +601,13 @@ def _prepare_slots(args: argparse.Namespace) -> Any:
         refs = cs.reset_repo(slots, REPO_FILES)
         run.record("dir", "repo", state="created", ref=str(run.repo), base=refs["base"])
         run.record("git", "v2-probe", state="created", ref=refs["v2-probe"])
-        _configure(live, run, spec, host_project=ready["projects"]["repo"])
+        _configure(
+            live,
+            run,
+            spec,
+            host_project=ready["projects"]["repo"],
+            home_project=ready["projects"]["home"],
+        )
         (run.dir / "OPERATOR.md").write_text(slot_operator(run), encoding="utf-8", newline="\n")
     except BaseException:
         cs.release(slots, run.id)  # nothing of the run is in the app yet

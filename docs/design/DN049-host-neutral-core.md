@@ -1,6 +1,6 @@
 # DN049 宿主无关的核心：接入第二个宿主之前的核心改造
 
-- 状态：已确认（T404，M-T404-11）；第 2 步核心改造已实现（T405，§7），第 3 步 Copilot 宿主插件（T406）
+- 状态：已确认（T404，M-T404-11）；第 2 步核心改造已实现（T405，§7），第 3 步 Copilot 宿主插件（T406）；第 3 步发现的核心改动（T423，§8）
 - 日期：2026-12-04
 - 相关：[DN006 插件层](DN006-plugin-layer.md) · [DN012 宿主集成](DN012-host-integration.md) · [DN013 会话适配器](DN013-session-adapters.md) · [DN008 校验原则](DN008-guardrails.md) · [DN015 存储后端与数据目录](DN015-storage-and-data-directory.md) · Copilot 宿主：[CP001](copilot/CP001-sessions-and-hooks.md) · Claude Code 宿主：[CC012](claude-code/CC012-host-integration-and-hooks.md)
 
@@ -349,3 +349,17 @@ Copilot app 的 `create_session` 没有目录参数，只能在已登记的项�
 | `HostIntegration` 的全部方法（§7.1） | render（`AGENTS.md`、skill、`render_roles(home.root, text_slots())`、插件清单与 hooks：hooks 命令带 `--host copilot --fallback {}`）、`text_slots()`（全部槽位，T405 报告列出）、`vocabulary()`（§7.6 的全部键）、`hook_codec()`（含 `preMcpToolCall` 的 `local`）、`call_identity`、安装与更新、`setup_steps()`、`app_process()`、`session_inbox()` 等 |
 | `tools/live/hosts/copilot.py` | `run(argv)` 与 `tools/live/scenarios/copilot-*.json`（`host: copilot`） |
 | `tsw/plugins/registry.py` | `PLUGINS` 中加一行 `tsw.hosts.copilot` |
+
+## 8. 第 3 步发现的核心改动（T423）
+
+T406 按 §5.2 把需要改核心的五项记为 follow-up（F-T406-1/2/3/4/8），由 T423 一次完成。每一项都是新的能力字段、接口参数或配置键，缺省值保持 Claude Code 的行为不变（§4：golden 不变，Claude 的 hook 与 MCP 表面不变）。
+
+| 项 | 核心改动 | 缺省（Claude Code） | Copilot | 详见 |
+| --- | --- | --- | --- | --- |
+| hook codec 拿到数据目录与环境（F-T406-1） | `HookCodec.local(event, payload, home, env)`：`run_hook` 把已解析的数据目录与环境传给 codec 自己回答的事件；codec 需要再次进入核心入口时（Copilot 的批量 `preToolUse`）用它们，不再按 `os.environ` 重新找数据目录 | Claude 的 codec 忽略两个参数 | 批量 `preToolUse` 逐个调用时用传入的 `home` 与 `env`，命令行用 `--home` 指定其他数据目录时两边一致 | CP012 §3 |
+| 例行会话的上下文清理在不能清空的宿主上换代（F-T406-2） | `SessionCaps.clear_context`（会话能清空自己的上下文）；为 false 时 `context_reset_hours` 到期不返回 `clear_context`，而是换代：例行会话删除定时并登记（`routine.disarmed` 带 `rotate: true`），`attention` 的 `routine` 为 `rotating`，主会话归档旧代次后启动新代次 | `true`：照旧 `clear_context` | `false` | DN019 §7–§8、CP019 §3 |
+| 定时提示的标记按宿主能力（F-T406-3） | `HostCaps.timer_marked`（宿主自己给定时触发的提示加可识别的包裹）；为 true 时 CC-B8 不要求 `<scheduled-task>`，改为拒绝 worker 设定时 | `false`：照旧要求标记 | `true`（`<session_automation>`） | CP008 §3、§5 |
+| 会话标题：改名尽力而为，谁改由适配器声明（F-T406-4） | `SessionCaps.rename_peer`（主会话能改其他会话的标题）；`session_check` 不再判断标题是不是用户改过的，与应有标题不同就改名（用户 2026-12-07，M-T423-2）；读取结果没有 `title` 时以 `name` 作为标题 | `rename_peer` 为 true，由主会话改名；用户改过的标题也改（Claude app 弹出确认，由用户决定） | `rename_peer` false：`rename` 带 `by: "session"`，由会话自己改名 | DN037、CP013 |
+| 接班主会话的目标项目（F-T406-8） | 配置键 `control.host_project`（数据目录在宿主中的项目标识）；中性动作 `StartSession` 增加 `project`：宿主按项目建会话时，CC-B9 的接班例外只给目标项目等于它的调用 | 不用（Claude 按 `cwd` 判断） | `create_session` 的 `project_id`；没有登记时接班会话被拒，提示先登记 | DN003 §3.5b、CP008 §5、CP010 §1 |
+
+接口变化只增：`plugin_api` 仍为 1。本版本的插件都在本仓库中随核心一起发布（`tsw/plugins/registry.py`），新方法与参数在同一个 PR 中为每个插件（含测试用的假宿主）实现。

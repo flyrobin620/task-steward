@@ -1,6 +1,6 @@
 # DN003 统一配置
 
-- 状态：设计草案（T233 r5，已按 PoC 结果修订；T240 增加 §7 经 tsw 工具修改配置；T243 增加 `roles.routine` 与 `routine`；T251 §3.4 仓库任务的 worktree 与 `instructions`；T256 `plugins.human_channels` 的含义；T272 `sessions.title_on_accept` 与 `title_on_cancel`；T302 `sessions.title_on_standby`，`archive_on_archive` 也用于任务归档后；T279 §3.5a `control.language` 写进任务书；T283 §3.6 `update` 与 `dashboard`；T392 §3.4 `repositories.<id>.scheduling.max_code_tasks`；T398 `update.auto_on_app_close`；T400 `update.check`）
+- 状态：设计草案（T233 r5，已按 PoC 结果修订；T240 增加 §7 经 tsw 工具修改配置；T243 增加 `roles.routine` 与 `routine`；T251 §3.4 仓库任务的 worktree 与 `instructions`；T256 `plugins.human_channels` 的含义；T272 `sessions.title_on_accept` 与 `title_on_cancel`；T302 `sessions.title_on_standby`，`archive_on_archive` 也用于任务归档后；T279 §3.5a `control.language` 写进任务书；T283 §3.6 `update` 与 `dashboard`；T392 §3.4 `repositories.<id>.scheduling.max_code_tasks`；T398 `update.auto_on_app_close`；T400 `update.check`；T423 §3.5b `control.host_project`）
 - 日期：2026-11-05
 - 相关：[DN001 总体架构](DN001-architecture.md) · [DN002 任务状态机](DN002-task-state-machine.md) · [DN004 worker 自评审](DN004-worker-self-review.md)
 
@@ -302,6 +302,13 @@
 - **主会话**：`tsw host render` 生成的数据目录 `CLAUDE.md` 写“回复用户使用 <语言>（配置 `control.language`）”（T279，F-T279-2；此前写死为中文）；字段为空时写中文。改配置后重新运行 `tsw host render` 生效。
 - **范围**：只决定与用户交流的语言。代码、标识符、commit message 等仍按各仓库自己的规则（例如本仓库代码与 PR 标题用英文）；某个任务需要别的语言时，由主会话写进该任务的目标。
 - **修改**：主会话按用户原话 `config_change`（`ops` 设 `control.language`）。它不是权限类键（§7.2）。
+
+### 3.5b `control.host_project`
+
+数据目录在宿主中的项目标识（DN049 §8，T423），与 `repositories.<id>.host_project` 相对：宿主按项目而不是按目录建会话时（Copilot app 的 `create_session` 只有 `project_id`，CP010 §1），护栏凭它认出“在数据目录中新建的会话”，只对这样的调用给接班主会话的例外（CC-B9 的 Copilot 版本，CP008 §5）。
+
+- 缺省为空：Claude Code 不使用它（按 `cwd` 判断）。没有登记时，按项目建会话的宿主上接班主会话被拒，拒绝信息说明怎样登记。
+- 登记：主会话读出自己所在的项目（Copilot 为 `get_session(<本会话 ID>)` 的 `project_id`，核对 `path` 是数据目录），用 `config_change` 写入。不是权限类键（§7.2）：没有它时接班例外不存在，登记只让例外指向这一个项目；写入前核对 `path` 是数据目录（写成别的项目，例外就指向那个项目）。
 
 ### 3.6 `update` 与 `dashboard`
 

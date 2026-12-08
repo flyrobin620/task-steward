@@ -248,6 +248,9 @@ SCHEMA: dict[str, Any] = _obj(
         status_page=S,
         archive_page=S,
         data_dir_sync=_obj(enabled=B),
+        # The data directory's project in the host, for hosts that start sessions in projects
+        # (DN003 §3.5b, T423): the successor main session's exception is given only there.
+        host_project=S,
     ),
     plugins=_obj(
         host_integration=S,

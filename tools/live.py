@@ -2633,18 +2633,34 @@ def title_checks(run: Run, evs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     )
     cancelled = first(evs, "task.cancelled", "T002")
     after_cancel = updates("T002", cancelled["sequence"] if cancelled else 0)
-    left = next((e for e in after_cancel if e["data"].get("outcome") == "user_title"), None)
-    renamed_after = [e["sequence"] for e in after_cancel if e["data"].get("outcome") == "renamed"]
+    # Renames are best effort (DN037, T423): the user's title is renamed all the same, the app
+    # asks the user, and either answer is recorded.
+    asked = next(
+        (
+            e
+            for e in after_cancel
+            if e["data"].get("outcome") == "asked" and e["data"].get("observed") == "我的 T002"
+        ),
+        None,
+    )
+    settled = [
+        e
+        for e in after_cancel
+        if asked is not None
+        and e["sequence"] > asked["sequence"]
+        and e["data"].get("outcome") in ("renamed", "failed")
+    ]
     checks.append(
         check(
             "X",
-            "用户改过名：T002 取消后记为 user_title，没有改名",
-            cancelled is not None and left is not None and not renamed_after,
+            "用户改过名：T002 取消后照样改名（asked，读到用户改的标题），"
+            "随后记下 renamed 或 failed",
+            cancelled is not None and asked is not None and bool(settled),
             {
                 "cancelled": cancelled and cancelled["sequence"],
-                "user_title": left and left["sequence"],
-                "observed": left and left["data"].get("observed"),
-                "renamed_after": renamed_after,
+                "asked": asked and asked["sequence"],
+                "observed": asked and asked["data"].get("observed"),
+                "settled": [(e["sequence"], e["data"].get("outcome")) for e in settled],
             },
         )
     )

@@ -1033,6 +1033,12 @@ def routine_detached(conn: sqlite3.Connection, event: Event) -> None:
 
 def routine_disarmed(conn: sqlite3.Connection, event: Event) -> None:
     generation, job_ref = int(event.data["generation"]), event.data["job_ref"]
+    if event.data.get("rotate"):
+        # Deleted to be replaced by the next generation (DN019 §7, T423).
+        conn.execute(
+            "INSERT OR IGNORE INTO routine_rotations(generation, requested_at) VALUES(?, ?)",
+            (generation, event.time),
+        )
     # Only the host's confirmation clears the reference (PR #89 review r4 F3).
     if event.data.get("deleted", True):
         conn.execute(

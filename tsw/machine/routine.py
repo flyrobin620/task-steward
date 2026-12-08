@@ -217,6 +217,32 @@ def must_detach(config: EffectiveConfig) -> bool:
     return caps is not None and caps.detach
 
 
+def can_clear(config: EffectiveConfig) -> bool:
+    """The routine session's adapter can clear its own context; without it the session is
+    replaced by a new generation when its context is due (DN019 §7, DN049 §8)."""
+    caps = SESSIONS.get(str(config.get("roles.routine.session")))
+    return caps is None or caps.clear_context
+
+
+def start_window(config: EffectiveConfig) -> bool:
+    """The routine session's adapter creates sessions only in the user's turn (G-WINDOW)."""
+    caps = SESSIONS.get(str(config.get("roles.routine.session")))
+    return caps is None or caps.dispatch_window
+
+
+ROTATE = "rotate"  # routine cache: the generation whose board asked for its replacement
+
+
+def rotating(conn: sqlite3.Connection, generation: int) -> bool:
+    """Whether this generation asked to be replaced (``routine.disarmed`` with ``rotate``)."""
+    return (
+        conn.execute(
+            "SELECT 1 FROM routine_rotations WHERE generation = ?", (generation,)
+        ).fetchone()
+        is not None
+    )
+
+
 def require_routine(conn: sqlite3.Connection, env: ToolEnv) -> dict[str, Any]:
     """The caller must be the routine session in charge."""
     row = bound(conn)
@@ -259,6 +285,10 @@ def status(
         # Still nested under the orchestrator: every turn it ends wakes the orchestrator, which
         # detaches it then, in any turn (DN019 §7).
         return {"state": "attached", "generation": int(current["generation"]), **out}
+    if rotating(conn, int(current["generation"])):
+        # Its context was due and it cannot be cleared: it deleted its timer and waits to be
+        # archived and replaced (DN019 §7), in any turn.
+        return {"state": "rotating", "generation": int(current["generation"]), **out}
     if current["armed_at"] is None:
         # Bound but never armed (it stopped before its first run finished): after the same
         # window as a stopped timer it needs waking too.
@@ -314,6 +344,26 @@ def disarmed_text(row: Mapping[str, Any], *, deleted: bool = True) -> str:
         f"{w('archive_session')}(session_id={row['session_ref']})，成功后 "
         f"routine_archived（generation: {generation}，result 为返回原文）；仍被拒时请用户在侧栏"
         "归档，读回后同样登记（note 写明）。"
+    )
+
+
+def rotated_text(row: Mapping[str, Any], *, deleted: bool = True) -> str:
+    """What the routine session tells the orchestrator once it deleted its timer to be replaced
+    (DN019 §7, CP019 §3)."""
+    generation = int(row["generation"])
+    done = (
+        "已删除定时任务"
+        if deleted
+        else "删除定时任务没有得到确认（原文见 routine.disarmed 的 result）"
+    )
+    return (
+        f"[TaskSteward 例行会话] routine-g{generation}（{row['session_ref']}）上下文到期"
+        f"（routine.context_reset_hours），本宿主不能清空会话，{done}，请换代：先确认 attention 的 "
+        f"routine 为 rotating、generation 为 {generation}，再 "
+        f"{w('archive_session')}(session_id={row['session_ref']})，成功后 routine_archived"
+        f"（generation: {generation}，result 为返回原文），"
+        "然后按 orchestrate skill 启动新的例行会话"
+        f"（routine_start → {w('start_session')} → routine_bind）。"
     )
 
 
@@ -382,11 +432,43 @@ def board(
             "jobs": [],
         }, kept
     kept.pop(DISARM_TRIED, None)
+    last_reset = str(kept.get("last_reset") or current["bound_at"])
+    reset_due = parse_time(now) - parse_time(last_reset) > _hours(
+        config.get("routine.context_reset_hours")
+    )
+    if (
+        reset_due
+        and not can_clear(config)
+        and current["armed_ref"]
+        and not rotating(conn, generation)
+    ):
+        # No way to clear the context here: this generation deletes its timer and the
+        # orchestrator archives it and starts the next one (DN019 §7, CP019 §3).
+        kept[ROTATE] = generation
+        kept["last_run"] = now
+        return {
+            "enabled": True,
+            "generation": generation,
+            "note": "上下文到期（routine.context_reset_hours），本宿主不能清空会话，"
+            "换代：按 disarm "
+            "删除定时任务并登记，把结果中的消息转给主会话，不执行例行项，结束这一轮",
+            "maintenance": [
+                {
+                    "action": "disarm",
+                    "job_ref": current["armed_ref"],
+                    "do": disarm_do(),
+                    "rotate": True,
+                }
+            ],
+            "jobs": [],
+            "orchestrator_session": orchestrator_session(conn, now),
+        }, kept
     maintenance: list[dict[str, Any]] = []
     interval = int(config.get("routine.interval_minutes"))
     renew = timedelta(days=int(config.get("routine.renew_after_days")))
     armed_at = current["armed_at"]
-    if (
+    # A generation waiting to be replaced is not armed again (DN019 §7).
+    if not rotating(conn, generation) and (
         armed_at is None
         or parse_time(now) - parse_time(str(armed_at)) > renew
         or _stale(current, config, now, cache)
@@ -400,8 +482,7 @@ def board(
                 "prompt": SCHEDULED_PROMPT,
             }
         )
-    last_reset = str(kept.get("last_reset") or current["bound_at"])
-    if parse_time(now) - parse_time(last_reset) > _hours(config.get("routine.context_reset_hours")):
+    if reset_due and can_clear(config):
         maintenance.append({"action": "clear_context"})
         kept["last_reset"] = now
     kept["last_run"] = now
@@ -1633,7 +1714,7 @@ def session_scan_text(items: Sequence[Mapping[str, Any]]) -> str:
         "（例如用户在终端或 STATUS 应用中验收、取消了任务，或任务已自动归档）。"
         "按 orchestrate skill 逐个处理："
         f"{w('get_session_short')} → session_check → 按返回改名或归档 → session_record；"
-        "用户改过的标题 session_check 会直接跳过。"
+        "改名尽力而为：与应有标题不同就改（DN037）。"
     )
     return "\n".join([head, *lines])
 
@@ -1876,6 +1957,15 @@ def routine_disarmed(inp: Mapping[str, Any], env: ToolEnv) -> Command:
         }
         if result:
             data["result"] = result[:DISARM_RESULT_CHARS]
+        kept = load_cache(ctx.home)
+        if (
+            env.config.get("routine.enabled")
+            and kept.get("generation") == data["generation"]
+            and kept.get(ROTATE) == data["generation"]
+        ):
+            # The board asked for this deletion to replace the generation (DN019 §7): whether
+            # or not the host confirmed it, the generation is archived and replaced.
+            data["rotate"] = True
         return [EventDraft(type="routine.disarmed", data=data)]
 
     return _cmd(env, "routine_disarmed", inp, build)

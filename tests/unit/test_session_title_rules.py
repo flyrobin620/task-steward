@@ -196,12 +196,12 @@ def test_the_session_scan_message() -> None:
     assert "T003 a1，worker 会话 w-3：按 sessions.archive_on_archive 归档（任务已归档）" in text
 
 
-def test_titles_that_count_as_tsws() -> None:
-    # Only the title tsw last knew and the one it last asked for: a title that merely looks like
-    # one tsw would make is the user's (T272 review r2).
-    assert titles.tsw_titles(row(asked=None)) == {"T001 短标题"}
-    assert titles.tsw_titles(row(asked="[已验收] T001 短标题")) == {
-        "T001 短标题",
-        "[已验收] T001 短标题",
-    }
-    assert "[已取消] T001 短标题" not in titles.tsw_titles(row(asked=None))
+def test_a_get_session_result_without_a_title_is_read_by_its_name() -> None:
+    # The Copilot app's get_session has id and name, no title (CP013, DN037, T423).
+    read = titles._observed({"id": "s-1", "name": "t001-a1-g1"})  # pyright: ignore[reportPrivateUsage]
+    assert read is not None and (read["sessionId"], read["title"]) == ("s-1", "t001-a1-g1")
+    claude = {"sessionId": "s-2", "title": "T001 短标题", "name": "ignored"}
+    found = titles._observed(claude)  # pyright: ignore[reportPrivateUsage]
+    assert found is not None and found["title"] == "T001 短标题"
+    assert titles._observed({"id": "s-3"}) is None  # pyright: ignore[reportPrivateUsage]
+    assert titles._observed("Session not found") is None  # pyright: ignore[reportPrivateUsage]

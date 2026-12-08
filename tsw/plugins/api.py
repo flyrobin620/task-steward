@@ -42,6 +42,10 @@ class HostCaps:
     dashboard_delivery: bool = False
     # The host application's closing can trigger the self-update (DN033).
     update_on_app_close: bool = False
+    # The host wraps the prompt a timer sends in a marker of its own (Copilot's
+    # ``<session_automation>``), so a scheduled prompt needs no ``<scheduled-task>`` tag; a
+    # worker may then set no timer at all (CC-B8, DN049 §8).
+    timer_marked: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {"name": self.name, "enforcement": self.enforcement, "covers": list(self.covers)}
@@ -76,8 +80,12 @@ class HookCodec(Protocol):
         """The host's "allow" for ``event``: what a failing or skipped hook prints."""
         ...
 
-    def local(self, event: str, payload: Mapping[str, Any]) -> HookOutput | None:
-        """A host-only event the codec answers itself (none for Claude Code)."""
+    def local(
+        self, event: str, payload: Mapping[str, Any], home: Home, env: Mapping[str, str]
+    ) -> HookOutput | None:
+        """A host-only event the codec answers itself (none for Claude Code). ``home`` and
+        ``env`` are what the core's entry resolved, for a codec that goes back into that entry
+        (Copilot's batched ``preToolUse``, DN049 §8)."""
         ...
 
 

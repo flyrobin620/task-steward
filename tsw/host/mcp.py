@@ -1053,12 +1053,13 @@ class Server:
     def _disarmed_forward(
         self, out: Mapping[str, Any], ledger: Ledger, config: EffectiveConfig
     ) -> dict[str, Any]:
-        """The routine session deleted its timer: the orchestrator archives it next (CC019 §5).
-        Switched on again meanwhile, it is kept: no message asks to archive a session in use
-        (PR #89 review)."""
-        if config.get("routine.enabled"):
-            return {"send": False, "note": "例行会话已重新打开：不请主会话归档它"}
+        """The routine session deleted its timer: the orchestrator archives it next (CC019 §5),
+        and starts the next generation when it was deleted to replace it (DN019 §7). Switched on
+        again meanwhile, it is kept: no message asks to archive a session in use (PR #89 review)."""
         data = out["events"][-1]["data"]
+        rotate = bool(data.get("rotate"))
+        if config.get("routine.enabled") and not rotate:
+            return {"send": False, "note": "例行会话已重新打开：不请主会话归档它"}
         generation = int(data["generation"])
         with ledger.view() as conn:
             target = routine_mod.orchestrator_session(conn, utc_now())
@@ -1068,7 +1069,8 @@ class Server:
             ).fetchone()
         if target is None or row is None:
             return {"send": False, "note": "主会话不在线：结果已在账本中，主会话下次运行时会看到"}
-        message = routine_mod.disarmed_text(
+        text = routine_mod.rotated_text if rotate else routine_mod.disarmed_text
+        message = text(
             {"generation": row[0], "session_ref": row[1]}, deleted=bool(data.get("deleted", True))
         )
         return {"send": True, "session_id": target, "message": message}

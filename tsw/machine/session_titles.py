@@ -1,13 +1,15 @@
 # Tool inputs and host tool results are untyped JSON walked field by field.
 # pyright: reportUnknownMemberType=false, reportUnknownArgumentType=false
 # pyright: reportUnknownVariableType=false
-"""Worker session titles and their archive (DN037, T272, T302).
+"""Worker session titles and their archive (DN037, T272, T302, T423).
 
-A session's title can only be changed by a session in the host, never by tsw itself, and the
-host does not tell whether the user set a title by hand: the Claude app only asks the user to
-approve when a title they set is about to be replaced, even in a turn a timer started (T272
-live test). So tsw records the title it gave each session, and the main session renames a
-session only while it still has that title. Any other title is the user's and is left alone.
+A session's title can only be changed by a session in the host, never by tsw itself. Renames
+are best effort (the user's decision of 2026-12-07, M-T423-2): a session whose title is not the
+one its task's state calls for is renamed, whoever set its title; a host that asks the user
+before replacing a title they set (the Claude app, T272 live test) leaves that to the user, and
+a refusal is recorded as failed. Each wanted title is asked for once: once its rename is
+recorded, what the host shows (cut or re-cased by the Copilot app) is not compared again.
+Who renames is the adapter's ``rename_peer``: the main session, or the session itself.
 
 - ``base_title`` / ``creation_title``: the title ``attempt_start`` hands out.
 - ``wanted``: the title the task's state calls for, a status prefix and the base; ``due``
@@ -69,14 +71,6 @@ def wanted(status: str, phase: str, base: str, config: EffectiveConfig) -> tuple
     if status == "cancelled":
         return _prefixed(config.get("sessions.title_on_cancel"), base), "cancelled"
     return base, "dispatch"
-
-
-def tsw_titles(row: Mapping[str, Any]) -> set[str]:
-    """The titles this session may show as tsw left it: the one tsw last knew it to have, and the
-    one tsw last asked the main session to set (``asked``), whose rename may have happened
-    without a record (a crash, or the task moved on before the record). Any other title is the
-    user's, including one that merely looks like a title tsw would make (T272 review r2)."""
-    return {str(t) for t in (row["known"], row["asked"]) if t}
 
 
 def _rows(conn: sqlite3.Connection, where: str = "", args: tuple[Any, ...] = ()) -> list[Any]:
@@ -171,16 +165,22 @@ def _current(conn: sqlite3.Connection, task_id: str, attempt_id: str) -> dict[st
 
 def _observed(raw: Any) -> dict[str, Any] | None:
     """The ``get_session`` result as an object (``sessionId``, ``title``, ``isArchived``); a
-    text result is parsed as JSON. None when it is not a session."""
+    text result is parsed as JSON. A host whose result has no ``title`` but a ``name`` and an
+    ``id`` (the Copilot app, CP013) is read with those. None when it is not a session."""
     value = raw
     if isinstance(value, str):
         try:
             value = json.loads(value)
         except ValueError:
             return None
-    if isinstance(value, Mapping) and isinstance(value.get("title"), str):
-        return dict(value)
-    return None
+    if not isinstance(value, Mapping):
+        return None
+    found = dict(value)
+    if not isinstance(found.get("title"), str) and isinstance(found.get("name"), str):
+        found["title"] = found["name"]
+        if found.get("sessionId") is None and isinstance(found.get("id"), str):
+            found["sessionId"] = found["id"]
+    return found if isinstance(found.get("title"), str) else None
 
 
 def _evidence(raw: Any) -> str:
@@ -228,8 +228,8 @@ def _cmd(env: ToolEnv, op: str, inp: Mapping[str, Any], build: Any) -> Command:
     "orchestrator",
     description=(
         "worker 会话的标题与归档（DN037）：交上 get_session 的返回原样，tsw 比较当前"
-        "标题与它记下的标题，返回下一步（rename / archive / none）；用户改过的标题、会话不存在、"
-        "已是应有标题时直接记录，不再调用宿主工具"
+        "标题与应有的标题，返回下一步（rename / archive / none）；改名尽力而为，"
+        "会话不存在、已是应有标题时直接记录，不再调用宿主工具"
     ),
 )
 def session_check(inp: Mapping[str, Any], env: ToolEnv) -> Command:
@@ -288,30 +288,30 @@ def session_check(inp: Mapping[str, Any], env: ToolEnv) -> Command:
             return []
         title, current = str(item["title"]), str(seen["title"])
         if current == title:
-            outcome = "already"
-            output.update(action="none", outcome=outcome, title=title)
-        elif current in tsw_titles(row):
-            output.update(action="rename", session_id=row["session_ref"], title=title)
-            # Remember what was asked for: its rename may happen without a record.
+            output.update(action="none", outcome="already", title=title)
             return [
                 _event(
                     row,
                     action="title",
-                    outcome="asked",
+                    outcome="already",
                     title=title,
                     observed=current,
                     reason=item["reason"],
                 )
             ]
-        else:
-            # Someone else, the user as a rule, chose this title: leave it and never ask.
-            outcome = "user_title"
-            output.update(action="none", outcome=outcome, observed=current)
+        # Best effort (DN037, T423): renamed whoever set the title; a host that asks the user
+        # first leaves it to them.
+        output.update(action="rename", session_id=row["session_ref"], title=title)
+        caps = SESSIONS.get(str(row.get("adapter") or ""))
+        if caps is not None and not caps.rename_peer:
+            # The host lets a session rename only itself: the main session asks it to.
+            output["by"] = "session"
+        # Remember what was asked for: its rename may happen without a record.
         return [
             _event(
                 row,
                 action="title",
-                outcome=outcome,
+                outcome="asked",
                 title=title,
                 observed=current,
                 reason=item["reason"],
