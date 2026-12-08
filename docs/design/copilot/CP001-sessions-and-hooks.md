@@ -96,7 +96,7 @@
 | V1 | 成立 | 两次运行中，用户级 hooks 与 MCP 在主会话与所有 worker 中生效，包括仓库信任确认之前创建、确认后才开始的首个运行实例（账本中的 `input.session_message`、`worker.turn_ended`、`attempt.session_seen` 都来自 tsw 的 hooks；App 记录 `mcpConfigSource: user`）。`HostCaps.enforcement` 保持 `enforced` |
 | V2 | 成立 | 在仓库项目中以只在本地、比 `origin/main` 多一个提交的分支 `v2-probe` 为 `base_branch` 创建会话，新 worktree 的 HEAD 就是该提交（`V2.md` 存在）。接手上一个 attempt 时可以直接以它的分支为基线，不需要 worker 重置分支 |
 | V3 | 成立 | `coordinate_with_creator: false` 且不设 `notify_on_idle` 时，探针会话结束一轮后创建者没有收到空闲通知。例行会话照 CP019 §1 创建，不唤醒主会话 |
-| V4 | 不成立 | 指向本机文件的 Markdown 链接在 App 中打不开，只有 App 的 `publish_chat_update` 与 Dashboard 的 http 链接可以。worker 与主会话说明改为只给 Dashboard 的链接（CP006 §6 第 9 条）；让 workdeck 支持 `publish_chat_update` 记为 follow-up |
+| V4 | 不成立 | 指向本机文件的 Markdown 链接在 App 中打不开，只有 App 的 `publish_chat_update` 与 Dashboard 的 http 链接可以。worker 与主会话说明改为只给 Dashboard 的链接（CP006 §6 第 9 条）；让 workdeck 支持 `publish_chat_update` 记为 follow-up。T424 起每个文件给本机路径与 Dashboard 地址两个链接，分别在 workdeck 门户与 App 中打开（CP029） |
 | V5 | 成立 | 同一仓库项目中第二个任务（T002）的 worker 会话没有再出现仓库信任卡片 |
 
 ## 6. 在 Copilot app 上运行 live 测试（T406）
