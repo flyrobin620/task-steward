@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="tsw-source-sha256" content="f41a3a388a6750d132d9ebc39f8b69610107c0cfb62e1a35e331a91ecbafeedf">
+<meta name="tsw-source-sha256" content="f07cec9747b9731844509b3db6fc976a5f3c08a44009be2b4330649ad62715c6">
 <title>CP029 Copilot app 中给用户看的文件链接</title>
 <style>
 :root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
@@ -59,7 +59,7 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 <h2 id="4-验证">4. 验证</h2>
 <ul><li>unit 与 component 见 §3。</li><li>live：用 <code>copilot-e2e</code> 的槽位（CP001 §7）在真实 Copilot app 上运行（场景配置给运行的数据目录设 <code>dashboard.port</code> 为 47811，不与用户自己的 Dashboard 冲突）。worker 在报告消息中按 §2 给出报告草稿的两个链接；然后：<ol><li>在 Copilot app 中点第二个链接，看到报告内容（操作者观察，截图）；</li><li>运行期间为槽位的数据目录在这个端口起 Dashboard（<code>tsw status serve</code>，worker 的 <code>tsw dashboard status</code> 因此报告 <code>running</code>），用本机 workdeck daemon（<code>--no-gateway</code>，只读，Dashboard 插件按 <code>tsw dashboard workdeck-manifest</code> 声明槽位数据目录的 <code>work/</code>、<code>runs/</code>），在浏览器中打开门户中的 worker 会话，点第一个链接，看到同一份报告（截图）。</li></ol></li></ul>
 <h2 id="附录-a备选方案存档">附录 A：备选方案存档</h2>
-<ul><li>**用 <code>publish_chat_update</code> 发布文件**（F-T421-1 的原提议）：用户不用（2026-12-07）。另外，App 只发布会话 checkout 中的文件，worker 的 checkout 是 App 建的 worktree，执行目录中的报告不能发布；对话（chat）只能发布会话文件，门户中只显示标题（workdeck DN015 §17，T421 实测）。</li><li><strong>只给 Dashboard 的 http 链接</strong>（T406 的做法）：Copilot app 中能打开，门户经网关从别的机器看时打不开。</li><li><strong>只给本机路径链接</strong>：门户中能打开，Copilot app 中打不开。</li><li><strong>在 App 右侧面板中显示副本</strong>：用 <code>open_canvas</code>（<code>scope: workspace</code>，<code>content</code> 为报告内容）把副本写进会话 files 文件夹并打开，再给相对链接，App 中不用 Dashboard。没有选（用户 2026-12-08 选 Dashboard 链接）：副本与原文件会不一致，<code>open_canvas</code> 不覆盖已有文件，每次修改要换文件名；图片要另外复制或改成 data URI；files 文件夹不在 worker 的可写路径中；门户中仍要本机路径链接。</li><li>**让门户把指向插件上游地址（<code>http://127.0.0.1:&lt;端口&gt;/…</code>）的链接改写到插件挂载**：这样一个 http 链接在两处都能打开，但要改 workdeck 的会话消息改写规则（workdeck DN005 §11.5 只改写本机路径），不在本任务的仓库中。</li></ul>
+<ul><li><strong>用 App 的 publish_chat_update 发布文件</strong>（F-T421-1 的原提议）：用户不用（2026-12-07）。另外，App 只发布会话 checkout 中的文件，worker 的 checkout 是 App 建的 worktree，执行目录中的报告不能发布；对话（chat）只能发布会话文件，门户中只显示标题（workdeck DN015 §17，T421 实测）。</li><li><strong>只给 Dashboard 的 http 链接</strong>（T406 的做法）：Copilot app 中能打开，门户经网关从别的机器看时打不开。</li><li><strong>只给本机路径链接</strong>：门户中能打开，Copilot app 中打不开。</li><li><strong>在 App 右侧面板中显示副本</strong>：用 <code>open_canvas</code>（<code>scope: workspace</code>，<code>content</code> 为报告内容）把副本写进会话 files 文件夹并打开，再给相对链接，App 中不用 Dashboard。没有选（用户 2026-12-08 选 Dashboard 链接）：副本与原文件会不一致，<code>open_canvas</code> 不覆盖已有文件，每次修改要换文件名；图片要另外复制或改成 data URI；files 文件夹不在 worker 的可写路径中；门户中仍要本机路径链接。</li><li><strong>让门户把指向插件上游地址的链接改写到插件挂载</strong>（<code>http://127.0.0.1:&lt;端口&gt;/…</code>）：这样一个 http 链接在两处都能打开，但要改 workdeck 的会话消息改写规则（workdeck DN005 §11.5 只改写本机路径），不在本任务的仓库中。</li></ul>
 <footer>本页由同目录的 <a href="CP029-outputs-in-work-dir.md">CP029-outputs-in-work-dir.md</a> 生成，内容与 Markdown 版本一致。</footer>
 </main>
 </div>

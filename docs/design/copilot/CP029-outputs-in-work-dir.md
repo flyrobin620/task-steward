@@ -47,8 +47,8 @@
 
 ## 附录 A：备选方案存档
 
-- **用 `publish_chat_update` 发布文件**（F-T421-1 的原提议）：用户不用（2026-12-07）。另外，App 只发布会话 checkout 中的文件，worker 的 checkout 是 App 建的 worktree，执行目录中的报告不能发布；对话（chat）只能发布会话文件，门户中只显示标题（workdeck DN015 §17，T421 实测）。
+- **用 App 的 publish_chat_update 发布文件**（F-T421-1 的原提议）：用户不用（2026-12-07）。另外，App 只发布会话 checkout 中的文件，worker 的 checkout 是 App 建的 worktree，执行目录中的报告不能发布；对话（chat）只能发布会话文件，门户中只显示标题（workdeck DN015 §17，T421 实测）。
 - **只给 Dashboard 的 http 链接**（T406 的做法）：Copilot app 中能打开，门户经网关从别的机器看时打不开。
 - **只给本机路径链接**：门户中能打开，Copilot app 中打不开。
 - **在 App 右侧面板中显示副本**：用 `open_canvas`（`scope: workspace`，`content` 为报告内容）把副本写进会话 files 文件夹并打开，再给相对链接，App 中不用 Dashboard。没有选（用户 2026-12-08 选 Dashboard 链接）：副本与原文件会不一致，`open_canvas` 不覆盖已有文件，每次修改要换文件名；图片要另外复制或改成 data URI；files 文件夹不在 worker 的可写路径中；门户中仍要本机路径链接。
-- **让门户把指向插件上游地址（`http://127.0.0.1:<端口>/…`）的链接改写到插件挂载**：这样一个 http 链接在两处都能打开，但要改 workdeck 的会话消息改写规则（workdeck DN005 §11.5 只改写本机路径），不在本任务的仓库中。
+- **让门户把指向插件上游地址的链接改写到插件挂载**（`http://127.0.0.1:<端口>/…`）：这样一个 http 链接在两处都能打开，但要改 workdeck 的会话消息改写规则（workdeck DN005 §11.5 只改写本机路径），不在本任务的仓库中。
