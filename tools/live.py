@@ -2488,8 +2488,8 @@ def title_verify(args: argparse.Namespace) -> int:
         *title_checks(run, evs),
         unwatched(
             "O",
-            "操作者观察：T001 改为“[已验收] …”，T002 保持用户的标题，没有出现改名确认，"
-            "归档 T002 后它的会话被归档",
+            "操作者观察：T001 改为“[已验收] …”且没有出现改名确认，T002 改名时出现确认、"
+            "按用户的选择改名或保持，归档 T002 后它的会话被归档",
             args.observed,
             "yes",
         ),
@@ -4174,8 +4174,8 @@ def main(argv: list[str] | None = None) -> int:
     titled_ver.add_argument(
         "--observed",
         choices=("yes", "no"),
-        help="操作者观察：T001 改为“[已验收] …”、T002 保持用户的标题、没有出现改名确认、"
-        "归档 T002 后它的会话被归档",
+        help="操作者观察：T001 改为“[已验收] …”且没有出现改名确认、T002 改名时出现确认并"
+        "按用户的选择改名或保持、归档 T002 后它的会话被归档（改名尽力而为，DN037）",
     )
     titled_ver.set_defaults(handler=title_verify)
     spared = sub.add_parser(
