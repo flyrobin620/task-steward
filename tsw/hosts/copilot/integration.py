@@ -117,9 +117,10 @@ orchestrator 时，忽略二者：worker 按任务书工作，例行会话按会
   workdeck 门户经网关打不开 `127.0.0.1` 的链接。第一个是本机绝对路径（数据目录加相对路径，
   用 `/` 分隔、空格写成 `%20`），workdeck 门户把它改写到 Dashboard；第二个是 Dashboard 的
   地址（只读的 `tsw dashboard status --json --home <数据目录>` 的 `url` 加同一个相对路径），
-  在 Copilot app 中打开。例如：
+  在 Copilot app 中右键选 Open link 打开（直接点击会在 App 自带的浏览器中打开，那里没有
+  Dashboard 的登录，显示“需要令牌”）。例如：
 
-  `[result.md](D:/tsw-home/runs/T001/a1/result.md)（在 Copilot app 中打开：`
+  `[result.md](D:/tsw-home/runs/T001/a1/result.md)（Copilot app 中右键选 Open link：`
   `[Dashboard](http://127.0.0.1:47800/runs/T001/a1/result.md)）`
 
   `running` 为 false 时只给第一个链接，并告诉用户要先在终端运行 `tsw dashboard install`
