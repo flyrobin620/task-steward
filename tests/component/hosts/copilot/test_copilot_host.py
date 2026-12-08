@@ -412,7 +412,10 @@ def test_the_main_session_may_start_its_successor_but_no_unrecorded_worker(home:
     h.run("config_change", ops=ops, reason="登记数据目录的项目")
     assert hook(home, "preToolUse", successor) == {}
     # A successor's name in another project (a repository's) is no successor.
-    elsewhere = {**successor, "toolArgs": {**successor["toolArgs"], "project_id": "proj-demo"}}
+    elsewhere = {
+        **successor,
+        "toolArgs": {"project_id": "proj-demo", "name": "tsw-main-20261206-1200"},
+    }
     denied = hook(home, "preToolUse", elsewhere)
     assert denied["permissionDecision"] == "deny"
     assert "proj-demo" in denied["permissionDecisionReason"]
