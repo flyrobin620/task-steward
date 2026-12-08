@@ -2643,11 +2643,16 @@ def title_checks(run: Run, evs: list[dict[str, Any]]) -> list[dict[str, Any]]:
         ),
         None,
     )
+    # The receipt of that rename: a title record of the same attempt for the title asked for
+    # (an archive that failed later is no answer to it).
     settled = [
         e
         for e in after_cancel
         if asked is not None
         and e["sequence"] > asked["sequence"]
+        and e["attempt"] == asked["attempt"]
+        and e["data"].get("action") == "title"
+        and e["data"].get("title") == asked["data"].get("title")
         and e["data"].get("outcome") in ("renamed", "failed")
     ]
     checks.append(

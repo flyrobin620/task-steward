@@ -1050,7 +1050,7 @@ def test_title_e2e_checks_read_the_receipts_not_the_requests(
     )
     run = cast(Any, SimpleNamespace(dir=run_dir, home=home.root))
 
-    def ids() -> dict[str, str]:
+    def ids(keep: Callable[[dict[str, Any]], bool] = lambda _e: True) -> dict[str, str]:
         evs = [
             {
                 "sequence": e.sequence,
@@ -1064,7 +1064,18 @@ def test_title_e2e_checks_read_the_receipts_not_the_requests(
             }
             for e in h.ledger.storage.read(since=0)
         ]
-        return {c["id"]: c["status"] for c in live.title_checks(run, evs)}
+        return {c["id"]: c["status"] for c in live.title_checks(run, [e for e in evs if keep(e)])}
+
+    # Without the rename's own receipt, nothing else (a failed archive, say) answers X.
+    def not_t002_title_receipt(e: dict[str, Any]) -> bool:
+        data = e["data"]
+        return not (
+            e["task_id"] == "T002"
+            and data.get("action") == "title"
+            and data.get("outcome") == "failed"
+        )
+
+    assert ids(not_t002_title_receipt)["X"] == "failed"
 
     # Asked for, not yet done: A and R wait for the receipts.
     assert ids() == {

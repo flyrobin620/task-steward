@@ -230,9 +230,6 @@ def start_window(config: EffectiveConfig) -> bool:
     return caps is None or caps.dispatch_window
 
 
-ROTATE = "rotate"  # routine cache: the generation whose board asked for its replacement
-
-
 def rotating(conn: sqlite3.Connection, generation: int) -> bool:
     """Whether this generation asked to be replaced (``routine.disarmed`` with ``rotate``)."""
     return (
@@ -444,7 +441,6 @@ def board(
     ):
         # No way to clear the context here: this generation deletes its timer and the
         # orchestrator archives it and starts the next one (DN019 §7, CP019 §3).
-        kept[ROTATE] = generation
         kept["last_run"] = now
         return {
             "enabled": True,
@@ -1957,14 +1953,10 @@ def routine_disarmed(inp: Mapping[str, Any], env: ToolEnv) -> Command:
         }
         if result:
             data["result"] = result[:DISARM_RESULT_CHARS]
-        kept = load_cache(ctx.home)
-        if (
-            env.config.get("routine.enabled")
-            and kept.get("generation") == data["generation"]
-            and kept.get(ROTATE) == data["generation"]
-        ):
-            # The board asked for this deletion to replace the generation (DN019 §7): whether
-            # or not the host confirmed it, the generation is archived and replaced.
+        if env.config.get("routine.enabled") and not can_clear(env.config):
+            # Switched on, the board asks for a deletion only to replace the generation on a
+            # host that cannot clear a session (DN019 §7); the ledger, not the routine cache,
+            # says so. Confirmed or not, the generation is archived and replaced.
             data["rotate"] = True
         return [EventDraft(type="routine.disarmed", data=data)]
 

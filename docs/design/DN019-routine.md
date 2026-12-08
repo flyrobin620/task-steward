@@ -96,7 +96,7 @@
 | 执行者需要定时唤醒 | 第一次运行时返回 `arm`（间隔 `routine.interval_minutes`、定时提示全文），执行者设定后用 `routine_armed` 登记 |
 | 宿主的定时任务有期限（Claude Code 为 7 天） | 超过 `routine.renew_after_days`（默认 6）后返回 `arm`，先删旧任务再设新任务 |
 | 上下文随运行增长 | 每 `routine.context_reset_hours`（默认 24）返回一次 `clear_context`。例行表与脚本都在 tsw 中，执行者每次运行只依赖定时提示与 `routine_board` 的返回，清空不丢失状态 |
-| 上下文随运行增长，宿主不能清空会话（适配器的 `clear_context` 为 false，DN049 §8） | 到期时换代：`routine_board` 不返回 `clear_context`，改为返回 `disarm`（带 `rotate: true`），不列出例行项；执行者删除定时任务后用 `routine_disarmed` 登记（`routine.disarmed` 带 `rotate: true`，删除没有得到确认也照样换代），按结果把“请换代”转给主会话。`attention` 的 `routine` 随即为 `rotating`（`generation`、会话 ID）：主会话在任何一轮（不需要用户 turn）归档这一代（`routine_archived`），再按 §8 启动下一代 `routine-g<K+1>`。换代只让执行者的缓存（Teams 的已判定记录等）重新开始，状态都在账本中。登记之后这一代仍被定时唤醒时（删除没有生效），`routine_board` 照常列出例行项，不再要求换代 |
+| 上下文随运行增长，宿主不能清空会话（适配器的 `clear_context` 为 false，DN049 §8） | 到期时换代：`routine_board` 不返回 `clear_context`，改为返回 `disarm`（带 `rotate: true`），不列出例行项；执行者删除定时任务后用 `routine_disarmed` 登记（`routine.disarmed` 带 `rotate: true`：例行会话打开时，不能清空会话的宿主上只有换代会要求删除定时任务，所以 tsw 按账本与配置判断，不依赖可能丢失的缓存；删除没有得到确认也照样换代），按结果把“请换代”转给主会话。`attention` 的 `routine` 随即为 `rotating`（`generation`、会话 ID）：主会话在任何一轮（不需要用户 turn）归档这一代（`routine_archived`），再按 §8 启动下一代 `routine-g<K+1>`。换代只让执行者的缓存（Teams 的已判定记录等）重新开始，状态都在账本中。登记之后这一代仍被定时唤醒时（删除没有生效），`routine_board` 照常列出例行项，不再要求换代 |
 | 定时任务失效（宿主重启、清空时丢失、设定失败） | 超过 `routine.stale_after_intervals`（默认 3）个间隔没有运行记录时，`attention` 把例行会话标为 `stale`；主会话下次运行时给它发消息，它运行 `routine_board`，后者判定失效并返回 `arm` |
 | 绑定后一直没有设定定时任务（第一次运行没有完成） | 过了同样的失效窗口，同样标为 `stale`，由主会话发消息让它运行 |
 | 仍挂在主会话名下（适配器声明 `detach`，已绑定但没有 `routine.detached`） | `attention` 标为 `attached`；主会话在任何一轮（不限用户 turn）分离它并用 `routine_detached` 记录。分离之前它每轮结束都会唤醒主会话，所以主会话最迟在下一次被它唤醒时补做；本版本之前启动的例行会话也这样迁移 |

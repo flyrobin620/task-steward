@@ -82,6 +82,8 @@ def test_a_context_due_for_clearing_replaces_the_routine_session(home: Home) -> 
     (disarm,) = due["maintenance"]
     assert (disarm["action"], disarm["job_ref"], disarm["rotate"]) == ("disarm", "auto-1", True)
     assert "save_session_automation" in disarm["do"]
+    # The routine cache may be lost meanwhile: the replacement does not depend on it.
+    (home.cache_dir / "routine.json").unlink()
     done = call(server, "routine_disarmed", {"job_ref": "auto-1", "result": "Automation cleared."})
     event = done["events"][0]
     assert event["type"] == "routine.disarmed" and event["data"]["rotate"] is True
