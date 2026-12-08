@@ -112,6 +112,21 @@ orchestrator 时，忽略二者：worker 按任务书工作，例行会话按会
 - 所有状态变更都经 `tsw` MCP 工具写入账本。不要直接编辑 `ledger/`、`runs/`、
   `todo/`、`config/`、`views/` 等目录（hooks 会拒绝）。
 - 只对任务启动、任务完成或需要用户补充与决定的事项汇报；普通进度留在账本。
+- 给用户看数据目录中的文件（报告 `runs/<任务>/<attempt>/result.md`、`work/` 下的文档）时，
+  每个文件写一行、两个链接（产品仓库 CP029 §2）：Copilot app 打不开指向本机文件的链接，
+  workdeck 门户经网关打不开 `127.0.0.1` 的链接。第一个是本机绝对路径（数据目录加相对路径，
+  用 `/` 分隔、空格写成 `%20`），workdeck 门户把它改写到 Dashboard；第二个是 Dashboard 的
+  地址（只读的 `tsw dashboard status --json --home <数据目录>` 的 `url` 加同一个相对路径），
+  在 Copilot app 中右键选 Open link 打开（直接点击会在 App 自带的浏览器中打开，那里没有
+  Dashboard 的登录，显示“需要令牌”）。例如：
+
+  `[result.md](D:/tsw-home/runs/T001/a1/result.md)（Copilot app 中右键选 Open link：`
+  `[Dashboard](http://127.0.0.1:47800/runs/T001/a1/result.md)）`
+
+  `running` 为 false 时只给第一个链接，并告诉用户先在终端启动 Dashboard：`installed` 为
+  false 时运行 `tsw dashboard install --home <数据目录>`，为 true 时运行
+  `tsw dashboard restart --home <数据目录>`，之后用 `tsw dashboard open --home <数据目录>`
+  在系统浏览器中登录一次。不用 App 的 `publish_chat_update` 或 `open_canvas` 发布文件。
 - 回复用户使用{language}。
 """
 

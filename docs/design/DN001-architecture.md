@@ -288,4 +288,5 @@ runs/Txxx/aN/
 | [CP012 Copilot app 宿主集成与 hooks](copilot/CP012-host-integration-and-hooks.md) | 宿主集成 `copilot`、hook 事件与身份 |
 | [CP013 Copilot app 会话适配器](copilot/CP013-session-adapter.md) | `copilot-app` 的能力声明、权限映射与 interactive 动作 |
 | [CP019 Copilot app 上的例行会话](copilot/CP019-routine.md) | 例行会话的启动、定时与关闭 |
+| [CP029 Copilot app 中给用户看的文件链接](copilot/CP029-outputs-in-work-dir.md) | 主会话与 worker 给每个文件本机路径与 Dashboard 地址两个链接，分别在 workdeck 门户与 App 中打开 |
 | [CP041 Copilot CLI 评审器的模型列表](copilot/CP041-reviewer-models.md) | `copilot-cli` 评审器的模型列表 |

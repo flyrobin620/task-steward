@@ -30,6 +30,7 @@
      - 文件经 `output_link` 登记后，「产出」中有它的链接（第 1 项）；顶层文件登记与否都能打开。
    - 文档给 `.md`（app 的 HTML 预览不加载同目录的样式与图片，T368 实测；门户与 Dashboard 中 `.md` 是带图的渲染页面，见上方“Markdown 弹框”第 7 项）。要单独看的图片放在顶层后给相对路径。不写 `file://`、Windows 绝对路径（app 中点击无反应，T368 实测）或反引号中的路径（不是链接）。
    - 已提交的报告在 `runs/<任务>/<attempt>/`，不在 worker 的会话目录与执行目录中，app 打不开（T368，M-T368-3）：提交后给报告链接时，指向执行目录中的草稿（`../result.md`，与提交时复制到 `runs/` 的内容相同）。
+   - GitHub Copilot app 打不开指向本机文件的链接，worker 的工作目录也在数据目录之外：那里每个文件给本机路径与 Dashboard 地址两个链接，见 [CP029](copilot/CP029-outputs-in-work-dir.md)。
    - worker 说明 `plugin/roles/worker.md`「问用户」与「给用户看的文件链接」写明这些规则。worker 说明只在会话的首个提示语中；上下文压缩或清空之后，会话开始 hook 要求 worker 完整重读数据目录的 `roles/worker.md` 与任务书（DN012 §2“上下文压缩或清空之后”，T409），这些规则因此不会随压缩丢失。
 
 ## 附录 A：备选方案存档

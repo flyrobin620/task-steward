@@ -62,6 +62,13 @@
       "kind": "fix",
       "zh": "在 GitHub Copilot app 中，worker 会话的标题能跟上任务状态，例行会话在上下文到期时自动换成新的会话",
       "en": "In the GitHub Copilot app, worker session titles keep up with their tasks, and the routine session is replaced by a new one when its context is due for clearing"
+    },
+    {
+      "n": 10,
+      "date": "2026-12-08",
+      "kind": "change",
+      "zh": "Copilot app 中的报告与文档各给两个链接：本机路径在 workdeck 门户中打开，Dashboard 链接在 Copilot app 中打开",
+      "en": "In the GitHub Copilot app, each report or document comes with two links: the local path opens in the workdeck portal, the Dashboard link in the Copilot app"
     }
   ]
 }
