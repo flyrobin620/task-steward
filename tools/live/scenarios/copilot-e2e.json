@@ -27,6 +27,9 @@
     },
     "routine": {
       "enabled": false
+    },
+    "dashboard": {
+      "port": 47811
     }
   },
   "checks": {

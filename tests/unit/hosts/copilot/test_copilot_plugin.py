@@ -295,8 +295,6 @@ def test_session_titles_are_not_renamed_across_sessions() -> None:
     assert "session_title" in texts["orchestrate-11"]
     # The worker names itself at the start even when the main session's message did not say.
     assert "任务书“标题”一行" in texts["worker-1"]
-    # Links in the app are the Dashboard's (V4).
-    assert "Dashboard 的 http 链接" in texts["worker-2"]
 
 
 def test_the_apps_message_source_reference_is_not_the_users_words() -> None:
@@ -339,3 +337,27 @@ def test_the_render_names_no_spare_session_and_gives_powershell_account_steps() 
     gh = integration.render_skill("gh_account_skill.md").decode("utf-8")
     assert "PowerShell" in gh.split("```bash", 1)[0]
     assert "Remove-Item Env:GH_TOKEN" in gh and "不运行原命令" in gh
+
+
+def test_file_links_name_the_local_path_and_the_dashboard() -> None:
+    # CP029 §2: the app opens no local file outside the session's files folder, the portal
+    # through the gateway no 127.0.0.1 address, so every file gets both links.
+    links = slots.texts()["worker-2"]
+    assert "每个文件写一行、两个链接" in links
+    assert "本机绝对路径" in links and "writable_roots" in links
+    assert "tsw dashboard status --json --home <数据目录>" in links
+    assert "`running` 为 false 时只给第一个链接" in links
+    # A file in the app's worktree is copied to the attempt directory first.
+    assert "先复制到执行目录顶层" in links and "CP029 §2 第 4 条" in links
+    assert "publish_chat_update" in links and "不用 App" in links
+    # The Dashboard-only rule of T406 is gone.
+    assert "只给 Dashboard 的 http 链接" not in links
+
+
+def test_the_main_sessions_agents_md_gives_both_links(tmp_path: Path) -> None:
+    from tsw.hosts.copilot import integration  # noqa: PLC0415
+
+    text = integration.agents_md_text(Home(tmp_path))
+    assert "每个文件写一行、两个链接" in text and "CP029 §2" in text
+    assert "tsw dashboard status --json --home <数据目录>" in text
+    assert "runs/T001/a1/result.md" in text and "publish_chat_update" in text

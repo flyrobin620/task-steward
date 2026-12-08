@@ -133,6 +133,13 @@ def test_render_writes_the_apps_instructions_in_its_words(home: Home) -> None:
         assert "<cross-session-message" not in text, found
     orchestrate = (root / ".github" / "skills" / "orchestrate" / "SKILL.md").read_text("utf-8")
     assert "create_session" in orchestrate and "list_sessions_and_chats" in orchestrate
+    # File links (CP029 §2): both the worker and the main session give two links per file.
+    worker = worker_copy(root).read_text(encoding="utf-8")
+    agents = (root / "AGENTS.md").read_text(encoding="utf-8")
+    for text in (worker, agents):
+        assert "每个文件写一行、两个链接" in text
+        assert "tsw dashboard status --json --home <数据目录>" in text
+    assert "只给 Dashboard 的 http 链接" not in worker
     # The reference wiring names this data directory and the product's launcher.
     hooks_ref = json.loads((root / install.REF_HOOKS).read_text(encoding="utf-8"))
     line = hooks_ref["hooks"]["preToolUse"][0]["powershell"]
