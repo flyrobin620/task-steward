@@ -54,7 +54,7 @@ WORDS: dict[str, str] = {
     "send_message": "send_session_message",
     "archive_session": "archive_session",
     "set_title": "rename_session",
-    "clear_session": "（Copilot app 没有清空会话的工具，按 DN019 §8 换代）clear_session",
+    "clear_session": "（Copilot app 没有清空会话的工具，按 DN019 §7 换代）clear_session",
     "change_directory": "（Copilot app 的会话不能换目录）change_directory",
     "start_session": "create_session",
     "set_title_short": "rename_session",
@@ -104,6 +104,8 @@ COPILOT_APP = SessionCaps(
     close_deletes_dir=True,  # archive_session deletes the worktree (item 2)
     move_into_dir=False,  # a session cannot change its directory: no spare pool
     durable_delivery=False,  # a restart drops accepted messages (item 6)
+    rename_peer=False,  # rename_session renames only the calling session (CP013)
+    clear_context=False,  # no tool clears a session: the routine session is replaced (CP019)
 )
 
 
@@ -170,6 +172,9 @@ class Copilot:
             covers=("write_scope", "push", "pr", "ledger", "hashing", "session_start"),
             dashboard_delivery=False,  # no way into a running app session from outside
             update_on_app_close=False,  # the app's exit is not recognised (CP006 §4)
+            # The app wraps what save_session_automation sends in <session_automation>
+            # (CP008 §3): no <scheduled-task> tag needed, and workers set no timers.
+            timer_marked=True,
         )
 
     def render_instructions(self, home: Home) -> list[Path]:

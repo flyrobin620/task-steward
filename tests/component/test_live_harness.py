@@ -1020,7 +1020,17 @@ def test_title_e2e_checks_read_the_receipts_not_the_requests(
         user_source=h.source("T002", 1, "cancel"),
         worker_stopped=True,
     )
+    # Best effort (DN037, T423): the user's title is renamed too; here the user refuses.
     h.run("session_check", task_id="T002", attempt="a1", observed=seen("w-T002", "我的 T002"))
+    h.run(
+        "session_record",
+        task_id="T002",
+        attempt="a1",
+        action="title",
+        title="[已取消] T002 短标题",
+        ok=False,
+        result="The user declined the rename",
+    )
     h.run("task_archive", task_id="T002", user_source=h.source("T002", 1, "archive"))
     out = h.run("session_check", task_id="T002", attempt="a1", observed=seen("w-T002", "我的 T002"))
     assert out["action"] == "archive"
@@ -1040,7 +1050,7 @@ def test_title_e2e_checks_read_the_receipts_not_the_requests(
     )
     run = cast(Any, SimpleNamespace(dir=run_dir, home=home.root))
 
-    def ids() -> dict[str, str]:
+    def ids(keep: Callable[[dict[str, Any]], bool] = lambda _e: True) -> dict[str, str]:
         evs = [
             {
                 "sequence": e.sequence,
@@ -1054,7 +1064,18 @@ def test_title_e2e_checks_read_the_receipts_not_the_requests(
             }
             for e in h.ledger.storage.read(since=0)
         ]
-        return {c["id"]: c["status"] for c in live.title_checks(run, evs)}
+        return {c["id"]: c["status"] for c in live.title_checks(run, [e for e in evs if keep(e)])}
+
+    # Without the rename's own receipt, nothing else (a failed archive, say) answers X.
+    def not_t002_title_receipt(e: dict[str, Any]) -> bool:
+        data = e["data"]
+        return not (
+            e["task_id"] == "T002"
+            and data.get("action") == "title"
+            and data.get("outcome") == "failed"
+        )
+
+    assert ids(not_t002_title_receipt)["X"] == "failed"
 
     # Asked for, not yet done: A and R wait for the receipts.
     assert ids() == {

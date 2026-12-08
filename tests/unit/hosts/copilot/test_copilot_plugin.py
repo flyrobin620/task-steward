@@ -7,10 +7,12 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import cast
 
 import pytest
 
 from tests.fixtures.copilot import payload
+from tsw.home import Home
 from tsw.host import render
 from tsw.hosts import copilot
 from tsw.hosts.copilot import hooks, install, slots
@@ -19,6 +21,8 @@ from tsw.plugins import registry
 pytestmark = pytest.mark.use_case("UC-HOST-015")
 ROOT = Path(__file__).resolve().parents[4]
 WT = "C:\\work\\wt"
+# These events never reach the data directory: the codec answers them from the payload.
+NO_HOME = cast("Home", None)
 
 
 def test_the_plugin_registers_the_host_and_its_adapter() -> None:
@@ -33,6 +37,7 @@ def test_the_plugin_registers_the_host_and_its_adapter() -> None:
     )
     assert not found.move_into_dir and not found.durable_delivery and not found.prestart
     assert found.timer and not found.detach and not found.dispatch_window
+    assert registry.host("copilot").capabilities().timer_marked
     assert registry.permission_names()["copilot"]["ask"] == "interactive"
     assert registry.permission_names()["copilot"]["full"] == "auto"
 
@@ -120,15 +125,17 @@ def test_outputs_are_the_apps_json() -> None:
 
 
 def test_pre_mcp_tool_call_names_the_session_for_tsws_server_only() -> None:
-    mine = hooks.CODEC.local("preMcpToolCall", payload("preMcpToolCall", worktree=WT))
+    mcp_call = payload("preMcpToolCall", worktree=WT)
+    mine = hooks.CODEC.local("preMcpToolCall", mcp_call, NO_HOME, {})
     assert mine is not None
     meta = json.loads(mine.stdout)["metaToUse"]
     assert meta["tsw/sessionId"] == "5e1f0c2a-0000-4000-8000-0000000000a1"
     assert meta["tsw/cwd"] == WT and meta["progressToken"] == "p1"
     other = {**payload("preMcpToolCall", worktree=WT), "serverName": "workiq"}
-    found = hooks.CODEC.local("preMcpToolCall", other)
+    found = hooks.CODEC.local("preMcpToolCall", other, NO_HOME, {})
     assert found is not None and json.loads(found.stdout) == {}
-    assert hooks.CODEC.local("preToolUse", payload("preToolUse-create", worktree=WT)) is None
+    created = payload("preToolUse-create", worktree=WT)
+    assert hooks.CODEC.local("preToolUse", created, NO_HOME, {}) is None
 
 
 def test_call_identity_prefers_meta_then_the_servers_environment() -> None:
@@ -222,13 +229,15 @@ def test_post_tool_use_hands_the_core_the_arguments_and_the_result_text() -> Non
     assert routine.tool_text(event.tool_response) == '{"value": []}'
 
 
-def test_create_session_without_a_worktree_starts_in_the_creators_folder() -> None:
+def test_a_successor_names_its_project_for_cc_b9() -> None:
+    # The successor's target is its project, which CC-B9 checks against control.host_project
+    # (CP008 §5, F-T406-8); the creator's folder no longer stands in for it.
     folder = hooks.tool_call("create_session", {"name": "tsw-main-1", "project_id": "p"}, "C:/h")
-    assert folder.cwd == "C:/h"
+    assert (folder.cwd, folder.project) == ("", "p")
     worktree = hooks.tool_call(
         "create_session", {"name": "x", "project_id": "p", "workspace_type": "worktree"}, "C:/h"
     )
-    assert worktree.cwd == "p"
+    assert (worktree.cwd, worktree.project) == ("p", None)
     # Any other name in the folder project must be recorded first (CC-B9).
     other = hooks.tool_call("create_session", {"name": "x", "project_id": "p"}, "C:/h")
     assert other.cwd == "p"
@@ -276,7 +285,7 @@ def test_the_apps_blocks_around_a_typed_message_are_not_the_users_words() -> Non
 
 def test_session_titles_are_not_renamed_across_sessions() -> None:
     texts = slots.texts()
-    assert '"title": <返回的 name>' in texts["orchestrate-17"]
+    assert "以 `name` 作为标题" in texts["orchestrate-17"]
     assert "只能改当前会话" in texts["orchestrate-18"]
     # The worker renames itself when the main session asks (the app renames no peer).
     assert (

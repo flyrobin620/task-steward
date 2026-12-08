@@ -1,6 +1,6 @@
 # CP019 Copilot app 上的例行会话
 
-- 状态：已确认（T404）；第 3 步实现：T406（§4）
+- 状态：已确认（T404）；第 3 步实现：T406（§4）；上下文到期换代：T423（§3）
 - 实现：[DN019 例行会话](../DN019-routine.md)
 - 相关：[CP013 会话适配器](CP013-session-adapter.md) · Claude Code 的对应文档 [CC019](../claude-code/CC019-routine.md)
 
@@ -23,10 +23,10 @@ DN019 在 Copilot app 上的做法。与 Claude 一样，例行表的执行者�
 
 - 关闭（`routine.enabled=false`）：例行会话先 `save_session_automation` 清除本会话的定时（实测 `{"clear": true}`），再由主会话 `archive_session`（文件夹项目中的会话没有 App 建的 worktree，归档不删除目录）。
 - App 重启后定时恢复（实测第二次触发在重启之后到达）；忙碌中被中断的运行不续跑，下一次定时照常运行。
-- 上下文清理（`context_reset_hours`）：Copilot 没有清空会话上下文的工具；到期时按 DN019 §8 换代（新建 `routine-g<K+1>`，旧代次清除定时后归档）。
+- 上下文清理（`context_reset_hours`）：Copilot 没有清空会话上下文的工具（`copilot-app` 的 `clear_context` 为 false，DN049 §8）；到期时按 DN019 §7 换代：`routine_board` 返回带 `rotate: true` 的 `disarm`，例行会话清除定时（`{"clear": true}`）并 `routine_disarmed`，把结果中的消息转给主会话；主会话见 `attention` 的 `routine` 为 `rotating`，`archive_session` 旧代次、`routine_archived`，再按 §1 启动 `routine-g<K+1>`（任何一轮都能建会话）。
 
 ## 4. 第 3 步的实现记录（T406）
 
 - 启动、绑定、关闭的做法写在主会话 skill 的槽位 `orchestrate-13` 中（`create_session` 的参数、`routine_bind`、`detach: false`、空闲通知的处理、`save_session_automation` 的清除）。
 - 取数缓存：`postToolUse` 的 hook 只在工具为 `workiq-fetch` 时启动 tsw（CP006 §6 第 4 条），核心按词表的 `teams_fetch` 识别取数工具。codec 把 App 的 `toolArgs` 交给核心读取参数的位置（`tool_input`），把 `toolResult.textResultForLlm` 作为结果文本。
-- 上下文清理：Copilot 没有清空会话的工具。`context_reset_hours` 到期时核心给例行会话的指令仍是“清空本会话”，词表的 `clear_session` 在工具名前写明“Copilot app 没有清空会话的工具，按 DN019 §8 换代”；按能力把这条指令换成换代属于核心改动（DN049 §5.2），记为 follow-up。
+- 上下文清理：T406 时核心到期仍给“清空本会话”的指令，词表的 `clear_session` 在工具名前注明“按 DN019 §8 换代”（F-T406-2）；T423 起按能力换代（§3），例行会话的说明在不能清空的宿主上不再提 `clear_session`。

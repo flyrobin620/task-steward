@@ -40,7 +40,7 @@ cwd 只作一致性校验：会话 ID 对应的执行目录与会话目录不一
 | `follow_up_record` / `follow_up_update` | ✓ | 仅本任务，用户验收前 | 记录与修改任务的 follow-up（DN036 §1）；不改变任务状态 |
 | `follow_up_convert` / `follow_up_dismiss` | ✓ | — | 把 follow-up 转为新任务或并入已有任务、驳回 follow-up（DN036 §1） |
 | `routine_start` / `routine_bind` / `routine_detached` / `routine_archived` | ✓ | — | 启动例行会话、绑定会话并记录它已从主会话名下分离（DN019 §8）；关闭后记录它已归档（DN019 §7） |
-| `session_check` / `session_record` | ✓ | — | 验收、取消、派发后让 worker 会话的标题与归档跟上任务状态，用户改过的标题不动（DN037） |
+| `session_check` / `session_record` | ✓ | — | 验收、取消、派发后让 worker 会话的标题与归档跟上任务状态，改名尽力而为（DN037） |
 | `channel_sent` | ✓ | — | 登记发出的 Teams 卡片，并把任务加入 Teams 例行项（DN014 §3） |
 | `chat_watch_add` / `chat_watch_remove` | — | 仅本任务 | 在例行表中为本任务挂上或撤下 Teams chat 监视项：有他人的新消息时例行会话通知本 worker 会话自己去读（DN020） |
 | `routine_board` / `routine_run` / `routine_armed` / `routine_disarmed` | — | — | 只给例行会话：读取到期的例行项、运行例行项的脚本、登记定时任务的设定与删除（DN019） |

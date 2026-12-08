@@ -1,12 +1,13 @@
 # CP010 Copilot app 上的会话
 
-- 状态：已确认（T404）；第 3 步实现：T406
+- 状态：已确认（T404）；第 3 步实现：T406；数据目录的项目标识：T423
 - 实现：[DN010 会话模型](../DN010-session-model.md) · 宿主无关的核心改造：[DN049](../DN049-host-neutral-core.md)
 - 相关：[CP001](CP001-sessions-and-hooks.md) · [CP013 会话适配器](CP013-session-adapter.md) · Claude Code 的对应文档 [CC010](../claude-code/CC010-sessions.md)
 
 ## 1. 主会话
 
 - 数据目录登记为 App 的**文件夹项目**（安装时用户在 App 中添加一次，CP006 §5），主会话是这个项目中的普通会话，用户在其中对话。它不能是某个持久 Project（persistent Project）的子会话：持久 Project 的子会话不能再建会话，被持久 Project 占用的仓库也不能被别的会话使用（CP001 §3.2 第 2 项）。
+- 数据目录的项目标识：主会话第一次需要它时（建接班主会话之前，tsw-update skill）用 `get_session(<本会话 ID>)` 读出 `project_id`，核对 `path` 是数据目录、`session_type` 为 `folder`，再用 `config_change` 写入 `control.host_project`（DN003 §3.5b）。护栏只对目标项目等于它的 `create_session` 给接班例外（CP008 §5）。
 - 主会话读 `tsw host render` 写进数据目录的 `AGENTS.md` 与项目 skill（CP006 §2）；二者与 Claude 的 `CLAUDE.md`、`orchestrate` skill 同源，按宿主渲染（DN049 §3.5）。
 - 仓库登记：每个仓库第一次被 Copilot worker 使用之前，主会话调用 `add_repository(path=<仓库检出>)` 把检出登记为**仓库项目**（App 不弹确认，CP001 §3.2 第 2 项），再用 `config_change` 把返回的项目 ID 记为 `repositories.<id>.host_project`（DN049 §3.7）。已登记的仓库再次调用返回同一个项目（“Project ready”），可以作为核对。仓库已属于另一个持久 Project 时 `create_session` 报 “belongs to another Project”，主会话请用户在 App 中把它移出该 Project。
 

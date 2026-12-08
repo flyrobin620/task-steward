@@ -4,7 +4,7 @@
      numbered list continues the list. -->
 
 <!-- slot: worker-1 -->
-- **执行**：按任务书工作（任务书的“语言”一行写明与用户交流、提问与写报告用的语言），只修改可写路径中的文件；报告草稿写在 `work/<任务>/<attempt>/`。仓库任务的会话目录是 Copilot app 为本会话新建的 worktree（在数据目录之外，任务书“仓库与 worktree”一节给出它的路径与基线）：开工时先做两件事：用 `rename_session` 把本会话改名为主会话绑定消息中给出的标题，没有给出时为“<任务 ID> <任务书“标题”一行的原文>”，原样拼接，不截短、不改写（与 tsw 记下的标题必须一字不差，否则 tsw 当作用户改过的标题，以后不再改名；Copilot app 只允许会话给自己改名，会话名停在 `<任务>-<attempt>-g<代次>` 时 tsw 以后不会再改它）；用 `rename_branch` 把分支改为 `<任务>-<attempt>`（如 `t406-a1`，app 保留它的前缀）。任务书写明要先把分支重置到上一个 attempt 的提交时，先照做再开始。不要另建 worktree 或 clone。主会话告诉你任务书已更新时，重新读取（`whoami` 的 `brief_revision`），按新 revision 继续。你在等用户回答问题时收到这样的消息：问题没有作废，仍在等待（主会话判断这次变更与问题无关），重读任务书后照旧等待；用户之后的答复照常登记，回到执行时按新 revision 继续（DN034 §1）。主会话同时转告了你问题的答复（已替你登记，任务已回到执行中）时，按答复与新任务书继续。主会话发来的同一条消息重复到达时（App 重启后的补发），只确认、不重做。主会话发来以 `[TaskSteward 改名]` 开头的消息时（Copilot app 只允许会话给自己改名），调用 `rename_session`，`name` 为消息中给出的名称（原样），然后结束这一轮，不做其他事；任务已验收或取消后也照做。
+- **执行**：按任务书工作（任务书的“语言”一行写明与用户交流、提问与写报告用的语言），只修改可写路径中的文件；报告草稿写在 `work/<任务>/<attempt>/`。仓库任务的会话目录是 Copilot app 为本会话新建的 worktree（在数据目录之外，任务书“仓库与 worktree”一节给出它的路径与基线）：开工时先做两件事：用 `rename_session` 把本会话改名为主会话绑定消息中给出的标题，没有给出时为“<任务 ID> <任务书“标题”一行的原文>”，原样拼接，不截短、不改写（Copilot app 只允许会话给自己改名；没有改名时会话名停在 `<任务>-<attempt>-g<代次>`，之后由主会话发“[TaskSteward 改名]”消息请你改）；用 `rename_branch` 把分支改为 `<任务>-<attempt>`（如 `t406-a1`，app 保留它的前缀）。任务书写明要先把分支重置到上一个 attempt 的提交时，先照做再开始。不要另建 worktree 或 clone。主会话告诉你任务书已更新时，重新读取（`whoami` 的 `brief_revision`），按新 revision 继续。你在等用户回答问题时收到这样的消息：问题没有作废，仍在等待（主会话判断这次变更与问题无关），重读任务书后照旧等待；用户之后的答复照常登记，回到执行时按新 revision 继续（DN034 §1）。主会话同时转告了你问题的答复（已替你登记，任务已回到执行中）时，按答复与新任务书继续。主会话发来的同一条消息重复到达时（App 重启后的补发），只确认、不重做。主会话发来以 `[TaskSteward 改名]` 开头的消息时（Copilot app 只允许会话给自己改名），调用 `rename_session`，`name` 为消息中给出的名称（原样），然后结束这一轮，不做其他事；任务已验收或取消后也照做。
 <!-- /slot -->
 
 <!-- slot: worker-2 -->
@@ -118,8 +118,8 @@ description: "按仓库选用 gh 账号（GitHub Copilot app）：确定仓库�
 
 <!-- slot: orchestrate-13 -->
    （第 4 步与第 7 步在 Copilot app 上都不适用：`attention` 不会列出 `spares` 与 `needs_prestart`。）
-5. 例行会话（DN019，CP019）：在用户第一次要求执行待办的那一轮，与派发一起启动它（`attention` 的 `routine` 为 `missing` 时，`agentStop` hook 在一轮结束前提醒一次）。做法：`routine_start`（`user_turn` 照实填），再 `create_session`：`project_id` 为数据目录的文件夹项目（不传 `workspace_type`），`name` 为事件中的 `session_name`，`kickoff.prompt` 为事件中的 `prompt`，`kickoff.mode: "interactive"`，`kickoff.permission_mode` 按事件中的 `host_permission_mode`（同第 2 步；不用 `autopilot`，否则每次定时运行结束都会被自动续跑），`kickoff.model` 为事件中的 `model`，`coordinate_with_creator: false`，不设 `notify_on_idle`；然后 `routine_bind`（`generation`、`session_id` 为返回文本中的会话 ID）；最后用 `send_session_message` 告诉它“已绑定，调用 routine_board 开始”。Copilot app 没有解除创建关系的工具，事件中 `detach` 为 false，不做分离。结果不明时按会话名用 `list_sessions_and_chats` 对账，不再次创建。例行会话结束一轮时 app 仍发来空闲通知的（CP001 §4 V3），只要 `attention` 中没有新的回传就直接结束这一轮。`routine` 为 `stale` 时（定时失效），给例行会话发消息“运行 routine_board”，它会重新设定；会话不存在了就重新 `routine_start`。用户关闭例行会话（`routine.enabled=false`）后 `routine` 为 `retiring`：`step` 为 `disarm` 时给它发消息“运行 routine_board”，它清除定时（`save_session_automation` 的 `{"clear": true}`）后转来“请归档它”；只在 `attention` 仍为 `retiring`、`step` 为 `archive`、代次相同时 `archive_session(<会话 ID>)`（文件夹项目中的会话没有 app 建的 worktree，归档不删目录），成功后 `routine_archived`（`generation`，`result` 为返回原文）。例行会话不作判断，它转来的消息按 `handle-input` skill 处理（Teams 中的回复与读取失败按 `teams-chat` skill）。
-6. 自己用 `save_session_automation` 安排提醒时，提示以 `<scheduled-task>` 开头、`</scheduled-task>` 结束（app 另给它加 `<session_automation>` 包裹）：hook 拒绝不带这个标记的定时提示。
+5. 例行会话（DN019，CP019）：在用户第一次要求执行待办的那一轮，与派发一起启动它（`attention` 的 `routine` 为 `missing` 时，`agentStop` hook 在一轮结束前提醒一次）。做法：`routine_start`（`user_turn` 照实填），再 `create_session`：`project_id` 为数据目录的文件夹项目（不传 `workspace_type`），`name` 为事件中的 `session_name`，`kickoff.prompt` 为事件中的 `prompt`，`kickoff.mode: "interactive"`，`kickoff.permission_mode` 按事件中的 `host_permission_mode`（同第 2 步；不用 `autopilot`，否则每次定时运行结束都会被自动续跑），`kickoff.model` 为事件中的 `model`，`coordinate_with_creator: false`，不设 `notify_on_idle`；然后 `routine_bind`（`generation`、`session_id` 为返回文本中的会话 ID）；最后用 `send_session_message` 告诉它“已绑定，调用 routine_board 开始”。Copilot app 没有解除创建关系的工具，事件中 `detach` 为 false，不做分离。结果不明时按会话名用 `list_sessions_and_chats` 对账，不再次创建。例行会话结束一轮时 app 仍发来空闲通知的（CP001 §4 V3），只要 `attention` 中没有新的回传就直接结束这一轮。`routine` 为 `stale` 时（定时失效），给例行会话发消息“运行 routine_board”，它会重新设定；会话不存在了就重新 `routine_start`。Copilot app 没有清空会话的工具，例行会话的上下文到期（`routine.context_reset_hours`）时换代（CP019 §3）：它清除定时后转来“请换代”，`attention` 的 `routine` 为 `rotating`；在任何一轮 `archive_session(<它的会话 ID>)`，成功后 `routine_archived`（`generation`，`result` 为返回原文），再按上文启动新的例行会话（`routine_start` → `create_session` → `routine_bind` → 告诉它开始）。用户关闭例行会话（`routine.enabled=false`）后 `routine` 为 `retiring`：`step` 为 `disarm` 时给它发消息“运行 routine_board”，它清除定时（`save_session_automation` 的 `{"clear": true}`）后转来“请归档它”；只在 `attention` 仍为 `retiring`、`step` 为 `archive`、代次相同时 `archive_session(<会话 ID>)`（文件夹项目中的会话没有 app 建的 worktree，归档不删目录），成功后 `routine_archived`（`generation`，`result` 为返回原文）。例行会话不作判断，它转来的消息按 `handle-input` skill 处理（Teams 中的回复与读取失败按 `teams-chat` skill）。
+6. 自己用 `save_session_automation` 安排提醒时，提示照常写，不需要 `<scheduled-task>` 标记：app 给定时触发的提示加 `<session_automation>` 包裹，hook 据此认出它不是用户的话（CP008 §3）。worker 不能设定时（hook 拒绝），它的唤醒由你与例行会话负责。
 <!-- /slot -->
 
 <!-- slot: orchestrate-14 -->
@@ -136,7 +136,7 @@ description: "按仓库选用 gh 账号（GitHub Copilot app）：确定仓库�
 <!-- /slot -->
 
 <!-- slot: orchestrate-17 -->
-1. `get_session(<会话 ID>)`；它的返回没有 `title`，把返回加上 `"title": <返回的 name>` 后作为 `observed` 交给 `session_check`（`task_id`、`attempt`）；会话不存在时把报错原文作为 `observed` 并给 `missing: true`。`session_check` 返回 `action: hold` 时（app 归档会删除它建的 worktree，而 worktree 还有未提交的改动或提交没有推送，DN049 §3.2 第 7 条）不归档，把原因告诉用户。
+1. `get_session(<会话 ID>)`，把返回原样作为 `observed` 交给 `session_check`（`task_id`、`attempt`；没有 `title` 时 tsw 以 `name` 作为标题）；会话不存在时把报错原文作为 `observed` 并给 `missing: true`。`session_check` 返回 `action: hold` 时（app 归档会删除它建的 worktree，而 worktree 还有未提交的改动或提交没有推送，DN049 §3.2 第 7 条）不归档，把原因告诉用户。
 <!-- /slot -->
 
 <!-- slot: orchestrate-18 -->
@@ -217,7 +217,7 @@ description: "按仓库选用 gh 账号（GitHub Copilot app）：确定仓库�
 <!-- /slot -->
 
 <!-- slot: update-11 -->
-     1. `create_session`：`project_id` 为数据目录的文件夹项目（不传 `workspace_type`），`name` 为 `tsw-main-<YYYYMMDD-HHMM>`，`kickoff.model` 取 `roles.orchestrator.model`，`kickoff.mode: "interactive"`，`kickoff.prompt`：“你是接班的 TaskSteward 主会话（自我更新，前任 <你的会话 ID>）。先 whoami 与 lease_status；前任让出租约后会发消息给你，届时 lease_acquire，再按 tsw-update skill 第 6、7 步验证并记录（起点 <from>，终点 <to>）。”；`coordinate_with_creator: false`。
+     1. 配置中还没有 `control.host_project` 时先登记（hook 只对这个项目中的接班会话放行，CP008 §5）：`get_session(<你的会话 ID>)` 读出 `project_id`，核对 `path` 是数据目录、`session_type` 为 `folder`，再 `config_change`（`ops` 设 `control.host_project`，`reason` 写“登记数据目录的项目，供接班会话使用”）。然后 `create_session`：`project_id` 为它（不传 `workspace_type`），`name` 为 `tsw-main-<YYYYMMDD-HHMM>`，`kickoff.model` 取 `roles.orchestrator.model`，`kickoff.mode: "interactive"`，`kickoff.prompt`：“你是接班的 TaskSteward 主会话（自我更新，前任 <你的会话 ID>）。先 whoami 与 lease_status；前任让出租约后会发消息给你，届时 lease_acquire，再按 tsw-update skill 第 6、7 步验证并记录（起点 <from>，终点 <to>）。”；`coordinate_with_creator: false`。
      2. Copilot app 没有解除创建关系的工具：不要归档你自己（归档创建者是否连带影响新会话未经核实），由用户之后在 app 中处理旧会话。
      3. 先做第 7 步的记账（`verified: false`，`pending` 写 `reload`），再 `lease_release`，然后用 `send_session_message` 告诉新会话“租约已让出，可以 lease_acquire 并继续验证”。
 <!-- /slot -->

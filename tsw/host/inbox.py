@@ -296,7 +296,8 @@ def routine_attention(
     now: str | None = None,
 ) -> list[dict[str, Any]]:
     """The routine session when it needs the orchestrator (DN019 §7–§8): ``missing`` while
-    tasks are being worked on, ``starting`` (to reconcile), ``attached`` (to detach), ``unarmed``
+    tasks are being worked on, ``starting`` (to reconcile), ``attached`` (to detach),
+    ``rotating`` (to archive and replace, DN019 §7), ``unarmed``
     or ``stale``, ``retiring`` once switched off (to disarm, then archive, T345); after it,
     ``fetch_failing`` for each Teams chat it has not been able to read several times in a row
     (T253)."""

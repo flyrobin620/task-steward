@@ -24,7 +24,8 @@ class ToolCall:
     ``powershell``), whose words the command rules check only with ``check_command`` (the
     codec decides, as the host's shell tool allows: Claude Code's ``Bash`` is checked, its
     ``PowerShell`` is not, CC008 §5); ``read``: ``paths`` read (``pattern`` for a file
-    search); ``start_session``: ``name`` and ``cwd`` of the session to create; ``timer``: the
+    search); ``start_session``: ``name`` and ``cwd`` of the session to create, or the host
+    ``project`` it opens in for a host that starts sessions in projects (DN049 §8); ``timer``: the
     scheduled ``prompt``; ``mcp``: ``server`` and ``mcp_tool``; ``other``: anything else.
     ``tool`` is the host's own name, kept for messages and for host-specific checks such as the
     routine session's fetch tools.
@@ -43,6 +44,7 @@ class ToolCall:
     check_command: bool = False
     name: str | None = None
     cwd: str | None = None
+    project: str | None = None  # ``start_session``: the host project (``control.host_project``)
     prompt: str | None = None
     server: str | None = None
     mcp_tool: str | None = None

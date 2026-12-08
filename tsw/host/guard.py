@@ -65,7 +65,7 @@ def run_hook(
         except json.JSONDecodeError:
             loaded = {}
         payload = cast("dict[str, Any]", loaded) if isinstance(loaded, dict) else {}
-        own = codec.local(event, payload)
+        own = codec.local(event, payload, home, env)
         if own is not None:
             return own
         hook = codec.decode(event, payload)

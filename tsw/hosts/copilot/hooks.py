@@ -27,13 +27,13 @@ core the words inside.
 from __future__ import annotations
 
 import json
-import os
 import re
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, cast
 
 from tsw.guard.actions import Decision, HookEvent, HookKind, HookOutput, ToolCall
+from tsw.home import Home
 from tsw.hosts.copilot import MCP_SERVER, META_CWD, META_SESSION, strip_long_path
 
 EVENTS = ("sessionStart", "userPromptSubmitted", "preToolUse", "postToolUse", "agentStop")
@@ -152,11 +152,12 @@ def tool_call(name: str, args: Mapping[str, Any], cwd: str | None = None) -> Too
         return ToolCall(
             kind="start_session",
             name=str(args.get("name") or ""),
-            # create_session has no directory: the project decides it (CP010 §2). Only the
-            # main session's successor (``tsw-main-*`` in its own folder project, no
-            # ``workspace_type``) is given the creator's folder, the data directory, as CC-B9
-            # allows; every other session's name must be recorded first.
-            cwd=str(cwd or "") if is_successor(args) else str(args.get("project_id") or ""),
+            # create_session has no directory: the project decides it (CP010 §2). The main
+            # session's successor (``tsw-main-*``, no ``workspace_type``) names its project,
+            # which CC-B9 allows only when it is the data directory's (``control.host_project``,
+            # CP008 §5); every other session's name must be recorded first.
+            cwd="" if is_successor(args) else str(args.get("project_id") or ""),
+            project=str(args.get("project_id") or "") if is_successor(args) else None,
             **common,
         )
     if name == SCHEDULER:
@@ -269,11 +270,13 @@ class CopilotHookCodec:
         del event
         return HookOutput("{}")
 
-    def local(self, event: str, payload: Mapping[str, Any]) -> HookOutput | None:
+    def local(
+        self, event: str, payload: Mapping[str, Any], home: Home, env: Mapping[str, str]
+    ) -> HookOutput | None:
         if event == "preMcpToolCall":
             return HookOutput(json.dumps(meta_to_use(payload), ensure_ascii=False))
         if event == "preToolUse" and isinstance(payload.get("toolCalls"), list):
-            return batch(payload)
+            return batch(payload, home, env)
         return None
 
 
@@ -303,14 +306,12 @@ def meta_to_use(payload: Mapping[str, Any]) -> dict[str, Any]:
     return {"metaToUse": meta}
 
 
-def batch(payload: Mapping[str, Any]) -> HookOutput:
+def batch(payload: Mapping[str, Any], home: Home, env: Mapping[str, str]) -> HookOutput:
     """A ``preToolUse`` batch (CP008 §3): each call through the core's hook entry as a call of
-    its own; the first deny refuses the batch and names the call."""
-    from tsw.home import open_home, resolve_home  # noqa: PLC0415
+    its own, with the data directory and environment that entry resolved (DN049 §8); the first
+    deny refuses the batch and names the call."""
     from tsw.host.guard import run_hook  # noqa: PLC0415
 
-    env = dict(os.environ)
-    home = open_home(resolve_home(env))
     calls = cast("Sequence[Any]", payload.get("toolCalls"))
     common = {k: v for k, v in payload.items() if k != "toolCalls"}
     for call in calls:

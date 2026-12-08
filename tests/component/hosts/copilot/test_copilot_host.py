@@ -18,12 +18,14 @@ import pytest
 
 from tests.fixtures.copilot import payload
 from tests.machine_harness import MACHINE, Harness
-from tsw import lease
+from tsw import direct, lease
+from tsw.errors import TswError
 from tsw.home import Home
 from tsw.host.guard import run_hook
 from tsw.host.identity import SESSION_ENV, resolve
 from tsw.host.mcp import Server
 from tsw.hosts.copilot import install, integration
+from tsw.machine.base import Caller
 from tsw.plugins import registry
 from tsw.roles import worker_copy
 
@@ -169,7 +171,9 @@ def test_dispatch_registers_the_worktree_the_app_made(home: Home, tmp_path: Path
     assert h.query("SELECT kind FROM deliveries") == [{"kind": "brief"}]  # durable_delivery
 
 
-def test_the_guard_reads_the_apps_hook_input(home: Home, tmp_path: Path) -> None:
+def test_the_guard_reads_the_apps_hook_input(
+    home: Home, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     repo = checkout(tmp_path)
     h = harness(home, repo)
     _, made = dispatched(h, repo, tmp_path)
@@ -188,6 +192,18 @@ def test_the_guard_reads_the_apps_hook_input(home: Home, tmp_path: Path) -> None
     batch = hook(home, "preToolUse", payload("preToolUse-batch", **values))
     assert batch["permissionDecision"] == "deny"
     assert batch["permissionDecisionReason"].startswith("create（call_4）")
+    # Each call of the batch is decided in the data directory the entry resolved, not one found
+    # again from the process environment (DN049 §8, F-T406-1).
+    elsewhere = tmp_path / "another-home"
+    monkeypatch.setenv("TSW_HOME", str(elsewhere))
+    out = run_hook(
+        "preToolUse",
+        home,
+        {"TSW_HOME": str(elsewhere)},
+        json.dumps(payload("preToolUse-batch", **values)),
+        host="copilot",
+    )
+    assert json.loads(out.stdout)["permissionDecision"] == "deny"
     # A generated file of the data directory is nobody's to write (CC-B2, CP008 §3).
     owned = hook(
         home,
@@ -200,6 +216,58 @@ def test_the_guard_reads_the_apps_hook_input(home: Home, tmp_path: Path) -> None
     assert owned["permissionDecision"] == "deny"
     # Input that cannot be read is allowed in the app's terms, never an error.
     assert run_hook("preToolUse", home, {}, "not json", host="copilot").stdout == "{}"
+
+
+def test_timers_need_no_tag_here_and_workers_set_none(home: Home, tmp_path: Path) -> None:
+    # The app marks what its timers send (CC-B8's Copilot version, CP008 §3, DN049 §8).
+    repo = checkout(tmp_path)
+    h = harness(home, repo)
+    _, made = dispatched(h, repo, tmp_path)
+    timer = {"toolName": "save_session_automation", "toolArgs": {"prompt": "看一下 inbox"}}
+    main = {"sessionId": "orch-1", "cwd": "\\\\?\\" + str(home.root), "toolCallId": "c1"}
+    assert hook(home, "preToolUse", {**main, **timer}) == {}
+    worker = {"sessionId": WORKER, "cwd": "\\\\?\\" + str(made), "toolCallId": "c2"}
+    denied = hook(home, "preToolUse", {**worker, **timer})
+    assert denied["permissionDecision"] == "deny"
+    assert denied["permissionDecisionReason"].startswith("CC-B8 worker 不设定时")
+    tagged = {**timer, "toolArgs": {"prompt": "<scheduled-task>x</scheduled-task>"}}
+    assert hook(home, "preToolUse", {**worker, **tagged})["permissionDecision"] == "deny"
+    # Clearing schedules nothing and stays allowed.
+    clear = {"toolName": "save_session_automation", "toolArgs": {"clear": True}}
+    assert hook(home, "preToolUse", {**worker, **clear}) == {}
+
+
+def test_a_session_left_with_its_creation_name_is_renamed_by_itself(
+    home: Home, tmp_path: Path
+) -> None:
+    # get_session gives id and name, no title (CP013); the app lets a session rename only itself
+    # (rename_peer false), and renames are best effort (DN037, T423, F-T406-4).
+    repo = checkout(tmp_path)
+    h = harness(home, repo)
+    started, _ = dispatched(h, repo, tmp_path)
+    worker = Caller(role="worker", session_id=WORKER, machine=MACHINE)
+    h.finalize(worker, "T001")
+    h.submit(worker, "T001")
+    h.accept("T001")
+    direct.perform(
+        h.ledger,
+        h.config,
+        "accept",
+        "T001",
+        channel="user-cli",
+        message_ref="cli:2026-12-07T00:00:00Z:1",
+        text="tsw task accept T001",
+    )
+    name = started["events"][0]["data"]["session_name"]
+    shown = {"id": WORKER, "name": name, "path": "C:\\wt", "session_type": "worktree"}
+    check = h.run("session_check", task_id="T001", attempt="a1", observed=shown)
+    assert check["action"] == "rename" and check["by"] == "session"
+    assert check["title"].startswith("[已验收] T001")
+    assert check["events"][0]["data"]["observed"] == name
+    other = {**shown, "id": "someone-else"}
+    with pytest.raises(TswError) as refused:
+        h.run("session_check", task_id="T001", attempt="a1", observed=other)
+    assert refused.value.details.get("reason") == "session_mismatch"
 
 
 def test_a_worker_started_before_its_receipt_is_pending_by_its_binding(
@@ -328,14 +396,29 @@ def test_a_render_brings_outdated_wiring_up_to_date(home: Home, copilot_env: Pat
 
 
 def test_the_main_session_may_start_its_successor_but_no_unrecorded_worker(home: Home) -> None:
-    harness(home, None)
+    h = harness(home, None)
     base = {"sessionId": "orch-1", "cwd": "\\\\?\\" + str(home.root), "toolCallId": "c1"}
     successor = {
         **base,
         "toolName": "create_session",
         "toolArgs": {"project_id": "proj-home", "name": "tsw-main-20261206-1200"},
     }
+    # Only the data directory's own project gets the exception (CC-B9, CP008 §5, F-T406-8):
+    # until it is recorded the successor is refused with the way to record it.
+    unknown = hook(home, "preToolUse", successor)
+    assert unknown["permissionDecision"] == "deny"
+    assert "control.host_project" in unknown["permissionDecisionReason"]
+    ops = [{"op": "set", "path": "control.host_project", "value": "proj-home"}]
+    h.run("config_change", ops=ops, reason="登记数据目录的项目")
     assert hook(home, "preToolUse", successor) == {}
+    # A successor's name in another project (a repository's) is no successor.
+    elsewhere = {
+        **successor,
+        "toolArgs": {"project_id": "proj-demo", "name": "tsw-main-20261206-1200"},
+    }
+    denied = hook(home, "preToolUse", elsewhere)
+    assert denied["permissionDecision"] == "deny"
+    assert "proj-demo" in denied["permissionDecisionReason"]
     stranger = {
         **base,
         "toolName": "create_session",

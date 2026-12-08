@@ -47,6 +47,12 @@ class SessionCaps:
     # A message the host accepted reaches the session even when the host restarts; without it
     # tsw keeps every delivery until the session confirms it (DN049 §3.9).
     durable_delivery: bool = True
+    # The main session can rename another session; without it a session renames only itself,
+    # and the main session asks it to (DN037, DN049 §8).
+    rename_peer: bool = True
+    # The session can clear its own context; without it the routine session is replaced by a
+    # new generation when its context is due for clearing (DN019 §7, DN049 §8).
+    clear_context: bool = True
 
 
 @dataclass(frozen=True)

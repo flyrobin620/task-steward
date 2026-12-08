@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="tsw-source-sha256" content="54949cf348d1ebfe7b31de58d0707e7456b1c81ba237ab7cbb574b61dccaf099">
+<meta name="tsw-source-sha256" content="5481c2da6b1e72be94f89ff53f6f769b1a61280a65074a46d619133ba37c6510">
 <title>CX013 Codex 会话适配器</title>
 <style>
 :root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
@@ -70,7 +70,7 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 <table><thead><tr><th>调用者</th><th>允许的收件人</th><th>用途</th></tr></thead><tbody><tr><td>worker</td><td><code>whoami.orchestrator_session</code>（当前持租主会话）</td><td>唤醒（<code>wake</code>）</td></tr><tr><td>主会话</td><td>本数据目录登记的 worker 与备用会话</td><td>派发待命会话、任务书更新、转达答复</td></tr></tbody></table>
 <ul><li>工具结果的 <code>wake</code> 在 Codex 宿主上指向 <code>session_send</code>（Claude 仍为 <code>send_message</code>）。</li><li><strong>投递的消息不是用户的话</strong>：tsw 在消息首行加 <code>&lt;tsw-session-message id=&quot;…&quot; from=&quot;…&quot;&gt;</code>，并在 <code>cache/session-messages/&lt;id&gt;</code> 记下正文摘要。UserPromptSubmit hook 看到首行标记且摘要相符时，按“其他会话的消息”处理（不登记为用户消息，DN018 §4）；没有记录或不符时仍当作用户的话（用户自己输入同样文字不会被误当作系统消息而丢失）。</li><li>不做自动重发：投递结果未知时返回 <code>unknown</code>，由调用者对账（同 workdeck 的规则）。</li></ul>
 <h3 id="25-停止标题与归档">2.5 停止、标题与归档</h3>
-<ul><li>tsw 能直接改 Codex 线程的标题与归档（<code>thread/name/set</code>、<code>thread/archive</code>）。DN037 的标题与归档仍由账本驱动：<code>attention.sessions</code> 中 <code>codex-app-server</code> 会话的条目，主会话调用新工具 <code>session_apply(task_id, attempt, action)</code>，由 tsw 执行并记 <code>session_record</code>（Claude 会话仍由主会话用宿主工具执行、再 <code>session_record</code>）。</li><li>“只改 tsw 给的标题”（DN037）不变：先 <code>thread/read</code> 读当前标题，与 tsw 记下的不同时视为用户改过，不动。</li><li>停止运行中的一轮：<code>turn/interrupt</code> 需要持有线程的进程；tsw 只在自己启动的承载进程上做（结束该进程），app 持有时不能停，结果写明。</li></ul>
+<ul><li>tsw 能直接改 Codex 线程的标题与归档（<code>thread/name/set</code>、<code>thread/archive</code>）。DN037 的标题与归档仍由账本驱动：<code>attention.sessions</code> 中 <code>codex-app-server</code> 会话的条目，主会话调用新工具 <code>session_apply(task_id, attempt, action)</code>，由 tsw 执行并记 <code>session_record</code>（Claude 会话仍由主会话用宿主工具执行、再 <code>session_record</code>）。</li><li>改名尽力而为（DN037，T423）：先 <code>thread/read</code> 读当前标题，已是应有标题时不改，其余一律改名。</li><li>停止运行中的一轮：<code>turn/interrupt</code> 需要持有线程的进程；tsw 只在自己启动的承载进程上做（结束该进程），app 持有时不能停，结果写明。</li></ul>
 <h2 id="3-侧栏分组与标题">3. 侧栏分组与标题</h2>
 <h3 id="31-分组">3.1 分组</h3>
 <ul><li>每个数据目录一个线程分组“TaskSteward · &lt;数据目录名&gt;”：第一次 <code>session_launch</code> 时 <code>threadSection/create</code>，分组 ID 记在 <code>cache/codex-section.json</code>，之后先按 ID 核对（分组被用户删掉时重建）。</li><li>worker 线程建好后 <code>thread/section/move</code> 移入。主会话线程不移动、不置顶：它是用户自己建的线程，协议也没有置顶的方法（线程库有 <code>is_pinned</code> 列与名为 “Pinned” 的分组，但没有对应的请求 [实测 M4]）。</li></ul>

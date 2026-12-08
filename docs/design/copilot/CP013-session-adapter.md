@@ -27,6 +27,8 @@
 | `durable_delivery` | 否 | App 重启会丢失已接受、待送达的消息（第 6 项），tsw 记录确认并重投（DN049 §3.9） |
 | `timer` / `timer_days` | 是 / 无限制 | `save_session_automation`（第 5 项）；没有看到过期规则 |
 | `detach` | 否 | 没有解除创建关系的工具；例行会话不用它（CP019） |
+| `rename_peer` | 否 | `rename_session` 只改当前会话自己的名称，worker 按主会话的消息给自己改名（DN037，T423） |
+| `clear_context` | 否 | 没有清空会话的工具，例行会话到期换代（CP019 §3，T423） |
 
 **中性权限映射**：`kickoff.mode` 总是 `interactive`（不用 `autopilot`，CP010 §2）；`ask` → 不传 `permission_mode`；`edits`、`auto` 与 `full` → `kickoff.permission_mode: "auto"`（App 没有更高的一级）。写入范围由 tsw 的护栏负责（CP008），不依赖权限模式。
 
@@ -41,7 +43,7 @@
 | observe | `get_session`（`was_interrupted`、`awaiting_user_input`、`repository_trust`）；`get_sessions_status` 看本会话协调的全部会话 |
 | find | `list_sessions_and_chats` 按名称过滤（结果很大，要自己过滤） |
 | close（归档） | `archive_session`：停止会话、删除 App 建的 worktree，保留分支与提交（另写 `refs/copilot/*`，未提交的改动存成 `copilot:dirty-archive` 提交）。只在 DN049 §3.2 第 7 条的条件满足后执行：任务已验收、取消或归档，且分支已合并或已推送、没有未提交改动 |
-| 改标题（DN037） | 不能跨会话直接改，由 worker 自己改：`rename_session` 只改当前会话自己的名称（“Renames only the current session, never a peer”，运行时 1.0.122 的工具说明）。主会话对 `session_check` 的 `rename` 项给 worker 会话发“[TaskSteward 改名] …”，由 worker 自己 `rename_session`（T406 live 实测可行），worker 开工时先把自己改名为绑定消息给出的标题，没有给出时为“<任务 ID> <任务书标题>”（与 tsw 的缺省标题相同；主会话的绑定消息曾漏掉改名，会话名停在创建时的会话名，tsw 便把它当作用户改过的标题、不再改名）；`get_session` 的返回没有 `title`，交给 `session_check` 时以 `name` 作为 `title`（T406 live 实测） |
+| 改标题（DN037） | 不能跨会话直接改，由 worker 自己改：`rename_session` 只改当前会话自己的名称（“Renames only the current session, never a peer”，运行时 1.0.122 的工具说明）。主会话对 `session_check` 的 `rename` 项给 worker 会话发“[TaskSteward 改名] …”，由 worker 自己 `rename_session`（T406 live 实测可行），worker 开工时先把自己改名为绑定消息给出的标题，没有给出时为“<任务 ID> <任务书标题>”（与 tsw 的缺省标题相同；主会话的绑定消息曾漏掉改名，会话名停在创建时的会话名，tsw 便把它当作用户改过的标题、不再改名）；`get_session` 的返回没有 `title`：`session_check` 以 `name` 作为标题、`id` 作为会话 ID，主会话把返回原样交给它（T406 live 实测；T423 起核心直接读 `name`，DN037）。适配器声明 `rename_peer: false`，`session_check` 的 `rename` 带 `by: "session"`。App 把名称截到约 40 个字符并改动英文字母的大小写（“[已验收] T005 [copilot-repo] calc.py 加 mod 并补测试”显示为“[已验收] T005 [copilot-repo] calc.py 加 mod”；短名称中第一个词之后的英文单词同样会被改成小写）；T423 起改名尽力而为（DN037）：与应有标题不同就改，改名回执记下后不再比较，所以截短、改写不会再被当成用户改过的标题，会话名停在 `t001-a1-g1` 时下一次检查照样改名（F-T406-4） |
 | 会话地址（Dashboard 与 workdeck 中的链接） | `ghapp://sessions/<会话 ID>`（`create_session` 返回文本中给出） |
 | 唤醒主会话 | push：worker 用 `send_session_message` 发给 tsw 给出的当前持租主会话（`wake.session_id`）；兜底为 `notify_on_idle` 的 idle 通知（只到创建者） |
 

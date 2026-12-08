@@ -133,7 +133,7 @@ def test_the_orchestrator_renames_through_its_mcp_server(delivered: Path) -> Non
     assert stop(home) is None
 
 
-def test_a_user_title_is_recorded_and_left_alone(delivered: Path) -> None:
+def test_a_user_title_is_renamed_all_the_same(delivered: Path) -> None:
     home = delivered
     session = {"sessionId": "w-1", "title": "用户自己起的名字", "isArchived": False}
     replies = mcp(
@@ -144,6 +144,6 @@ def test_a_user_title_is_recorded_and_left_alone(delivered: Path) -> None:
         call(2, "attention"),
     )
     check = result(replies[1])
-    assert (check["action"], check["outcome"]) == ("none", "user_title")
-    assert result(replies[2])["sessions"] == []
-    assert stop(home) is None
+    # Best effort (DN037, T423): renamed whoever set the title.
+    assert check["action"] == "rename" and check["session_id"] == "w-1"
+    assert check["events"][0]["data"]["outcome"] == "asked"

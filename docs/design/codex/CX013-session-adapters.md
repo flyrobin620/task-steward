@@ -84,7 +84,7 @@ Codex 线程之间没有跨会话消息。新增工具 `session_send(to, message
 ### 2.5 停止、标题与归档
 
 - tsw 能直接改 Codex 线程的标题与归档（`thread/name/set`、`thread/archive`）。DN037 的标题与归档仍由账本驱动：`attention.sessions` 中 `codex-app-server` 会话的条目，主会话调用新工具 `session_apply(task_id, attempt, action)`，由 tsw 执行并记 `session_record`（Claude 会话仍由主会话用宿主工具执行、再 `session_record`）。
-- “只改 tsw 给的标题”（DN037）不变：先 `thread/read` 读当前标题，与 tsw 记下的不同时视为用户改过，不动。
+- 改名尽力而为（DN037，T423）：先 `thread/read` 读当前标题，已是应有标题时不改，其余一律改名。
 - 停止运行中的一轮：`turn/interrupt` 需要持有线程的进程；tsw 只在自己启动的承载进程上做（结束该进程），app 持有时不能停，结果写明。
 
 ## 3. 侧栏分组与标题

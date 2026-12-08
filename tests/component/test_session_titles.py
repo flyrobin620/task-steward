@@ -204,36 +204,30 @@ def test_titles_follow_the_task_from_standby_to_acceptance(home: Home) -> None:
 
 
 @mark.use_case("UC-SESSION-001")
-def test_a_title_the_user_changed_is_left_alone(home: Home) -> None:
+def test_a_title_the_user_changed_is_renamed_all_the_same(home: Home) -> None:
+    # Renames are best effort (DN037, T423, M-T423-2): whoever set the title, it is renamed;
+    # the host asks the user first and a refusal is recorded as failed.
     h = Harness(home)
     session = delivered_and_done(h)
     accept_from_terminal(h)
     check = h.run(
         "session_check", task_id="T001", attempt="a1", observed=observed(session, "我自己的名字")
     )
-    assert (check["action"], check["outcome"], check["observed"]) == (
-        "none",
-        "user_title",
-        "我自己的名字",
-    )
+    assert (check["action"], check["title"]) == ("rename", f"[已验收] {BASE}")
+    assert "by" not in check  # the Claude app's main session renames other sessions
     event = check["events"][0]
-    assert event["data"]["outcome"] == "user_title" and event["data"]["observed"] == "我自己的名字"
-    # Never again, whatever the task does next: no reminder, no rename.
-    assert sessions(h) == [] and not reminded(h)
-    assert (
-        reason_of(
-            lambda: h.run(
-                "session_record",
-                task_id="T001",
-                attempt="a1",
-                action="title",
-                title=f"[已验收] {BASE}",
-                ok=True,
-                result="Renamed",
-            )
-        )
-        == "not_due"
+    assert event["data"]["outcome"] == "asked" and event["data"]["observed"] == "我自己的名字"
+    h.run(
+        "session_record",
+        task_id="T001",
+        attempt="a1",
+        action="title",
+        title=f"[已验收] {BASE}",
+        ok=False,
+        result="The user declined the rename",
     )
+    # Refused once: not asked again for the same title.
+    assert sessions(h)[0]["state"] == "failed" and not reminded(h)
 
 
 @mark.use_case("UC-SESSION-001")
@@ -357,6 +351,15 @@ def test_a_user_title_is_archived_all_the_same(home: Home) -> None:
     session = delivered_and_done(h)
     accept_from_terminal(h)
     h.run("session_check", task_id="T001", attempt="a1", observed=observed(session, "我的"))
+    h.run(
+        "session_record",
+        task_id="T001",
+        attempt="a1",
+        action="title",
+        title=f"[已验收] {BASE}",
+        ok=False,
+        result="The user declined the rename",
+    )
     assert [i["action"] for i in sessions(h)] == ["archive"]
     # The session is gone by the time it is archived: closed with the reason.
     out = h.run(
@@ -364,7 +367,9 @@ def test_a_user_title_is_archived_all_the_same(home: Home) -> None:
     )
     assert out["events"][0]["type"] == "attempt.closed"
     assert out["events"][0]["data"]["disposition"] == "missing"
-    assert sessions(h) == []
+    # Only the refused rename is left, marked failed: nothing reminds of it.
+    assert [(i["action"], i["state"]) for i in sessions(h)] == [("title", "failed")]
+    assert not reminded(h)
 
 
 @mark.use_case("UC-SESSION-001")
@@ -580,7 +585,7 @@ def test_a_rename_recorded_after_the_task_moved_on(home: Home) -> None:
             observed=observed(session4, "T004 短标题"),
         )
         assert (again["action"], again["title"]) == ("rename", "[已验收] T004 短标题")
-    # The user set a title that looks like one tsw would make, never asked for: it is the user's.
+    # A title that only looks like one tsw would make is renamed too (best effort, T423).
     session3 = prestarted(h, "T003", title="T003 短标题")
     deliver(h, "T003")
     looks = h.run(
@@ -589,10 +594,7 @@ def test_a_rename_recorded_after_the_task_moved_on(home: Home) -> None:
         attempt="a1",
         observed=observed(session3, "[已取消] T003 短标题"),
     )
-    assert (looks["action"], looks["outcome"]) == ("none", "user_title")
-    assert [i["task_id"] for i in sessions(h)] == [
-        "T004"
-    ]  # still to be prefixed; T003 is the user's
+    assert (looks["action"], looks["title"]) == ("rename", "T003 短标题")
 
 
 @mark.use_case("UC-SESSION-001")
@@ -893,7 +895,7 @@ def test_a_cancelled_tasks_session_is_archived_with_the_task(home: Home) -> None
 @mark.use_case("UC-SESSION-001")
 def test_a_standby_session_with_the_old_title_is_renamed(home: Home) -> None:
     # A standby session prestarted before T302 got "<base>（待命）": it is renamed to the
-    # status-first title while it still shows that title; a title the user set stays.
+    # status-first title; a title the user set is renamed too (best effort, T423).
     h = Harness(home)
     for task_id in ("T001", "T002"):
         h.register(task_id)
@@ -937,8 +939,5 @@ def test_a_standby_session_with_the_old_title_is_renamed(home: Home) -> None:
         ("T002", "[待命] T002 短标题", "standby"),
     ]
     assert rename(h, "w-T001", "T001 短标题（待命）") == "[待命] T001 短标题"
-    mine = h.run(
-        "session_check", task_id="T002", attempt="a1", observed=observed("w-T002", "我的 T002")
-    )
-    assert (mine["action"], mine["outcome"]) == ("none", "user_title")
+    assert rename(h, "w-T002", "我的 T002", "T002") == "[待命] T002 短标题"  # best effort
     assert sessions(h) == []

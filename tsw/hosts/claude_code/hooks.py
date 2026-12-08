@@ -120,8 +120,10 @@ class ClaudeHookCodec:
         del event
         return HookOutput("")
 
-    def local(self, event: str, payload: Mapping[str, Any]) -> HookOutput | None:
-        del event, payload
+    def local(
+        self, event: str, payload: Mapping[str, Any], home: Home, env: Mapping[str, str]
+    ) -> HookOutput | None:
+        del event, payload, home, env
         return None
 
 

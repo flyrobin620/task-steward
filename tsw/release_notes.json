@@ -48,6 +48,20 @@
       "kind": "fix",
       "zh": "只装了 GitHub Copilot app、没有 Claude Code 的 Windows 机器也能用终端的 setup.ps1 安装",
       "en": "setup.ps1 in a terminal now installs on Windows machines that have the GitHub Copilot app but no Claude Code"
+    },
+    {
+      "n": 8,
+      "date": "2026-12-08",
+      "kind": "change",
+      "zh": "worker 会话的标题改名改为尽力而为：你手工改过的标题在任务验收、取消时也会改，Claude app 会先请你确认",
+      "en": "Worker session renames are now best effort: a title you set yourself is renamed too when its task is accepted or cancelled, and the Claude app asks you first"
+    },
+    {
+      "n": 9,
+      "date": "2026-12-08",
+      "kind": "fix",
+      "zh": "在 GitHub Copilot app 中，worker 会话的标题能跟上任务状态，例行会话在上下文到期时自动换成新的会话",
+      "en": "In the GitHub Copilot app, worker session titles keep up with their tasks, and the routine session is replaced by a new one when its context is due for clearing"
     }
   ]
 }

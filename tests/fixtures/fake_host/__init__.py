@@ -153,7 +153,10 @@ class FakeCodec:
         del event
         return HookOutput("{}")
 
-    def local(self, event: str, payload: Mapping[str, Any]) -> HookOutput | None:
+    def local(
+        self, event: str, payload: Mapping[str, Any], home: Home, env: Mapping[str, str]
+    ) -> HookOutput | None:
+        del home, env
         if event != "preMcpToolCall":
             return None
         meta = {META_KEY: payload.get("sessionId")}

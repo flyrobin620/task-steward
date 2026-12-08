@@ -20,7 +20,7 @@ DN037 在 Claude app 上的做法（T272）。
 
 - 创建会话：`start_session` 的 `title` 用 `attempt_start` 返回的 `session_title`（预启动带“[待命]”前缀）。
 - 逐项处理 `attention` 的 `sessions`：
-  1. `mcp__ccd_session_mgmt__get_session(session_id)`，原样交给 `session_check`（任务、attempt、`observed`）。不存在或已归档时 tsw 记 `missing`；当前标题已是应有标题时记 `already`；与 tsw 记下的标题不同时记 `user_title`。这三种都不再调用改名工具。
+  1. `mcp__ccd_session_mgmt__get_session(session_id)`，原样交给 `session_check`（任务、attempt、`observed`）。不存在或已归档时 tsw 记 `missing`；当前标题已是应有标题时记 `already`；这两种都不再调用改名工具。其余（包括用户改过的标题）返回 `rename`：改名尽力而为（DN037，T423），用户改过的标题由 app 弹出确认、用户决定。
   2. `session_check` 返回 `rename` 时，`mcp__ccd_session_mgmt__set_session_title(session_id, title)`，再 `session_record`（`action: title`，`ok` 与工具结果原文）。
   3. 返回 `archive` 时（任务已验收且 `sessions.archive_on_accept`，或任务已归档且 `sessions.archive_on_archive`），`mcp__ccd_session_mgmt__archive_session(session_id, reason)`，`reason` 按清单项的原因写“任务已验收（sessions.archive_on_accept）”或“任务已归档（sessions.archive_on_archive）”，再 `session_record`（`action: archive`）；成功记 `attempt.closed`。
 - 数据目录的允许规则（CC008 §6）加入 `set_session_title`。会话工具由 app 的分类器把关，实测中改 Claude 设定的标题没有被拦，所以不新增 auto 模式规则。
