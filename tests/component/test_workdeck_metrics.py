@@ -42,6 +42,32 @@ def test_the_counts_follow_the_ledger_and_reading_writes_nothing(home: Home) -> 
 
 
 @mark.use_case(UC)
+def test_a_worker_being_created_counts_as_starting(home: Home) -> None:
+    h = Harness(home)
+    h.register("T001")
+    h.plan("T001")
+    app = StatusApp(home, token="tok")
+    h.run("task_dispatch", task_id="T001", workdir="~/wt/T001", user_turn=True)
+    started = h.run("attempt_start", task_id="T001", purpose="dispatch", user_turn=True)
+    # requested, not reconciled yet: no session reference
+    assert 'tsw_workers{phase="starting"} 1' in app.metrics()
+    data = started["events"][0]["data"]
+    h.run(
+        "attempt_reconcile",
+        task_id="T001",
+        attempt=data["attempt"],
+        generation=data["generation"],
+        outcome="created",
+        session_ref="local_w1",
+        brief_delivered=True,
+        receipt={"model": "claude-opus-5-5[1m]"},
+    )
+    after = app.metrics()
+    assert 'tsw_workers{phase="starting"} 0' in after
+    assert 'tsw_workers{phase="live"} 1' in after
+
+
+@mark.use_case(UC)
 def test_an_unreadable_projection_answers_503_over_http(home: Home) -> None:
     Harness(home)
     app = StatusApp(home, token="tok")

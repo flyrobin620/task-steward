@@ -14,8 +14,8 @@ family                   labels                                 what it counts
                          ``code``)
 ``tsw_questions_open``   none                                   questions waiting on the user
 ``tsw_follow_ups_open``  none                                   open follow-ups
-``tsw_workers``          ``phase`` (``standby``,                worker sessions bound to an
-                         ``starting``, ``live``)                attempt
+``tsw_workers``          ``phase`` (``standby``,                worker sessions of an attempt:
+                         ``starting``, ``live``)                bound, or being created
 ``tsw_repos_active``     none                                   repositories with a task in
                                                                 progress, as a number
 =======================  =====================================  ==================================
@@ -65,7 +65,8 @@ def page(conn: sqlite3.Connection) -> str:
     workers = {
         str(r[0]): int(r[1])
         for r in conn.execute(
-            "SELECT phase, COUNT(*) FROM attempts WHERE session_ref IS NOT NULL GROUP BY phase"
+            "SELECT phase, COUNT(*) FROM attempts "
+            "WHERE session_ref IS NOT NULL OR phase = 'starting' GROUP BY phase"
         )
     }
     questions = _count(conn, "SELECT COUNT(*) FROM input_requests WHERE status = 'pending'")
@@ -87,7 +88,7 @@ def page(conn: sqlite3.Connection) -> str:
         "# HELP tsw_follow_ups_open Open follow-ups.",
         "# TYPE tsw_follow_ups_open gauge",
         f"tsw_follow_ups_open {follow_ups}",
-        "# HELP tsw_workers Worker sessions bound to an attempt, by phase.",
+        "# HELP tsw_workers Worker sessions of an attempt, bound or being created, by phase.",
         "# TYPE tsw_workers gauge",
     ]
     lines += [f'tsw_workers{{phase="{phase}"}} {workers.get(phase, 0)}' for phase in PHASES]

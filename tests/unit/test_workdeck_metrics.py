@@ -101,6 +101,8 @@ def test_the_page_counts_tasks_questions_follow_ups_workers_and_repositories(
         ("T002", "a1", "standby", "s2"),
         ("T004", "a1", "stopped", "s3"),
         ("T003", "a1", "live", None),
+        # a worker being created has no session reference yet (attempt_start_requested)
+        ("T003", "a2", "starting", None),
     ):
         conn.execute(
             "INSERT INTO attempts(task_id, attempt, phase, session_ref) VALUES (?, ?, ?, ?)",
@@ -119,7 +121,7 @@ def test_the_page_counts_tasks_questions_follow_ups_workers_and_repositories(
     assert samples[("tsw_follow_ups_open", ())] == 1
     assert samples[("tsw_workers", (("phase", "live"),))] == 1
     assert samples[("tsw_workers", (("phase", "standby"),))] == 1
-    assert samples[("tsw_workers", (("phase", "starting"),))] == 0
+    assert samples[("tsw_workers", (("phase", "starting"),))] == 1
     # two repositories have a task in progress or waiting on the user
     assert samples[("tsw_repos_active", ())] == 2
     # every family has its TYPE line, as the text format asks
