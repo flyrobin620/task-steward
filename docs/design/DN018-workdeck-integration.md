@@ -37,6 +37,24 @@
 6. 刷新与开销：嵌入方每个刷新间隔（默认 10 秒）对全部列出的会话查询一次，超时 2 秒。每次请求读三张小表并按 ID 过滤，不读账本全文，不渲染页面。
 7. 契约：按 workdeck DN009 的规则只增不删，双方忽略不认识的字段，新字段可选；本应用的单任务视图地址 `tasks/<任务 ID>` 本来就是契约（见上方“会话链接”）。
 
+## 2a. 使用统计页面
+
+使用统计页面（与嵌入方的约定，用户 2026-12-08 要求，T427）：workdeck 的 daemon 每分钟采集一次使用计数、经 gateway 写入 Azure Monitor 托管的 Prometheus，管理员在门户的统计页查看（workdeck DN018、决定 0051）。插件以 Prometheus 文本格式提供自己的计数，manifest 的 `metrics.families` 列出取哪些 family 与 label 取值，其他一概不取（workdeck DN018 §3）。本应用是第一个提供计数的插件。
+1. 路径：`GET /workdeck/metrics`（应用根下），经同一个插件代理请求；`tsw status serve` 与常驻服务都提供。准入与会话标签端点相同：令牌 cookie 与 `Host`，不要求 `X-TSW-Token`；只读、不写账本。
+2. 回答：Prometheus 文本格式（`text/plain; version=0.0.4`），每个 family 带 `# TYPE … gauge`，来自页面同一份投影：
+
+   | family | label | 计数 |
+   | --- | --- | --- |
+   | `tsw_tasks` | `status`（全部任务状态）、`kind`（`research`、`design`、`code`） | 各状态、各 kind 的任务数；全部组合都写，含 0，图表上看得出某状态归零 |
+   | `tsw_questions_open` | 无 | 等用户回答的问题（`input_requests` 中 `pending` 的） |
+   | `tsw_follow_ups_open` | 无 | `open` 的 follow-up |
+   | `tsw_workers` | `phase`（`standby`、`starting`、`live`） | 绑定到 attempt 的 worker 会话 |
+   | `tsw_repos_active` | 无 | 有任务在 `dispatching`、`in_progress`、`waiting_user` 或 `verifying` 的仓库个数 |
+
+3. 只有数字与声明过的取值：不写任务标题、问题、follow-up 标题、仓库名或其他文字。仓库名由用户取、可能透露工作内容、没有固定列表能限定，所以只报有进行中任务的仓库个数。代码不认识的状态（较新账本中的状态）不写：门户也会按声明丢弃它。
+4. 投影无法读取时返回 503（JSON，带原因，不含本机路径），门户把这一分钟记为失败。
+5. 契约：family、label 与取值只增不删（workdeck DN009）；新增状态在 tsw 更新后随 manifest 声明。
+
 ## 3. workdeck 插件 manifest
 
 workdeck 插件 manifest（与嵌入方的约定，用户 2026-11-20 要求，T309）：workdeck 用一个 manifest 描述插件，`workdeck plugin add` 读取它把插件挂进门户（workdeck DN005 §11、决定 0030：插件协议，workdeck 不认识具体插件）。本应用按当前安装生成自己的 manifest，用户不再手写。
@@ -51,6 +69,7 @@ workdeck 插件 manifest（与嵌入方的约定，用户 2026-11-20 要求，T3
    | `labels` | `{"path": "/workdeck/labels", "refreshSeconds": 10}` | 会话标签端点（见上方） |
    | `sessionLinks` | 不写 | 会话链接带标准属性 `data-workdeck-session`（见上方“会话链接”） |
    | `files` | `[{"root": "<数据目录>\\work", "path": "/work/"}, {"root": "<数据目录>\\runs", "path": "/runs/"}, {"root": "<数据目录>\\legacy", "path": "/legacy/"}]`（数据目录的绝对路径，按本机写法） | 本应用只读提供这三个目录中的文件（`work/` 只提供已登记的产出与 attempt 执行目录顶层的页面，见 DN029）。workdeck 门户据此把会话消息中指向这些目录的本机路径链接改写到本应用的挂载下（workdeck DN005 §11.5，T368；见下方“执行目录中的产出”第 8 条） |
+   | `metrics` | `{"path": "/workdeck/metrics", "families": {…}}`：`tsw_tasks` 的 `status`（全部任务状态）与 `kind`、`tsw_workers` 的 `phase`（`standby`、`starting`、`live`），以及 `tsw_questions_open`、`tsw_follow_ups_open`、`tsw_repos_active` | 使用统计页面（见下方“使用统计页面”）；取值列表取自状态、kind 与 phase 常量，tsw 更新后新状态随 manifest 一起声明（T427） |
    | `senders` | `[{"from": "tsw-dashboard", "color": "#3b5bdb"}]` | `from` 是本应用把用户的话作为消息投递到会话时写的发送者名（见下方“在 Dashboard 中回答问题”与新建任务）；workdeck 门户据此把这些消息显示成本应用的气泡、标明来自 TaskSteward Dashboard，用 `color`（workdeck DN005 §11.2，T378）。颜色是 TaskSteward 的主色，与设计文档 HTML 的 `--accent` 同一个常量（`tsw.host.workdeck.ACCENT`），用户在 T373 确认 |
 
    宿主相关的部分（解释器的选择、Windows 上的命令形式）见 [CC018 §2](claude-code/CC018-workdeck.md)。

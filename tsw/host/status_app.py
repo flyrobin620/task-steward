@@ -52,7 +52,7 @@ from tsw.context.index import index_path, read_card
 from tsw.errors import TswError, rejected
 from tsw.events import Event, utc_now
 from tsw.home import Home
-from tsw.host import accept_dialog, delivery, new_task, pwa, workdeck
+from tsw.host import accept_dialog, delivery, new_task, pwa, workdeck, workdeck_metrics
 from tsw.host import answer as answering
 from tsw.host.markdown import MAX_SOURCE_CHARS, render_markdown, render_page
 from tsw.host.preference_view import parse_filter, render_preferences
@@ -418,6 +418,12 @@ class StatusApp:
         with ledger.view() as conn:
             return answer(conn, ids)
 
+    def metrics(self) -> str:
+        """The usage metrics page for an embedding portal (DN018 §4, T427); reads only."""
+        ledger, _ = self.ledger()
+        with ledger.view() as conn:
+            return workdeck_metrics.page(conn)
+
     def preference(self, action: str, ref: str | None, body: dict[str, Any]) -> dict[str, Any]:
         """Record (``ref`` None; with ``supersedes`` a replacement) or revoke ``ref`` as the user
         on the ``status-app`` channel (DN044 §1.2): the words typed on the page are the source's
@@ -773,6 +779,19 @@ def _handler(app: StatusApp) -> type[BaseHTTPRequestHandler]:
                     "需要令牌：请打开运行 tsw status serve 的终端中输出的地址"
                     "（常驻服务：在终端运行 tsw dashboard open）",
                 )
+                return
+            if url.path == workdeck_metrics.METRICS_PATH:
+                # The portal's daemon asks with the proxy's cookie, like /workdeck/labels: counts
+                # only, no header token (DN018 §4, T427).
+                try:
+                    text = app.metrics()
+                except (TswError, sqlite3.Error, OSError) as exc:
+                    self._json(
+                        HTTPStatus.SERVICE_UNAVAILABLE,
+                        {"ok": False, "message": f"无法读取投影（{type(exc).__name__}）"},
+                    )
+                    return
+                self._send(HTTPStatus.OK, text.encode("utf-8"), workdeck_metrics.CONTENT_TYPE)
                 return
             if url.path == "/":
                 self._serve(lambda: app.page(token).encode("utf-8"), "text/html; charset=utf-8")

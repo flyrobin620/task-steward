@@ -14,7 +14,7 @@ from tools import docs
 from tsw.errors import TswError
 from tsw.guard.rules import bash_problem
 from tsw.home import Home
-from tsw.host import workdeck
+from tsw.host import workdeck, workdeck_metrics
 from tsw.host.session_labels import LABELS_PATH
 from tsw.host.status import session_link
 from tsw.host.status_app import SERVED_DIRS, WORK_DIR
@@ -57,6 +57,8 @@ def test_the_manifest_starts_this_dashboard_and_signs_in_with_its_token(tmp_path
             {"root": str(home.resolve() / "legacy"), "path": "/legacy/"},
         ],
         "senders": [{"from": "tsw-dashboard", "color": "#3b5bdb"}],
+        # the usage metrics page and what the portal may take from it (DN018 §2a, T427)
+        "metrics": workdeck_metrics.declaration(),
     }
     # The standard attribute marks the session links: no sessionLinks, no credential, no env.
     assert "sessionLinks" not in value and "url" not in value and "env" not in value["spawn"]
