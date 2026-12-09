@@ -612,6 +612,34 @@ def test_the_dashboard_manages_standing_preferences_as_the_user(h: Harness, dash
     )
 
 
+@mark.use_case("UC-DIRECT-016")
+def test_the_dashboard_serves_its_usage_metrics_to_an_embedding_portal(
+    h: Harness, dashboard: App
+) -> None:
+    h.register("T001")
+    h.plan("T001")
+    h.dispatch("T001", session="local_w1")
+    path = "/workdeck/metrics"
+    # The page's admission: the cookie and this server's host name, like /workdeck/labels.
+    assert dashboard.request("GET", path)[0] == 403
+    dashboard.cookie = f"tsw_status_{dashboard.port}={dashboard.token}"
+    assert (
+        dashboard.request("GET", path, None, {"Host": f"evil.example:{dashboard.port}"})[0] == 403
+    )
+    tail = h.ledger.storage.tail()
+    status, sent, raw = dashboard.request("GET", path)
+    assert (status, sent["Content-Type"]) == (200, "text/plain; version=0.0.4; charset=utf-8")
+    page = raw.decode("utf-8")
+    assert 'tsw_tasks{status="in_progress",kind="code"} 1' in page
+    assert 'tsw_workers{phase="live"} 1' in page
+    assert "tsw_repos_active 1" in page
+    # counts only: the task's title and repository name never appear
+    title = h.query("SELECT title, repo FROM tasks WHERE task_id = 'T001'")[0]
+    assert title["title"] not in page and f'"{title["repo"]}"' not in page
+    # Reading writes nothing to the ledger.
+    assert h.ledger.storage.tail() == tail
+
+
 @mark.use_case("UC-DIRECT-008")
 def test_the_dashboard_labels_an_embedding_portals_sessions(h: Harness, dashboard: App) -> None:
     h.register("T001")

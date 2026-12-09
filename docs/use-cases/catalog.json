@@ -1662,7 +1662,7 @@
       "id": "UC-DIRECT-009",
       "title": "Dashboard 的 workdeck 插件 manifest 与会话链接的标准属性 data-workdeck-session（T309，DN018 §3，CC018 §2，workdeck DN005 §11）",
       "actor": "用户 / workdeck plugin add / 嵌入 Dashboard 的 workdeck 门户",
-      "acceptance": "tsw 按当前安装生成 workdeck 插件协议第 1 版的 manifest：workdeckPlugin 1、id（默认 tsw，须符合 [a-z0-9][a-z0-9-]{0,31}，否则以 invalid_plugin_id 拒绝）、name、description、spawn（command 为生成它的解释器，pythonw.exe 换成同目录的 python.exe；args 为 -X utf8 -m tsw status serve --no-open --home <数据目录>；cwd 为产品检出；不加 env）、auth query-token、labels /workdeck/labels 每 10 秒；senders 为一项：from 为 Dashboard 投递答复时的发送者名 tsw-dashboard，color 为 TaskSteward 主色（与设计文档 HTML 的 --accent 同一常量，T378）；不含 sessionLinks、url 与任何令牌。Dashboard（tsw status serve、tsw dashboard 与常驻服务）在 GET /.well-known/workdeck-plugin.json 不经令牌返回它（JSON，照常核对 Host，不设 cookie、不带 CORS 头），内容用该进程自己的解释器、检出与数据目录；tsw dashboard workdeck-manifest [--id] 把同一份 manifest 输出到 stdout（任何会话可运行），--out <文件> 写成不带 BOM、LF 换行的 UTF-8 文件，在宿主会话中拒绝 --out（不写文件）；宿主护栏放行会话中的 tsw dashboard workdeck-manifest。看板卡片、单任务视图与静态 STATUS.html 的会话链接（a 或没有地址时的 span）在 data-tsw-* 之外带 data-workdeck-session=<session_ref>（所有适配器，按 HTML 转义）",
+      "acceptance": "tsw 按当前安装生成 workdeck 插件协议第 1 版的 manifest：workdeckPlugin 1、id（默认 tsw，须符合 [a-z0-9][a-z0-9-]{0,31}，否则以 invalid_plugin_id 拒绝）、name、description、spawn（command 为生成它的解释器，pythonw.exe 换成同目录的 python.exe；args 为 -X utf8 -m tsw status serve --no-open --home <数据目录>；cwd 为产品检出；不加 env）、auth query-token、labels /workdeck/labels 每 10 秒；metrics 为 /workdeck/metrics 与各 family 声明的 label 取值（T427，见 UC-DIRECT-016）；senders 为一项：from 为 Dashboard 投递答复时的发送者名 tsw-dashboard，color 为 TaskSteward 主色（与设计文档 HTML 的 --accent 同一常量，T378）；不含 sessionLinks、url 与任何令牌。Dashboard（tsw status serve、tsw dashboard 与常驻服务）在 GET /.well-known/workdeck-plugin.json 不经令牌返回它（JSON，照常核对 Host，不设 cookie、不带 CORS 头），内容用该进程自己的解释器、检出与数据目录；tsw dashboard workdeck-manifest [--id] 把同一份 manifest 输出到 stdout（任何会话可运行），--out <文件> 写成不带 BOM、LF 换行的 UTF-8 文件，在宿主会话中拒绝 --out（不写文件）；宿主护栏放行会话中的 tsw dashboard workdeck-manifest。看板卡片、单任务视图与静态 STATUS.html 的会话链接（a 或没有地址时的 span）在 data-tsw-* 之外带 data-workdeck-session=<session_ref>（所有适配器，按 HTML 转义）",
       "surfaces": [
         "cli",
         "hook"
@@ -1809,6 +1809,27 @@
       "omittedTiers": {
         "conformance": "不经过插件接口",
         "live": "真实宿主中主会话收到并处理这句话、手机经 workdeck 打开对话框，由合并后用户在手机上的实测记录在任务报告中（T376）；投递沿用「新建任务」已由 spare-e2e 覆盖的收件箱写法"
+      }
+    },
+    {
+      "id": "UC-DIRECT-016",
+      "title": "Dashboard 的使用统计页面：嵌入方门户经插件代理抓取任务各状态的计数（T427，DN018 §2a，workdeck DN018 §3）",
+      "actor": "嵌入 Dashboard 应用的门户（workdeck daemon 经插件代理）",
+      "acceptance": "Dashboard 应用（tsw status serve、tsw dashboard 与常驻服务）提供 GET /workdeck/metrics：与页面同样核对令牌 cookie 与本机 Host，不要求 X-TSW-Token；回答 Prometheus 文本格式（text/plain; version=0.0.4），每个 family 带 # TYPE gauge：tsw_tasks{status,kind} 为每个任务状态与 kind 的任务数（全部组合都写，含 0）、tsw_questions_open 为待答问题数、tsw_follow_ups_open 为 open 的 follow-up 数、tsw_workers{phase} 为 standby、starting、live 的 worker 会话数（starting 包括已请求创建、尚未对账、还没有会话引用的 attempt）、tsw_repos_active 为有进行中任务（dispatching、in_progress、waiting_user、verifying）的仓库个数；只有数字与声明过的取值，不含任务标题、问题、仓库名或其他文字；代码不认识的状态不写；投影无法读取时 503 JSON，不含本机路径；查询不写账本。生成的 workdeck manifest 带 metrics：path /workdeck/metrics 与 families，每个 label 的取值列表取自状态、kind 与 phase 常量",
+      "surfaces": [
+        "cli"
+      ],
+      "claims": [],
+      "component": "host",
+      "status": "active",
+      "requiredTiers": [
+        "unit",
+        "component",
+        "surface"
+      ],
+      "omittedTiers": {
+        "conformance": "不经过插件接口",
+        "live": "不调用宿主与模型；经 workdeck 上传到 metric 存储由 workdeck 一侧的 live 检查验证，记在任务报告中"
       }
     },
     {

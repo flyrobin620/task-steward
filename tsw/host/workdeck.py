@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from tsw.errors import rejected
+from tsw.host import workdeck_metrics
 from tsw.host.delivery import SENDER
 from tsw.host.session_labels import LABELS_PATH
 
@@ -107,6 +108,10 @@ def manifest(
         # (session_inbox.SENDER), so the portal shows them as the Dashboard's bubbles in its colour
         # (DN018 §3, workdeck DN005 §11.2, T378).
         "senders": [{"from": SENDER, "color": ACCENT}],
+        # Counts of tasks, questions, follow-ups and workers for the portal's usage metrics: the
+        # page and every family with its label values, nothing else is taken (DN018 §2a, workdeck
+        # DN018 §3, T427).
+        "metrics": workdeck_metrics.declaration(),
     }
 
 
