@@ -68,6 +68,17 @@ def test_a_worker_being_created_counts_as_starting(home: Home) -> None:
 
 
 @mark.use_case(UC)
+def test_a_finished_tasks_worker_is_not_counted(home: Home) -> None:
+    # the attempt of an accepted task keeps phase live until its session is archived
+    h = Harness(home)
+    app = StatusApp(home, token="tok")
+    h.complete("T001")
+    assert h.status("T001") in workdeck_metrics.FINISHED
+    assert h.query("SELECT phase FROM attempts WHERE task_id = 'T001'")[0]["phase"] == "live"
+    assert 'tsw_workers{phase="live"} 0' in app.metrics()
+
+
+@mark.use_case(UC)
 def test_an_unreadable_projection_answers_503_over_http(home: Home) -> None:
     Harness(home)
     app = StatusApp(home, token="tok")

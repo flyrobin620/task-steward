@@ -96,18 +96,24 @@ def test_the_page_counts_tasks_questions_follow_ups_workers_and_repositories(
         "('F-2', 'T004', 1, 'idea', ?, ?, 'dismissed', 1, 't', 'w')",
         (CANARY, CANARY, CANARY, CANARY),
     )
+    task(conn, "T005", "accepted", "code", f"repo-{CANARY}-a")
     for t, a, phase, ref in (
         ("T001", "a1", "live", "s1"),
         ("T002", "a1", "standby", "s2"),
         ("T004", "a1", "stopped", "s3"),
-        ("T003", "a1", "live", None),
+        ("T003", "a1", "live", "s4"),
         # a worker being created has no session reference yet (attempt_start_requested)
         ("T003", "a2", "starting", None),
+        # a finished task's attempt stays live until its session is archived: not a worker
+        ("T005", "a1", "live", "s5"),
     ):
         conn.execute(
             "INSERT INTO attempts(task_id, attempt, phase, session_ref) VALUES (?, ?, ?, ?)",
             (t, a, phase, ref),
         )
+    # T003's current attempt is a2: its replaced a1 is not counted either
+    for t, a in (("T001", "a1"), ("T002", "a1"), ("T003", "a2"), ("T004", "a1"), ("T005", "a1")):
+        conn.execute("UPDATE tasks SET current_attempt = ? WHERE task_id = ?", (a, t))
     page = workdeck_metrics.page(conn)
     assert CANARY not in page and "repo-" not in page
     samples = parse(page)
@@ -122,7 +128,7 @@ def test_the_page_counts_tasks_questions_follow_ups_workers_and_repositories(
     assert samples[("tsw_workers", (("phase", "live"),))] == 1
     assert samples[("tsw_workers", (("phase", "standby"),))] == 1
     assert samples[("tsw_workers", (("phase", "starting"),))] == 1
-    # two repositories have a task in progress or waiting on the user
+    # two repositories have a task in progress or waiting on the user (T005 is accepted)
     assert samples[("tsw_repos_active", ())] == 2
     # every family has its TYPE line, as the text format asks
     for fam in workdeck_metrics.declaration()["families"]:
