@@ -1,5 +1,5 @@
 """Usage metrics for an embedding portal from a real data directory, ledger and projection
-(UC-DIRECT-016, DN018 §4, T427): the counts follow the ledger, reading writes nothing, an
+(UC-DIRECT-016, DN018 §2a, T427): the counts follow the ledger, reading writes nothing, an
 unreadable projection answers 503 without local paths, and the manifest declares the page."""
 
 from __future__ import annotations

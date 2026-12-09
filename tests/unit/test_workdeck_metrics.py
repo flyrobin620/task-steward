@@ -1,4 +1,4 @@
-"""Usage metrics for an embedding portal from an in-memory projection (UC-DIRECT-016, DN018 §4,
+"""Usage metrics for an embedding portal from an in-memory projection (UC-DIRECT-016, DN018 §2a,
 T427): the Prometheus page holds every declared family with counts only, every label value is one
 the manifest declares, and no task title, repository name or question reaches it."""
 

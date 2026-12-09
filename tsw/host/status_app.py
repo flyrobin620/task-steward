@@ -419,7 +419,7 @@ class StatusApp:
             return answer(conn, ids)
 
     def metrics(self) -> str:
-        """The usage metrics page for an embedding portal (DN018 §4, T427); reads only."""
+        """The usage metrics page for an embedding portal (DN018 §2a, T427); reads only."""
         ledger, _ = self.ledger()
         with ledger.view() as conn:
             return workdeck_metrics.page(conn)
@@ -782,7 +782,7 @@ def _handler(app: StatusApp) -> type[BaseHTTPRequestHandler]:
                 return
             if url.path == workdeck_metrics.METRICS_PATH:
                 # The portal's daemon asks with the proxy's cookie, like /workdeck/labels: counts
-                # only, no header token (DN018 §4, T427).
+                # only, no header token (DN018 §2a, T427).
                 try:
                     text = app.metrics()
                 except (TswError, sqlite3.Error, OSError) as exc:

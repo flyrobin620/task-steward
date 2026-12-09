@@ -109,7 +109,7 @@ def manifest(
         # (DN018 §3, workdeck DN005 §11.2, T378).
         "senders": [{"from": SENDER, "color": ACCENT}],
         # Counts of tasks, questions, follow-ups and workers for the portal's usage metrics: the
-        # page and every family with its label values, nothing else is taken (DN018 §4, workdeck
+        # page and every family with its label values, nothing else is taken (DN018 §2a, workdeck
         # DN018 §3, T427).
         "metrics": workdeck_metrics.declaration(),
     }

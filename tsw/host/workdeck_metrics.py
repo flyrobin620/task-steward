@@ -1,4 +1,4 @@
-"""Usage metrics for an embedding portal: ``GET /workdeck/metrics`` (DN018 §4, T427).
+"""Usage metrics for an embedding portal: ``GET /workdeck/metrics`` (DN018 §2a, T427).
 
 The contract is the embedding portal's (workdeck DN018 §3, decision 0051): the plugin serves a
 Prometheus scrape page in the text format, and its manifest's ``metrics.families`` lists the
