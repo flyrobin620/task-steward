@@ -76,6 +76,13 @@
       "kind": "feature",
       "zh": "workdeck 门户的使用统计中可以看到 TaskSteward 各状态的任务数、待答问题、follow-up 与 worker 数（只有计数）",
       "en": "The workdeck portal's usage metrics now include TaskSteward's tasks per state, open questions, follow-ups and workers (counts only)"
+    },
+    {
+      "n": 12,
+      "date": "2026-12-10",
+      "kind": "fix",
+      "zh": "workdeck 使用统计中的 worker 数只算未结束任务的 worker，不再把已验收、已归档任务的会话也算进去",
+      "en": "The worker count in workdeck's usage metrics now counts only workers of unfinished tasks, not the sessions of accepted or archived tasks"
     }
   ]
 }

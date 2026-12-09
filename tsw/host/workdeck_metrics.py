@@ -14,8 +14,9 @@ family                   labels                                 what it counts
                          ``code``)
 ``tsw_questions_open``   none                                   questions waiting on the user
 ``tsw_follow_ups_open``  none                                   open follow-ups
-``tsw_workers``          ``phase`` (``standby``,                worker sessions of an attempt:
-                         ``starting``, ``live``)                bound, or being created
+``tsw_workers``          ``phase`` (``standby``,                worker sessions of the current
+                         ``starting``, ``live``)                attempt of an unfinished task:
+                                                                bound, or being created
 ``tsw_repos_active``     none                                   repositories with a task in
                                                                 progress, as a number
 =======================  =====================================  ==================================
@@ -35,6 +36,8 @@ from tsw.machine.model import KINDS_ALLOWED, OCCUPYING, STATES
 METRICS_PATH = "/workdeck/metrics"
 CONTENT_TYPE = "text/plain; version=0.0.4; charset=utf-8"
 PHASES = ("standby", "starting", "live")
+# Tasks whose worker has finished: submitted, accepted, cancelled or archived.
+FINISHED = frozenset({"done", "accepted", "cancelled", "archived"})
 
 
 def declaration() -> dict[str, Any]:
@@ -62,11 +65,17 @@ def page(conn: sqlite3.Connection) -> str:
         (str(r[0]), str(r[1])): int(r[2])
         for r in conn.execute("SELECT status, kind, COUNT(*) FROM tasks GROUP BY status, kind")
     }
+    # A finished task's attempt keeps its phase (``live`` until the session is archived), so only
+    # the current attempt of a task that is not finished counts as a worker.
+    finished = sorted(FINISHED)
     workers = {
         str(r[0]): int(r[1])
         for r in conn.execute(
-            "SELECT phase, COUNT(*) FROM attempts "
-            "WHERE session_ref IS NOT NULL OR phase = 'starting' GROUP BY phase"
+            "SELECT a.phase, COUNT(*) FROM attempts a "
+            "JOIN tasks t ON t.task_id = a.task_id AND t.current_attempt = a.attempt "
+            "WHERE (a.session_ref IS NOT NULL OR a.phase = 'starting') "
+            f"AND t.status NOT IN ({','.join('?' for _ in finished)}) GROUP BY a.phase",
+            finished,
         )
     }
     questions = _count(conn, "SELECT COUNT(*) FROM input_requests WHERE status = 'pending'")
@@ -88,7 +97,7 @@ def page(conn: sqlite3.Connection) -> str:
         "# HELP tsw_follow_ups_open Open follow-ups.",
         "# TYPE tsw_follow_ups_open gauge",
         f"tsw_follow_ups_open {follow_ups}",
-        "# HELP tsw_workers Worker sessions of an attempt, bound or being created, by phase.",
+        "# HELP tsw_workers Worker sessions of unfinished tasks, bound or being created, by phase.",
         "# TYPE tsw_workers gauge",
     ]
     lines += [f'tsw_workers{{phase="{phase}"}} {workers.get(phase, 0)}' for phase in PHASES]

@@ -48,7 +48,7 @@
    | `tsw_tasks` | `status`（全部任务状态）、`kind`（`research`、`design`、`code`） | 各状态、各 kind 的任务数；全部组合都写，含 0，图表上看得出某状态归零 |
    | `tsw_questions_open` | 无 | 等用户回答的问题（`input_requests` 中 `pending` 的） |
    | `tsw_follow_ups_open` | 无 | `open` 的 follow-up |
-   | `tsw_workers` | `phase`（`standby`、`starting`、`live`） | attempt 的 worker 会话：已绑定的（`standby`、`live`）与正在创建、尚无会话引用的（`starting`） |
+   | `tsw_workers` | `phase`（`standby`、`starting`、`live`） | 未结束任务（不是 `done`、`accepted`、`cancelled`、`archived`）的当前 attempt 的 worker 会话：已绑定的（`standby`、`live`）与正在创建、尚无会话引用的（`starting`）；已结束任务的 attempt 在会话归档前仍为 `live`，不计入 |
    | `tsw_repos_active` | 无 | 有任务在 `dispatching`、`in_progress`、`waiting_user` 或 `verifying` 的仓库个数 |
 
 3. 只有数字与声明过的取值：不写任务标题、问题、follow-up 标题、仓库名或其他文字。仓库名由用户取、可能透露工作内容、没有固定列表能限定，所以只报有进行中任务的仓库个数。代码不认识的状态（较新账本中的状态）不写：门户也会按声明丢弃它。
