@@ -101,6 +101,7 @@ description: "TaskSteward 主会话的受理与写任务书：检索历史与查
 
 - 写明涉及的仓库规则：哪些改动按仓库规则需要用户确认才能合并、需要运行哪些 live 场景、合并后要核对什么。
 - gh 账号：tsw 生成任务书时，在“仓库与 worktree”一节为 GitHub 上的仓库写一行“注意 gh 当前账号是否与仓库账号一致，不一致时按 `gh-account` skill 执行，不用 `gh auth switch`”。配置了 `repositories.<仓库>.auth_profile` 时，这一行写出账号；没有配置时，写明按 skill 确定账号。你不用在目标里再写。只有本任务要用与配置不同的账号时，才在目标里写明账号。
+- 关联 GitHub issue（DN050 §7.2）：经 `issue_handle(outcome="task")` 关联到 issue 的任务，tsw 派发生成任务书 `brief.md` 时会自动注入「关联 GitHub issue」说明（issue 链接、关键节点用 `gh issue comment` 简明汇报进展、开 PR 时用 `Closes #<编号>` 或 `Relates to #<编号>` 绑定 issue），不用在目标里重复；用户直接在主会话贴 issue 链接手工建立的任务（不经 `issue-scan`），在目标中写明同样的进度更新与 PR 绑定要求。
 - 仓库在配置中没有 `auth_profile` 时，把建议的账号配置告诉用户（`accounts.<名>`：`provider`、`host`、`account`、`auth.kind: gh`；仓库的 `auth_profile`）。写入配置是权限类改动，按用户原话用 `config_change`。
 
 **design**

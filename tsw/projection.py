@@ -327,6 +327,46 @@ CREATE TABLE IF NOT EXISTS chat_watches(
     removed_at TEXT,
     removed_reason TEXT
 );
+-- GitHub issue scan baselines, seen issues, claims and dispositions (DN050, T433). Only
+-- routine.issue_* events write these tables, so a projection made before them stays valid.
+CREATE TABLE IF NOT EXISTS routine_issue_baselines(
+    host TEXT NOT NULL DEFAULT 'github.com',
+    repository TEXT NOT NULL,
+    repo TEXT NOT NULL,
+    baseline TEXT NOT NULL,
+    recorded_at TEXT NOT NULL,
+    sequence INTEGER NOT NULL,
+    PRIMARY KEY(host, repository)
+);
+CREATE TABLE IF NOT EXISTS routine_issues(
+    host TEXT NOT NULL DEFAULT 'github.com',
+    repository TEXT NOT NULL,
+    number INTEGER NOT NULL,
+    repo TEXT NOT NULL,
+    title TEXT NOT NULL,
+    author TEXT NOT NULL,
+    url TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    labels TEXT NOT NULL DEFAULT '[]',
+    comments INTEGER NOT NULL DEFAULT 0,
+    body TEXT NOT NULL DEFAULT '',
+    body_truncated INTEGER NOT NULL DEFAULT 0,
+    body_length INTEGER NOT NULL DEFAULT 0,
+    seen_at TEXT NOT NULL,
+    seen_seq INTEGER NOT NULL,
+    claim_id TEXT,
+    claim_comment_id INTEGER,
+    claim_comment_url TEXT,
+    claim_account TEXT,
+    claimed_at TEXT,
+    outcome TEXT,
+    task_id TEXT,
+    note TEXT,
+    user_source TEXT,
+    handled_at TEXT,
+    handled_seq INTEGER,
+    PRIMARY KEY(host, repository, number)
+);
 CREATE TABLE IF NOT EXISTS channel_messages(
     message_id TEXT NOT NULL,
     channel TEXT NOT NULL,

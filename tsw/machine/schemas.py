@@ -611,9 +611,38 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         job_id={**S, "description": "routine_board 列出的例行项"},
         chat_id={**S, "description": "Teams 例行项：取自该行 run 中的 chat_id"},
         watch_id={**S, "description": "chat 监视项（chat-watch）：取自该行 run 中的 watch_id"},
+        repo={**S, "description": "GitHub issue 扫描（issue-scan）：取自该行 run 中的 repo"},
         fetched={
             "description": "这一行 fetch 或上次 routine_run 的 next 取到的一页原始数据"
             "（宿主工具的返回值，原样）；宿主集成已用 hook 记下取数结果时不用传（T286）"
+        },
+    ),
+    "issue_claim": schema(
+        ["repo", "number"],
+        repo={**S, "description": "仓库 ID 或别名（须已开启 issues.watch）"},
+        number={**INT, "description": "GitHub issue 编号（须已有 routine.issue_seen 记录）"},
+        task_id={
+            **S,
+            "description": "可选：已登记的任务编号（常规流程在 task_register 前调用，不传）",
+        },
+    ),
+    "issue_handle": schema(
+        ["repo", "number", "outcome"],
+        repo={**S, "description": "仓库 ID 或别名"},
+        number={**INT, "description": "GitHub issue 编号（须已有 routine.issue_seen 记录）"},
+        outcome={
+            "enum": ["task", "ignored", "waiting_user"],
+            "description": "task 受理为任务（须给 task_id）；ignored 不受理（须给 note）；"
+            "waiting_user 已交用户决定（须给 note）",
+        },
+        task_id={**S, "description": "outcome 为 task 时必填：已登记的任务 ID"},
+        note={**S, "description": "outcome 为 ignored 或 waiting_user 时必填：理由或提问说明"},
+        user_source={
+            **SOURCE,
+            "description": (
+                "可选：用户为这个 issue 说过的话（DN014 §1；"
+                'target 建议为 [repository, number, "issue"]）'
+            ),
         },
     ),
     "chat_watch_add": schema(

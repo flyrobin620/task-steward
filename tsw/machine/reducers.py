@@ -1205,6 +1205,83 @@ def routine_watch_notified(conn: sqlite3.Connection, event: Event) -> None:
     )
 
 
+def routine_issue_baseline(conn: sqlite3.Connection, event: Event) -> None:
+    data = event.data
+    host = str(data.get("host") or "github.com").strip().lower()
+    conn.execute(
+        "INSERT OR IGNORE INTO routine_issue_baselines(host, repository, repo, baseline, "
+        "recorded_at, sequence) VALUES(?, ?, ?, ?, ?, ?)",
+        (host, data["repository"], data["repo"], data["baseline"], event.time, event.sequence),
+    )
+
+
+def routine_issue_seen(conn: sqlite3.Connection, event: Event) -> None:
+    data = event.data
+    host = str(data.get("host") or "github.com").strip().lower()
+    conn.execute(
+        "INSERT OR IGNORE INTO routine_issues(host, repository, number, repo, title, author, url, "
+        "created_at, labels, comments, body, body_truncated, body_length, seen_at, seen_seq) "
+        "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (
+            host,
+            data["repository"],
+            int(data["number"]),
+            data["repo"],
+            data["title"],
+            data["author"],
+            data["url"],
+            data["created_at"],
+            dumps(list(data.get("labels") or [])),
+            int(data.get("comments") or 0),
+            str(data.get("body") or ""),
+            1 if data.get("truncated") else 0,
+            int(data.get("length") or len(str(data.get("body") or ""))),
+            event.time,
+            event.sequence,
+        ),
+    )
+
+
+def routine_issue_claimed(conn: sqlite3.Connection, event: Event) -> None:
+    data = event.data
+    host = str(data.get("host") or "github.com").strip().lower()
+    conn.execute(
+        "UPDATE routine_issues SET claim_id = ?, claim_comment_id = ?, claim_comment_url = ?, "
+        "claim_account = ?, claimed_at = ? WHERE host = ? AND repository = ? AND number = ?",
+        (
+            data["claim_id"],
+            int(data["comment_id"]),
+            data.get("comment_url") or "",
+            data.get("account") or "",
+            event.time,
+            host,
+            data["repository"],
+            int(data["number"]),
+        ),
+    )
+
+
+def routine_issue_handled(conn: sqlite3.Connection, event: Event) -> None:
+    data = event.data
+    host = str(data.get("host") or "github.com").strip().lower()
+    source = data.get("user_source")
+    conn.execute(
+        "UPDATE routine_issues SET outcome = ?, task_id = ?, note = ?, user_source = ?, "
+        "handled_at = ?, handled_seq = ? WHERE host = ? AND repository = ? AND number = ?",
+        (
+            data["outcome"],
+            data.get("task_id"),
+            data.get("note"),
+            dumps(source) if source else None,
+            event.time,
+            event.sequence,
+            host,
+            data["repository"],
+            int(data["number"]),
+        ),
+    )
+
+
 def channel_message_sent(conn: sqlite3.Connection, event: Event) -> None:
     data = event.data
     conn.execute(
@@ -1408,6 +1485,10 @@ REDUCERS: dict[str, Reducer] = {
     "routine.watch_added": routine_watch_added,
     "routine.watch_removed": routine_watch_removed,
     "routine.watch_notified": routine_watch_notified,
+    "routine.issue_baseline": routine_issue_baseline,
+    "routine.issue_seen": routine_issue_seen,
+    "routine.issue_claimed": routine_issue_claimed,
+    "routine.issue_handled": routine_issue_handled,
     "channel.message_sent": channel_message_sent,
     "channel.reply_seen": channel_reply_seen,
     "follow_up.recorded": follow_up_recorded,

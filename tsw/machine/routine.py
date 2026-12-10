@@ -47,7 +47,7 @@ from tsw.events import EventDraft, digest
 from tsw.home import Home
 from tsw.lease import format_time, parse_time
 from tsw.lease import orchestrator_session as lease_orchestrator
-from tsw.machine import chat_watch, session_titles
+from tsw.machine import chat_watch, issue_scan, session_titles
 from tsw.machine.ask_user import handed_off_event, handoff_due
 from tsw.machine.base import ToolEnv, flag, integer, opt_text, text, tool
 from tsw.machine.model import row_dict, task
@@ -536,6 +536,7 @@ def board(
             }
         )
     jobs.extend(watch_rows(conn, kept, now, interval, host))
+    jobs.extend(issue_scan.issue_rows(config, kept, now, interval))
     return {
         "enabled": True,
         "generation": generation,
@@ -1288,6 +1289,7 @@ def failing_fetches(cache: Mapping[str, Any]) -> list[dict[str, Any]]:
             if isinstance(entry, Mapping)
             and int(entry.get("count") or 0) >= TEAMS_FETCH_ALERT_AFTER
         )
+    out.extend(issue_scan.failing_fetches(cache))
     return out
 
 
@@ -2069,6 +2071,54 @@ def routine_run(inp: Mapping[str, Any], env: ToolEnv) -> Command:
                 orchestrator_session(ctx.conn, ctx.now),
             )
             return [event] if event is not None else []
+        if job_id == issue_scan.ISSUE_SCAN:
+            repo_in = opt_text(inp, "repo")
+            entry = issue_scan.watched_repo(env.config, repo_in or "")
+            if entry is None:
+                raise rejected(
+                    "例行表中没有这一行（repo 取自 routine_board 的 run）",
+                    reason="unknown_job",
+                    job_id=job_id,
+                    repo=repo_in,
+                )
+            found = inp.get("_issues")
+            if not isinstance(found, Mapping) or not found.get("ok"):
+                return []
+            host = str(entry["host"]).lower()
+            repository = str(entry["repository"])
+            origin = entry.get("since") or issue_scan.baseline_for(ctx.conn, host, repository)
+            if origin is None:
+                return [
+                    EventDraft(
+                        type="routine.issue_baseline",
+                        data={
+                            "host": host,
+                            "repo": entry["repo"],
+                            "repository": repository,
+                            "baseline": ctx.now,
+                        },
+                    )
+                ]
+            picked = issue_scan.select_issues(
+                found.get("items") or [],
+                origin=str(origin),
+                authors=entry["authors"],
+                seen=issue_scan.seen_numbers(ctx.conn, host, repository),
+                host=host,
+                repository=repository,
+            )
+            return [
+                EventDraft(
+                    type="routine.issue_seen",
+                    data={
+                        "host": host,
+                        "repo": entry["repo"],
+                        "repository": repository,
+                        **item,
+                    },
+                )
+                for item in picked
+            ]
         raise rejected("例行表中没有这一行", reason="unknown_job", job_id=job_id)
 
     return _cmd(env, "routine_run", request, build)

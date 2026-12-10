@@ -13,6 +13,7 @@ from tsw.events import Event, EventDraft, utc_now
 from tsw.lease import require_lease
 from tsw.machine import candidates as candidates_mod
 from tsw.machine import follow_up as follow_up_mod
+from tsw.machine import issue_scan as issue_scan_mod
 from tsw.machine import routine as routine_mod
 from tsw.machine import session_titles as session_titles_mod
 from tsw.machine import spares as spares_mod
@@ -180,6 +181,8 @@ def attention(
         # Preference candidates still waiting for the user to record or turn down (DN045).
         "preference_candidates": candidates_mod.open_ones(conn),
         "routine": routine_attention(conn, config, routine_cache or {}, now),
+        # GitHub issues forwarded by issue-scan without a final disposition (DN050 §8).
+        "issues": issue_scan_mod.unhandled_issues(conn),
         # Worker sessions whose title or archive has not caught up with the task (DN037).
         "sessions": session_titles_mod.due(conn, config),
         # The spare-session pool (DN038): what to add in the user's turn, what to retire.

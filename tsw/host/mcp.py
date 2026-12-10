@@ -48,6 +48,7 @@ from tsw.host.version import runtime as runtime_info
 from tsw.ledger import Ledger
 from tsw.machine import candidates as candidates_mod
 from tsw.machine import chat_watch as watch_mod
+from tsw.machine import issue_scan as issue_scan_mod
 from tsw.machine import routine as routine_mod
 from tsw.machine import spares as spares_mod
 from tsw.machine.ask_user import user_channels
@@ -365,6 +366,18 @@ RESTORED = {
         "permission_mode",
     ),
     "spare_moved": ("start_message",),
+    "issue_claim": (
+        "status",
+        "host",
+        "repo",
+        "repository",
+        "number",
+        "claim_id",
+        "comment_id",
+        "comment_url",
+        "account",
+        "task_id",
+    ),
 }
 
 
@@ -651,6 +664,13 @@ class Server:
             and args.get("job_id") == watch_mod.CHAT_WATCH
         ):
             args, watch_read = self._watch_read(args, ledger)
+        issue_read: dict[str, Any] | None = None
+        if (
+            name == "routine_run"
+            and who.role == "routine"
+            and args.get("job_id") == issue_scan_mod.ISSUE_SCAN
+        ):
+            args, issue_read = self._issue_read(args, ledger, usable)
         # Which spare sessions the host runs (DN038): read here, where the host's session
         # registry is, and handed to the state machine without changing the request, so a retry
         # of the same command_id is answered from the ledger first (review r2 F5).
@@ -660,7 +680,17 @@ class Server:
             else None
         )
         try:
-            out = run_tool(ledger, usable, caller, name, dict(args))
+            if name == "issue_claim" and who.role == "orchestrator":
+                with ledger.storage.writer():
+                    args = {
+                        **args,
+                        "_claim": issue_scan_mod.prepare_claim(
+                            ledger, usable, caller, args, self.env
+                        ),
+                    }
+                    out = run_tool(ledger, usable, caller, name, dict(args))
+            else:
+                out = run_tool(ledger, usable, caller, name, dict(args))
         finally:
             if hint is not None:
                 spares_mod.HOST_POOL.reset(hint)
@@ -691,7 +721,14 @@ class Server:
             out["forward"] = self._disarmed_forward(out, ledger, usable)
         if name == "routine_run":
             job_id = str(args.get("job_id") or "")
+            if issue_read is not None:
+                out["_issue_repo"] = issue_read["entry"]["repo"]
+                out["_issue_truncated"] = bool(
+                    (issue_read.get("result") or {}).get("truncated_pages")
+                )
             out["forward"] = self._forward(job_id, out, ledger, usable)
+            out.pop("_issue_repo", None)
+            out.pop("_issue_truncated", None)
             if teams_read is not None:
                 alert, step = self._teams_after(teams_read, ledger, out)
                 if alert is not None and not out["forward"].get("send"):
@@ -710,6 +747,10 @@ class Server:
                 )
                 if following is not None:
                     out["next"] = following
+            if issue_read is not None:
+                alert = self._issue_after(issue_read, ledger)
+                if alert is not None and not out["forward"].get("send"):
+                    out["forward"] = alert
         return out
 
     @staticmethod
@@ -1012,6 +1053,93 @@ class Server:
             pass
         return alert, step
 
+    def _issue_read(
+        self, args: Mapping[str, Any], ledger: Ledger, config: EffectiveConfig
+    ) -> tuple[dict[str, Any], dict[str, Any] | None]:
+        """Fetch GitHub issues for ``issue-scan`` outside the ledger commit lock (DN050 §4)."""
+        repo_in = str(args.get("repo") or "")
+        entry = issue_scan_mod.watched_repo(config, repo_in)
+        if entry is None:
+            return dict(args), None  # routine_run refuses the unknown row
+        command_id = args.get("command_id")
+        now = utc_now()
+        with ledger.view() as conn:
+            done = command_id is not None and (
+                conn.execute(
+                    "SELECT 1 FROM commands WHERE command_id = ?", (str(command_id),)
+                ).fetchone()
+                is not None
+            )
+            baseline_at = issue_scan_mod.baseline_for(
+                conn, str(entry["host"]).lower(), str(entry["repository"])
+            )
+        kept = routine_mod.load_cache(self.home)
+        first = routine_mod.teams_command(kept, command_id)
+        req_key = routine_mod.request_key(args)
+        if first is not None and first.get("request") != req_key:
+            raise rejected(
+                "command_id 已用于内容不同的命令",
+                reason="command_conflict",
+                command_id=str(command_id),
+            )
+        if first is not None or done:
+            return {**args, "_issues": {"ok": False}}, {
+                "entry": entry,
+                "replay": first if first is not None else {},
+            }
+        reads = kept.get("issue_read")
+        last_read = reads.get(entry["repo"]) if isinstance(reads, Mapping) else None
+        _origin, lower_bound = issue_scan_mod.lower_bound_for(entry, baseline_at, last_read, now)
+        result = issue_scan_mod.fetch_issues(entry, lower_bound, self.env)
+        return {**args, "_issues": result}, {
+            "entry": entry,
+            "result": result,
+            "now": now,
+            "command_id": command_id,
+            "request": req_key,
+        }
+
+    def _issue_after(self, issue_read: Mapping[str, Any], ledger: Ledger) -> dict[str, Any] | None:
+        """Update ``cache/routine.json`` after ``issue-scan`` and alert on 3rd failure."""
+        replay = issue_read.get("replay")
+        if replay is not None:
+            return replay.get("alert") if isinstance(replay, Mapping) else None
+        kept = routine_mod.load_cache(self.home)
+        entry = issue_read["entry"]
+        result = issue_read["result"]
+        now = str(issue_read["now"])
+        error = None if result.get("ok") else str(result.get("error") or "gh api 失败")
+        alert_entry = issue_scan_mod.note_issue_fetch(
+            kept,
+            entry,
+            error,
+            now,
+            truncated_pages=bool(result.get("truncated_pages")),
+        )
+        alert: dict[str, Any] | None = None
+        if alert_entry is not None:
+            with ledger.view() as conn:
+                target = routine_mod.orchestrator_session(conn, now)
+            message = issue_scan_mod.fetch_alert_text(
+                str(entry["repo"]), str(entry["repository"]), alert_entry
+            )
+            if target is None:
+                alert = {
+                    "send": False,
+                    "note": "主会话不在线：attention 的 routine 中列出了读取失败",
+                }
+            else:
+                alert = {"send": True, "session_id": target, "message": message}
+        routine_mod.note_teams_command(
+            kept, issue_read.get("command_id"), issue_read.get("request"), None, alert
+        )
+        try:
+            self.home.cache_dir.mkdir(parents=True, exist_ok=True)
+            atomic_write(self.home.cache_dir / "routine.json", json.dumps(kept).encode("utf-8"))
+        except OSError:
+            pass
+        return alert
+
     def _forward(
         self, job_id: str, out: Mapping[str, Any], ledger: Ledger, config: EffectiveConfig
     ) -> dict[str, Any]:
@@ -1023,7 +1151,26 @@ class Server:
             if job_id == watch_mod.CHAT_WATCH:
                 # To the worker that added the watch, the orchestrator as fallback (DN020).
                 return watch_mod.forward_for(conn, out.get("events") or [], target)
-            if job_id == routine_mod.SESSION_SCAN:
+            if job_id == issue_scan_mod.ISSUE_SCAN:
+                repo_in = str(out.get("_issue_repo") or "")
+                events = out.get("events") or []
+                seen = [e for e in events if e.get("type") == "routine.issue_seen"]
+                if not seen:
+                    message = ""
+                else:
+                    first_data = seen[0].get("data") or {}
+                    repo_id = str(first_data.get("repo") or repo_in)
+                    repository = str(first_data.get("repository") or "")
+                    entry = issue_scan_mod.watched_repo(config, repo_id)
+                    host = str(entry["host"]) if entry else issue_scan_mod.DEFAULT_HOST
+                    message = issue_scan_mod.forward_text(
+                        repo_id,
+                        repository,
+                        host,
+                        events,
+                        truncated_pages=bool(out.get("_issue_truncated")),
+                    )
+            elif job_id == routine_mod.SESSION_SCAN:
                 message = self._session_scan(conn, config, sending=target is not None)
             else:
                 message = routine_mod.forward_text(conn, job_id, out.get("events") or [], channels)

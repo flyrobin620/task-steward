@@ -280,6 +280,8 @@
 
 `scheduling.max_code_tasks`（正整数，可选）是该仓库同时执行的 code 任务上限（DN040、G-CAP）：状态为 `dispatching`、`in_progress`、`waiting_user` 的 code 任务计入它登记的每个仓库（主仓库与附加仓库），达到上限时 tsw 拒绝派发（`code_cap`），任务留在就绪；research 与 design 任务、已提交的任务、待命会话不计。**没有配置时为 2**（用户 2026-12-02：“每个repo可以有自己的max coding tasks，默认是2，可以改”）：这是有意改变升级前的行为（此前不限制），不按“新增字段保持旧行为”处理；已经在执行的任务不受影响，只是同一仓库在数量降到上限以下之前不派发新的 code 任务。不是权限类键，主会话可以直接修改（§7.2）。
 
+`repositories.<id>.issues`（可选，DN050）配置该仓库的 GitHub issue 定时查看：`watch`（布尔，默认 `false`，启用时须为 GitHub 仓库且写明 `repository`，并默认允许主会话在受理时调用 `issue_claim` 发认领评论）、`every_minutes`（整数，默认 60，范围 `[routine.interval_minutes, 1440]`）、`since`（可选，ISO 8601 带时区时间戳）、`authors`（可选，GitHub 账号白名单）。整个 `repositories.*.issues` 对象及其下各键均为权限类键（§7.2）。
+
 `path`（本机 git 检出）、`remote`、`base_ref`、`instructions` 决定仓库任务的 worktree 与任务书中的仓库说明（[CC006 §3](claude-code/CC006-plugins.md)）：`attempt_start` 在执行目录下创建 `<执行目录>/<仓库 id>` 的 worktree（分支按 `worktrees.branch_pattern`，基线为 `base_ref`，未配置时取远端默认分支），worker 会话以它为会话目录；没有可用检出时不建 worktree。`instructions` 是相对仓库根的指令文件列表（如 `AGENTS.md`、`CLAUDE.md`、`.github/copilot-instructions.md`），该仓库的每份任务书都要求 worker 完整阅读并遵守；未配置时默认这三个文件，存在哪个读哪个。`worktrees.root` 在 `claude-code` 宿主中不使用（worktree 在执行目录下，字段保留）；`worktree_files` 尚未实现。`host_project`（DN049 §3.7）是仓库在宿主中登记的项目标识：worker 适配器由宿主新建 worktree（`host_worktree`）时必须有，主会话在宿主中登记仓库后用 `config_change` 写入；这类适配器的 `base_ref` 须是 `<remote>/<分支>`（宿主以远程分支为基线）。`plugins.host_integration` 的合法取值来自插件注册表；新数据目录的主宿主由 `tsw init --host` 写入（默认 `claude-code`）。
 
 ### 3.5 `policies`
@@ -334,7 +336,7 @@ tsw 在加载时完整校验，任何错误都拒绝所有写命令（只读命�
 4. `roles.*.session` 与 `fallback_session` 必须是 `plugins.sessions` 中已加载的实现，并满足 DN013 §4 的能力要求：worker 需 `interactive`（delegated 时与主会话同宿主）；评审器需 `oneshot`、`direct`、`read_only_enforced`。不满足时校验失败，不能派发。
 5. 路径字段为绝对路径或相对数据目录的路径；模板与 schema 文件必须存在。
 6. 每个仓库的 `auth_profile` 必须在 `accounts` 中存在，且 provider / host 一致；`accounts.*.auth.config_dir` 解析后必须位于数据目录之外（凭据不进入 `TSW_HOME`，也就不会被备份）。
-7. 别名全局唯一，不能与其他仓库 ID 冲突。`delivery.merge` 为 `true` 的仓库必须写明 `repository`（`owner/name`）。
+7. 别名全局唯一，不能与其他仓库 ID 冲突。`delivery.merge` 为 `true` 的仓库必须写明 `repository`（`owner/name`）。`issues.watch` 为 `true` 的仓库须是 GitHub 仓库（`provider` 为 `github` 或未设）且写明 `repository`（`owner/name`）；`issues.every_minutes` 须不小于 `routine.interval_minutes` 且不大于 1440；`issues.since` 须是带时区的 ISO 8601 时间戳。
 8. `input.channels` 中的每个渠道都必须已在 `plugins.human_channels` 中加载，且能力为 `request_response`；未显式设置时取已加载的全部 `request_response` 渠道。
 9. `input.decision_digest.enabled=true` 时，`channel` 必须为 `"local"`（只写入 Dashboard 页面与验收报告，不经任何渠道通知），或是已加载且支持 `notify` 的渠道；合并后缺少 `channel` 视为配置错误。`null` 只用于合并时删除字段（§5a），不作为业务取值。
 10. `routine.enabled=true` 时，`roles.routine.session` 必须是已加载的、具备 `interactive` 与 `timer` 的会话适配器（delegated 时与主会话同宿主），权限模式不高于主会话；`routine.interval_minutes` 与 `routine.teams_message_chars` 按 §3.1b 的取值范围检查。
@@ -397,7 +399,7 @@ tsw 在加载时完整校验，任何错误都拒绝所有写命令（只读命�
 
 | 键 | 理由 |
 | --- | --- |
-| `repositories.*.delivery`、`repositories.*.repository` / `host` / `provider`（交付与合并的目标）、`repositories.*.auth_profile`、`repositories.*.commit_identity`，以及新增或删除整个 `repositories.<id>` | 远端交付授权、交付目标与身份 |
+| `repositories.*.delivery`、`repositories.*.repository` / `host` / `provider`（交付与合并的目标）、`repositories.*.auth_profile`、`repositories.*.commit_identity`、`repositories.*.issues`（DN050），以及新增或删除整个 `repositories.<id>` | 远端交付授权、交付目标与身份、定时查看与认领 GitHub issue 的权限与输入来源 |
 | `accounts` | 凭据引用 |
 | `policies` | 用户保留的决定与约定 |
 | `roles.*.permission_mode`、`roles.*.session`、`roles.reviewer`（全部）、`roles.worker.allow_in_task_subagents`、`routine.enabled` | 角色权限模式、会话宿主、评审器；是否运行例行会话 |
