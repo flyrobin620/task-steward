@@ -15,6 +15,7 @@ import copy
 import json
 import re
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any, cast
 
@@ -359,6 +360,7 @@ SCHEMA: dict[str, Any] = _obj(
             delivery=_obj(push=B, create_pr=B, merge=B),
             self_review=_choice(*SELF_REVIEW),
             scheduling=_obj(max_code_tasks=_int(1)),
+            issues=_obj(watch=B, every_minutes=_int(1, 1440), since=S, authors=STRS),
         ),
     },
     accounts={
@@ -904,6 +906,51 @@ def _validate_repositories(values: dict[str, Any], problems: list[str], home: Ho
             if owner is not None and owner != name:
                 problems.append(f"repositories.{name}.aliases: {alias} 已被 {owner} 使用")
             seen[str(alias)] = name
+        _validate_repo_issues(values, name, repo, problems)
+
+
+def _validate_repo_issues(
+    values: dict[str, Any], name: str, repo: dict[str, Any], problems: list[str]
+) -> None:
+    """Validate ``repositories.<id>.issues`` (DN050 §2, DN003 §4)."""
+    issues = repo.get("issues")
+    if not isinstance(issues, dict):
+        return
+    interval = get(values, "routine.interval_minutes")
+    every = issues.get("every_minutes")
+    if (
+        isinstance(every, int)
+        and not isinstance(every, bool)
+        and isinstance(interval, int)
+        and not isinstance(interval, bool)
+        and every < interval
+    ):
+        problems.append(
+            f"repositories.{name}.issues.every_minutes: "
+            f"不能小于 routine.interval_minutes（{interval}）"
+        )
+    since = issues.get("since")
+    if isinstance(since, str):
+        try:
+            parsed = datetime.fromisoformat(since.strip().replace("Z", "+00:00"))
+        except ValueError:
+            parsed = None
+        if parsed is None or parsed.tzinfo is None:
+            problems.append(
+                f"repositories.{name}.issues.since: "
+                "须为带时区的 ISO 8601 时间戳（如 2026-12-10T00:00:00Z）"
+            )
+    if issues.get("watch") is True:
+        provider = repo.get("provider")
+        if provider is not None and provider != "github":
+            problems.append(
+                f"repositories.{name}.issues.watch: 只支持 GitHub 仓库（provider 为 github 或未设）"
+            )
+        slug = repo.get("repository")
+        if not (isinstance(slug, str) and REPOSITORY_SLUG.match(slug)):
+            problems.append(
+                f"repositories.{name}.repository: issues.watch 需要写明仓库（owner/name）"
+            )
 
 
 def self_review_mode(config: EffectiveConfig, repo: str | None) -> tuple[str, str]:

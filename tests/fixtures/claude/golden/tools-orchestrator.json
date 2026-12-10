@@ -1623,6 +1623,124 @@
     "name": "integrate"
   },
   {
+    "description": "以乐观锁在 GitHub issue 上发表认领评论防冲突（DN050 §7.1）；决定受理时在建任务前调用",
+    "inputSchema": {
+      "properties": {
+        "command_id": {
+          "description": "幂等键：同一 ID 重复调用返回原结果",
+          "type": "string"
+        },
+        "expected_version": {
+          "description": "乐观锁：任务版本不一致时拒绝",
+          "type": "integer"
+        },
+        "number": {
+          "description": "GitHub issue 编号（须已有 routine.issue_seen 记录）",
+          "type": "integer"
+        },
+        "repo": {
+          "description": "仓库 ID 或别名（须已开启 issues.watch）",
+          "type": "string"
+        },
+        "task_id": {
+          "description": "可选：已登记的任务编号（常规流程在 task_register 前调用，不传）",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repo",
+        "number"
+      ],
+      "type": "object"
+    },
+    "name": "issue_claim"
+  },
+  {
+    "description": "记录主会话对转发来的 GitHub issue 的处置（task / ignored / waiting_user，DN050 §8）",
+    "inputSchema": {
+      "properties": {
+        "command_id": {
+          "description": "幂等键：同一 ID 重复调用返回原结果",
+          "type": "string"
+        },
+        "expected_version": {
+          "description": "乐观锁：任务版本不一致时拒绝",
+          "type": "integer"
+        },
+        "note": {
+          "description": "outcome 为 ignored 或 waiting_user 时必填：理由或提问说明",
+          "type": "string"
+        },
+        "number": {
+          "description": "GitHub issue 编号（须已有 routine.issue_seen 记录）",
+          "type": "integer"
+        },
+        "outcome": {
+          "description": "task 受理为任务（须给 task_id）；ignored 不受理（须给 note）；waiting_user 已交用户决定（须给 note）",
+          "enum": [
+            "task",
+            "ignored",
+            "waiting_user"
+          ]
+        },
+        "repo": {
+          "description": "仓库 ID 或别名",
+          "type": "string"
+        },
+        "task_id": {
+          "description": "outcome 为 task 时必填：已登记的任务 ID",
+          "type": "string"
+        },
+        "user_source": {
+          "description": "可选：用户为这个 issue 说过的话（DN014 §1；target 建议为 [repository, number, \"issue\"]）",
+          "properties": {
+            "channel": {
+              "type": "string"
+            },
+            "message_ref": {
+              "type": "string"
+            },
+            "principal": {
+              "type": "string"
+            },
+            "request_id": {
+              "type": "string"
+            },
+            "target": {
+              "description": "[任务 ID, revision, 决定类别]",
+              "type": "array"
+            },
+            "text": {
+              "type": "string"
+            },
+            "via": {
+              "description": "原话经 workdeck 门户发到主会话时为 workdeck，经 Dashboard「新建任务」发到主会话时为 dashboard（只用于 main-session）",
+              "enum": [
+                "workdeck",
+                "dashboard"
+              ]
+            }
+          },
+          "required": [
+            "channel",
+            "principal",
+            "message_ref",
+            "text",
+            "target"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "repo",
+        "number",
+        "outcome"
+      ],
+      "type": "object"
+    },
+    "name": "issue_handle"
+  },
+  {
     "description": "主会话判断：回答、追加轮次、认定不成立、批准延后、调整方向或交给人类",
     "inputSchema": {
       "properties": {

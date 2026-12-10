@@ -47,6 +47,7 @@ PERMISSION_KEYS = (
     "repositories.*.provider",
     "repositories.*.auth_profile",
     "repositories.*.commit_identity",
+    "repositories.*.issues",
     "accounts",
     "policies",
     "roles.*.permission_mode",

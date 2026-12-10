@@ -702,6 +702,30 @@
       }
     },
     {
+      "id": "UC-ROUTINE-004",
+      "title": "例行会话按仓库配置定时查看 GitHub issue，转主会话乐观锁认领、处置并向任务书注入要求（DN050）",
+      "actor": "例行会话 / 主会话 / tsw",
+      "acceptance": "repositories.<仓库>.issues（watch、every_minutes 默认 60、since、authors）作为权限类键校验与修改；routine_board 按间隔列出到期的 issue-scan 行（无 fetch）；routine_run 由 tsw 进程用 gh api 只读拉取 open 非 PR issue（按 auth_profile 账号隔离环境变量，不回退活动账号），未设 since 时首次成功记录 routine.issue_baseline 不转历史积压，否则按起点与账本去重记录 routine.issue_seen 并生成带处理步骤的转发消息（正文限 400 字符）；连续 3 次读取失败通知主会话一次且 attention.routine 列出 fetch_failing 直至恢复；主会话 issue_claim 以三步乐观锁（先查 open 与评论、发带 tsw-claim 标记的评论、回读按最小 comment.id 裁决，输了自动删除/撤回）认领并记 routine.issue_claimed；issue_handle 记录 task / ignored / waiting_user（最终处置不可重复），attention.issues 列出未最终处置的 issue；关联到任务的 issue 由 tsw 自动在任务书 brief.md 注入进度更新与 PR 绑定要求",
+      "surfaces": [
+        "mcp"
+      ],
+      "claims": [
+        "tool:issue_claim",
+        "tool:issue_handle"
+      ],
+      "component": "machine",
+      "status": "active",
+      "requiredTiers": [
+        "unit",
+        "component",
+        "surface"
+      ],
+      "omittedTiers": {
+        "conformance": "不经过插件接口",
+        "live": "由 tsw 进程直接经 gh api 扫描与认领，不改变宿主集成接口；真机验证在合并后对实际仓库执行"
+      }
+    },
+    {
       "id": "UC-CHANNEL-001",
       "title": "经 Teams 转达问题，例行表取出以任务 ID 开头的回复交主会话登记（DN014 §3）",
       "actor": "主会话 / 例行会话 / 用户",

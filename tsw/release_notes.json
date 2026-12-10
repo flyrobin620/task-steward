@@ -83,6 +83,13 @@
       "kind": "fix",
       "zh": "workdeck 使用统计中的 worker 数只算未结束任务的 worker，不再把已验收、已归档任务的会话也算进去",
       "en": "The worker count in workdeck's usage metrics now counts only workers of unfinished tasks, not the sessions of accepted or archived tasks"
+    },
+    {
+      "n": 13,
+      "date": "2026-12-10",
+      "kind": "feature",
+      "zh": "例行会话可按仓库定时查看新 GitHub issue 并转给主会话，受理时乐观锁认领，并自动要求 worker 汇报进展与绑定 PR",
+      "en": "The routine session can watch repositories for new GitHub issues, claim accepted ones with an optimistic lock, and brief workers to update progress and link PRs"
     }
   ]
 }

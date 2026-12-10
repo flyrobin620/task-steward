@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
 from collections.abc import Mapping
 from datetime import timedelta
@@ -18,6 +19,7 @@ from tsw.machine import chat_watch as _chat_watch
 from tsw.machine import config_tools as _config_tools
 from tsw.machine import context_tools as _context_tools
 from tsw.machine import follow_up as _follow_up
+from tsw.machine import issue_scan as _issue_scan
 from tsw.machine import orchestrator as _orchestrator
 from tsw.machine import routine as _routine
 from tsw.machine import session_titles as _session_titles
@@ -37,6 +39,7 @@ TOOL_MODULES = (
     _ask_user,
     _routine,
     _chat_watch,
+    _issue_scan,
     _follow_up,
     _context_tools,
     _candidates,
@@ -200,6 +203,10 @@ def _run_tool(
     inp: Mapping[str, Any],
 ) -> dict[str, Any]:
     spec = SYNC if name == "sync" else REGISTRY.get(name)
+    if name == "issue_claim" and "_claim" not in inp:
+        prepared = _issue_scan.prepare_claim(ledger, config, caller, inp, os.environ)
+        if prepared is not None:
+            inp = {**inp, "_claim": prepared}
     env = ToolEnv(config=config, caller=caller)
     report: dict[str, Any] = {}
     command = sync_command(env, report) if name == "sync" else spec.handler(inp, env)

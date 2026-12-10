@@ -20,6 +20,7 @@ from tsw.events import EventDraft, digest
 from tsw.home import Home, same_dir, workdir_path
 from tsw.importer.resume import resume_package
 from tsw.machine import guards
+from tsw.machine import issue_scan as _issue_scan
 from tsw.machine import session_titles as _titles
 from tsw.machine import spares as _spares
 from tsw.machine.base import (
@@ -682,6 +683,7 @@ def _brief(  # noqa: PLR0917 - the brief is rendered from exactly these inputs
         + brief_lines(ctx.conn, str(row["repo"]), str(row["goal"]), preferences)
         + "\n"
         + repository
+        + _issue_scan.brief_issue_section(ctx.conn, str(row["task_id"]), config)
         + f"## 目标\n\n{row['goal']}\n\n## 验收\n\n{acceptance}\n"
     ) + resume_package(ctx.conn, str(row["task_id"]))
 

@@ -29,7 +29,7 @@
 | `state` | 脚本自己的进度（例如已转发过的消息 ID），由脚本的结果事件记录（`channel.reply_seen`），下次运行时从账本读出 |
 | `enabled` | 停用的行不列出、不执行（例如 Teams 例行项的任务列表为空时） |
 
-默认例行项 `handoff-scan` 与 `session-scan`（§5）内置在 tsw 中，始终在例行表里，不能删除，只能随 `routine.enabled` 一起停用。其他例行项由 tsw 的工具在需要时添加，例如主会话 `channel_sent` 登记第一张 Teams 卡片时加入 `teams-replies`，worker `chat_watch_add` 为自己的任务加入 `chat-watch` 监视项（DN020，每个监视项一行，有自己的间隔）。将来需要例行执行的事，也是新增一个内置脚本与添加它的规则。
+默认例行项 `handoff-scan` 与 `session-scan`（§5）内置在 tsw 中，始终在例行表里，不能删除，只能随 `routine.enabled` 一起停用。其他例行项由 tsw 的工具或配置按需加入，例如主会话 `channel_sent` 登记第一张 Teams 卡片时加入 `teams-replies`，worker `chat_watch_add` 为自己的任务加入 `chat-watch` 监视项（DN020，每个监视项一行，有自己的间隔），仓库配置开启 `issues.watch` 时按仓库加入 `issue-scan`（DN050）。将来需要例行执行的事，也是新增一个内置脚本与添加它的规则。
 
 ## 3. 每次运行
 
@@ -105,7 +105,7 @@
 
 ## 8. 启动与参数
 
-例行会话在用户第一次要求执行待办的那一轮由主会话启动：`routine_start` 记录 `routine.start_requested`（代次、会话名 `routine-g<K>`、执行目录 `routine/`）并返回创建会话的参数，主会话用会话适配器创建会话后用 `routine_bind` 记录 `routine.bound`；结果未知时按会话名对账（DN006 §4.1）。适配器声明 `detach` 时（`routine_start` 返回 `detach: true`），主会话随即把会话从自己名下分离，再用 `routine_detached` 记录 `routine.detached`；分离之后例行会话不再随主会话归档，转发仍按会话 ID 发给调度租约的持有者，主会话也仍按会话 ID 给它发消息，按会话名对账只在分离之前进行。会话 ID 等于当前代次的例行会话时角色为例行会话，旧代次的为已撤销（DN011 §1）。`routine` 为 `missing` 时，会话适配器有派发窗口（`dispatch_window`）的宿主只在用户 turn 重新启动；没有派发窗口的宿主（换代之后即是这种情形）在任何一轮启动，主会话的 Stop hook 在这种宿主上任何一轮都提醒。`attention` 的 `routine` 给出状态：`missing`、`starting`、`attached`、`rotating`（上下文到期换代，§7）、`unarmed`、`ok`、`stale`（`attached` 先于后几者报告，`rotating` 先于后三者；`ok` 不列出），关闭后还有没归档的例行会话时为 `retiring`（`step`：`disarm` 或 `archive`，§7），其后是每个连续读取失败的 Teams chat 一项 `fetch_failing`（§6），以及每个连续读取失败的 chat 监视项一项（带 `watch_id`，DN020）。
+例行会话在用户第一次要求执行待办的那一轮由主会话启动：`routine_start` 记录 `routine.start_requested`（代次、会话名 `routine-g<K>`、执行目录 `routine/`）并返回创建会话的参数，主会话用会话适配器创建会话后用 `routine_bind` 记录 `routine.bound`；结果未知时按会话名对账（DN006 §4.1）。适配器声明 `detach` 时（`routine_start` 返回 `detach: true`），主会话随即把会话从自己名下分离，再用 `routine_detached` 记录 `routine.detached`；分离之后例行会话不再随主会话归档，转发仍按会话 ID 发给调度租约的持有者，主会话也仍按会话 ID 给它发消息，按会话名对账只在分离之前进行。会话 ID 等于当前代次的例行会话时角色为例行会话，旧代次的为已撤销（DN011 §1）。`routine` 为 `missing` 时，会话适配器有派发窗口（`dispatch_window`）的宿主只在用户 turn 重新启动；没有派发窗口的宿主（换代之后即是这种情形）在任何一轮启动，主会话的 Stop hook 在这种宿主上任何一轮都提醒。`attention` 的 `routine` 给出状态：`missing`、`starting`、`attached`、`rotating`（上下文到期换代，§7）、`unarmed`、`ok`、`stale`（`attached` 先于后几者报告，`rotating` 先于后三者；`ok` 不列出），关闭后还有没归档的例行会话时为 `retiring`（`step`：`disarm` 或 `archive`，§7），其后是每个连续读取失败的 Teams chat 一项 `fetch_failing`（§6）、每个连续读取失败的 chat 监视项一项（带 `watch_id`，DN020），以及每个连续读取失败的 GitHub issue 扫描仓库一项（带 `repo`，DN050 §4）。
 
 参数见 DN003 §3.1b：`roles.routine`（会话适配器、模型，默认 `claude-sonnet-5-5`、effort `low`、权限模式）与 `routine`（`enabled`、`interval_minutes` 默认 10、`renew_after_days`、`context_reset_hours`、`stale_after_intervals`；`teams_lookback_hours` 已弃用）。承载例行会话的会话适配器须为 `interactive`，并声明 `timer`（会话内的定时唤醒）。
 

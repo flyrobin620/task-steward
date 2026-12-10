@@ -42,12 +42,13 @@ cwd 只作一致性校验：会话 ID 对应的执行目录与会话目录不一
 | `routine_start` / `routine_bind` / `routine_detached` / `routine_archived` | ✓ | — | 启动例行会话、绑定会话并记录它已从主会话名下分离（DN019 §8）；关闭后记录它已归档（DN019 §7） |
 | `session_check` / `session_record` | ✓ | — | 验收、取消、派发后让 worker 会话的标题与归档跟上任务状态，改名尽力而为（DN037） |
 | `channel_sent` | ✓ | — | 登记发出的 Teams 卡片，并把任务加入 Teams 例行项（DN014 §3） |
+| `issue_claim` / `issue_handle` | ✓ | — | 以乐观锁在 GitHub issue 上发表认领评论、记录对新 issue 的处置（`task` / `ignored` / `waiting_user`）（DN050 §7–§8） |
 | `chat_watch_add` / `chat_watch_remove` | — | 仅本任务 | 在例行表中为本任务挂上或撤下 Teams chat 监视项：有他人的新消息时例行会话通知本 worker 会话自己去读（DN020） |
 | `routine_board` / `routine_run` / `routine_armed` / `routine_disarmed` | — | — | 只给例行会话：读取到期的例行项、运行例行项的脚本、登记定时任务的设定与删除（DN019） |
 | `review_run` / `review_triage` / `review_decide` | — | ✓ | DN004 |
 | `submit` | — | ✓ | T13，执行 G-SUBMIT 检查；worker 已合并时带合并记录（DN002 §3.6） |
 | `report_back` | — | ✓ | `[report]` 回传 |
-| `attention` | ✓ | — | 只读自检：缺证、过期问题、已停未收口、待预启动（`needs_prestart`，DN035）、会话的标题与归档待处置（`sessions`，DN037）、因仓库的 code 任务上限不能派发的任务（`code_cap`，DN040） |
+| `attention` | ✓ | — | 只读自检：缺证、过期问题、已停未收口、待预启动（`needs_prestart`，DN035）、会话的标题与归档待处置（`sessions`，DN037）、因仓库的 code 任务上限不能派发的任务（`code_cap`，DN040）、已转发尚未最终处置的 GitHub issue（`issues`，DN050 §8） |
 | `operations_pending` / `operation_receipt` | ✓ | — | 委托操作的领取与回执（DN006 §4） |
 | `input_triage` / `input_escalate` | ✓ | — | 主会话判断：回答、追加评审轮次、认定意见不成立、批准延后或交给人类（DN016） |
 | `input_response` | 渠道回调 | — | 人类渠道写回答复，核实后生效 |
@@ -70,7 +71,7 @@ cwd 只作一致性校验：会话 ID 对应的执行目录与会话目录不一
 | worker | `progress_note` `question` `ask_user` `user_answer` `input_handoff` `requirement_change` `review_start` `review_fail` `review_complete` `review_triage` `review_decide` `review_exhausted` `self_check_failed` `submit` `task_pause`（仅 T14）`output_link` `follow_up_record` `follow_up_update` `chat_watch_add` `chat_watch_remove` | E01–E07、T11、T12、T13、T14；本会话中的需求变更（T17、T28，必要时 T23）；chat 监视项（DN020，不改变任务状态） |
 | 主会话 | `handoff_resolve` `input_relay` | 转交后的 T12 与转达（DN016 §3） |
 | 主会话 | `follow_up_record` `follow_up_update` `follow_up_convert` `follow_up_dismiss` | follow-up 的记录、修改、转为任务（含 T01）与驳回（DN036 §1） |
-| 主会话 | `routine_start` `routine_bind` `routine_detached` `routine_archived` `channel_sent` | 启动、绑定、分离、归档例行会话；登记 Teams 卡片（DN014 §3、DN019） |
+| 主会话 | `routine_start` `routine_bind` `routine_detached` `routine_archived` `channel_sent` `issue_claim` `issue_handle` | 启动、绑定、分离、归档例行会话；登记 Teams 卡片（DN014 §3、DN019）；认领与处置 GitHub issue（DN050） |
 | 主会话 | `session_check` `session_record` | worker 会话的标题与归档：比较当前标题、记录改名与归档回执（DN037），不改变任务状态 |
 | 例行会话 | `routine_board` `routine_run` `routine_armed` `routine_disarmed` | 运行例行表：转交到期问题（`by: system`）、取出 Teams 答复转给主会话、chat 监视项有新消息时通知挂它的 worker、定时任务的设定、续期与关闭后的删除（DN019） |
 

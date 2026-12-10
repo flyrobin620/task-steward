@@ -243,6 +243,7 @@ runs/Txxx/aN/
 | [DN047 安装之后：第一个主会话与示例任务](DN047-first-session-and-example-task.md) | 安装之后：第一个主会话与示例任务 |
 | [DN048 终端入口的交互](DN048-terminal-interaction.md) | 终端入口的交互：交互规范、启用与回退、安装进度 |
 | [DN049 宿主无关的核心](DN049-host-neutral-core.md) | 接入第二个宿主之前的核心改造：接口进代码、宿主建的 worktree 的接管、按调用取身份、护栏与宿主解析分离、按宿主渲染、测试按宿主拆分；第 2 步与第 3 步的分界 |
+| [DN050 GitHub issue 定时查看](DN050-github-issue-scan.md) | 例行会话定时查看仓库新开的 GitHub issue、转主会话判断、乐观锁认领（`issue_claim`）、处置记账（`issue_handle`）与任务书条件注入 |
 
 宿主相关的实现放在 `docs/design/<宿主>/` 下，编号与所实现的 DN 相同：
 
