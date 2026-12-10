@@ -83,6 +83,7 @@ def test_the_declaration_lists_every_state_kind_and_phase() -> None:
         "tsw_scheduler_lease",
         "tsw_input_handoffs_total",
         "tsw_session_messages_total",
+        "tsw_session_messages_via_total",
     }
     assert fams["tsw_tasks_oldest_age_seconds"]["labels"] == {
         "status": [s for s in STATES if s not in ("accepted", "cancelled", "archived")]
@@ -308,24 +309,36 @@ def test_completions_answer_times_handoffs_and_follow_ups(conn: sqlite3.Connecti
             (previous, accepted_at, task_id),
         )
     asked = "2026-12-10T10:00:00Z"
-    for n, (start, responded, handed_off) in enumerate(
+    # (asked, first reply in the session, handed off, status, answered in the session)
+    for n, (start, responded, handed_off, status, in_session) in enumerate(
         (
-            (asked, "2026-12-10T10:01:00Z", None),
-            (asked, "2026-12-10T10:05:00Z", "2026-12-10T10:02:00Z"),  # 300 s: within 5m
-            (asked, "2026-12-10T10:05:01Z", None),
-            (asked, "2026-12-10T11:00:00Z", None),
-            (asked, "2026-12-10T20:00:00Z", "2026-12-10T10:30:00Z"),
-            (asked, "2026-12-12T10:00:00Z", None),
-            (asked, "2026-12-10T09:00:00Z", None),  # answered before asked: unknown
-            ("not a time", "2026-12-10T09:00:00Z", None),  # unknown
-            (asked, None, None),  # not answered
+            (asked, "2026-12-10T10:01:00Z", None, "resolved", 1),
+            (asked, "2026-12-10T10:05:00Z", "2026-12-10T10:02:00Z", "resolved", 1),  # 300 s: 5m
+            (asked, "2026-12-10T10:05:01Z", None, "resolved", 1),
+            (asked, "2026-12-10T11:00:00Z", None, "resolved", 1),
+            (asked, "2026-12-10T20:00:00Z", "2026-12-10T10:30:00Z", "resolved", 1),
+            (asked, "2026-12-12T10:00:00Z", None, "resolved", 1),
+            (asked, "2026-12-10T09:00:00Z", None, "resolved", 1),  # before asked: unknown
+            ("not a time", "2026-12-10T09:00:00Z", None, "resolved", 1),  # unknown
+            (asked, None, None, "pending", 0),  # not answered
+            # handed off and resolved elsewhere; a late reply in the session does not move it
+            (asked, "2026-12-11T10:00:00Z", "2026-12-10T10:30:00Z", "resolved", 0),
+            # resolved by the main session with no reply in the session at all
+            (asked, None, "2026-12-10T10:30:00Z", "resolved", 0),
+            # a reply that did not answer ("let me think"): still pending, not counted
+            (asked, "2026-12-10T10:01:00Z", None, "pending", 0),
         )
     ):
         conn.execute(
             "INSERT INTO in_session_requests(request_id, task_id, session_ref, asked_at, "
-            "handoff_after, reserved, responded_at, handed_off_at) "
-            "VALUES (?, 'T005', 's', ?, 'x', 0, ?, ?)",
-            (f"I-{n}", start, responded, handed_off),
+            "handoff_after, reserved, responded_at, handed_off_at, answered_in_session) "
+            "VALUES (?, 'T005', 's', ?, 'x', 0, ?, ?, ?)",
+            (f"I-{n}", start, responded, handed_off, in_session),
+        )
+        conn.execute(
+            "INSERT INTO input_requests(request_id, task_id, kind, status, question, binding) "
+            "VALUES (?, 'T005', 'in_session', ?, ?, '{}')",
+            (f"I-{n}", status, CANARY),
         )
     conn.execute(
         "INSERT INTO input_requests(request_id, task_id, kind, status, question, binding) VALUES "
@@ -365,7 +378,7 @@ def test_completions_answer_times_handoffs_and_follow_ups(conn: sqlite3.Connecti
         "2h": 1,
         "12h": 1,
         "longer": 1,
-        "unknown": 2,
+        "unknown": 4,
     }
     assert {k[1]: v for k, v in answered.items() if k[0] == "escalation"} == {
         "5m": 0,
@@ -375,7 +388,7 @@ def test_completions_answer_times_handoffs_and_follow_ups(conn: sqlite3.Connecti
         "longer": 0,
         "unknown": 2,
     }
-    assert samples[("tsw_input_handoffs_total", ())] == 2
+    assert samples[("tsw_input_handoffs_total", ())] == 4
     follow = family(samples, "tsw_follow_ups")
     assert follow[("open", "idea", "lt7d")] == 1
     assert follow[("open", "idea", "lt30d")] == 1
@@ -477,8 +490,13 @@ def test_reviews_attempts_and_session_messages(conn: sqlite3.Connection) -> None
     assert attempts[("unknown", "planned")] == 1
     assert attempts[("unknown", "stopped")] == 1
     assert sum(attempts.values()) == 5
-    assert family(samples, "tsw_session_messages_total") == {
-        "workdeck": 2,
-        "dashboard": 1,
-        "other": 2,
-    }
+    # every message counts once; the way in counts where it was recorded (unknown ones left out)
+    assert samples[("tsw_session_messages_total", ())] == 5
+    assert family(samples, "tsw_session_messages_via_total") == {"workdeck": 2, "dashboard": 1}
+    # recording the way in later moves nothing down: both are counters of facts that only grow
+    conn.execute(
+        "INSERT INTO session_message_via(message_id, via, sequence) VALUES ('m3', 'workdeck', 9)"
+    )
+    later = parse(workdeck_metrics.page(conn, now=NOW))
+    assert later[("tsw_session_messages_total", ())] == 5
+    assert family(later, "tsw_session_messages_via_total") == {"workdeck": 3, "dashboard": 1}

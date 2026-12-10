@@ -52,7 +52,7 @@
    | `tsw_repos_active` | 无 | 有任务在 `dispatching`、`in_progress`、`waiting_user` 或 `verifying` 的仓库个数 |
    | `tsw_tasks_oldest_age_seconds` | `status`（`accepted`、`cancelled`、`archived` 以外的状态） | 各状态中最早的上次变化（`last_record`，否则 `last_activity`）距今的秒数；`done` 即等待验收的时间（T427 revision 5，S1） |
    | `tsw_tasks_completed_total`（counter） | `kind`、`outcome`（`accepted`、`cancelled`） | 曾经验收（`accepted_at` 非空）或取消（`cancelled`，或由 `cancelled` 归档）的任务（S2） |
-   | `tsw_questions_answered_total`（counter） | `kind`（`in_session`、`escalation`）、`within`（`5m`、`30m`、`2h`、`12h`、`longer`、`unknown`） | 已回答的问题按回答用时：会话内问题取 `asked_at` 到 `responded_at`；上报主会话的问题没有时间，记为 `unknown`（S3） |
+   | `tsw_questions_answered_total`（counter） | `kind`（`in_session`、`escalation`）、`within`（`5m`、`30m`、`2h`、`12h`、`longer`、`unknown`） | 已解决（`resolved`）的问题，每个只计一次，分段在解决时确定：在会话内答复的会话内问题按 `asked_at` 到用户在会话中第一次回复（`responded_at`）的用时；在别处解决的（转交后由主会话代答等）与上报主会话的问题（没有时间）记为 `unknown`。迟到的回复不会让问题在分段之间移动（S3） |
    | `tsw_questions_open_age_seconds` | 无 | 最早的未回答的会话内问题已等的秒数（S3） |
    | `tsw_follow_ups` | `status`（`open`、`converted`、`dismissed`）、`kind`（`remaining`、`out_of_scope`、`idea`）、`age`（`lt7d`、`lt30d`、`older`，按 `recorded_at`） | 按状态、种类与年龄的 follow-up（S4） |
    | `tsw_review_rounds_total`（counter） | `verdict`（`pass`、`changes_requested`、`blocked`）、`reviewer`（`codex-app-server`、`claude-headless`、`copilot-cli`、`codex-exec`、`other`） | 有结论的评审轮次，按评审器（`reviewer` 的 `session`，只取适配器 ID，不取模型名）（S5、S11） |
@@ -63,7 +63,8 @@
    | `tsw_attempts` | `purpose`（`dispatch`、`prestart`、`unknown`）、`phase`（`planned`、`starting`、`standby`、`live`、`stopped`、`replaced`、`closed`） | attempt 按用途与阶段（S8） |
    | `tsw_scheduler_lease` | `state`（`held`、`expired`、`none`） | 调度租约：当前状态为 1，其余为 0（S9） |
    | `tsw_input_handoffs_total`（counter） | 无 | 被转出会话的会话内问题（`handed_off_at` 非空）（S10） |
-   | `tsw_session_messages_total`（counter） | `via`（`workdeck`、`dashboard`、`other`） | 记录到的会话消息按来路（S12） |
+   | `tsw_session_messages_total`（counter） | 无 | 记录到的会话消息（S12） |
+   | `tsw_session_messages_via_total`（counter） | `via`（`workdeck`、`dashboard`） | 其中补记了来路的消息，按来路。来路在消息之后才补记，所以用两个只增不减的 counter，不用一个带 `other` 的 label（否则补记会让 `other` 下降，被 Prometheus 当作重置）（S12） |
 
 3. 只有数字与声明过的取值：不写任务标题、问题、follow-up 标题、仓库名或其他文字。仓库名由用户取、可能透露工作内容、没有固定列表能限定，所以只报有进行中任务的仓库个数。代码不认识的状态（较新账本中的状态）不写：门户也会按声明丢弃它。
 4. 投影无法读取时返回 503（JSON，带原因，不含本机路径），门户把这一分钟记为失败。

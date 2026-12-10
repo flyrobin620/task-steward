@@ -26,8 +26,10 @@ family                                 labels                           what it 
 ``tsw_tasks_completed_total``          ``kind``, ``outcome``            tasks accepted, or
                                        (``accepted``, ``cancelled``)    cancelled (archived from
                                                                         ``cancelled`` included)
-``tsw_questions_answered_total``       ``kind`` (``in_session``,        answered questions by the
-                                       ``escalation``), ``within``      time the answer took
+``tsw_questions_answered_total``       ``kind`` (``in_session``,        resolved questions; an
+                                       ``escalation``), ``within``      in-session one answered in
+                                                                        the session by the time to
+                                                                        the user's first reply
 ``tsw_questions_open_age_seconds``     none                             seconds the oldest pending
                                                                         in-session question waited
 ``tsw_follow_ups``                     ``status``, ``kind``, ``age``    follow-ups
@@ -43,8 +45,9 @@ family                                 labels                           what it 
                                        ``expired``, ``none``)           on the others
 ``tsw_input_handoffs_total``           none                             in-session questions handed
                                                                         off
-``tsw_session_messages_total``         ``via`` (``workdeck``,           recorded session messages
-                                       ``dashboard``, ``other``)        by where they came from
+``tsw_session_messages_total``         none                             recorded session messages
+``tsw_session_messages_via_total``     ``via`` (``workdeck``,           of those, the ones whose
+                                       ``dashboard``)                   way in was recorded
 =====================================  ===============================  ===========================
 
 Families whose name ends in ``_total`` are counters: counts of ledger facts that never go away.
@@ -102,7 +105,7 @@ SPARE_STATUSES = (
 ATTEMPT_PURPOSES = ("dispatch", "prestart", "unknown")
 ATTEMPT_PHASES = ("planned", "starting", "standby", "live", "stopped", "replaced", "closed")
 LEASE_STATES = ("held", "expired", "none")
-MESSAGE_VIAS = (*MESSAGE_VIA, "other")
+MESSAGE_VIAS = tuple(MESSAGE_VIA)
 
 
 def declaration() -> dict[str, Any]:
@@ -144,7 +147,8 @@ def declaration() -> dict[str, Any]:
             },
             "tsw_scheduler_lease": {"labels": {"state": list(LEASE_STATES)}},
             "tsw_input_handoffs_total": {},
-            "tsw_session_messages_total": {"labels": {"via": list(MESSAGE_VIAS)}},
+            "tsw_session_messages_total": {},
+            "tsw_session_messages_via_total": {"labels": {"via": list(MESSAGE_VIAS)}},
         },
     }
 
@@ -305,11 +309,16 @@ def _tasks_and_questions(lines: list[str], conn: sqlite3.Connection, now: dateti
         [("kind", KINDS_ALLOWED), ("outcome", OUTCOMES)],
         completed,
     )
-    # An escalated question carries no times: its answers count as ``unknown``.
+    # A resolved question counts once, in a bucket fixed when it was resolved: an in-session
+    # question answered in the session by the time to the user's first reply there (set before
+    # the answer); one resolved otherwise (handed off, answered by the main session) and every
+    # escalation, which carries no times, as ``unknown``. A late reply does not move it.
     answered: Counter[tuple[str, str]] = Counter(
-        ("in_session", _within(r[0], r[1]))
+        ("in_session", _within(r[0], r[1]) if r[2] and r[1] is not None else "unknown")
         for r in conn.execute(
-            "SELECT asked_at, responded_at FROM in_session_requests WHERE responded_at IS NOT NULL"
+            "SELECT s.asked_at, s.responded_at, s.answered_in_session FROM in_session_requests s "
+            "JOIN input_requests i ON i.request_id = s.request_id "
+            "WHERE i.kind = 'in_session' AND i.status = 'resolved'"
         )
     )
     answered[("escalation", "unknown")] += _count(
@@ -440,16 +449,26 @@ def _sessions(lines: list[str], conn: sqlite3.Connection, now: datetime) -> None
         [],
         _count(conn, "SELECT COUNT(*) FROM in_session_requests WHERE handed_off_at IS NOT NULL"),
     )
-    messages: Counter[str] = Counter()
-    for r in conn.execute(
-        "SELECT v.via, COUNT(*) FROM session_messages m "
-        "LEFT JOIN session_message_via v ON v.message_id = m.message_id GROUP BY v.via"
-    ):
-        messages[str(r[0]) if r[0] in MESSAGE_VIA else "other"] += int(r[1])
+    # The way in is recorded after the message itself, so a label on one counter would move a
+    # message from one series to another; two counters of facts that only grow do not.
     lines += _family(
         "tsw_session_messages_total",
         "counter",
-        "Recorded session messages by where they came from.",
+        "Recorded session messages.",
+        [],
+        _count(conn, "SELECT COUNT(*) FROM session_messages"),
+    )
+    via: Counter[str] = Counter()
+    for r in conn.execute(
+        "SELECT v.via, COUNT(*) FROM session_messages m "
+        "JOIN session_message_via v ON v.message_id = m.message_id GROUP BY v.via"
+    ):
+        if r[0] in MESSAGE_VIAS:
+            via[str(r[0])] += int(r[1])
+    lines += _family(
+        "tsw_session_messages_via_total",
+        "counter",
+        "Recorded session messages whose way in was recorded, by that way.",
         [("via", MESSAGE_VIAS)],
-        messages,
+        via,
     )
