@@ -83,6 +83,13 @@
       "kind": "fix",
       "zh": "workdeck 使用统计中的 worker 数只算未结束任务的 worker，不再把已验收、已归档任务的会话也算进去",
       "en": "The worker count in workdeck's usage metrics now counts only workers of unfinished tasks, not the sessions of accepted or archived tasks"
+    },
+    {
+      "n": 13,
+      "date": "2026-12-10",
+      "kind": "feature",
+      "zh": "workdeck 使用统计中还能看到任务等了多久、完成数、问题回答用时、follow-up、评审、备用会话、调度租约与会话消息来路（只有计数）",
+      "en": "workdeck's usage metrics also show task wait times, completions, answer times, follow-ups, reviews, spare sessions, the lease and message sources (counts only)"
     }
   ]
 }

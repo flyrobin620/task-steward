@@ -633,6 +633,9 @@ def test_the_dashboard_serves_its_usage_metrics_to_an_embedding_portal(
     assert 'tsw_tasks{status="in_progress",kind="code"} 1' in page
     assert 'tsw_workers{phase="live"} 1' in page
     assert "tsw_repos_active 1" in page
+    assert 'tsw_attempts{purpose="dispatch",phase="live"} 1' in page
+    assert "# TYPE tsw_tasks_completed_total counter" in page
+    assert 'tsw_tasks_completed_total{kind="code",outcome="accepted"} 0' in page
     # counts only: the task's title and repository name never appear
     title = h.query("SELECT title, repo FROM tasks WHERE task_id = 'T001'")[0]
     assert title["title"] not in page and f'"{title["repo"]}"' not in page
