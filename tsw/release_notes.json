@@ -88,6 +88,13 @@
       "n": 13,
       "date": "2026-12-10",
       "kind": "feature",
+      "zh": "workdeck 使用统计中还能看到任务等了多久、完成数、问题回答用时、follow-up、评审、备用会话、调度租约与会话消息来路（只有计数）",
+      "en": "workdeck's usage metrics also show task wait times, completions, answer times, follow-ups, reviews, spare sessions, the lease and message sources (counts only)"
+    },
+    {
+      "n": 14,
+      "date": "2026-12-10",
+      "kind": "feature",
       "zh": "例行会话可按仓库定时查看新 GitHub issue 并转给主会话，受理时乐观锁认领，并自动要求 worker 汇报进展与绑定 PR",
       "en": "The routine session can watch repositories for new GitHub issues, claim accepted ones with an optimistic lock, and brief workers to update progress and link PRs"
     }
