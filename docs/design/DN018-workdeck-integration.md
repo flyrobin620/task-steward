@@ -83,7 +83,7 @@ workdeck 插件 manifest（与嵌入方的约定，用户 2026-11-20 要求，T3
    | `labels` | `{"path": "/workdeck/labels", "refreshSeconds": 10}` | 会话标签端点（见上方） |
    | `sessionLinks` | 不写 | 会话链接带标准属性 `data-workdeck-session`（见上方“会话链接”） |
    | `files` | `[{"root": "<数据目录>\\work", "path": "/work/"}, {"root": "<数据目录>\\runs", "path": "/runs/"}, {"root": "<数据目录>\\legacy", "path": "/legacy/"}]`（数据目录的绝对路径，按本机写法） | 本应用只读提供这三个目录中的文件（`work/` 只提供已登记的产出与 attempt 执行目录顶层的页面，见 DN029）。workdeck 门户据此把会话消息中指向这些目录的本机路径链接改写到本应用的挂载下（workdeck DN005 §11.5，T368；见下方“执行目录中的产出”第 8 条） |
-   | `metrics` | `{"path": "/workdeck/metrics", "families": {…}}`：`tsw_tasks` 的 `status`（全部任务状态）与 `kind`、`tsw_workers` 的 `phase`（`standby`、`starting`、`live`），以及 `tsw_questions_open`、`tsw_follow_ups_open`、`tsw_repos_active` | 使用统计页面（见上方“使用统计页面”）；取值列表取自状态、kind 与 phase 常量，tsw 更新后新状态随 manifest 一起声明（T427） |
+   | `metrics` | `{"path": "/workdeck/metrics", "families": {…}}`：上方“使用统计页面”表格中的全部 family 及其 label 取值（如 `tsw_tasks` 的 `status` 与 `kind`、`tsw_workers` 的 `phase`） | 使用统计页面（见上方“使用统计页面”）；取值列表取自状态、kind 与 phase 常量，tsw 更新后新状态随 manifest 一起声明（T427） |
    | `senders` | `[{"from": "tsw-dashboard", "color": "#3b5bdb"}]` | `from` 是本应用把用户的话作为消息投递到会话时写的发送者名（见下方“在 Dashboard 中回答问题”与新建任务）；workdeck 门户据此把这些消息显示成本应用的气泡、标明来自 TaskSteward Dashboard，用 `color`（workdeck DN005 §11.2，T378）。颜色是 TaskSteward 的主色，与设计文档 HTML 的 `--accent` 同一个常量（`tsw.host.workdeck.ACCENT`），用户在 T373 确认 |
 
    宿主相关的部分（解释器的选择、Windows 上的命令形式）见 [CC018 §2](claude-code/CC018-workdeck.md)。
