@@ -27,13 +27,13 @@ tsw 的 Copilot 插件提供 MCP 注册与 hooks，**用户级**安装，对 App
 | 数据目录中的文件 | 来源 | 对应 Claude 的 |
 | --- | --- | --- |
 | `AGENTS.md` | 与 `CLAUDE.md` 同一份来源 | `CLAUDE.md` |
-| `.github/skills/orchestrate/SKILL.md` 等主会话 skill（`handle-input`、`task-intake`、`gh-account`、渠道 skill） | `tsw/host/*_skill.md` | `.claude/skills/<名>/SKILL.md` |
+| `.github/skills/tsw-orchestrate/SKILL.md` 等主会话 skill（`handle-input`、`task-intake`、`gh-account`、渠道 skill） | `tsw/host/*_skill.md` | `.claude/skills/<名>/SKILL.md` |
 | `roles/worker.md` | `plugin/roles/worker.md` 的 Copilot 渲染 | 同名文件的 Claude 渲染 |
 | `copilot/plugin/**` | §1 | 插件目录 `plugin/` |
 
 不生成：`.claude/settings*.json` 与 Claude 的允许规则（Copilot 没有对应机制，CP008 §4）；`tsw-update` skill 的 Claude 专用步骤由 Copilot 的槽位替换。一个数据目录只有一个主宿主（DN049 §3.7）：从 Claude 改为 Copilot 时，render 删除自己以前生成、现在不再生成的 Claude 文件（按 render 记录的清单，不删用户的文件）。
 
-skill 的目录：App 1.5.0 的运行时读 `.claude/skills/` 与 `.github/skills/`（T403 H1）；render 写 `.github/skills/`，第 3 步实测主会话能看到。
+skill 的目录：App 1.5.0 的运行时读 `.claude/skills/` 与 `.github/skills/`（T403 H1）；render 写 `.github/skills/`，同时清理 `.github/skills/orchestrate` 与 `.claude/skills/orchestrate` 中残留的旧主会话 skill（只删 `SKILL.md` 并在目录为空时删目录，不删未知文件），避免遮蔽 App 内置的 `/orchestrate`。第 3 步实测主会话能看到。
 
 ## 3. 宿主文字：槽位与词表
 

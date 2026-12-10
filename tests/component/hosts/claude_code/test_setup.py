@@ -137,6 +137,25 @@ def test_a_second_install_changes_nothing(tmp_path: Path) -> None:
 
 
 @pytest.mark.use_case(UC)
+def test_setup_rerun_cleans_legacy_orchestrate_skill(tmp_path: Path) -> None:
+    product, claude = make_product(tmp_path), fake_claude(tmp_path)
+    home = tmp_path / "data"
+    env = setup_env(tmp_path)
+    answers = write_answers(tmp_path, home)
+    assert install(product, answers, env, claude)[0] == 0
+    legacy = home / ".claude" / "skills" / "orchestrate"
+    legacy.mkdir(parents=True)
+    (legacy / "SKILL.md").write_text("---\nname: orchestrate\n---\nold\n", encoding="utf-8")
+
+    code, out = install(product, answers, env, claude)
+    assert code == 0
+    states = {s["step"]: s["state"] for s in out["steps"]}
+    assert states["render"] == "todo"
+    assert not legacy.exists()
+    assert (home / ".claude" / "skills" / "tsw-orchestrate" / "SKILL.md").is_file()
+
+
+@pytest.mark.use_case(UC)
 def test_a_rule_added_by_an_upgrade_is_taken_back_by_uninstall(tmp_path: Path) -> None:
     """An install made before a rule existed (T343 added Worker Answer): the rerun after the
     upgrade owns the new rule too, unless the user already had it; uninstall takes back only

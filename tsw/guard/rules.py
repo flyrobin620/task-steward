@@ -102,7 +102,7 @@ SPARE_REASONS = {
 # The reminder for a quick question in the main session (DN017, T397): only a reminder, no
 # tool is refused, since the user's consent to a task comes in a later message.
 QUICK_NOTE = (
-    "用户的话以 qq: 开头，是快速提问（orchestrate skill“以 qq: 开头的快速提问”，DN017）："
+    "用户的话以 qq: 开头，是快速提问（tsw-orchestrate skill“以 qq: 开头的快速提问”，DN017）："
     "尽量在本会话内回答（可以读账本与任务、检索历史、读文件与代码、查外部资料）；不 "
     "task_register、不 follow_up_convert、不为回答它而派发。确实需要任务时，先说明理由与打算"
     "登记的任务，问用户，用户明确同意后才登记。消息中明确的决定（验收或退回、取消、暂停与恢复、"
@@ -380,7 +380,7 @@ def bash_problem(
     """Why a shell command is refused, or None (best effort: see :mod:`tsw.host.shell`).
 
     ``orchestrator``: the main session, which may also run the commands that update the host
-    (``host render``, T282); the user's confirmation is the orchestrate skill's business.
+    (``host render``, T282); the user's confirmation is the tsw-orchestrate skill's business.
 
     ``grants``: the worker's task's repositories, its own first (DN039 §1, T381); without
     them the single repository described by ``push_allowed`` … ``merge_host``.
@@ -1025,7 +1025,7 @@ class Rules:
             summary = "，".join(
                 f"{k} {len(v) if k != 'inbox' else v[0]['count']}" for k, v in items.items()
             )
-            lines.append(f"attention：{summary}。按 orchestrate skill 处理。")
+            lines.append(f"attention：{summary}。按 tsw-orchestrate skill 处理。")
         # The update on closing Claude app, told once to the session holding the lease (DN033,
         # T398).
         told = auto_update.notice(self.home) if held else None
@@ -1218,8 +1218,9 @@ class Rules:
                 return context(
                     "UserPromptSubmit",
                     f"这是用户在 Dashboard 验收 {task_id} 时对 follow-up 的选择（command_id "
-                    f"{command_id}）：按 orchestrate skill 的“Dashboard 验收对话框发来的 follow-up "
-                    "选择”处理（标记之后是用户的话；验收已由 Dashboard 记下，不要再登记；同一 "
+                    f"{command_id}）：按 tsw-orchestrate skill 的“Dashboard 验收对话框发来的 "
+                    "follow-up 选择”处理（标记之后是用户的话；验收已由 Dashboard 记下，不要再登记；"
+                    "同一 "
                     "command_id 已处理过的不再处理）。这一轮由 Dashboard 投递的这条消息开始时，不是"
                     "用户在 app 中输入的，不能新建会话，派发用待命会话或备用会话。",
                 )
@@ -1237,7 +1238,7 @@ class Rules:
             return context(
                 "UserPromptSubmit",
                 f"这是用户在 Dashboard「新建任务」中写下的任务请求（command_id {command_id}）："
-                "按 orchestrate skill 的“Dashboard 发来的新建任务”受理（标记之后是用户原话；"
+                "按 tsw-orchestrate skill 的“Dashboard 发来的新建任务”受理（标记之后是用户原话；"
                 "同一 command_id 已受理过的不再受理）。标记不说明消息由谁输入：这一轮由 Dashboard "
                 "投递的这条消息开始时，不是用户在 app 中输入的，不能新建会话，派发用待命会话或备用"
                 "会话；这一轮由用户在 app 中亲手输入开始（包括用户自己粘贴了标记，或这条消息在用户"
@@ -1440,8 +1441,8 @@ class Rules:
                 reasons.append(
                     "有 worker 会话的标题或归档还没跟上任务状态（attention 的 sessions）："
                     f"{names}。"
-                    f"按 orchestrate skill 逐个处理：{w('get_session_short')} → session_check → "
-                    "按返回改名"
+                    f"按 tsw-orchestrate skill 逐个处理：{w('get_session_short')} → "
+                    "session_check → 按返回改名"
                     f"（{w('set_title_short')}）或归档（{w('archive_session_short')}）→ session_r"
                     "ecord。"
                     "改名尽力而为：session_check 给出的标题原样使用，失败记 ok: false，"
@@ -1456,13 +1457,14 @@ class Rules:
                     f"例行会话 routine-g{gen}（{sid}）上下文到期、已删除定时任务，"
                     "等待换代（attention "
                     f"的 routine 为 rotating）：{w('archive_session')}(session_id={sid})，成功后 "
-                    f"routine_archived（generation: {gen}，result 为返回原文），再按 orchestrate "
+                    f"routine_archived（generation: {gen}，result 为返回原文），"
+                    "再按 tsw-orchestrate "
                     f"skill 启动新的例行会话：routine_start → {w('start_session')} → routine_bind。"
                 )
             if state == "missing" and user_turn:
                 reasons.append(
                     "这是用户的 turn：例行会话还没有启动（attention 的 routine 为 missing）。"
-                    "按 orchestrate skill 启动：routine_start（user_turn: true）→"
+                    "按 tsw-orchestrate skill 启动：routine_start（user_turn: true）→"
                     f" {w('start_session')} → "
                     "routine_bind。用户关闭了例行会话时说明原因后直接结束。"
                 )
@@ -1470,7 +1472,8 @@ class Rules:
                 # A host whose sessions can be created in any turn (no dispatch window): the
                 # routine session is started now, for instance after it was replaced (DN019 §8).
                 reasons.append(
-                    "例行会话还没有启动（attention 的 routine 为 missing）。按 orchestrate skill "
+                    "例行会话还没有启动（attention 的 routine 为 missing）。"
+                    "按 tsw-orchestrate skill "
                     f"启动：routine_start（user_turn 照实填）→ {w('start_session')} → "
                     "routine_bind。用户关闭了例行会话时说明原因后直接结束。"
                 )
@@ -1478,7 +1481,7 @@ class Rules:
                 names = "、".join(str(item["task_id"]) for item in prestart)
                 reasons.append(
                     f"这是用户的 turn，结束后就不能再创建会话：{names} 还没有会话（attention 的 "
-                    "needs_prestart）。按 orchestrate skill 为它们预启动：attempt_start"
+                    "needs_prestart）。按 tsw-orchestrate skill 为它们预启动：attempt_start"
                     f"（purpose: prestart，user_turn: true）→ {w('start_session')} → attempt_reco"
                     "ncile。"
                     "确实不该现在预启动时（例如用户要求先不开始），说明原因后直接结束。"
@@ -1511,7 +1514,8 @@ class Rules:
                 reasons.append(
                     f"这是用户的 turn，结束后就不能再创建会话：备用会话池还差 {needs} 个"
                     "（attention "
-                    "的 spares.needs）。按 orchestrate skill 补充：spare_start（user_turn: true）→ "
+                    "的 spares.needs）。按 tsw-orchestrate skill 补充："
+                    "spare_start（user_turn: true）→ "
                     f"{w('start_session')} → spare_reconcile，逐个进行。用户关闭了备用会话池时说"
                     "明原因后"
                     "直接结束。"

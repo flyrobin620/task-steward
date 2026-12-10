@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="tsw-source-sha256" content="440e27bd7bc5f267832d12d0eacc628a2bc19b7c9a40ce9a8a6c27e99f74f25f">
+<meta name="tsw-source-sha256" content="e4ebca1c8fdc929d9087030b923a107ab958a779c9cdffc4b056d3cc3056d3ec">
 <title>DN030 自我更新</title>
 <style>
 :root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
@@ -69,14 +69,14 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 <p><strong>在哪里给用户看</strong>：</p>
 <ul><li>新版本检查发现可更新的版本时（§3.2）。</li><li><code>tsw host update-plan</code> 的输出带 <code>release_notes</code>（起点到终点）；<code>tsw host update</code> 结束时列出这次更新带来的说明；主会话按更新 skill 完成更新（包括关闭宿主应用自动更新之后的验证，DN033）时，把它们告诉用户。</li><li><code>tsw host release-notes</code>（只读，任何会话与终端都可运行）：列出检出中的全部说明，新的在前；<code>--from</code> / <code>--to</code> 只列两个提交之间的；<code>--json</code> 输出 JSON。</li></ul>
 <h3 id="32-新版本检查">3.2 新版本检查</h3>
-<p><strong>谁检查</strong>：主会话的 tsw 运行时（在主会话进程中常驻的那部分，Claude Code 为 tsw MCP server），在主会话运行 <code>attention</code> 时判断检查是否到期；到期时在后台检查，不让这次 <code>attention</code> 等待网络，结果在之后的 <code>attention</code> 中给出。主会话每一轮都看 <code>attention</code>（orchestrate skill），所以有新版本时，用户在主会话的下一轮回复中就看到。比较过的其他做法见附录 A。</p>
+<p><strong>谁检查</strong>：主会话的 tsw 运行时（在主会话进程中常驻的那部分，Claude Code 为 tsw MCP server），在主会话运行 <code>attention</code> 时判断检查是否到期；到期时在后台检查，不让这次 <code>attention</code> 等待网络，结果在之后的 <code>attention</code> 中给出。主会话每一轮都看 <code>attention</code>（tsw-orchestrate skill），所以有新版本时，用户在主会话的下一轮回复中就看到。比较过的其他做法见附录 A。</p>
 <p><strong>频率</strong>：配置 <code>update.check</code>（DN003 §3.6）：<code>daily</code>（默认）距上一次有结论的检查满 24 小时再查，<code>weekly</code> 满 7 天，<code>off</code> 不检查。上一次没有结论时（CI 仍在运行或还没有运行、网络或 <code>gh</code> 不可用、读不出结果）1 小时后再试。检查只在持有调度租约的主会话中进行。</p>
 <p><strong>检查什么</strong>（不改检出，只更新远端分支的引用）：</p>
 <ol><li>产品检出 <code>git fetch origin</code>；目标是 <code>origin/main</code> 的提交。</li><li>起点是已安装、正在运行的版本：本主会话运行时载入的提交与上一次 render 的提交中最旧的一个（与原则 3 相同）。</li><li>目标就是起点或比起点旧：没有更新。</li><li>目标的 CI 不满足 DN031 第 1 步的门槛（至少一个运行、全部已结束、结论都是成功）：这次没有结论（仍在运行或没有运行）或不可更新（失败），都不提示。</li><li>目标中有起点没有的说明（§3.1）：可以更新，提示。没有新说明（只有内部改动）时不提示：这次更新没有改变用户看到的东西。</li></ol>
 <p><strong>去重</strong>：记下已经提示过的最大说明编号。之后只有出现编号更大的说明时才再提示；提示中列出的是起点之后全部还没有安装的说明（这次新增的标为“新”）。<code>attention</code> 把提示交给主会话即记为已提示。这些状态记在数据目录的缓存中（不进账本：提示不是账本事实，丢失只会多提示一次）。</p>
 <p><strong>提示什么</strong>：<code>attention</code> 的 <code>update</code> 项，只在要提示时出现：目标提交与它的日期、说明（按 <code>kind</code> 分组），以及怎样完成更新：</p>
 <ul><li>关闭宿主应用时自动更新可用（<code>update.auto_on_app_close</code> 开启、宿主有实现、Dashboard 常驻服务已安装，DN033）：“完全退出并重新打开 Claude app 即可完成更新”。关闭时由服务更新；有 worker 的进程还在运行等前提不满足时这次跳过，下次关闭再试；重新打开后主会话按 SessionStart 的提示验证。</li><li>否则：在主会话中说“更新 tsw”（更新 skill），或在会话外的终端运行 <code>tsw host update</code>（DN031）。</li></ul>
-<p>主会话按 orchestrate skill 在这一轮的回复中用几行告诉用户（新功能、改进、修复各几条，怎样完成更新），不自己开始更新：更新仍由用户要求或关闭宿主应用触发（§1“谁触发”）。没有更新时 <code>attention</code> 没有 <code>update</code> 项，主会话什么也不说。</p>
+<p>主会话按 tsw-orchestrate skill 在这一轮的回复中用几行告诉用户（新功能、改进、修复各几条，怎样完成更新），不自己开始更新：更新仍由用户要求或关闭宿主应用触发（§1“谁触发”）。没有更新时 <code>attention</code> 没有 <code>update</code> 项，主会话什么也不说。</p>
 <p><strong>手动检查</strong>：<code>tsw host update-check</code>（只读，任何会话与终端都可运行）立即按上面的步骤检查一次并输出结果（起点、目标、CI、说明、完成更新的方法），不改变提示的记录与下次检查的时间。终端中没有主会话的运行时提交，起点用 render 记录（可用 <code>--running</code> 补充，与 <code>update-plan</code> 相同）。</p>
 <p><strong>与 DN033 的关系</strong>：关闭宿主应用时自动更新负责“更新”，本节负责“告诉用户有更新、更新了什么”。自动更新不可用的环境（其他宿主或操作系统、Dashboard 常驻服务没有安装、用户关闭了开关）中，提示改为说“更新 tsw”或在终端更新。</p>
 <h3 id="33-预览按目标提交判断f-t391-1">3.3 预览按目标提交判断（F-T391-1）</h3>

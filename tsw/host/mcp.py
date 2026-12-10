@@ -822,7 +822,7 @@ class Server:
         else:
             body = (
                 f"TaskSteward：{task_id} {attempt_id} 的备用会话 {spare} 没能建好目录或移动："
-                f"{data.get('detail') or '（没有原文）'}。按 orchestrate skill 处理：停止使用"
+                f"{data.get('detail') or '（没有原文）'}。按 tsw-orchestrate skill 处理：停止使用"
                 "它，任务按 T15 处理后留在待启动；处理后 inbox_ack 这条 spare.moved（事件 "
                 f"{event.get('sequence')}）。"
             )

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="tsw-source-sha256" content="ddff06cf6e36eaea595b8d154035b10bf197647c0f1f2b47b0dc5516adb1e41c">
+<meta name="tsw-source-sha256" content="b75b826195b0eb967f7518b8b5916cc7bd9d0b0e662d4460543a4b0700276bbc">
 <title>DN040 每个仓库的 code 任务上限</title>
 <style>
 :root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
@@ -54,7 +54,7 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 <p>考虑过的其他做法见附录 A。</p>
 <h2 id="附录-a每个仓库-code-任务上限的备选方案t392存档">附录 A：每个仓库 code 任务上限的备选方案（T392，存档）</h2>
 <p>DN040 采用“按仓库配置、默认 2，code 任务在主仓库与附加仓库各占一个名额，已提交不占，由 tsw 在 T07 与 T20 校验”。</p>
-<table><thead><tr><th>项目</th><th>考虑过的做法</th><th>未采用的原因</th></tr></thead><tbody><tr><td>由谁校验</td><td>只写进 orchestrate skill，由主会话计数（T391 的临时规则）</td><td>确定的规则应由代码固化（用户偏好 P-6）；主会话每次派发前自己数，容易数错，也不能拒绝越限的派发</td></tr><tr><td>附加仓库</td><td>只按主仓库计数（T391 的临时规则）</td><td>有附加仓库的任务同样在那个仓库里开分支、推送、合并，同步主分支的冲突与主仓库一样会发生</td></tr><tr><td><code>verifying</code></td><td>与 G-SLOT 相同，<code>verifying</code> 也占名额</td><td>worker 授权合并时提交前 PR 已合并，核验只核对证据，不再改仓库；占着名额只会让下一个任务多等主会话的核验</td></tr><tr><td>预启动</td><td>达到上限时也拒绝预启动</td><td>待命会话不工作；保留它，名额空出时可以在任何一轮直接投递，不必等用户的 turn</td></tr><tr><td>越过上限</td><td><code>task_dispatch</code> 加一个附用户原话的越限开关</td><td>多一种授权路径与事件字段；调大配置同样只需一步，且记在配置历史中、可以回退</td></tr><tr><td>缺省值</td><td>没有配置时不限制（新字段保持旧行为，compatibility.md）</td><td>用户明确要求默认 2；不限制正是 T389 观察到的问题</td></tr><tr><td>全局缺省键</td><td>另加 <code>scheduling.max_code_tasks_per_repo</code> 作为各仓库的缺省</td><td>用户只要求每个仓库可改；需要时再加，不影响已有配置</td></tr></tbody></table>
+<table><thead><tr><th>项目</th><th>考虑过的做法</th><th>未采用的原因</th></tr></thead><tbody><tr><td>由谁校验</td><td>只写进 tsw-orchestrate skill，由主会话计数（T391 的临时规则）</td><td>确定的规则应由代码固化（用户偏好 P-6）；主会话每次派发前自己数，容易数错，也不能拒绝越限的派发</td></tr><tr><td>附加仓库</td><td>只按主仓库计数（T391 的临时规则）</td><td>有附加仓库的任务同样在那个仓库里开分支、推送、合并，同步主分支的冲突与主仓库一样会发生</td></tr><tr><td><code>verifying</code></td><td>与 G-SLOT 相同，<code>verifying</code> 也占名额</td><td>worker 授权合并时提交前 PR 已合并，核验只核对证据，不再改仓库；占着名额只会让下一个任务多等主会话的核验</td></tr><tr><td>预启动</td><td>达到上限时也拒绝预启动</td><td>待命会话不工作；保留它，名额空出时可以在任何一轮直接投递，不必等用户的 turn</td></tr><tr><td>越过上限</td><td><code>task_dispatch</code> 加一个附用户原话的越限开关</td><td>多一种授权路径与事件字段；调大配置同样只需一步，且记在配置历史中、可以回退</td></tr><tr><td>缺省值</td><td>没有配置时不限制（新字段保持旧行为，compatibility.md）</td><td>用户明确要求默认 2；不限制正是 T389 观察到的问题</td></tr><tr><td>全局缺省键</td><td>另加 <code>scheduling.max_code_tasks_per_repo</code> 作为各仓库的缺省</td><td>用户只要求每个仓库可改；需要时再加，不影响已有配置</td></tr></tbody></table>
 <footer>本页由同目录的 <a href="DN040-repo-code-task-cap.md">DN040-repo-code-task-cap.md</a> 生成，内容与 Markdown 版本一致。</footer>
 </main>
 </div>

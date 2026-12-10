@@ -398,7 +398,7 @@ def test_the_update_renders_updates_the_rules_records_and_lists_what_is_left(
     assert out["pending"] == ["reload"] and out["verified"] is False
     steps = out["user_steps"]
     assert any("重新打开 Claude app" in s for s in steps)
-    assert any("orchestrate" in s for s in steps)
+    assert any("tsw-orchestrate" in s for s in steps)
     assert steps[-1] == su.TELL_MAIN_SESSION
     # The ledger record and the marker the main session continues from.
     [event] = _events(h.home)
@@ -706,9 +706,9 @@ def test_sessions_known_to_run_the_target_need_no_restart(
     assert out["actions"] == ["render"] and "reload" not in out["pending"]
     assert su.RESTART_STEP not in out["user_steps"]
     # The changed skill is still to be re-read: not verified until the main session says so (r5).
-    assert any("orchestrate" in s for s in out["user_steps"]) and out["verified"] is False
+    assert any("tsw-orchestrate" in s for s in out["user_steps"]) and out["verified"] is False
     again = _run(h, repo, Answers(), running=[new])
-    assert any("orchestrate" in s for s in again["user_steps"])
+    assert any("tsw-orchestrate" in s for s in again["user_steps"])
 
 
 @pytest.mark.use_case(UC)
@@ -742,6 +742,6 @@ def test_unchecked_session_steps_and_the_earliest_start_survive_later_runs(
     second = _run(h, repo, Answers(), pulled={"from": new, "ci": "success"})
     assert second["from"] == old and second["to"] == docs and second["pulled"]["from"] == new
     assert su.RESTART_STEP in second["user_steps"]
-    assert any("orchestrate" in s for s in second["user_steps"])
+    assert any("tsw-orchestrate" in s for s in second["user_steps"])
     third = _run(h, repo, Answers())
     assert third["from"] == old and su.RESTART_STEP in third["user_steps"]

@@ -47,7 +47,7 @@ SESSION_ENV = "FAKE_SESSION_ID"
 SOURCES = Path(__file__).resolve().parents[3] / "tsw" / "host"
 WORKER_SOURCE = Path(__file__).resolve().parents[3] / "plugin" / "roles" / "worker.md"
 SKILLS = {
-    "orchestrate": "orchestrate_skill.md",
+    "tsw-orchestrate": "orchestrate_skill.md",
     "handle-input": "handle_input_skill.md",
     "task-intake": "task_intake_skill.md",
     "gh-account": "gh_account_skill.md",

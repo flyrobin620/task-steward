@@ -125,13 +125,14 @@ def test_render_writes_the_apps_instructions_in_its_words(home: Home) -> None:
     root = home.root
     names = {p.relative_to(root).as_posix() for p in written}
     assert {"AGENTS.md", "roles/worker.md", "copilot/plugin/hooks.json"} <= names
-    assert ".github/skills/orchestrate/SKILL.md" in names
+    assert ".github/skills/tsw-orchestrate/SKILL.md" in names
     assert not (root / ".claude").exists() and not (root / "CLAUDE.md").exists()
     for found in [*(root / ".github" / "skills").rglob("SKILL.md"), worker_copy(root)]:
         text = found.read_text(encoding="utf-8")
         assert "<!-- slot" not in text and "mcp__ccd" not in text and "wrap_up" not in text
         assert "<cross-session-message" not in text, found
-    orchestrate = (root / ".github" / "skills" / "orchestrate" / "SKILL.md").read_text("utf-8")
+    orchestrate = (root / ".github" / "skills" / "tsw-orchestrate" / "SKILL.md").read_text("utf-8")
+    assert orchestrate.startswith("---\nname: tsw-orchestrate\ndescription: ")
     assert "create_session" in orchestrate and "list_sessions_and_chats" in orchestrate
     # File links (CP029 §2): both the worker and the main session give two links per file.
     worker = worker_copy(root).read_text(encoding="utf-8")
@@ -159,6 +160,24 @@ def test_a_rewrite_whose_sentence_is_gone_refuses_the_render(
     with pytest.raises(TswError) as refused:
         registry.host("copilot").render_instructions(home)
     assert refused.value.details["reason"] == "copilot_rewrite_missing"
+
+
+def test_render_removes_legacy_orchestrate_skill_and_keeps_unknown_files(home: Home) -> None:
+    root = home.root
+    legacy_gh = root / ".github" / "skills" / "orchestrate"
+    legacy_gh.mkdir(parents=True)
+    (legacy_gh / "SKILL.md").write_text("---\nname: orchestrate\n---\nold\n", encoding="utf-8")
+    legacy_claude = root / ".claude" / "skills" / "orchestrate"
+    legacy_claude.mkdir(parents=True)
+    (legacy_claude / "SKILL.md").write_text("---\nname: orchestrate\n---\nold\n", encoding="utf-8")
+    (legacy_claude / "notes.txt").write_text("user note", encoding="utf-8")
+
+    registry.host("copilot").render_instructions(home)
+
+    assert (root / ".github" / "skills" / "tsw-orchestrate" / "SKILL.md").is_file()
+    assert not legacy_gh.exists()
+    assert not (legacy_claude / "SKILL.md").exists()
+    assert (legacy_claude / "notes.txt").read_text(encoding="utf-8") == "user note"
 
 
 # ---------------------------------------------------------------- a worker (CP010 §2)

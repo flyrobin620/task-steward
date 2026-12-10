@@ -21,7 +21,7 @@ description: "TaskSteward 主会话处理问题的流程：例行会话转来超
 
 ## 2. 判断：代为回答，还是交给用户
 
-逐个问题读全文、任务书（`task_read`、`context_*`）与相关决定，按 orchestrate skill“回传与判断”的硬边界判断：
+逐个问题读全文、任务书（`task_read`、`context_*`）与相关决定，按 tsw-orchestrate skill“回传与判断”的硬边界判断：
 
 - **只能交给用户**：凭据与登录确认、用户验收与退回、`policies.reserved_for_user`、超出任务书与配置授权的事，以及 worker 标为 `reserved` 的问题（`handoff_resolve` 会拒绝它）。worker 明确要求用户决定时默认交给用户，不这样做要写明理由。
 <!-- slot: handle-input-1 -->

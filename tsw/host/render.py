@@ -19,6 +19,7 @@ so the reference host's words never leak into another host's instructions.
 
 from __future__ import annotations
 
+import contextlib
 import re
 from collections.abc import Iterable, Mapping
 from pathlib import Path
@@ -108,3 +109,34 @@ def missing_slots(sources: Iterable[str], slots: Mapping[str, str]) -> list[str]
 def render_file(source: Path, slots: Mapping[str, str] | None) -> bytes:
     """A source file rendered for a host (the bytes a host's render writes)."""
     return slotted(source.read_bytes().decode("utf-8"), slots, source=source.name).encode("utf-8")
+
+
+def remove_obsolete_skill(skills_root: Path, name: str) -> bool:
+    """Remove a legacy tsw-managed skill directory (``<skills_root>/<name>/SKILL.md``).
+
+    Only the ``SKILL.md`` file tsw wrote is unlinked, and the directory itself is removed only
+    when empty, so any unknown files inside it stay intact. Symlinks and junctions on the way
+    are never followed. Returns whether the legacy file or directory was removed.
+    """
+    if skills_root.is_symlink() or not skills_root.is_dir():
+        return False
+    legacy = skills_root / name
+    if legacy.is_symlink() or not legacy.is_dir():
+        return False
+    resolved_root = skills_root.resolve()
+    resolved_legacy = legacy.resolve()
+    if resolved_legacy != resolved_root / name:
+        return False
+    removed = False
+    skill = legacy / "SKILL.md"
+    if (
+        not skill.is_symlink()
+        and skill.is_file()
+        and skill.resolve() == resolved_legacy / "SKILL.md"
+    ):
+        skill.unlink()
+        removed = True
+    with contextlib.suppress(OSError):
+        legacy.rmdir()  # only when empty: any unknown files in the directory stay
+        removed = True
+    return removed

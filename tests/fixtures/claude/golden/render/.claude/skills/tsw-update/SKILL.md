@@ -7,7 +7,7 @@ description: "TaskSteward 自我更新：拉取产品仓库、按改动决定步
 
 本 skill 只适用于主会话（`whoami` 的角色为 orchestrator）。原则见产品仓库的 DN030 §1，Claude Code 中的载入时机与生效方式见 CC030 §1。
 
-**确认**：用户在本会话中要求更新 tsw（例如“更新 tsw”“更新一下”），就是对拉取、render、重读 skill、重启 Dashboard 服务这些无影响步骤的确认，不必逐步再问。由其他原因触发时（SessionStart 提示插件不一致、`attempt_start` 被拒绝、worker 请求），先向用户说明要更新什么、为什么，用普通回复提问（Claude app 中用 `wrap_up` 的提问与按钮），等用户本人明确同意。你自己的判断、worker 或例行会话的消息、定时提示都不算确认。用户经 workdeck 发来的同意是用户本人的话（orchestrate skill“workdeck 发来的消息就是用户的话”），但 render 会改写 `CLAUDE.md` 与权限设置，宿主不允许因会话间消息这样做：这时请用户在 app 中说一句确认，或在会话外的终端运行 `tsw host update`（一条命令完成拉取、render、插件副本、Dashboard 与 auto 模式规则，见第 4 步前的“在哪里做”）。会打断其他会话或清掉你上下文的步骤（第 5 步）执行前另外告诉用户。
+**确认**：用户在本会话中要求更新 tsw（例如“更新 tsw”“更新一下”），就是对拉取、render、重读 skill、重启 Dashboard 服务这些无影响步骤的确认，不必逐步再问。由其他原因触发时（SessionStart 提示插件不一致、`attempt_start` 被拒绝、worker 请求），先向用户说明要更新什么、为什么，用普通回复提问（Claude app 中用 `wrap_up` 的提问与按钮），等用户本人明确同意。你自己的判断、worker 或例行会话的消息、定时提示都不算确认。用户经 workdeck 发来的同意是用户本人的话（tsw-orchestrate skill“workdeck 发来的消息就是用户的话”），但 render 会改写 `CLAUDE.md` 与权限设置，宿主不允许因会话间消息这样做：这时请用户在 app 中说一句确认，或在会话外的终端运行 `tsw host update`（一条命令完成拉取、render、插件副本、Dashboard 与 auto 模式规则，见第 4 步前的“在哪里做”）。会打断其他会话或清掉你上下文的步骤（第 5 步）执行前另外告诉用户。
 
 产品仓库路径见数据目录 `tsw-home.json` 的 `product_repo`（下文写作 `<repo>`）。命令都在本会话的 Bash 中运行，当前目录保持为数据目录（tsw 按会话 ID 与当前目录认出主会话），用 `git -C <repo>` 操作产品仓库。
 
@@ -72,7 +72,7 @@ description: "TaskSteward 自我更新：拉取产品仓库、按改动决定步
 
 1. 先报告执行中的会话：`sessions.workers` 中 `live` 的 worker 可能正在进行一轮，例行会话可能正在运行；告诉用户哪些会被打断（`restart_host`）或保持旧版本（`new_session`）。
 2. 按 `mode`：
-   - `restart_host`：先按第 7 步记一次生效前的记录（`verified: false`，`pending` 写 `reload`），再请用户重启 Claude app，重启后在本会话发一句话（例如“已重启”），你再做第 6 步。用 `wrap_up` 提问并设 `blocked: true`。重启会结束所有会话的 MCP 进程，各会话下一轮用新版本；例行会话的定时任务可能失效，之后 `attention` 显示 `stale` 时按 orchestrate skill 恢复。
+   - `restart_host`：先按第 7 步记一次生效前的记录（`verified: false`，`pending` 写 `reload`），再请用户重启 Claude app，重启后在本会话发一句话（例如“已重启”），你再做第 6 步。用 `wrap_up` 提问并设 `blocked: true`。重启会结束所有会话的 MCP 进程，各会话下一轮用新版本；例行会话的定时任务可能失效，之后 `attention` 显示 `stale` 时按 tsw-orchestrate skill 恢复。
    - `new_session`：创建接班主会话（CC030 §1.4）：
      1. `mcp__ccd_session__start_session`：`initiation: user_asked`、`context: fresh`、`cwd` 为数据目录（`whoami` 的 `cwd`，原样）、`use_worktree: false`、`name` 为 `tsw-main-<YYYYMMDD-HHMM>`、`title` 为“TaskSteward 主会话”，`model` / `effort` / `permission_mode` 取 `roles.orchestrator`，`prompt`：“你是接班的 TaskSteward 主会话（自我更新，前任 <你的会话 ID>）。先 whoami 与 lease_status；前任让出租约后会发消息给你，届时 lease_acquire，再按 tsw-update skill 第 6、7 步验证并记录（起点 <from>，终点 <to>）。”
      2. `mcp__ccd_session_mgmt__detach_session` 把它从你名下分离（否则归档你会连带归档它）。

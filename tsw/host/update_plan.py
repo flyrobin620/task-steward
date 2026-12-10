@@ -103,7 +103,7 @@ INDEX = "tsw/context/index.py"
 DOC_SUFFIXES = (".md", ".html")
 # Skill sources and the data-directory skill each one renders to (CC012 §1, CC030 §1.3).
 SKILLS = {
-    "tsw/host/orchestrate_skill.md": "orchestrate",
+    "tsw/host/orchestrate_skill.md": "tsw-orchestrate",
     "tsw/host/handle_input_skill.md": "handle-input",
     "tsw/host/task_intake_skill.md": "task-intake",
     "tsw/host/gh_account_skill.md": "gh-account",

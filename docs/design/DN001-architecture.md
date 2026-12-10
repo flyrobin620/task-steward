@@ -59,7 +59,7 @@
 | worker 子会话 | Claude app，cwd = 执行目录 | 调查、实现、验证、写报告、调用 Codex 自评审并决定迭代、提交 |
 | tsw MCP server | 插件提供，stdio | 按会话角色暴露工具（DN011），所有写操作都经它进入账本 |
 | hooks | 插件提供 | 角色识别、防错护栏（DN008）、主会话结束前的待办检查（DN011 §3） |
-| skills | `orchestrate`：宿主集成生成在数据目录的 `.claude/skills/`；其余由插件提供 | `orchestrate`（主会话流程，只有在数据目录打开的会话加载）、`worker`（执行协议）、`self-review`（评审处置规范） |
+| skills | `tsw-orchestrate`：宿主集成生成在数据目录的 `.claude/skills/`；其余由插件提供 | `tsw-orchestrate`（主会话流程，只有在数据目录打开的会话加载）、`worker`（执行协议）、`self-review`（评审处置规范） |
 | tsw core | 产品仓库 Python 包 | 账本、配置、门禁、渲染、导入、插件加载（评审器等插件见 DN006） |
 | 事件账本 | 数据目录 `ledger/` | 唯一事实来源，JSONL 追加写，带序号和前序摘要链 |
 | 投影与检索索引 | 数据目录 `cache/state.sqlite`、`cache/context.sqlite` | 可随时由账本重建的状态投影与任务卡片 / 全文索引（DN007） |
@@ -94,7 +94,7 @@
 <TSW_HOME>/
   tsw-home.json                  数据目录版本与产品兼容版本
   CLAUDE.md / AGENTS.md          主会话常驻规则（由宿主集成 P1 生成，精简；流程在 skill）
-  .claude/skills/orchestrate/    主会话 skill（由宿主集成 P1 生成）
+  .claude/skills/tsw-orchestrate/ 主会话 skill（由宿主集成 P1 生成）
   config/task-steward.json        统一配置（DN003）
   config/prompts/                用户覆盖的角色指令、评审模板（可选）
   roles/worker.md                worker 说明，worker 会话提示语的开头（tsw host render 生成，DN012 §2）

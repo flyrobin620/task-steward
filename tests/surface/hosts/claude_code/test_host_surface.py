@@ -333,15 +333,17 @@ def test_plugin_package_and_generated_files(home: Path) -> None:
     )
     assert market["plugins"][0]["source"] == "./plugin"
     assert "version" not in market["plugins"][0]
-    skill = home / ".claude" / "skills" / "orchestrate" / "SKILL.md"
-    skill.parent.mkdir(parents=True)
-    skill.write_text("stale", encoding="utf-8")
+    legacy = home / ".claude" / "skills" / "orchestrate" / "SKILL.md"
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text("stale", encoding="utf-8")
+    skill = home / ".claude" / "skills" / "tsw-orchestrate" / "SKILL.md"
     settings = home / ".claude" / "settings.json"
     settings.write_text(
         json.dumps({"permissions": {"allow": ["Bash(ls:*)"]}, "env": {"X": "1"}}), "utf-8"
     )
     code, out = run_json("host", "render")
     assert code == 0
+    assert not legacy.parent.exists()
     handle_input = home / ".claude" / "skills" / "handle-input" / "SKILL.md"
     teams_chat = home / ".claude" / "skills" / "teams-chat" / "SKILL.md"
     task_intake = home / ".claude" / "skills" / "task-intake" / "SKILL.md"
@@ -422,7 +424,7 @@ def test_plugin_package_and_generated_files(home: Path) -> None:
     # With the hosted Dashboard the main session gives clickable links (M-T308-10).
     assert "tsw dashboard status --json" in example and "<url>tasks/<任务>" in example
     assert "tsw dashboard restart" in example and "`conflict`" in example
-    assert "`task_list` 为空" in example and "/orchestrate" in example
+    assert "`task_list` 为空" in example and "/tsw-orchestrate" in example
     orchestrate = skill.read_text(encoding="utf-8")
     assert "`task_list` 为空" in orchestrate and "`tsw-demo` skill" in orchestrate
     intake = task_intake.read_text(encoding="utf-8")
@@ -482,7 +484,7 @@ def test_plugin_package_and_generated_files(home: Path) -> None:
     # Replies follow control.language (default zh-CN), not a fixed language (T279).
     assert "- 回复用户使用简体中文（`zh-CN`）（配置 `control.language`）。" in claude_md
     text = skill.read_text(encoding="utf-8")
-    assert text.startswith("---\nname: orchestrate\ndescription: ")
+    assert text.startswith("---\nname: tsw-orchestrate\ndescription: ")
     assert "\n---\n\n# TaskSteward 主会话\n" in text
     code, hint = run_json("host", "install-hint")
     assert code == 0 and "claude plugin install task-steward@task-steward" in hint["hint"]

@@ -122,7 +122,7 @@ def test_the_host_renders_its_own_text_into_every_slot(home: Home) -> None:
     assert worker_copy(home.root) in written and (home.root / "AGENTS.md") in written
     assert "[fake worker-2]" in copy and "<!-- slot" not in copy
     # Claude Code's words do not leak into another host's instructions.
-    skill = (home.root / ".fake" / "skills" / "orchestrate" / "SKILL.md").read_text("utf-8")
+    skill = (home.root / ".fake" / "skills" / "tsw-orchestrate" / "SKILL.md").read_text("utf-8")
     assert "mcp__ccd" not in copy + skill and "wrap_up" not in copy
     # Neither the app's name nor its turn tools reach any skill of another host (review r8 F11).
     for found in (home.root / ".fake" / "skills").rglob("SKILL.md"):

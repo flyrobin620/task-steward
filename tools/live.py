@@ -2186,7 +2186,7 @@ def unwatched(cid: str, title: str, seen: str | None, good: str) -> dict[str, An
 
 
 # How a task taken in from the Dashboard's 「新建任务」 names its request in its goal (the
-# orchestrate skill, DN038): the operator may write any request (T363 live). Only the goal
+# tsw-orchestrate skill, DN038): the operator may write any request (T363 live). Only the goal
 # counts, and only with a command_id (PR #103 review).
 DASHBOARD_REF = re.compile(r"dashboard:[A-Za-z0-9_-]{8,64}")
 

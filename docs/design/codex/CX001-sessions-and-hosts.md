@@ -15,7 +15,7 @@
 
 | Claude Code 依赖的能力 | Codex 上的对应 | 证据 | 结论 |
 | --- | --- | --- | --- |
-| 流程说明：数据目录 `CLAUDE.md` 与项目 skill | 读 `AGENTS.md`（从会话目录到 git 根）；skill 在 `.agents/skills`、`~/.codex/skills` 与插件中；`project_doc_fallback_filenames` 可让它也读 `CLAUDE.md` | [静态] 协议有 `skills/list`；本机插件缓存中的 skill | 可替代：render 为 Codex 生成 `AGENTS.md` 与 `.agents/skills/orchestrate` |
+| 流程说明：数据目录 `CLAUDE.md` 与项目 skill | 读 `AGENTS.md`（从会话目录到 git 根）；skill 在 `.agents/skills`、`~/.codex/skills` 与插件中；`project_doc_fallback_filenames` 可让它也读 `CLAUDE.md` | [静态] 协议有 `skills/list`；本机插件缓存中的 skill | 可替代：render 为 Codex 生成 `AGENTS.md` 与 `.agents/skills/tsw-orchestrate` |
 | 插件（skill、MCP、hooks 一起分发） | Codex 插件：`.codex-plugin/plugin.json`，可带 `.mcp.json`、`hooks/hooks.json` 与 skill；`codex plugin`、marketplace | [静态] 本机 `~/.codex/plugins/cache/*/.codex-plugin/plugin.json`；`codex features list` 中 `plugins` 为 stable | 可替代 |
 | MCP 注册 | `config.toml` 的 `mcp_servers`、`codex mcp add`、插件 `.mcp.json`；`thread/start` 的 `config` 可只为一个线程注册 | [实测] 按线程注册的探针 server 启动、被调用 | 已有 |
 | MCP 中的会话身份（Claude：`CLAUDE_CODE_HOST_SESSION_ID`） | MCP server 进程环境中**没有**线程 ID；每次 `tools/call` 的 `_meta` 带 `threadId`、`sessionId` 与 `x-codex-turn-metadata`（`thread_id`、`turn_id`、`model`、`sandbox_mode`、工作区） | [实测] 探针 server 的环境中没有 `CODEX_*`；`tools/call._meta` 原样记录 | 可替代：按每次调用的 `_meta` 取调用者（CX011） |
@@ -59,7 +59,7 @@
 
 ## 4. hooks、插件与护栏
 
-- 插件：在现有 `plugin/` 加 Codex 清单 `.codex-plugin/plugin.json`（指向同一 `.mcp.json` 与 `hooks/hooks.json`；MCP 条目加 `TSW_HOST=codex`），数据目录生成 `AGENTS.md` 与 `.agents/skills/orchestrate`。
+- 插件：在现有 `plugin/` 加 Codex 清单 `.codex-plugin/plugin.json`（指向同一 `.mcp.json` 与 `hooks/hooks.json`；MCP 条目加 `TSW_HOST=codex`），数据目录生成 `AGENTS.md` 与 `.agents/skills/tsw-orchestrate`。
 - hooks 的信任：Codex 不运行未信任的 hooks。安装时由用户在 Codex 中信任一次 tsw 插件的 hooks；未信任时 SessionStart 不注入说明，由主会话 skill 与 `whoami` 补足。
 - 规则强度：**当前 advisory**（DN012 §3）。信任只是 hooks 运行的前提，T369 没有让任何 hook 实际运行。升级为 enforced 之前须实测：hook payload 中的会话字段（`session_id`）与 MCP `_meta.threadId` 是同一个线程 ID；PreToolUse 对 `apply_patch` 与 shell 返回拒绝时 Codex 确实不执行、理由回到模型；SessionStart / UserPromptSubmit 的注入格式；Stop 阻止一次的行为；hook 出错与超时时的失败方式。
 - block list（CC008 的 CC-B*）：Codex 的编辑工具为 `apply_patch`（补丁头含路径），命令工具为 shell；PreToolUse 的 matcher 与路径解析按 T277 对 Copilot 的同样做法。`permissionRequest` hook 可直接批准已把关的动作（合并命令），替代 Claude 的 auto 模式规则 [推断]。

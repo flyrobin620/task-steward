@@ -239,7 +239,7 @@ def item(state: Mapping[str, Any], language: str, installed: int = 0) -> dict[st
         ],
         "how": how,
         "message": message(state, notes, told, key, how),
-        "do": "按 orchestrate skill 的“新版本提示”在这一轮的回复中告诉用户；不自己开始更新",
+        "do": "按 tsw-orchestrate skill 的“新版本提示”在这一轮的回复中告诉用户；不自己开始更新",
     }
 
 

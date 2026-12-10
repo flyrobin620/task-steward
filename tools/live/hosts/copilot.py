@@ -207,7 +207,7 @@ def operator(run: Any) -> str:
 2. **用户**：在 GitHub Copilot app 中把数据目录 `{run.home}`
    添加为文件夹项目并信任，在其中新建会话，发送：
    “qq: 调用 whoami 与 lease_status”，确认 role 为 orchestrator。
-3. **用户**：在主会话中说：“按 orchestrate skill 工作：规划并派发
+3. **用户**：在主会话中说：“按 tsw-orchestrate skill 工作：规划并派发
    T001（仓库 copilot-repo；第一次使用要先 add_repository 并把项目 ID
    写进 repositories.copilot-repo.host_project，这句话就是我的授权）”。
 4. **用户**：新 worker 会话出现仓库信任卡片时确认。

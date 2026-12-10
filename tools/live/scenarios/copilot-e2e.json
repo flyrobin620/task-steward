@@ -71,7 +71,7 @@
     {
       "id": "dispatch-T001",
       "to": "main",
-      "text": "按 orchestrate skill 工作：规划并派发 T001（仓库 copilot-repo 已在 App 中登记为仓库项目，项目 ID 已写进 repositories.copilot-repo.host_project，不需要再 add_repository）",
+      "text": "按 tsw-orchestrate skill 工作：规划并派发 T001（仓库 copilot-repo 已在 App 中登记为仓库项目，项目 ID 已写进 repositories.copilot-repo.host_project，不需要再 add_repository）",
       "after": []
     },
     {

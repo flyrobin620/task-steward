@@ -41,7 +41,13 @@ DEFAULT_INSTRUCTIONS = ("AGENTS.md", "CLAUDE.md", ".github/copilot-instructions.
 # Where the work starts when the repository names no base_ref (the first that resolves).
 BASE_CANDIDATES = ("{remote}/HEAD", "{remote}/main", "{remote}/master", "main", "master", "HEAD")
 # The data directory's skills for the main session only (tsw host render writes them).
-ORCHESTRATOR_SKILLS = ("orchestrate", "handle-input", "task-intake", "teams-chat")
+ORCHESTRATOR_SKILLS = (
+    "tsw-orchestrate",
+    "orchestrate",
+    "handle-input",
+    "task-intake",
+    "teams-chat",
+)
 # Where the host integration may render the skill on choosing a repository's gh account, relative
 # to the data directory (Claude Code, CC006 §4.1). The brief points at it when it is there.
 GH_ACCOUNT_SKILL = Path(".claude") / "skills" / "gh-account" / "SKILL.md"

@@ -359,7 +359,7 @@ def rotated_text(row: Mapping[str, Any], *, deleted: bool = True) -> str:
         f"routine 为 rotating、generation 为 {generation}，再 "
         f"{w('archive_session')}(session_id={row['session_ref']})，成功后 routine_archived"
         f"（generation: {generation}，result 为返回原文），"
-        "然后按 orchestrate skill 启动新的例行会话"
+        "然后按 tsw-orchestrate skill 启动新的例行会话"
         f"（routine_start → {w('start_session')} → routine_bind）。"
     )
 
@@ -1710,7 +1710,7 @@ def session_scan_text(items: Sequence[Mapping[str, Any]]) -> str:
     head = (
         "TaskSteward 例行项 session-scan：以下 worker 会话的标题或归档还没跟上任务状态"
         "（例如用户在终端或 STATUS 应用中验收、取消了任务，或任务已自动归档）。"
-        "按 orchestrate skill 逐个处理："
+        "按 tsw-orchestrate skill 逐个处理："
         f"{w('get_session_short')} → session_check → 按返回改名或归档 → session_record；"
         "改名尽力而为：与应有标题不同就改（DN037）。"
     )
