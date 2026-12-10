@@ -154,4 +154,4 @@ def test_issue_scan_claim_and_handle_over_stdio_mcp(tmp_path: Path) -> None:
     brief = (home / "runs" / "T001" / "a1" / "brief.md").read_text(encoding="utf-8")
     assert "## 关联 GitHub issue" in brief
     assert "example-org/example-app#92" in brief
-    assert "Closes #92" in brief
+    assert "Closes https://github.com/example-org/example-app/issues/92" in brief

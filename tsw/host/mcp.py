@@ -368,6 +368,7 @@ RESTORED = {
     "spare_moved": ("start_message",),
     "issue_claim": (
         "status",
+        "host",
         "repo",
         "repository",
         "number",
@@ -670,11 +671,6 @@ class Server:
             and args.get("job_id") == issue_scan_mod.ISSUE_SCAN
         ):
             args, issue_read = self._issue_read(args, ledger, usable)
-        if name == "issue_claim" and who.role == "orchestrator":
-            args = {
-                **args,
-                "_claim": issue_scan_mod.prepare_claim(ledger, usable, caller, args, self.env),
-            }
         # Which spare sessions the host runs (DN038): read here, where the host's session
         # registry is, and handed to the state machine without changing the request, so a retry
         # of the same command_id is answered from the ledger first (review r2 F5).
@@ -684,7 +680,17 @@ class Server:
             else None
         )
         try:
-            out = run_tool(ledger, usable, caller, name, dict(args))
+            if name == "issue_claim" and who.role == "orchestrator":
+                with ledger.storage.writer():
+                    args = {
+                        **args,
+                        "_claim": issue_scan_mod.prepare_claim(
+                            ledger, usable, caller, args, self.env
+                        ),
+                    }
+                    out = run_tool(ledger, usable, caller, name, dict(args))
+            else:
+                out = run_tool(ledger, usable, caller, name, dict(args))
         finally:
             if hint is not None:
                 spares_mod.HOST_POOL.reset(hint)
@@ -1064,7 +1070,9 @@ class Server:
                 ).fetchone()
                 is not None
             )
-            baseline_at = issue_scan_mod.baseline_for(conn, str(entry["repository"]))
+            baseline_at = issue_scan_mod.baseline_for(
+                conn, str(entry["host"]).lower(), str(entry["repository"])
+            )
         kept = routine_mod.load_cache(self.home)
         first = routine_mod.teams_command(kept, command_id)
         req_key = routine_mod.request_key(args)
@@ -1101,7 +1109,13 @@ class Server:
         result = issue_read["result"]
         now = str(issue_read["now"])
         error = None if result.get("ok") else str(result.get("error") or "gh api 失败")
-        alert_entry = issue_scan_mod.note_issue_fetch(kept, entry, error, now)
+        alert_entry = issue_scan_mod.note_issue_fetch(
+            kept,
+            entry,
+            error,
+            now,
+            truncated_pages=bool(result.get("truncated_pages")),
+        )
         alert: dict[str, Any] | None = None
         if alert_entry is not None:
             with ledger.view() as conn:

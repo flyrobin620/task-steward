@@ -68,6 +68,24 @@ def test_config_validation_for_repo_issues(home: Home) -> None:
     )
     assert any("带时区的 ISO 8601" in p for p in bad_since.problems)
 
+    # Explicit auth_profile missing account is refused when watch=true.
+    missing_acct = load_config(
+        home,
+        main_layer={
+            "version": 1,
+            "accounts": {"gh-empty": {"provider": "github", "host": "github.com"}},
+            "repositories": {
+                "demo": {
+                    "provider": "github",
+                    "repository": "org/demo",
+                    "auth_profile": "gh-empty",
+                    "issues": {"watch": True},
+                }
+            },
+        },
+    )
+    assert any("account 为空" in p for p in missing_acct.problems)
+
 
 @pytest.mark.use_case(UC)
 def test_issues_config_is_a_permission_key() -> None:

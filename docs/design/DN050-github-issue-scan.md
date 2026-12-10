@@ -52,7 +52,7 @@
 | --- | --- |
 | 命令 | `gh api --method GET "repos/<owner>/<name>/issues?state=open&sort=created&direction=desc&per_page=50&since=<下限>&page=<k>"`：只读，按创建时间从新到旧；`since` 是 GitHub 按最后更新时间的过滤，创建于下限之后的 issue 一定在其中 |
 | 账号 | 仓库的 `auth_profile` 指向的账号（`accounts.<名>` 的 `host` 与 `account`）：用 `gh auth token --hostname <host> --user <account>` 取得令牌，只放进这一条子进程的环境变量（`GH_TOKEN`，GitHub Enterprise Server 为 `GH_ENTERPRISE_TOKEN`），不进命令行、日志、缓存或账本；取不到时给一个必然失败的值，不退回 gh 的当前账号。没有 `auth_profile` 时用 gh 的当前账号 |
-| 分页 | 读到一页不满 50 条、或这一页最早的 issue 早于下限时停；最多 4 页。读到上限仍未到下限时，这次只处理读到的部分，消息写明“可能还有更早的新 issue 没有读到” |
+| 分页 | 读到一页不满 50 条、或这一页最早的 issue 早于下限时停；最多 4 页。读到上限仍未到下限时，这次只处理读到的部分、不推进 `issue_read`，消息写明“可能还有更早的新 issue 没有读到” |
 | 下限 | 起点（`issues.since`，或账本中的起点事件，§5）与“上一次完整读取的时间减 1 小时”（缓存 `issue_read`，按仓库 ID）中较晚的一个。减 1 小时容纳时钟差与 GitHub 列表的延迟；重叠部分由账本去重。缓存丢失时从起点重读，仍不重复转发 |
 | 不算 issue | 带 `pull_request` 字段的条目（GitHub 的 issues 接口也列出 PR） |
 | 超时 | 每条命令 30 秒 |
@@ -132,7 +132,7 @@ TaskSteward 例行项 issue-scan：仓库 example-app（example-org/example-app�
 
 - **自动注入任务书 `brief.md`**：主会话在登记任务后、派发前调用 `issue_handle(outcome="task", task_id=...)` 建立任务与 issue 的账本关联；`tsw` 生成该任务的 `brief.md` 时自动注入「关联 GitHub issue」说明，包含 issue 链接与两项要求：
   1. **适当更新 issue 进展**：worker 在关键节点（例如开始处理并说明方向、遇到需外部确认的阻塞、已开 PR、已合并验证完成）通过 `gh issue comment <编号> -R <host>/<owner>/<name>`（按 `gh-account` skill 选账号）简明汇报进展；不频繁刷屏，不在评论中泄露本机路径、令牌或私有信息。
-  2. **PR 与 issue 绑定**：worker 开 PR 时在 PR 正文中写明 GitHub 关联关键字（本任务完整解决该 issue 时用 `Closes #<编号>` 或 `Fixes #<编号>`；只完成部分工作时用 `Relates to #<编号>`），由 GitHub 自动建立 PR 与 issue 的双向绑定。
+  2. **PR 与 issue 绑定**：worker 开 PR 时在 PR 正文中写明带完整 issue 链接的 GitHub 关联关键字（本任务完整解决该 issue 时用 `Closes <issue 链接>` 或 `Fixes <issue 链接>`；只完成部分工作时用 `Relates to <issue 链接>`），由 GitHub 自动建立 PR 与 issue 的双向绑定（多仓场景下也能准确指向目标仓库）。
 - **`task-intake` skill 简短规则**：在 `task-intake` skill 中增加一小段说明——经 `issue_handle(task)` 关联的任务由 `tsw` 自动注入上述要求，主会话无需在目标里重复；用户直接在主会话贴 issue 链接手工建立的任务（不经 `issue-scan`），主会话按同样规则在目标中写明进度更新与 PR 绑定要求。
 
 ## 8. 主会话的处置与记账

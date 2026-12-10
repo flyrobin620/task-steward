@@ -330,13 +330,16 @@ CREATE TABLE IF NOT EXISTS chat_watches(
 -- GitHub issue scan baselines, seen issues, claims and dispositions (DN050, T433). Only
 -- routine.issue_* events write these tables, so a projection made before them stays valid.
 CREATE TABLE IF NOT EXISTS routine_issue_baselines(
-    repository TEXT PRIMARY KEY,
+    host TEXT NOT NULL DEFAULT 'github.com',
+    repository TEXT NOT NULL,
     repo TEXT NOT NULL,
     baseline TEXT NOT NULL,
     recorded_at TEXT NOT NULL,
-    sequence INTEGER NOT NULL
+    sequence INTEGER NOT NULL,
+    PRIMARY KEY(host, repository)
 );
 CREATE TABLE IF NOT EXISTS routine_issues(
+    host TEXT NOT NULL DEFAULT 'github.com',
     repository TEXT NOT NULL,
     number INTEGER NOT NULL,
     repo TEXT NOT NULL,
@@ -362,7 +365,7 @@ CREATE TABLE IF NOT EXISTS routine_issues(
     user_source TEXT,
     handled_at TEXT,
     handled_seq INTEGER,
-    PRIMARY KEY(repository, number)
+    PRIMARY KEY(host, repository, number)
 );
 CREATE TABLE IF NOT EXISTS channel_messages(
     message_id TEXT NOT NULL,

@@ -125,7 +125,14 @@ if method == "GET" and "/issues/" in endpoint and not endpoint.endswith("/commen
 if method == "GET" and endpoint.endswith("/comments"):
     num = str(endpoint.split("/issues/")[1].split("/")[0])
     page = int(fields.get("page", "1"))
-    comments = state.get("comments", {}).get(num, []) if page == 1 else []
+    if state.pop("fail_comments_once", False):
+        save()
+        sys.stderr.write("temporary readback error\n")
+        sys.exit(1)
+    if state.get("full_comment_pages"):
+        comments = [{"id": page * 1000 + idx, "body": "plain"} for idx in range(100)]
+    else:
+        comments = state.get("comments", {}).get(num, []) if page == 1 else []
     save()
     sys.stdout.write(json.dumps(comments, ensure_ascii=False))
     sys.exit(0)
@@ -134,6 +141,8 @@ if method == "GET" and endpoint.endswith("/comments"):
 if method == "POST" and "/comments" in endpoint:
     num = str(endpoint.split("/issues/")[1].split("/")[0])
     payload = json.loads(sys.stdin.read())
+    if state.pop("fail_reread_after_post", False):
+        state["fail_comments_once"] = True
     # Optional simulated concurrent race: inject rival comment with lower ID right before ours.
     rival = state.pop("inject_race_comment", None)
     comments = state.setdefault("comments", {}).setdefault(num, [])
@@ -516,7 +525,7 @@ def test_optimistic_lock_claim_win_idempotency_handle_and_brief_injection(
     assert "## 关联 GitHub issue" in brief1
     assert "example-org/example-app#92" in brief1
     assert "gh issue comment 92" in brief1
-    assert "Closes #92" in brief1
+    assert "Closes https://github.com/example-org/example-app/issues/92" in brief1
 
     h.register("T002", repo="example-app")
     h.plan("T002")
@@ -631,3 +640,141 @@ def test_config_change_requires_user_source_for_repo_issues(home: Home) -> None:
             reason="enable issue scan",
         )
     assert exc.value.details.get("reason") == "g_user"
+
+
+@pytest.mark.use_case(UC)
+def test_pr_review_edge_cases_truncation_reconcile_quiesce_version_and_hosts(
+    home: Home, tmp_path: Path
+) -> None:
+    # 1) Truncated 4-page scan does NOT advance issue_read.
+    full_page = [
+        {
+            **_issue_92(),
+            "number": 1000 + i,
+            "created_at": "2026-12-10T07:00:00Z",
+        }
+        for i in range(50)
+    ]
+    fake = FakeGhApi(
+        tmp_path,
+        {
+            "tokens": {"work-bot": "tok-1"},
+            "login": "work-bot",
+            "pages": [full_page, full_page, full_page, full_page],
+            "issues": [_issue_92()],
+            "comments": {},
+        },
+    )
+    h = Harness(home, _repo_config(since="2026-12-10T00:00:00Z"))
+    routine_srv = _start_routine(h, fake.env("routine-1"))
+    orch_srv = Server(h.home, fake.env(ORCH.session_id or "orch-1"), h.home.root)
+
+    res = routine_srv.call("routine_run", {"job_id": "issue-scan", "repo": "example-app"})
+    assert "分页上限" in res["forward"]["message"]
+    assert "example-app" not in (routine_mod.load_cache(home).get("issue_read") or {})
+
+    # Switch back to single-page scan with #92.
+    st = fake.read_state()
+    st.pop("pages", None)
+    fake.set_state(st)
+    routine_srv.call("routine_run", {"job_id": "issue-scan", "repo": "example-app"})
+    assert "example-app" in (routine_mod.load_cache(home).get("issue_read") or {})
+
+    # 2) expected_version mismatch is rejected BEFORE any GitHub POST.
+    h.register("T001", repo="example-app")
+    before_posts = len([c for c in fake.read_state()["calls"] if "POST" in c["args"]])
+    with pytest.raises(TswError) as exc:
+        orch_srv.call(
+            "issue_claim",
+            {"repo": "example-app", "number": 92, "task_id": "T001", "expected_version": 999},
+        )
+    assert exc.value.details.get("reason") == "version_conflict"
+    assert len([c for c in fake.read_state()["calls"] if "POST" in c["args"]]) == before_posts
+
+    # 3) Quiesced data directory refuses issue_claim BEFORE any GitHub POST.
+    h.ledger.storage.quiesce()
+    try:
+        with pytest.raises(TswError) as qexc:
+            orch_srv.call("issue_claim", {"repo": "example-app", "number": 92})
+        assert qexc.value.code.value == "QUIESCED"
+        assert len([c for c in fake.read_state()["calls"] if "POST" in c["args"]]) == before_posts
+    finally:
+        h.ledger.storage.resume_writes()
+
+    # 4) Comment list hitting 10 full pages fails instead of claiming or misjudging lost_race.
+    st = fake.read_state()
+    st["full_comment_pages"] = True
+    fake.set_state(st)
+    with pytest.raises(TswError) as cexc:
+        orch_srv.call("issue_claim", {"repo": "example-app", "number": 92})
+    assert cexc.value.details.get("reason") == "gh_failed"
+    assert "分页上限" in str(cexc.value)
+    assert len([c for c in fake.read_state()["calls"] if "POST" in c["args"]]) == before_posts
+
+    # 5) POST succeeds then readback fails -> retry reconciles our own claim without second POST.
+    st = fake.read_state()
+    st.pop("full_comment_pages", None)
+    st["fail_reread_after_post"] = True
+    fake.set_state(st)
+    with pytest.raises(TswError) as rexc:
+        orch_srv.call("issue_claim", {"repo": "example-app", "number": 92})
+    assert rexc.value.details.get("reason") == "gh_failed"
+    posts_after_first = len([c for c in fake.read_state()["calls"] if "POST" in c["args"]])
+    assert posts_after_first == before_posts + 1
+
+    reconciled = orch_srv.call("issue_claim", {"repo": "example-app", "number": 92})
+    assert reconciled["status"] == "claimed" and reconciled["reconciled"] is True
+    assert [e["type"] for e in reconciled["events"]] == ["routine.issue_claimed"]
+    assert len([c for c in fake.read_state()["calls"] if "POST" in c["args"]]) == posts_after_first
+
+
+@pytest.mark.use_case(UC)
+def test_same_repository_slug_on_different_hosts_stay_isolated(home: Home, tmp_path: Path) -> None:
+    fake = FakeGhApi(
+        tmp_path,
+        {
+            "tokens": {"bot-pub": "t-pub", "bot-ent": "t-ent"},
+            "issues": [_issue_92()],
+            "comments": {},
+        },
+    )
+    cfg = {
+        "accounts": {
+            "pub": {"provider": "github", "host": "github.com", "account": "bot-pub"},
+            "ent": {"provider": "github", "host": "corp.ghe.com", "account": "bot-ent"},
+        },
+        "repositories": {
+            "app-pub": {
+                "provider": "github",
+                "host": "github.com",
+                "repository": "example-org/example-app",
+                "auth_profile": "pub",
+                "issues": {"watch": True, "since": "2026-12-10T00:00:00Z"},
+            },
+            "app-ent": {
+                "provider": "github",
+                "host": "corp.ghe.com",
+                "repository": "example-org/example-app",
+                "auth_profile": "ent",
+                "issues": {"watch": True, "since": "2026-12-10T00:00:00Z"},
+            },
+        },
+    }
+    h = Harness(home, cfg)
+    routine_srv = _start_routine(h, fake.env("routine-1"))
+    orch_srv = Server(h.home, fake.env(ORCH.session_id or "orch-1"), h.home.root)
+
+    r_pub = routine_srv.call("routine_run", {"job_id": "issue-scan", "repo": "app-pub"})
+    r_ent = routine_srv.call("routine_run", {"job_id": "issue-scan", "repo": "app-ent"})
+    assert [e["type"] for e in r_pub["events"]] == ["routine.issue_seen"]
+    assert [e["type"] for e in r_ent["events"]] == ["routine.issue_seen"]
+    assert r_pub["events"][0]["data"]["host"] == "github.com"
+    assert r_ent["events"][0]["data"]["host"] == "corp.ghe.com"
+
+    # Handling on github.com does not affect corp.ghe.com.
+    orch_srv.call(
+        "issue_handle",
+        {"repo": "app-pub", "number": 92, "outcome": "ignored", "note": "public ignored"},
+    )
+    att = orch_srv.call("attention", {})
+    assert len(att["issues"]) == 1 and att["issues"][0]["host"] == "corp.ghe.com"

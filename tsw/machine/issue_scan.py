@@ -29,10 +29,21 @@ from tsw.commands import Command, CommitContext
 from tsw.config import EffectiveConfig, resolve_repository
 from tsw.errors import rejected
 from tsw.events import EventDraft, utc_now
+from tsw.home import Home
 from tsw.lease import format_time, parse_time, require_lease
 from tsw.machine import guards
-from tsw.machine.base import Caller, ToolEnv, integer, mapping, opt_text, text, tool
+from tsw.machine.base import (
+    Caller,
+    ToolEnv,
+    check_version_on,
+    integer,
+    mapping,
+    opt_text,
+    text,
+    tool,
+)
 from tsw.machine.model import row_dict, task
+from tsw.storage.fs import atomic_write
 from tsw.winproc import no_window
 
 if TYPE_CHECKING:
@@ -112,9 +123,13 @@ def watched_repos(config: EffectiveConfig) -> list[dict[str, Any]]:
         profile_name = entry.get("auth_profile")
         profile = accounts.get(profile_name) if isinstance(profile_name, str) else None
         host = (
-            entry.get("host")
-            or (profile.get("host") if isinstance(profile, Mapping) else None)
-            or DEFAULT_HOST
+            str(
+                entry.get("host")
+                or (profile.get("host") if isinstance(profile, Mapping) else None)
+                or DEFAULT_HOST
+            )
+            .strip()
+            .lower()
         )
         account = (
             str(profile["account"])
@@ -251,18 +266,20 @@ def gh_account_env(
 # ---------------------------------------------------------------------- reading & selecting
 
 
-def baseline_for(conn: sqlite3.Connection, repository: str) -> str | None:
+def baseline_for(conn: sqlite3.Connection, host: str, repository: str) -> str | None:
     row = conn.execute(
-        "SELECT baseline FROM routine_issue_baselines WHERE repository = ?", (repository,)
+        "SELECT baseline FROM routine_issue_baselines WHERE host = ? AND repository = ?",
+        (host.strip().lower(), repository),
     ).fetchone()
     return str(row["baseline"]) if row is not None else None
 
 
-def seen_numbers(conn: sqlite3.Connection, repository: str) -> set[int]:
+def seen_numbers(conn: sqlite3.Connection, host: str, repository: str) -> set[int]:
     return {
         int(r["number"])
         for r in conn.execute(
-            "SELECT number FROM routine_issues WHERE repository = ?", (repository,)
+            "SELECT number FROM routine_issues WHERE host = ? AND repository = ?",
+            (host.strip().lower(), repository),
         )
     }
 
@@ -421,22 +438,29 @@ def select_issues(
 
 
 def note_issue_fetch(
-    kept: dict[str, Any], entry: Mapping[str, Any], error: str | None, now: str
+    kept: dict[str, Any],
+    entry: Mapping[str, Any],
+    error: str | None,
+    now: str,
+    *,
+    truncated_pages: bool = False,
 ) -> dict[str, Any] | None:
     """Track consecutive fetch failures per repository in the routine cache (DN050 §4).
 
-    Full success clears the failure count and advances ``issue_read[repo]``; hitting
-    ``FETCH_ALERT_AFTER`` (3) returns the failure entry once so the orchestrator is notified."""
+    Full success clears the failure count and advances ``issue_read[repo]`` only when pagination
+    did not hit ``MAX_PAGES`` (``truncated_pages`` is false); hitting ``FETCH_ALERT_AFTER`` (3)
+    returns the failure entry once so the orchestrator is notified."""
     repo_id = str(entry["repo"])
     failures = kept.get("issue_failures")
     failures = dict(failures) if isinstance(failures, Mapping) else {}
     if error is None:
         failures.pop(repo_id, None)
         kept["issue_failures"] = failures
-        reads = kept.get("issue_read")
-        reads = dict(reads) if isinstance(reads, Mapping) else {}
-        reads[repo_id] = now
-        kept["issue_read"] = reads
+        if not truncated_pages:
+            reads = kept.get("issue_read")
+            reads = dict(reads) if isinstance(reads, Mapping) else {}
+            reads[repo_id] = now
+            kept["issue_read"] = reads
         return None
     record = failures.get(repo_id)
     record = dict(record) if isinstance(record, Mapping) else {"count": 0, "first": now}
@@ -627,6 +651,9 @@ def _list_claim_comments(
             )
         if len(parsed) < CLAIM_COMMENTS_PER_PAGE:
             break
+        if page == CLAIM_COMMENTS_MAX_PAGES:
+            limit = CLAIM_COMMENTS_MAX_PAGES * CLAIM_COMMENTS_PER_PAGE
+            return None, f"issue #{number} 评论超过 {limit} 条分页上限，无法完整读取以核对认领"
     claims.sort(key=lambda c: int(c["comment_id"]))
     return claims, None
 
@@ -668,18 +695,68 @@ def _withdraw_comment(
     return code == 0
 
 
+PENDING_CLAIMS_FILE = "pending-claims.json"
+
+
+def _pending_key(host: str, repository: str, number: int) -> str:
+    return f"{host.strip().lower()}/{repository}#{number}"
+
+
+def _read_pending_claims(home: Home) -> dict[str, dict[str, Any]]:
+    path = home.cache_dir / PENDING_CLAIMS_FILE
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(raw, Mapping):
+        return {}
+    return {str(k): dict(v) for k, v in raw.items() if isinstance(v, Mapping)}
+
+
+def _write_pending_claims(home: Home, data: Mapping[str, Any]) -> None:
+    try:
+        home.cache_dir.mkdir(parents=True, exist_ok=True)
+        payload = json.dumps(dict(data), ensure_ascii=False, indent=2).encode("utf-8")
+        atomic_write(home.cache_dir / PENDING_CLAIMS_FILE, payload)
+    except OSError:
+        pass
+
+
+def _save_pending_claim(
+    home: Home | None,
+    host: str,
+    repository: str,
+    number: int,
+    record: Mapping[str, Any],
+) -> None:
+    if home is None:
+        return
+    data = _read_pending_claims(home)
+    data[_pending_key(host, repository, number)] = dict(record)
+    _write_pending_claims(home, data)
+
+
+def _clear_pending_claim(home: Home | None, host: str, repository: str, number: int) -> None:
+    if home is None:
+        return
+    data = _read_pending_claims(home)
+    if data.pop(_pending_key(host, repository, number), None) is not None:
+        _write_pending_claims(home, data)
+
+
 def claim_on_github(
     entry: Mapping[str, Any],
     number: int,
     env: Mapping[str, str],
     *,
     task_id: str | None = None,
+    home: Home | None = None,
 ) -> dict[str, Any]:
-    """Three-step optimistic lock on a GitHub issue (DN050 §7.1)."""
+    """Three-step optimistic lock on a GitHub issue with pending-claim reconciliation."""
     gh = shutil.which("gh", path=env.get("PATH"))
     if gh is None:
         raise rejected("找不到 gh 命令", reason="gh_failed")
-    host = str(entry["host"])
+    host = str(entry["host"]).strip().lower()
     repository = str(entry["repository"])
     child_env = gh_account_env(gh, env, host, entry.get("account"))
 
@@ -702,31 +779,75 @@ def claim_on_github(
     if issue.get("pull_request") is not None:
         raise rejected(f"#{number} 是 PR，不是 issue", reason="not_an_issue")
     if str(issue.get("state") or "").lower() != "open":
+        _clear_pending_claim(home, host, repository, number)
         return {
             "status": "closed",
+            "host": host,
             "repo": entry["repo"],
             "repository": repository,
             "number": number,
             "state": str(issue.get("state") or "closed"),
         }
 
-    # Step 1b: check existing comments for an active claim.
+    # Step 1b: check existing comments for an active claim (and reconcile our own pending claim).
     existing, err_msg = _list_claim_comments(gh, host, repository, number, child_env)
     if existing is None:
         raise rejected(err_msg or "读取评论失败", reason="gh_failed")
+    pending = (
+        _read_pending_claims(home).get(_pending_key(host, repository, number))
+        if home is not None
+        else None
+    )
     if existing:
+        pending_id = str(pending.get("claim_id") or "") if isinstance(pending, Mapping) else ""
+        pending_account = str(pending.get("account") or "") if isinstance(pending, Mapping) else ""
+        if pending_id and existing[0]["claim_id"] == pending_id:
+            _clear_pending_claim(home, host, repository, number)
+            return {
+                "status": "claimed",
+                "reconciled": True,
+                "host": host,
+                "repo": entry["repo"],
+                "repository": repository,
+                "number": number,
+                "claim_id": pending_id,
+                "comment_id": int(existing[0]["comment_id"]),
+                "comment_url": str(existing[0].get("comment_url") or ""),
+                "account": str(existing[0].get("author") or pending_account),
+                **({"task_id": task_id} if task_id else {}),
+            }
+        if pending_id:
+            ours = next((c for c in existing if c["claim_id"] == pending_id), None)
+            if ours is not None:
+                _withdraw_comment(
+                    gh,
+                    host,
+                    repository,
+                    int(ours["comment_id"]),
+                    claim_id=pending_id,
+                    child_env=child_env,
+                )
+            _clear_pending_claim(home, host, repository, number)
         return {
             "status": "already_claimed",
+            "host": host,
             "repo": entry["repo"],
             "repository": repository,
             "number": number,
             "winner": existing[0],
         }
 
-    # Step 2: post claim comment with a unique claim_id.
+    # Step 2: persist pending claim intent before POST, then post claim comment.
     login = _resolve_login(gh, host, entry, child_env)
     claim_id = uuid.uuid4().hex[:16]
     claimed_at = utc_now()
+    _save_pending_claim(
+        home,
+        host,
+        repository,
+        number,
+        {"claim_id": claim_id, "account": login, "claimed_at": claimed_at},
+    )
     marker_data: dict[str, Any] = {
         "claim_id": claim_id,
         "account": login,
@@ -769,14 +890,30 @@ def claim_on_github(
         raise rejected("认领评论返回缺少 comment id", reason="gh_failed")
     comment_id = int(posted["id"])
     comment_url = str(posted.get("html_url") or "")
+    _save_pending_claim(
+        home,
+        host,
+        repository,
+        number,
+        {
+            "claim_id": claim_id,
+            "account": login,
+            "claimed_at": claimed_at,
+            "comment_id": comment_id,
+            "comment_url": comment_url,
+        },
+    )
 
     # Step 3: re-read comments and tie-break by lowest server-assigned comment.id.
     after, err_msg = _list_claim_comments(gh, host, repository, number, child_env)
     if after is None:
+        # Leave pending-claims.json intact so a retry reconciles our posted comment cleanly.
         raise rejected(err_msg or "回读评论核对认领失败", reason="gh_failed")
     if after and after[0]["claim_id"] == claim_id:
+        _clear_pending_claim(home, host, repository, number)
         return {
             "status": "claimed",
+            "host": host,
             "repo": entry["repo"],
             "repository": repository,
             "number": number,
@@ -789,8 +926,10 @@ def claim_on_github(
     withdrawn = _withdraw_comment(
         gh, host, repository, comment_id, claim_id=claim_id, child_env=child_env
     )
+    _clear_pending_claim(home, host, repository, number)
     return {
         "status": "lost_race",
+        "host": host,
         "repo": entry["repo"],
         "repository": repository,
         "number": number,
@@ -799,19 +938,37 @@ def claim_on_github(
     }
 
 
+def _repo_host(config: EffectiveConfig, repo_id: str) -> str:
+    repos = config.get("repositories", {}) or {}
+    accounts = config.get("accounts", {}) or {}
+    entry = repos.get(repo_id) if isinstance(repos, Mapping) else None
+    profile_name = entry.get("auth_profile") if isinstance(entry, Mapping) else None
+    profile = accounts.get(profile_name) if isinstance(profile_name, str) else None
+    return (
+        str(
+            (entry.get("host") if isinstance(entry, Mapping) else None)
+            or (profile.get("host") if isinstance(profile, Mapping) else None)
+            or DEFAULT_HOST
+        )
+        .strip()
+        .lower()
+    )
+
+
 def _find_seen_issue(
     conn: sqlite3.Connection, config: EffectiveConfig, repo_in: str, number: int
 ) -> dict[str, Any] | None:
-    """Locate a seen issue by configured repo/alias first, else by its recorded ``repo`` ID."""
+    """Locate a seen issue by configured (host, repository) first, else by recorded ``repo`` ID."""
     resolved = resolve_repository(config, repo_in)
     if resolved is not None:
         entry = (config.get("repositories", {}) or {}).get(resolved)
         slug = entry.get("repository") if isinstance(entry, Mapping) else None
         if isinstance(slug, str) and slug:
+            host = _repo_host(config, resolved)
             row = row_dict(
                 conn.execute(
-                    "SELECT * FROM routine_issues WHERE repository = ? AND number = ?",
-                    (slug, number),
+                    "SELECT * FROM routine_issues WHERE host = ? AND repository = ? AND number = ?",
+                    (host, slug, number),
                 ).fetchone()
             )
             if row is not None:
@@ -860,19 +1017,22 @@ def prepare_claim(
             reason="issue_watch_disabled",
             repo=repo_in,
         )
+    host = str(entry["host"]).strip().lower()
     with ledger.view() as conn:
         if task_id is not None:
             task(conn, task_id)
+        check_version_on(conn, inp)
         seen_row = row_dict(
             conn.execute(
-                "SELECT * FROM routine_issues WHERE repository = ? AND number = ?",
-                (entry["repository"], number),
+                "SELECT * FROM routine_issues WHERE host = ? AND repository = ? AND number = ?",
+                (host, entry["repository"], number),
             ).fetchone()
         )
         if seen_row is None:
             raise rejected(
-                f"账本中没有 {entry['repository']}#{number} 的转发记录",
+                f"账本中没有 {host}/{entry['repository']}#{number} 的转发记录",
                 reason="unknown_issue",
+                host=host,
                 repo=entry["repo"],
                 number=number,
             )
@@ -880,6 +1040,7 @@ def prepare_claim(
             return {
                 "status": "claimed",
                 "already_recorded": True,
+                "host": host,
                 "repo": seen_row["repo"],
                 "repository": seen_row["repository"],
                 "number": number,
@@ -889,7 +1050,7 @@ def prepare_claim(
                 "account": seen_row["claim_account"],
                 **({"task_id": task_id} if task_id else {}),
             }
-    return claim_on_github(entry, number, env, task_id=task_id)
+    return claim_on_github(entry, number, env, task_id=task_id, home=ledger.home)
 
 
 @tool(
@@ -914,18 +1075,20 @@ def issue_claim(inp: Mapping[str, Any], env: ToolEnv) -> Command:
                 reason="issue_watch_disabled",
                 repo=repo_in,
             )
+        host = str(entry["host"]).strip().lower()
         if task_id is not None:
             task(ctx.conn, task_id)
         seen_row = row_dict(
             ctx.conn.execute(
-                "SELECT * FROM routine_issues WHERE repository = ? AND number = ?",
-                (entry["repository"], number),
+                "SELECT * FROM routine_issues WHERE host = ? AND repository = ? AND number = ?",
+                (host, entry["repository"], number),
             ).fetchone()
         )
         if seen_row is None:
             raise rejected(
-                f"账本中没有 {entry['repository']}#{number} 的转发记录",
+                f"账本中没有 {host}/{entry['repository']}#{number} 的转发记录",
                 reason="unknown_issue",
+                host=host,
                 repo=entry["repo"],
                 number=number,
             )
@@ -934,6 +1097,7 @@ def issue_claim(inp: Mapping[str, Any], env: ToolEnv) -> Command:
                 {
                     "status": "claimed",
                     "already_recorded": True,
+                    "host": host,
                     "repo": seen_row["repo"],
                     "repository": seen_row["repository"],
                     "number": number,
@@ -950,6 +1114,7 @@ def issue_claim(inp: Mapping[str, Any], env: ToolEnv) -> Command:
         if claim_in.get("status") != "claimed" or claim_in.get("already_recorded"):
             return []
         data: dict[str, Any] = {
+            "host": host,
             "repo": entry["repo"],
             "repository": entry["repository"],
             "number": number,
@@ -1043,6 +1208,7 @@ def issue_handle(inp: Mapping[str, Any], env: ToolEnv) -> Command:
         if task_id is not None:
             task(ctx.conn, task_id)
         data: dict[str, Any] = {
+            "host": str(seen_row.get("host") or DEFAULT_HOST).strip().lower(),
             "repo": str(seen_row["repo"]),
             "repository": str(seen_row["repository"]),
             "number": number,
@@ -1074,6 +1240,7 @@ def unhandled_issues(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for row in rows:
         item: dict[str, Any] = {
+            "host": row["host"],
             "repo": row["repo"],
             "repository": row["repository"],
             "number": int(row["number"]),
@@ -1106,22 +1273,13 @@ def brief_issue_section(conn: sqlite3.Connection, task_id: str, config: Effectiv
     linked = task_issues(conn, task_id)
     if not linked:
         return ""
-    repos = config.get("repositories", {}) or {}
-    accounts = config.get("accounts", {}) or {}
     lines = ["## 关联 GitHub issue\n"]
     for item in linked:
         repo_id = str(item["repo"])
         repository = str(item["repository"])
         number = int(item["number"])
         url = str(item["url"])
-        entry = repos.get(repo_id) if isinstance(repos, Mapping) else None
-        profile_name = entry.get("auth_profile") if isinstance(entry, Mapping) else None
-        profile = accounts.get(profile_name) if isinstance(profile_name, str) else None
-        host = (
-            (entry.get("host") if isinstance(entry, Mapping) else None)
-            or (profile.get("host") if isinstance(profile, Mapping) else None)
-            or DEFAULT_HOST
-        )
+        host = str(item.get("host") or _repo_host(config, repo_id) or DEFAULT_HOST).strip().lower()
         lines.append(f"- issue：`{repository}#{number}`（{url}）")
         lines.append(
             "- 适当更新进展：在关键节点（开始处理/明确方案、遇到需确认的阻塞、已开 PR、"
@@ -1130,8 +1288,8 @@ def brief_issue_section(conn: sqlite3.Connection, task_id: str, config: Effectiv
             "不泄露本机路径、令牌或私有信息。"
         )
         lines.append(
-            "- PR 绑定 issue：开 PR 时在 PR 正文中写明 GitHub 关联关键字"
-            f"（完整解决用 `Closes #{number}` 或 `Fixes #{number}`；"
-            f"部分进展用 `Relates to #{number}`），让 PR 与该 issue 自动双向绑定。"
+            "- PR 绑定 issue：开 PR 时在 PR 正文中写明带完整 issue 链接的 GitHub 关联关键字"
+            f"（完整解决用 `Closes {url}` 或 `Fixes {url}`；"
+            f"部分进展用 `Relates to {url}`），让 PR 与该 issue 在单仓及多仓场景下都准确绑定。"
         )
     return "\n".join(lines) + "\n\n"

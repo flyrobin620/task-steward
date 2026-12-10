@@ -2084,13 +2084,15 @@ def routine_run(inp: Mapping[str, Any], env: ToolEnv) -> Command:
             found = inp.get("_issues")
             if not isinstance(found, Mapping) or not found.get("ok"):
                 return []
+            host = str(entry["host"]).lower()
             repository = str(entry["repository"])
-            origin = entry.get("since") or issue_scan.baseline_for(ctx.conn, repository)
+            origin = entry.get("since") or issue_scan.baseline_for(ctx.conn, host, repository)
             if origin is None:
                 return [
                     EventDraft(
                         type="routine.issue_baseline",
                         data={
+                            "host": host,
                             "repo": entry["repo"],
                             "repository": repository,
                             "baseline": ctx.now,
@@ -2101,14 +2103,15 @@ def routine_run(inp: Mapping[str, Any], env: ToolEnv) -> Command:
                 found.get("items") or [],
                 origin=str(origin),
                 authors=entry["authors"],
-                seen=issue_scan.seen_numbers(ctx.conn, repository),
-                host=str(entry["host"]),
+                seen=issue_scan.seen_numbers(ctx.conn, host, repository),
+                host=host,
                 repository=repository,
             )
             return [
                 EventDraft(
                     type="routine.issue_seen",
                     data={
+                        "host": host,
                         "repo": entry["repo"],
                         "repository": repository,
                         **item,

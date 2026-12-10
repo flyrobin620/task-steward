@@ -204,7 +204,23 @@ def _run_tool(
 ) -> dict[str, Any]:
     spec = SYNC if name == "sync" else REGISTRY.get(name)
     if name == "issue_claim" and "_claim" not in inp:
-        inp = {**inp, "_claim": _issue_scan.prepare_claim(ledger, config, caller, inp, os.environ)}
+        with ledger.storage.writer():
+            prepared = _issue_scan.prepare_claim(ledger, config, caller, inp, os.environ)
+            return _run_tool_body(
+                ledger, config, caller, name, {**inp, "_claim": prepared}, spec=spec
+            )
+    return _run_tool_body(ledger, config, caller, name, inp, spec=spec)
+
+
+def _run_tool_body(
+    ledger: Ledger,
+    config: EffectiveConfig,
+    caller: Caller,
+    name: str,
+    inp: Mapping[str, Any],
+    *,
+    spec: Tool,
+) -> dict[str, Any]:
     env = ToolEnv(config=config, caller=caller)
     report: dict[str, Any] = {}
     command = sync_command(env, report) if name == "sync" else spec.handler(inp, env)
@@ -231,6 +247,7 @@ def _run_tool(
         data: Mapping[str, Any] = result.events[0].data
         for key in (
             "status",
+            "host",
             "repo",
             "repository",
             "number",

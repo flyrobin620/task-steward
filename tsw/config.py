@@ -954,6 +954,16 @@ def _validate_repo_issues(
             problems.append(
                 f"repositories.{name}.repository: issues.watch 需要写明仓库（owner/name）"
             )
+        profile = repo.get("auth_profile")
+        if isinstance(profile, str) and profile:
+            account_entry = (get(values, "accounts", {}) or {}).get(profile)
+            if isinstance(account_entry, dict):
+                login = account_entry.get("account")
+                if not isinstance(login, str) or not login.strip():
+                    problems.append(
+                        f"repositories.{name}.auth_profile: issues.watch 指定了账号配置 "
+                        f"{profile}，但 accounts.{profile}.account 为空"
+                    )
 
 
 def self_review_mode(config: EffectiveConfig, repo: str | None) -> tuple[str, str]:
