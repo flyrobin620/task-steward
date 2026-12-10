@@ -600,17 +600,20 @@ def _user_settings(ctx: Context, apply: bool) -> dict[str, Any]:
 
 
 def _rendered_files_ok(ctx: Context, root: Path | None) -> bool:
+    from tsw.host.render import has_removable_obsolete_skill  # noqa: PLC0415
+
     if root is None or not (root / MARKER).is_file():
         return False
     instructions = root / ("CLAUDE.md" if ctx.host.name == "claude-code" else "AGENTS.md")
     skills = ctx.host.skills_dir(open_home(root))
     if not instructions.is_file() or not (skills / "tsw-orchestrate" / "SKILL.md").is_file():
         return False
-    if (skills / "orchestrate" / "SKILL.md").exists():
+    skills_rel = skills.relative_to(root)
+    if has_removable_obsolete_skill(root, skills_rel, "orchestrate"):
         return False
     return not (
         ctx.host.name == "copilot"
-        and (root / ".claude" / "skills" / "orchestrate" / "SKILL.md").exists()
+        and has_removable_obsolete_skill(root, Path(".claude") / "skills", "orchestrate")
     )
 
 

@@ -178,7 +178,7 @@ def render_instructions(home: Home) -> list[Path]:
         atomic_write(channel, render_file(source, None))
         channels.append(channel)
     for name in OBSOLETE_SKILLS:
-        remove_obsolete_skill(home.root / ".claude" / "skills", name)
+        remove_obsolete_skill(home.root, Path(".claude") / "skills", name)
     settings = home.root / SETTINGS_PATH
     allow_actions(settings, ORCHESTRATOR_ALLOW)
     roles = render_roles(home.root)

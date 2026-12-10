@@ -145,7 +145,11 @@ def test_setup_rerun_cleans_legacy_orchestrate_skill(tmp_path: Path) -> None:
     assert install(product, answers, env, claude)[0] == 0
     legacy = home / ".claude" / "skills" / "orchestrate"
     legacy.mkdir(parents=True)
-    (legacy / "SKILL.md").write_text("---\nname: orchestrate\n---\nold\n", encoding="utf-8")
+    (legacy / "SKILL.md").write_text(
+        '---\nname: orchestrate\ndescription: "TaskSteward 主会话流程"\n'
+        "---\n\n# TaskSteward 主会话\n",
+        encoding="utf-8",
+    )
 
     code, out = install(product, answers, env, claude)
     assert code == 0

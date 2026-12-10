@@ -335,7 +335,11 @@ def test_plugin_package_and_generated_files(home: Path) -> None:
     assert "version" not in market["plugins"][0]
     legacy = home / ".claude" / "skills" / "orchestrate" / "SKILL.md"
     legacy.parent.mkdir(parents=True)
-    legacy.write_text("stale", encoding="utf-8")
+    legacy.write_text(
+        '---\nname: orchestrate\ndescription: "TaskSteward 主会话流程"\n'
+        "---\n\n# TaskSteward 主会话\n",
+        encoding="utf-8",
+    )
     skill = home / ".claude" / "skills" / "tsw-orchestrate" / "SKILL.md"
     settings = home / ".claude" / "settings.json"
     settings.write_text(
@@ -344,6 +348,7 @@ def test_plugin_package_and_generated_files(home: Path) -> None:
     code, out = run_json("host", "render")
     assert code == 0
     assert not legacy.parent.exists()
+    assert "warnings" not in out
     handle_input = home / ".claude" / "skills" / "handle-input" / "SKILL.md"
     teams_chat = home / ".claude" / "skills" / "teams-chat" / "SKILL.md"
     task_intake = home / ".claude" / "skills" / "task-intake" / "SKILL.md"
@@ -479,6 +484,17 @@ def test_plugin_package_and_generated_files(home: Path) -> None:
     assert run_json("host", "render")[0] == 0
     again = json.loads(settings.read_text(encoding="utf-8"))["permissions"]["allow"]
     assert again == allow
+    # A user-installed orchestrate skill is preserved with an explicit warning.
+    legacy.parent.mkdir(parents=True)
+    legacy.write_text(
+        "---\nname: orchestrate\ndescription: Custom user skill\n---\n# Custom\n",
+        encoding="utf-8",
+    )
+    warn_code, warn_out = run_json("host", "render")
+    assert warn_code == 0 and legacy.is_file()
+    assert any(".claude/skills/orchestrate/SKILL.md" in w for w in warn_out.get("warnings", []))
+    legacy.unlink()
+    legacy.parent.rmdir()
     claude_md = (home / "CLAUDE.md").read_text(encoding="utf-8")
     assert claude_md.startswith("# TaskSteward 数据目录")
     # Replies follow control.language (default zh-CN), not a fixed language (T279).

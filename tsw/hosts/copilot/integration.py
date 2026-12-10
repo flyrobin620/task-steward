@@ -176,8 +176,8 @@ def render_instructions(home: Home) -> list[Path]:
         atomic_write(target, render_skill(source))
         written.append(target)
     for name in OBSOLETE_SKILLS:
-        remove_obsolete_skill(home.root / SKILLS_DIR, name)
-        remove_obsolete_skill(home.root / CLAUDE_SKILLS_DIR, name)
+        remove_obsolete_skill(home.root, SKILLS_DIR, name)
+        remove_obsolete_skill(home.root, CLAUDE_SKILLS_DIR, name)
     written += render_roles(home.root, texts())
     written += install.write_reference(home.root)
     return written

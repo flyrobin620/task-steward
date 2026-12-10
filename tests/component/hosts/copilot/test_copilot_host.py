@@ -162,14 +162,25 @@ def test_a_rewrite_whose_sentence_is_gone_refuses_the_render(
     assert refused.value.details["reason"] == "copilot_rewrite_missing"
 
 
-def test_render_removes_legacy_orchestrate_skill_and_keeps_unknown_files(home: Home) -> None:
+def test_render_removes_legacy_orchestrate_skill_and_keeps_unknown_files(
+    home: Home, tmp_path: Path
+) -> None:
+    import contextlib  # noqa: PLC0415
+    import os  # noqa: PLC0415
+    import subprocess  # noqa: PLC0415
+
+    legacy_text = (
+        "---\nname: orchestrate\n"
+        'description: "TaskSteward 主会话流程"\n'
+        "---\n\n# TaskSteward 主会话\n"
+    )
     root = home.root
     legacy_gh = root / ".github" / "skills" / "orchestrate"
     legacy_gh.mkdir(parents=True)
-    (legacy_gh / "SKILL.md").write_text("---\nname: orchestrate\n---\nold\n", encoding="utf-8")
+    (legacy_gh / "SKILL.md").write_text(legacy_text, encoding="utf-8")
     legacy_claude = root / ".claude" / "skills" / "orchestrate"
     legacy_claude.mkdir(parents=True)
-    (legacy_claude / "SKILL.md").write_text("---\nname: orchestrate\n---\nold\n", encoding="utf-8")
+    (legacy_claude / "SKILL.md").write_text(legacy_text, encoding="utf-8")
     (legacy_claude / "notes.txt").write_text("user note", encoding="utf-8")
 
     registry.host("copilot").render_instructions(home)
@@ -178,6 +189,39 @@ def test_render_removes_legacy_orchestrate_skill_and_keeps_unknown_files(home: H
     assert not legacy_gh.exists()
     assert not (legacy_claude / "SKILL.md").exists()
     assert (legacy_claude / "notes.txt").read_text(encoding="utf-8") == "user note"
+
+    # A user-installed orchestrate skill (not rendered by tsw) is kept untouched.
+    (legacy_claude / "SKILL.md").write_text(
+        "---\nname: orchestrate\ndescription: Custom user skill\n---\n# Custom\n",
+        encoding="utf-8",
+    )
+    registry.host("copilot").render_instructions(home)
+    assert (legacy_claude / "SKILL.md").is_file()
+
+    # A parent .claude directory link pointing outside home.root is never followed.
+    import shutil  # noqa: PLC0415
+
+    shutil.rmtree(root / ".claude")
+    outside = tmp_path / "outside_claude"
+    (outside / "skills" / "orchestrate").mkdir(parents=True)
+    outside_skill = outside / "skills" / "orchestrate" / "SKILL.md"
+    outside_skill.write_text(legacy_text, encoding="utf-8")
+    link = root / ".claude"
+    if os.name == "nt":
+        subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(link), str(outside)], check=True, capture_output=True
+        )
+    else:
+        link.symlink_to(outside, target_is_directory=True)
+    try:
+        registry.host("copilot").render_instructions(home)
+        assert outside_skill.read_text(encoding="utf-8") == legacy_text
+    finally:
+        with contextlib.suppress(OSError):
+            if os.name == "nt":
+                link.rmdir()
+            else:
+                link.unlink()
 
 
 # ---------------------------------------------------------------- a worker (CP010 §2)

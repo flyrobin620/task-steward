@@ -111,32 +111,141 @@ def render_file(source: Path, slots: Mapping[str, str] | None) -> bytes:
     return slotted(source.read_bytes().decode("utf-8"), slots, source=source.name).encode("utf-8")
 
 
-def remove_obsolete_skill(skills_root: Path, name: str) -> bool:
-    """Remove a legacy tsw-managed skill directory (``<skills_root>/<name>/SKILL.md``).
+def _is_link(path: Path) -> bool:
+    is_junction = getattr(path, "is_junction", None)
+    return path.is_symlink() or bool(is_junction and is_junction())
 
-    Only the ``SKILL.md`` file tsw wrote is unlinked, and the directory itself is removed only
-    when empty, so any unknown files inside it stay intact. Symlinks and junctions on the way
-    are never followed. Returns whether the legacy file or directory was removed.
+
+def _safe_obsolete_skill_dir(
+    home_root: Path, skills_rel: Path, name: str
+) -> tuple[Path, Path] | None:
+    """Resolve ``home_root / skills_rel / name`` step by step from trusted ``home_root``.
+
+    Returns ``(legacy_dir, resolved_legacy_dir)`` only when every component from ``home_root``
+    down to ``name`` is a real directory with no symlink or junction redirection.
     """
-    if skills_root.is_symlink() or not skills_root.is_dir():
+    if skills_rel.is_absolute() or any(
+        part in ("", ".", "..") for part in (*skills_rel.parts, name)
+    ):
+        return None
+    if _is_link(home_root) or not home_root.is_dir():
+        return None
+    cur = home_root
+    resolved_cur = home_root.resolve()
+    for part in (*skills_rel.parts, name):
+        cur = cur / part
+        expected = resolved_cur / part
+        if _is_link(cur) or not cur.is_dir():
+            return None
+        if cur.resolve() != expected:
+            return None
+        resolved_cur = expected
+    return cur, resolved_cur
+
+
+def is_tsw_legacy_skill(path: Path, name: str) -> bool:
+    """Whether ``path`` holds the legacy ``<name>`` main-session skill that tsw rendered."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
         return False
-    legacy = skills_root / name
-    if legacy.is_symlink() or not legacy.is_dir():
+    lines = text.splitlines()
+    if len(lines) < 3 or lines[0].strip() != "---":
         return False
-    resolved_root = skills_root.resolve()
-    resolved_legacy = legacy.resolve()
-    if resolved_legacy != resolved_root / name:
+    frontmatter: list[str] = []
+    for line in lines[1:]:
+        if line.strip() == "---":
+            break
+        frontmatter.append(line)
+    else:
         return False
-    removed = False
+    has_name = any(line.strip() == f"name: {name}" for line in frontmatter)
+    has_tsw_desc = any(
+        line.startswith("description:") and "TaskSteward" in line for line in frontmatter
+    )
+    return has_name and has_tsw_desc and "# TaskSteward 主会话" in text
+
+
+def has_removable_obsolete_skill(home_root: Path, skills_rel: Path, name: str) -> bool:
+    """Whether a tsw-managed legacy skill file exists safely under ``home_root`` and can be
+    cleaned up by :func:`remove_obsolete_skill`."""
+    found = _safe_obsolete_skill_dir(home_root, skills_rel, name)
+    if found is None:
+        return False
+    legacy, resolved_legacy = found
     skill = legacy / "SKILL.md"
-    if (
-        not skill.is_symlink()
+    return (
+        not _is_link(skill)
         and skill.is_file()
         and skill.resolve() == resolved_legacy / "SKILL.md"
+        and is_tsw_legacy_skill(skill, name)
+    )
+
+
+def remove_obsolete_skill(home_root: Path, skills_rel: Path, name: str) -> bool:
+    """Remove a legacy tsw-managed skill directory (``home_root / skills_rel / name / SKILL.md``).
+
+    Every path component from ``home_root`` to ``SKILL.md`` is verified to stay inside
+    ``home_root`` without symlinks or junctions, and ``SKILL.md`` is unlinked only when its
+    content matches the legacy tsw skill. The directory is removed only when empty so any
+    unknown sibling files stay intact. Returns whether the legacy skill was removed.
+    """
+    found = _safe_obsolete_skill_dir(home_root, skills_rel, name)
+    if found is None:
+        return False
+    legacy, resolved_legacy = found
+    skill = legacy / "SKILL.md"
+    if (
+        _is_link(skill)
+        or not skill.is_file()
+        or skill.resolve() != resolved_legacy / "SKILL.md"
+        or not is_tsw_legacy_skill(skill, name)
     ):
-        skill.unlink()
-        removed = True
+        return False
+    skill.unlink()
     with contextlib.suppress(OSError):
         legacy.rmdir()  # only when empty: any unknown files in the directory stay
-        removed = True
-    return removed
+    return True
+
+
+def _has_link_redirect(home_root: Path, rel: Path) -> bool:
+    cur = home_root
+    resolved_cur = home_root.resolve()
+    for part in rel.parts:
+        cur = cur / part
+        expected = resolved_cur / part
+        if _is_link(cur):
+            return True
+        if not cur.exists():
+            return False
+        if cur.resolve() != expected:
+            return True
+        resolved_cur = expected
+    return False
+
+
+def kept_obsolete_skill_warnings(
+    home_root: Path, skills_rels: Iterable[Path], name: str
+) -> list[str]:
+    """Warnings for any legacy ``<name>`` skill still present under ``home_root`` after render
+    (e.g. a non-tsw skill of the same name or a symlinked path that render refused to delete)."""
+    warnings: list[str] = []
+    for skills_rel in skills_rels:
+        legacy_rel = skills_rel / name
+        skill_rel = legacy_rel / "SKILL.md"
+        legacy = home_root / legacy_rel
+        skill = home_root / skill_rel
+        rel_display = legacy_rel.as_posix()
+        if _has_link_redirect(home_root, legacy_rel) or _has_link_redirect(home_root, skill_rel):
+            if legacy.exists() or _is_link(legacy) or _is_link(skill):
+                warnings.append(
+                    f"检测到符号链接或目录联接路径 {rel_display}，已跳过自动清理；"
+                    f"若其遮蔽内置 /{name}，请手工检查处理"
+                )
+            continue
+        if skill.is_file() and not is_tsw_legacy_skill(skill, name):
+            warnings.append(
+                f"保留了无法确认由 tsw 生成的 {rel_display}/SKILL.md（未自动删除）；"
+                f"若它遮蔽内置 /{name}，请手工检查处理"
+            )
+    return warnings
