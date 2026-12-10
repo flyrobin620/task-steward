@@ -931,8 +931,11 @@ def _validate_repo_issues(
         )
     since = issues.get("since")
     if isinstance(since, str):
+        raw_since = since.strip()
+        if raw_since.endswith(("Z", "z")):
+            raw_since = raw_since[:-1] + "+00:00"
         try:
-            parsed = datetime.fromisoformat(since.strip().replace("Z", "+00:00"))
+            parsed = datetime.fromisoformat(raw_since)
         except ValueError:
             parsed = None
         if parsed is None or parsed.tzinfo is None:

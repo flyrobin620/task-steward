@@ -39,6 +39,7 @@ args = sys.argv[1:]
 state.setdefault("calls", []).append({
     "args": args,
     "gh_token": os.environ.get("GH_TOKEN"),
+    "github_token": os.environ.get("GITHUB_TOKEN"),
     "ghes_token": os.environ.get("GH_ENTERPRISE_TOKEN"),
 })
 
@@ -396,10 +397,57 @@ def test_missing_auth_token_never_falls_back_to_active_account(home: Home, tmp_p
         {"tokens": {}, "issues": [_issue_92()], "comments": {}},
     )
     h = Harness(home, _repo_config(since="2026-12-10T00:00:00Z"))
-    routine_srv = _start_routine(h, fake.env("routine-1"))
+    # Even when ambient GH_TOKEN / GITHUB_TOKEN exist in the outer env (F2 regression),
+    # gh auth token must not see them and gh api must get GH_TOKEN=none and no GITHUB_TOKEN.
+    ambient_env = {
+        **fake.env("routine-1"),
+        "GH_TOKEN": "ambient-wrong",
+        "GITHUB_TOKEN": "ambient-gh-wrong",
+    }
+    routine_srv = _start_routine(h, ambient_env)
     routine_srv.call("routine_run", {"job_id": "issue-scan", "repo": "example-app"})
-    api_calls = [c for c in fake.read_state()["calls"] if c["args"][:1] == ["api"]]
+    calls = fake.read_state()["calls"]
+    auth_calls = [c for c in calls if c["args"][:2] == ["auth", "token"]]
+    api_calls = [c for c in calls if c["args"][:1] == ["api"]]
+    assert auth_calls and auth_calls[0]["gh_token"] is None
+    assert auth_calls[0]["github_token"] is None
     assert api_calls and api_calls[0]["gh_token"] == "none"
+    assert api_calls[0]["github_token"] is None
+
+
+@pytest.mark.use_case(UC)
+def test_issue_claim_command_id_replay_and_conflict(home: Home, tmp_path: Path) -> None:
+    fake = FakeGhApi(
+        tmp_path,
+        {
+            "tokens": {"work-bot": "tok-1"},
+            "login": "work-bot",
+            "issues": [_issue_92(), {**_issue_92(), "number": 93, "title": "Second"}],
+            "comments": {},
+        },
+    )
+    h = Harness(home, _repo_config(since="2026-12-10T00:00:00Z"))
+    routine_srv = _start_routine(h, fake.env("routine-1"))
+    orch_srv = Server(h.home, fake.env(ORCH.session_id or "orch-1"), h.home.root)
+    routine_srv.call("routine_run", {"job_id": "issue-scan", "repo": "example-app"})
+
+    first = orch_srv.call("issue_claim", {"repo": "example-app", "number": 92, "command_id": "c-1"})
+    assert first["status"] == "claimed" and first["duplicate"] is False
+    assert len([c for c in fake.read_state()["calls"] if "POST" in c["args"]]) == 1
+
+    # Retrying with the same command_id replays cleanly with status and without touching GitHub.
+    replay = orch_srv.call(
+        "issue_claim", {"repo": "example-app", "number": 92, "command_id": "c-1"}
+    )
+    assert replay["duplicate"] is True
+    assert replay["status"] == "claimed"
+    assert replay["claim_id"] == first["claim_id"]
+    assert len([c for c in fake.read_state()["calls"] if "POST" in c["args"]]) == 1
+
+    # Reusing the same command_id with different arguments raises command_conflict cleanly.
+    with pytest.raises(TswError) as exc:
+        orch_srv.call("issue_claim", {"repo": "example-app", "number": 93, "command_id": "c-1"})
+    assert exc.value.details.get("reason") == "command_conflict"
 
 
 @pytest.mark.use_case(UC)

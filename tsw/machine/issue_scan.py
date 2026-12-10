@@ -54,6 +54,7 @@ CLAIM_RE = re.compile(r"<!--\s*tsw-claim:\s*(\{.*?\})\s*-->", re.DOTALL)
 OUTCOMES = ("task", "ignored", "waiting_user")
 FINAL_OUTCOMES = ("task", "ignored")
 DEFAULT_HOST = "github.com"
+GH_TOKEN_VARS = ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN")
 
 
 def _cmd(env: ToolEnv, op: str, inp: Mapping[str, Any], build: Any) -> Command:
@@ -69,11 +70,16 @@ def _cmd(env: ToolEnv, op: str, inp: Mapping[str, Any], build: Any) -> Command:
 def _parse_iso(value: Any) -> datetime | None:
     if not isinstance(value, str) or not value.strip():
         return None
+    raw = value.strip()
+    if raw.endswith(("Z", "z")):
+        raw = raw[:-1] + "+00:00"
     try:
-        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        parsed = datetime.fromisoformat(raw)
     except ValueError:
         return None
-    return parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=timezone.utc)
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
 
 
 def _err_tail(stderr: str, stdout: str = "") -> str:
@@ -224,12 +230,18 @@ def gh_account_env(
 ) -> dict[str, str]:
     """Environment for one ``gh`` command as ``account`` (DN050 §4, ``gh-account`` §3 A).
 
-    The token goes only into the child's environment; if obtaining it fails, a value that causes
-    HTTP 401 is supplied so ``gh`` never silently falls back to the globally active account."""
-    out = dict(env)
+    Inherited ambient token variables are stripped before asking ``gh auth token`` and before
+    running ``gh api``, so ``--user`` is never shadowed by an outer ``GH_TOKEN`` /
+    ``GITHUB_TOKEN``. The resolved token goes only into the child's environment; if obtaining it
+    fails, a value that causes HTTP 401 is supplied so ``gh`` never silently falls back to the
+    globally active account."""
     if account is None:
-        return out
-    code, token, _ = _run_gh([gh, "auth", "token", "--hostname", host, "--user", account], env)
+        return dict(env)
+    clean_env = {k: v for k, v in env.items() if k not in GH_TOKEN_VARS}
+    code, token, _ = _run_gh(
+        [gh, "auth", "token", "--hostname", host, "--user", account], clean_env
+    )
+    out = dict(clean_env)
     value = token.strip() if code == 0 and token.strip() else "none"
     key = "GH_TOKEN" if host == DEFAULT_HOST or host.endswith(".ghe.com") else "GH_ENTERPRISE_TOKEN"
     out[key] = value
@@ -266,7 +278,9 @@ def lower_bound_for(
     origin = entry.get("since") or baseline_at
     if origin is None:
         return None, now
-    origin_dt = parse_time(str(origin))
+    origin_dt = _parse_iso(origin)
+    if origin_dt is None:
+        return None, now
     last_dt = _parse_iso(last_read)
     if last_dt is not None:
         overlap_dt = last_dt - OVERLAP
@@ -344,7 +358,9 @@ def select_issues(
     repository: str,
 ) -> list[dict[str, Any]]:
     """Select newly opened open non-PR issues at or after ``origin`` not yet in ``seen``."""
-    floor = parse_time(origin)
+    floor = _parse_iso(origin)
+    if floor is None:
+        return []
     allowed_authors = {a.lower() for a in authors if a}
     picked: dict[int, dict[str, Any]] = {}
     for item in items:
@@ -815,25 +831,15 @@ def prepare_claim(
     caller: Caller,
     inp: Mapping[str, Any],
     env: Mapping[str, str],
-) -> dict[str, Any] | None:
+) -> dict[str, Any]:
     """Validate and perform the GitHub optimistic-lock claim outside the ledger commit lock.
 
-    Returns None when ``command_id`` was already committed so ``run_tool`` can replay it from
-    the ledger without touching GitHub."""
+    Returns ``{"_replay": True}`` when ``command_id`` was already committed so ``run_tool`` can
+    replay (or report ``command_conflict``) from the ledger without touching GitHub."""
     config.require_valid()
     if caller.role != "orchestrator":
         raise rejected("当前角色不能调用 issue_claim", reason="role_forbidden", role=caller.role)
-    repo_in = text(inp, "repo")
-    number = integer(inp, "number", minimum=1)
-    task_id = opt_text(inp, "task_id")
     command_id = opt_text(inp, "command_id")
-    entry = watched_repo(config, repo_in)
-    if entry is None:
-        raise rejected(
-            f"仓库 {repo_in} 未启用 issues.watch（或缺少 GitHub repository 配置）",
-            reason="issue_watch_disabled",
-            repo=repo_in,
-        )
     with ledger.view() as conn:
         if not caller.session_id:
             raise rejected("主会话工具需要会话 ID", reason="lease_missing")
@@ -843,7 +849,18 @@ def prepare_claim(
                 "SELECT 1 FROM commands WHERE command_id = ?", (command_id,)
             ).fetchone()
             if done is not None:
-                return None
+                return {"_replay": True}
+    repo_in = text(inp, "repo")
+    number = integer(inp, "number", minimum=1)
+    task_id = opt_text(inp, "task_id")
+    entry = watched_repo(config, repo_in)
+    if entry is None:
+        raise rejected(
+            f"仓库 {repo_in} 未启用 issues.watch（或缺少 GitHub repository 配置）",
+            reason="issue_watch_disabled",
+            repo=repo_in,
+        )
+    with ledger.view() as conn:
         if task_id is not None:
             task(conn, task_id)
         seen_row = row_dict(

@@ -100,6 +100,44 @@ def test_due_interval_and_lower_bound() -> None:
     )
     assert origin == "2026-12-10T00:00:00Z" and lower == "2026-12-10T04:00:00Z"
 
+    # Non-Z timezone offset and fractional seconds in since (F1 regression).
+    offset_entry = {
+        "repo": "example-app",
+        "every_minutes": 60,
+        "since": "2026-12-10T08:00:00+08:00",
+    }
+    origin, lower = issue_scan.lower_bound_for(offset_entry, None, None, "2026-12-10T10:00:00Z")
+    assert origin == "2026-12-10T08:00:00+08:00" and lower == "2026-12-10T00:00:00Z"
+
+    frac_entry = {"repo": "example-app", "every_minutes": 60, "since": "2026-12-10T00:00:00.500z"}
+    origin, lower = issue_scan.lower_bound_for(frac_entry, None, None, "2026-12-10T10:00:00Z")
+    assert origin == "2026-12-10T00:00:00.500z" and lower == "2026-12-10T00:00:00Z"
+
+    picked = issue_scan.select_issues(
+        [
+            {
+                "number": 1,
+                "state": "open",
+                "title": "Before +08:00 cutoff",
+                "user": {"login": "alice"},
+                "created_at": "2026-12-09T23:59:59Z",
+            },
+            {
+                "number": 2,
+                "state": "open",
+                "title": "At +08:00 cutoff",
+                "user": {"login": "alice"},
+                "created_at": "2026-12-10T00:00:00Z",
+            },
+        ],
+        origin="2026-12-10T08:00:00+08:00",
+        authors=[],
+        seen=set(),
+        host="github.com",
+        repository="o/r",
+    )
+    assert [i["number"] for i in picked] == [2]
+
 
 @pytest.mark.use_case(UC)
 def test_select_issues_filtering_truncation_and_ordering() -> None:

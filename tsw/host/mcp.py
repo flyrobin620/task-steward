@@ -671,9 +671,10 @@ class Server:
         ):
             args, issue_read = self._issue_read(args, ledger, usable)
         if name == "issue_claim" and who.role == "orchestrator":
-            prepared = issue_scan_mod.prepare_claim(ledger, usable, caller, args, self.env)
-            if prepared is not None:
-                args = {**args, "_claim": prepared}
+            args = {
+                **args,
+                "_claim": issue_scan_mod.prepare_claim(ledger, usable, caller, args, self.env),
+            }
         # Which spare sessions the host runs (DN038): read here, where the host's session
         # registry is, and handed to the state machine without changing the request, so a retry
         # of the same command_id is answered from the ledger first (review r2 F5).

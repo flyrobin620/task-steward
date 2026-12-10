@@ -204,9 +204,7 @@ def _run_tool(
 ) -> dict[str, Any]:
     spec = SYNC if name == "sync" else REGISTRY.get(name)
     if name == "issue_claim" and "_claim" not in inp:
-        prepared = _issue_scan.prepare_claim(ledger, config, caller, inp, os.environ)
-        if prepared is not None:
-            inp = {**inp, "_claim": prepared}
+        inp = {**inp, "_claim": _issue_scan.prepare_claim(ledger, config, caller, inp, os.environ)}
     env = ToolEnv(config=config, caller=caller)
     report: dict[str, Any] = {}
     command = sync_command(env, report) if name == "sync" else spec.handler(inp, env)
@@ -229,6 +227,21 @@ def _run_tool(
     }
     if not result.duplicate:
         out.update(command.output)
+    elif name == "issue_claim" and result.events:
+        data: Mapping[str, Any] = result.events[0].data
+        for key in (
+            "status",
+            "repo",
+            "repository",
+            "number",
+            "claim_id",
+            "comment_id",
+            "comment_url",
+            "account",
+            "task_id",
+        ):
+            if key in data:
+                out.setdefault(key, data[key])
     if name == "sync":
         out["needs_stop"] = report.get("needs_stop", [])
         if report.get("unconfirmed_deliveries"):
