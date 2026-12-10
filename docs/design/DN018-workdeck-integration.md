@@ -41,7 +41,7 @@
 
 使用统计页面（与嵌入方的约定，用户 2026-12-08 要求，T427）：workdeck 的 daemon 每分钟采集一次使用计数、经 gateway 写入 Azure Monitor 托管的 Prometheus，管理员在门户的统计页查看（workdeck DN018、决定 0051）。插件以 Prometheus 文本格式提供自己的计数，manifest 的 `metrics.families` 列出取哪些 family 与 label 取值，其他一概不取（workdeck DN018 §3）。本应用是第一个提供计数的插件。
 1. 路径：`GET /workdeck/metrics`（应用根下），经同一个插件代理请求；`tsw status serve` 与常驻服务都提供。准入与会话标签端点相同：令牌 cookie 与 `Host`，不要求 `X-TSW-Token`；只读、不写账本。
-2. 回答：Prometheus 文本格式（`text/plain; version=0.0.4`），每个 family 带 `# TYPE … gauge`，来自页面同一份投影：
+2. 回答：Prometheus 文本格式（`text/plain; version=0.0.4`），每个 family 带 `# TYPE`（gauge，或下表注明的 counter），来自页面同一份投影。计数器是账本中不会减少的事实的个数（Dashboard 重启不是归零）；可以撤销的事实（重新打开的任务失去 `done_at`、发现的处置会变）用 gauge。年龄按读取时刻计算，单位秒：
 
    | family | label | 计数 |
    | --- | --- | --- |
@@ -50,6 +50,21 @@
    | `tsw_follow_ups_open` | 无 | `open` 的 follow-up |
    | `tsw_workers` | `phase`（`standby`、`starting`、`live`） | 未结束任务（不是 `done`、`accepted`、`cancelled`、`archived`）的当前 attempt 的 worker 会话：已绑定的（`standby`、`live`）与正在创建、尚无会话引用的（`starting`）；已结束任务的 attempt 在会话归档前仍为 `live`，不计入 |
    | `tsw_repos_active` | 无 | 有任务在 `dispatching`、`in_progress`、`waiting_user` 或 `verifying` 的仓库个数 |
+   | `tsw_tasks_oldest_age_seconds` | `status`（`accepted`、`cancelled`、`archived` 以外的状态） | 各状态中最早的上次变化（`last_record`，否则 `last_activity`）距今的秒数；`done` 即等待验收的时间（T427 revision 5，S1） |
+   | `tsw_tasks_completed_total`（counter） | `kind`、`outcome`（`accepted`、`cancelled`） | 曾经验收（`accepted_at` 非空）或取消（`cancelled`，或由 `cancelled` 归档）的任务（S2） |
+   | `tsw_questions_answered_total`（counter） | `kind`（`in_session`、`escalation`）、`within`（`5m`、`30m`、`2h`、`12h`、`longer`、`unknown`） | 已解决（`resolved`）的问题，每个只计一次，分段在解决时确定：在会话内答复的会话内问题按 `asked_at` 到用户在会话中第一次回复（`responded_at`）的用时；在别处解决的（转交后由主会话代答等）与上报主会话的问题（没有时间）记为 `unknown`。迟到的回复不会让问题在分段之间移动（S3） |
+   | `tsw_questions_open_age_seconds` | 无 | 最早的未回答的会话内问题已等的秒数（S3） |
+   | `tsw_follow_ups` | `status`（`open`、`converted`、`dismissed`）、`kind`（`remaining`、`out_of_scope`、`idea`）、`age`（`lt7d`、`lt30d`、`older`，按 `recorded_at`） | 按状态、种类与年龄的 follow-up（S4） |
+   | `tsw_review_rounds_total`（counter） | `verdict`（`pass`、`changes_requested`、`blocked`）、`reviewer`（`codex-app-server`、`claude-headless`、`copilot-cli`、`codex-exec`、`other`） | 有结论的评审轮次，按评审器（`reviewer` 的 `session`，只取适配器 ID，不取模型名）（S5、S11） |
+   | `tsw_review_findings` | `severity`（`critical`、`high`、`medium`、`low`、`info`）、`disposition`（`fix`、`reject`、`defer`、`overruled`、`deferred_approved`、`untriaged`） | 评审发现与它们的处置（S5） |
+   | `tsw_review_budget_exhausted_total`（counter） | 无 | 评审预算用尽（`judgments` 中 trigger 为 `review.budget_exhausted` 的条目）（S6） |
+   | `tsw_spares` | `status`（`starting`、`available`、`not_created`、`claimed`、`lost`、`closed`、`retire_failed`） | 备用会话池（S7） |
+   | `tsw_spares_idle_oldest_seconds` | 无 | 可用的备用会话自创建起等得最久的秒数（S7） |
+   | `tsw_attempts` | `purpose`（`dispatch`、`prestart`、`unknown`）、`phase`（`planned`、`starting`、`standby`、`live`、`stopped`、`replaced`、`closed`） | attempt 按用途与阶段（S8） |
+   | `tsw_scheduler_lease` | `state`（`held`、`expired`、`none`） | 调度租约：当前状态为 1，其余为 0（S9） |
+   | `tsw_input_handoffs_total`（counter） | 无 | 被转出会话的会话内问题（`handed_off_at` 非空）（S10） |
+   | `tsw_session_messages_total`（counter） | 无 | 记录到的会话消息（S12） |
+   | `tsw_session_messages_via_total`（counter） | `via`（`workdeck`、`dashboard`） | 其中补记了来路的消息，按来路。来路在消息之后才补记，所以用两个只增不减的 counter，不用一个带 `other` 的 label（否则补记会让 `other` 下降，被 Prometheus 当作重置）（S12） |
 
 3. 只有数字与声明过的取值：不写任务标题、问题、follow-up 标题、仓库名或其他文字。仓库名由用户取、可能透露工作内容、没有固定列表能限定，所以只报有进行中任务的仓库个数。代码不认识的状态（较新账本中的状态）不写：门户也会按声明丢弃它。
 4. 投影无法读取时返回 503（JSON，带原因，不含本机路径），门户把这一分钟记为失败。
@@ -69,7 +84,7 @@ workdeck 插件 manifest（与嵌入方的约定，用户 2026-11-20 要求，T3
    | `labels` | `{"path": "/workdeck/labels", "refreshSeconds": 10}` | 会话标签端点（见上方） |
    | `sessionLinks` | 不写 | 会话链接带标准属性 `data-workdeck-session`（见上方“会话链接”） |
    | `files` | `[{"root": "<数据目录>\\work", "path": "/work/"}, {"root": "<数据目录>\\runs", "path": "/runs/"}, {"root": "<数据目录>\\legacy", "path": "/legacy/"}]`（数据目录的绝对路径，按本机写法） | 本应用只读提供这三个目录中的文件（`work/` 只提供已登记的产出与 attempt 执行目录顶层的页面，见 DN029）。workdeck 门户据此把会话消息中指向这些目录的本机路径链接改写到本应用的挂载下（workdeck DN005 §11.5，T368；见下方“执行目录中的产出”第 8 条） |
-   | `metrics` | `{"path": "/workdeck/metrics", "families": {…}}`：`tsw_tasks` 的 `status`（全部任务状态）与 `kind`、`tsw_workers` 的 `phase`（`standby`、`starting`、`live`），以及 `tsw_questions_open`、`tsw_follow_ups_open`、`tsw_repos_active` | 使用统计页面（见上方“使用统计页面”）；取值列表取自状态、kind 与 phase 常量，tsw 更新后新状态随 manifest 一起声明（T427） |
+   | `metrics` | `{"path": "/workdeck/metrics", "families": {…}}`：上方“使用统计页面”表格中的全部 family 及其 label 取值（如 `tsw_tasks` 的 `status` 与 `kind`、`tsw_workers` 的 `phase`） | 使用统计页面（见上方“使用统计页面”）；取值列表取自状态、kind 与 phase 常量，tsw 更新后新状态随 manifest 一起声明（T427） |
    | `senders` | `[{"from": "tsw-dashboard", "color": "#3b5bdb"}]` | `from` 是本应用把用户的话作为消息投递到会话时写的发送者名（见下方“在 Dashboard 中回答问题”与新建任务）；workdeck 门户据此把这些消息显示成本应用的气泡、标明来自 TaskSteward Dashboard，用 `color`（workdeck DN005 §11.2，T378）。颜色是 TaskSteward 的主色，与设计文档 HTML 的 `--accent` 同一个常量（`tsw.host.workdeck.ACCENT`），用户在 T373 确认 |
 
    宿主相关的部分（解释器的选择、Windows 上的命令形式）见 [CC018 §2](claude-code/CC018-workdeck.md)。
