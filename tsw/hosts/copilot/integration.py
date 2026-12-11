@@ -123,21 +123,17 @@ orchestrator 时，忽略二者：worker 按任务书工作，例行会话按会
   `ask_user`，改用普通回复结束本轮以保持主会话空闲响应其他 worker。严禁对子会话调用
   `answer_session_input`（护栏 CC-B13 拒绝）；主会话代答（`handoff_resolve`）或转达回复
   （`input_resolve`）后，用 `send_session_message`（带 `interrupt: true`）通知 worker。
-- 给用户看数据目录中的文件（报告 `runs/<任务>/<attempt>/result.md`、`work/` 下的文档）时，
-  每个文件写一行、两个链接（产品仓库 CP029 §2）：Copilot app 打不开指向本机文件的链接，
-  workdeck 门户经网关打不开 `127.0.0.1` 的链接。第一个是本机绝对路径（数据目录加相对路径，
-  用 `/` 分隔、空格写成 `%20`），workdeck 门户把它改写到 Dashboard；第二个是 Dashboard 的
-  地址（只读的 `tsw dashboard status --json --home <数据目录>` 的 `url` 加同一个相对路径），
-  在 Copilot app 中右键选 Open link 打开（直接点击会在 App 自带的浏览器中打开，那里没有
-  Dashboard 的登录，显示“需要令牌”）。例如：
+- 给用户看数据目录中的文件（报告 `runs/<任务>/<attempt>/result.md`、`work/` 下的文档与图片）时，
+  先调用确定性 MCP 工具 `stage_file`（`path` 为文件路径，主会话缺省为副本加 `<任务>-<attempt>-`
+  前缀以避免多任务同名冲突，同时一并复制 Markdown/HTML 引用的相对图片与样式到本会话 `files/`），
+  再把返回的 `markdown` 原样写进回复（每个文件一行、两个均可左键直开的链接，产品仓库 CP029 §2）：
+  第一个相对链接在本机 Copilot app 中左键直接在右侧面板打开；第二个本机绝对路径供 workdeck 门户
+  靠 `manifest.files` 自动改写到 `/plugins/tsw/...` 打开（无需 Dashboard 令牌）。例如：
 
-  `[result.md](D:/tsw-home/runs/T001/a1/result.md)（Copilot app 中右键选 Open link：`
-  `[Dashboard](http://127.0.0.1:47800/runs/T001/a1/result.md)）`
+  `[T001-a1-result.md](T001-a1-result.md)（[workdeck](D:/tsw-home/runs/T001/a1/result.md)）`
 
-  `running` 为 false 时只给第一个链接，并告诉用户先在终端启动 Dashboard：`installed` 为
-  false 时运行 `tsw dashboard install --home <数据目录>`，为 true 时运行
-  `tsw dashboard restart --home <数据目录>`，之后用 `tsw dashboard open --home <数据目录>`
-  在系统浏览器中登录一次。不用 App 的 `publish_chat_update` 或 `open_canvas` 发布文件。
+  不再贴会报“需要令牌”的 `http://127.0.0.1:...` Dashboard 链接，也不使用 App 的
+  `publish_chat_update` 或 `open_canvas` 发布文件。
 - 回复用户使用{language}。
 """
 

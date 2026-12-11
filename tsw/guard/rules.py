@@ -45,6 +45,7 @@ from tsw.host.identity import (
     resolve,
     within,
 )
+from tsw.host.stage_file import is_safe_subpath
 from tsw.ledger import Ledger
 from tsw.machine import routine as routine_mod
 from tsw.machine import session_titles as session_titles_mod
@@ -375,6 +376,7 @@ def bash_problem(
     worker: bool,
     cwd: Path | None = None,
     writable_roots: Sequence[Path] | None = None,
+    session_files_dir: Path | None = None,
     orchestrator: bool = False,
     grants: Sequence[RepoGrant] | None = None,
 ) -> str | None:
@@ -405,6 +407,10 @@ def bash_problem(
         if top is not None:
             return owned_reason(top)
         if writable_roots is not None and not any(within(path, r) for r in writable_roots):
+            if session_files_dir is not None and is_safe_subpath(
+                path, session_files_dir, check_root_ancestors=2
+            ):
+                continue
             return f"只能写入本任务的可写路径（{path} 不在其中）"
     for program in facts.programs:
         cli = tsw_cli_command(program)
@@ -1072,6 +1078,15 @@ class Rules:
                 "CC-B11 例行会话只执行例行表（routine_board）中的例行项：不编辑文件、不运行命令、"
                 "不建会话、不向用户弹提问框；其余事项发消息交主会话。确属需要时请用户自己执行",
             )
+        if who.role == "worker" and call.kind == "create_pr":
+            # CC-B14 (CP008 §3, DN049 §10): built-in create_pull_request overwrites the worker
+            # session title with the PR title and bypasses gh-account / delivery.create_pr checks.
+            return deny(
+                "PreToolUse",
+                "CC-B14 worker 不调用内置 create_pull_request（会自动覆盖会话标题并绕过仓库授权"
+                "与账号选择）：请用 PowerShell 运行 gh pr create（按 gh-account 核对账号，"
+                "受 CC-B5 校验且保持会话标题不变）",
+            )
         checked = call.kind == "run" and call.check_command
         if who.role == "worker" and not who.cwd_consistent and (call.kind == "write" or checked):
             command = (call.command or "") if checked else ""
@@ -1102,6 +1117,7 @@ class Rules:
                 orchestrator=who.role == "orchestrator",
                 cwd=self.cwd,
                 writable_roots=who.writable_roots if who.role == "worker" else None,
+                session_files_dir=self._session_files_dir(who),
             )
             return None if problem is None else deny("PreToolUse", problem)
         if call.kind == "timer" and who.role in ("worker", "orchestrator", "routine"):
@@ -1185,14 +1201,23 @@ class Rules:
             f"project_id {project} 不是它；登记的项目不对时{register}",
         )
 
+    def _session_files_dir(self, who: Identity) -> Path | None:
+        """This worker's own session ``files/`` directory when the host enables it (CP029 §2)."""
+        if who.role != "worker" or not self.host.capabilities().session_files:
+            return None
+        return self.host.session_files_dir(who.session_id, self.env)
+
     def _write_problem(self, who: Identity, target: Path) -> str | None:
-        """Why writing ``target`` is refused, if it is (CC008 CC-B1, CC-B2)."""
+        """Why writing ``target`` is refused, if it is (CC008 CC-B1, CC-B2, CP008 §3)."""
         if not target.is_absolute():
             target = self.cwd / target
         top = owned_top(self.home, target)
         if top is not None:
             return owned_reason(top)
         if who.role == "worker" and not any(within(target, root) for root in who.writable_roots):
+            files_dir = self._session_files_dir(who)
+            if files_dir is not None and is_safe_subpath(target, files_dir, check_root_ancestors=2):
+                return None
             memory = current_host().memory_file(target)
             if memory is not None:
                 return memory

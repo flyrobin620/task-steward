@@ -1,0 +1,461 @@
+"""Deterministic staging of user-facing files into a host session's ``files/`` directory
+(CP029 §2, DN049 §10).
+
+In hosts like GitHub Copilot app (``HostCaps.session_files == True``), Markdown links to local
+absolute paths cannot open inside the app, while relative links open files placed in the session's
+own ``files/`` folder; meanwhile the workdeck portal rewrites local absolute paths under the data
+directory's ``work/``, ``runs/`` or ``legacy/`` via ``manifest.files`` (workdeck DN005 §11.5).
+
+:func:`stage_file` deterministically validates boundaries (no secret dir, no ``.git`` or hidden
+segments, no path traversal, no symlink/junction escape, size and asset limits), mirrors worker
+worktree files into ``work/<task>/<attempt>/`` top-level when needed so workdeck can open them,
+copies relative Markdown/HTML assets (images, CSS, fonts), atomically writes the session ``files/``
+copy, and returns the exact two-link Markdown snippet.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
+from urllib.parse import quote, unquote
+
+from tsw.errors import rejected
+from tsw.home import Home
+from tsw.host.identity import Identity, within
+from tsw.plugins.api import HostIntegration
+from tsw.storage.fs import atomic_write
+
+# Dashboard token folder name (CC-B12; duplicated here so MCP never imports dashboard_service).
+SECRET_DIR = "tsw-dashboard-secret"
+
+MAX_FILE_BYTES = 10 * 1024 * 1024  # 10 MiB per staged file or asset
+MAX_ASSETS = 100
+ASSET_EXTS = frozenset(
+    {
+        ".css",
+        ".png",
+        ".jpg",
+        ".jpeg",
+        ".gif",
+        ".webp",
+        ".svg",
+        ".ico",
+        ".bmp",
+        ".woff",
+        ".woff2",
+        ".ttf",
+        ".otf",
+    }
+)
+DOCUMENT_EXTS = frozenset({".md", ".html", ".htm"})
+_WINDOWS_RESERVED = frozenset(
+    {
+        "con",
+        "prn",
+        "aux",
+        "nul",
+        *(f"com{i}" for i in range(1, 10)),
+        *(f"lpt{i}" for i in range(1, 10)),
+    }
+)
+_SCHEME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
+_MD_IMAGE_RE = re.compile(
+    r"!\[[^\]]*\]\(\s*(?:<([^>\r\n]+)>|([^\s)]+))(?:\s+(?:\"[^\"]*\"|'[^']*'|\([^)]*\)))?\s*\)"
+)
+_HTML_IMG_RE = re.compile(
+    r"""<img\b[^>]*?\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s"'=<>`]+))""",
+    re.IGNORECASE,
+)
+_HTML_LINK_RE = re.compile(
+    r"""<link\b[^>]*?\bhref\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s"'=<>`]+))""",
+    re.IGNORECASE,
+)
+
+
+def _norm_case(path: str) -> str:
+    return os.path.normcase(path)
+
+
+def _is_reparse_or_link(path: Path) -> bool:
+    """True when ``path`` exists as a symlink or Windows directory junction / reparse point."""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return False
+    if path.is_symlink():
+        return True
+    # Windows directory junctions are reparse points that is_symlink may not flag on all
+    # Python versions: check st_reparse_tag / file attributes when present.
+    reparse_tag = getattr(st, "st_reparse_tag", 0)
+    if reparse_tag:
+        return True
+    file_attrs = getattr(st, "st_file_attributes", 0)
+    reparse_attr = getattr(os, "FILE_ATTRIBUTE_REPARSE_POINT", 0x0400)
+    return bool(file_attrs & reparse_attr)
+
+
+def _lexical_abs(path: Path) -> Path:
+    """Lexical absolute path with ``..`` collapsed without following symlinks."""
+    base = path if path.is_absolute() else Path.cwd() / path
+    return Path(os.path.normpath(base))
+
+
+def is_safe_subpath(target: Path, root: Path, *, check_root_ancestors: int = 0) -> bool:
+    """Whether ``target`` (which may not exist yet) stays strictly within ``root`` without any
+    existing symlink or junction along the path inside ``root`` (and optionally
+    ``check_root_ancestors`` levels leading into ``root``, e.g. ``session-state/<sid>/files``)."""
+    try:
+        if "\x00" in str(target) or "\x00" in str(root):
+            return False
+        abs_root = _lexical_abs(root)
+        abs_target = _lexical_abs(target)
+        if not _within_lexical(abs_target, abs_root):
+            return False
+        # Verify the last ``check_root_ancestors`` levels ending at ``abs_root`` are not links.
+        check_chain: list[Path] = []
+        cursor = abs_root
+        for _ in range(max(0, check_root_ancestors)):
+            check_chain.append(cursor)
+            if cursor.parent == cursor:
+                break
+            cursor = cursor.parent
+        anchor_parent = cursor
+        for node in reversed(check_chain):
+            if _is_reparse_or_link(node):
+                return False
+        # Compute real path of the highest existing ancestor up to abs_root.
+        base_real = (
+            abs_root.resolve()
+            if abs_root.exists()
+            else (
+                anchor_parent.resolve() / abs_root.relative_to(anchor_parent)
+                if anchor_parent.exists()
+                else abs_root
+            )
+        )
+        rel = abs_target.relative_to(abs_root)
+        walk = abs_root
+        for part in rel.parts:
+            walk = walk / part
+            if _is_reparse_or_link(walk):
+                return False
+            if walk.exists() and not within(walk.resolve(), base_real):
+                return False
+        if abs_target.exists():
+            if _is_reparse_or_link(abs_target):
+                return False
+            if not within(abs_target.resolve(), base_real):
+                return False
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def _within_lexical(target: Path, root: Path) -> bool:
+    t = _norm_case(str(target))
+    r = _norm_case(str(root)).rstrip("\\/")
+    return t == r or t.startswith(r + os.sep)
+
+
+def _has_forbidden_parts(rel: Path) -> bool:
+    forbidden = {".git", SECRET_DIR.lower()}
+    for part in rel.parts:
+        low = part.lower()
+        if not part or part in (".", "..") or part.startswith(".") or low in forbidden:
+            return True
+    return False
+
+
+def validate_dest_name(name: str) -> str:
+    """Validate a single-segment destination file name for ``files/`` and ``work/`` top-level."""
+    cleaned = name.strip()
+    if not cleaned:
+        raise rejected("目标文件名不能为空", reason="invalid_name")
+    if any(ch in cleaned for ch in ("/", "\\", ":", "\x00")) or any(
+        ord(ch) < 32 or ord(ch) == 127 for ch in cleaned
+    ):
+        raise rejected(
+            f"目标文件名 {cleaned!r} 必须是单段文件名，不能包含路径分隔符、冒号或控制字符",
+            reason="invalid_name",
+        )
+    if cleaned in (".", "..") or cleaned.startswith("."):
+        raise rejected(
+            f"目标文件名 {cleaned!r} 不能为 .、.. 或以 . 开头",
+            reason="invalid_name",
+        )
+    stem = cleaned.split(".", 1)[0].lower()
+    if stem in _WINDOWS_RESERVED:
+        raise rejected(f"目标文件名 {cleaned!r} 为系统保留名称", reason="invalid_name")
+    return cleaned
+
+
+def _allowed_source_roots(home: Home, who: Identity) -> tuple[Path, ...]:
+    if who.role == "worker":
+        return tuple(who.writable_roots)
+    if who.role == "orchestrator":
+        return (home.root / "work", home.root / "runs", home.root / "legacy")
+    return ()
+
+
+def _resolve_source(raw_path: str, home: Home, who: Identity, cwd: Path) -> tuple[Path, Path]:
+    """Resolve ``raw_path`` and return ``(abs_source, matching_root)`` after security checks."""
+    if not raw_path or not raw_path.strip():
+        raise rejected("path 不能为空", reason="invalid_path")
+    if "\x00" in raw_path:
+        raise rejected("path 不能包含空字符", reason="invalid_path")
+    roots = _allowed_source_roots(home, who)
+    if not roots:
+        raise rejected("当前角色不允许使用 stage_file", reason="role_denied", role=who.role)
+    candidate = Path(raw_path.strip())
+    if not candidate.is_absolute():
+        if who.role == "orchestrator":
+            candidate = home.root / candidate
+        else:
+            first = cwd / candidate
+            if first.exists():
+                candidate = first
+            elif who.task_id and who.attempt:
+                candidate = home.root / "work" / who.task_id / who.attempt / candidate
+            else:
+                candidate = first
+    abs_src = _lexical_abs(candidate)
+    secret_low = SECRET_DIR.lower()
+    if any(part.lower() == secret_low for part in abs_src.parts):
+        raise rejected("CC-B12 禁止读取或同步 Dashboard 令牌目录中的文件", reason="secret_denied")
+    matched_root: Path | None = None
+    for root in roots:
+        abs_root = _lexical_abs(root)
+        if _within_lexical(abs_src, abs_root):
+            matched_root = abs_root
+            break
+    if matched_root is None:
+        allowed_text = "、".join(str(r) for r in roots)
+        raise rejected(
+            f"源文件不在允许同步的目录内（允许范围：{allowed_text}）",
+            reason="source_out_of_scope",
+            path=str(abs_src),
+        )
+    if not is_safe_subpath(abs_src, matched_root):
+        raise rejected(
+            "源文件路径包含符号链接、目录联接或越界路径，已拒绝",
+            reason="symlink_escape",
+            path=str(abs_src),
+        )
+    rel = abs_src.relative_to(matched_root)
+    if _has_forbidden_parts(rel):
+        raise rejected(
+            "禁止同步 .git 目录或以 . 开头的隐藏路径中的文件",
+            reason="forbidden_path",
+            path=str(abs_src),
+        )
+    if not abs_src.exists() or not abs_src.is_file():
+        raise rejected("源文件不存在或不是普通文件", reason="source_missing", path=str(abs_src))
+    size = abs_src.stat().st_size
+    if size > MAX_FILE_BYTES:
+        raise rejected(
+            f"源文件大小超过上限（{MAX_FILE_BYTES // (1024 * 1024)} MiB）",
+            reason="file_too_large",
+            size=size,
+        )
+    return abs_src, matched_root
+
+
+def _default_dest_name(home: Home, who: Identity, src: Path) -> str:
+    """Default filename in ``files/``: workers use the basename; the main session prefixes
+    ``<task>-<attempt>-`` for files under ``runs/<T>/<A>/`` or ``work/<T>/<A>/`` to avoid
+    collisions across tasks."""
+    if who.role == "orchestrator":
+        for top in ("runs", "work"):
+            base = _lexical_abs(home.root / top)
+            if _within_lexical(src, base):
+                rel = src.relative_to(base)
+                if len(rel.parts) >= 3:
+                    return f"{rel.parts[0]}-{rel.parts[1]}-{src.name}"
+    return src.name
+
+
+def extract_relative_assets(text: str) -> list[str]:
+    """Extract unique relative local asset references from Markdown or HTML text."""
+    seen: list[str] = []
+    raw_refs: list[str] = []
+    for match in _MD_IMAGE_RE.finditer(text):
+        ref = match.group(1) or match.group(2)
+        if ref:
+            raw_refs.append(ref)
+    for pattern in (_HTML_IMG_RE, _HTML_LINK_RE):
+        for match in pattern.finditer(text):
+            ref = match.group(1) or match.group(2) or match.group(3)
+            if ref:
+                raw_refs.append(ref)
+    for ref in raw_refs:
+        cleaned = ref.strip()
+        if not cleaned or cleaned.startswith(("#", "//", "/", "\\")):
+            continue
+        if _SCHEME_RE.match(cleaned):
+            continue
+        # Strip query string and fragment before decoding.
+        cleaned = cleaned.split("#", 1)[0].split("?", 1)[0].strip()
+        if not cleaned:
+            continue
+        decoded = unquote(cleaned)
+        if decoded not in seen:
+            seen.append(decoded)
+    return seen
+
+
+def _validate_asset_rel(ref: str) -> tuple[Path | None, str | None]:
+    """Validate a relative asset reference; returns ``(rel_path, skip_reason)``."""
+    if "\x00" in ref or any(ord(ch) < 32 or ord(ch) == 127 for ch in ref):
+        return None, "invalid_chars"
+    normalized = ref.replace("\\", "/")
+    if normalized.startswith("/") or ":" in normalized:
+        return None, "absolute_or_drive"
+    parts = [p for p in normalized.split("/") if p and p != "."]
+    if not parts:
+        return None, "empty"
+    forbidden = {".git", SECRET_DIR.lower()}
+    if any(p == ".." or p.startswith(".") or p.lower() in forbidden for p in parts):
+        return None, "forbidden_segment"
+    rel = Path(*parts)
+    if rel.suffix.lower() not in ASSET_EXTS:
+        return None, "unsupported_extension"
+    return rel, None
+
+
+def _safe_write_bytes(
+    target: Path, root: Path, data: bytes, *, check_root_ancestors: int = 0
+) -> None:
+    if not is_safe_subpath(target, root, check_root_ancestors=check_root_ancestors):
+        raise rejected(
+            "目标路径存在符号链接、目录联接或越界风险，已拒绝写入",
+            reason="target_escape",
+            path=str(target),
+        )
+    target.parent.mkdir(parents=True, exist_ok=True)
+    # Re-verify after mkdir in case an ancestor was swapped.
+    if not is_safe_subpath(target, root, check_root_ancestors=check_root_ancestors):
+        raise rejected(
+            "目标目录校验未通过（可能存在符号链接逃逸）",
+            reason="target_escape",
+            path=str(target),
+        )
+    atomic_write(target, data)
+
+
+def _format_local_url(path: Path) -> str:
+    return quote(path.as_posix(), safe="/:+-_.~")
+
+
+def stage_file(
+    home: Home,
+    who: Identity,
+    host: HostIntegration,
+    *,
+    env: Mapping[str, str],
+    cwd: Path,
+    raw_path: str,
+    name: str | None = None,
+) -> dict[str, Any]:
+    """Stage ``raw_path`` into the calling session's ``files/`` directory and return two links
+    (CP029 §2): a relative link for the Copilot app and a local path link for the workdeck
+    portal."""
+    if not host.capabilities().session_files:
+        raise rejected(
+            f"当前宿主 {host.name} 未启用会话 files/ 目录，不需要 stage_file",
+            reason="unsupported_host",
+            host=host.name,
+        )
+    if who.role not in ("worker", "orchestrator") or not who.session_id:
+        raise rejected("当前会话身份不允许使用 stage_file", reason="role_denied", role=who.role)
+    if who.role == "worker" and not who.cwd_consistent:
+        raise rejected("会话目录与 attempt 的执行目录不一致，拒绝同步文件", reason="cwd_mismatch")
+    files_dir = host.session_files_dir(who.session_id, env)
+    if files_dir is None:
+        raise rejected(
+            "无法确定当前会话的 files/ 目录（session_id 无效或缺失）",
+            reason="session_files_unavailable",
+        )
+    abs_files_dir = _lexical_abs(files_dir)
+    # Verify session-state/<session_id> and files/ themselves are not symlink/junction escapes.
+    if not is_safe_subpath(abs_files_dir, abs_files_dir, check_root_ancestors=2):
+        raise rejected(
+            "当前会话的 files/ 目录存在符号链接或目录联接，已拒绝写入",
+            reason="session_files_escape",
+        )
+
+    abs_src, src_root = _resolve_source(raw_path, home, who, cwd)
+    chosen = name if name is not None else _default_dest_name(home, who, abs_src)
+    dest_name = validate_dest_name(chosen)
+    data = abs_src.read_bytes()
+
+    # Determine workdeck local path and whether to mirror into work/<task>/<attempt>/ top-level.
+    mirrored_to_work = False
+    work_dir: Path | None = None
+    if who.role == "worker":
+        if not who.task_id or not who.attempt:
+            raise rejected("worker 缺少任务或 attempt 信息", reason="missing_attempt")
+        work_dir = _lexical_abs(home.root / "work" / who.task_id / who.attempt)
+        already_top_level = _norm_case(str(abs_src.parent)) == _norm_case(
+            str(work_dir)
+        ) and not _is_reparse_or_link(abs_src)
+        if already_top_level:
+            local_target = abs_src.resolve()
+        else:
+            mirror_target = work_dir / dest_name
+            _safe_write_bytes(mirror_target, work_dir, data)
+            local_target = mirror_target.resolve()
+            mirrored_to_work = True
+    else:
+        local_target = abs_src.resolve()
+
+    # Write main file into session files/.
+    files_target = abs_files_dir / dest_name
+    _safe_write_bytes(files_target, abs_files_dir, data, check_root_ancestors=2)
+
+    # Copy relative assets referenced by Markdown / HTML documents.
+    copied_assets: list[str] = []
+    skipped_assets: list[dict[str, str]] = []
+    if abs_src.suffix.lower() in DOCUMENT_EXTS:
+        text = data.decode("utf-8", errors="replace")
+        refs: Sequence[str] = extract_relative_assets(text)
+        for idx, ref in enumerate(refs):
+            if idx >= MAX_ASSETS:
+                skipped_assets.append({"path": ref, "reason": "asset_limit_exceeded"})
+                continue
+            rel, reason = _validate_asset_rel(ref)
+            if rel is None:
+                skipped_assets.append({"path": ref, "reason": reason or "invalid"})
+                continue
+            asset_src = _lexical_abs(abs_src.parent / rel)
+            if not _within_lexical(asset_src, src_root) or not is_safe_subpath(asset_src, src_root):
+                skipped_assets.append({"path": ref, "reason": "outside_source_root"})
+                continue
+            if not asset_src.exists() or not asset_src.is_file():
+                skipped_assets.append({"path": ref, "reason": "missing"})
+                continue
+            if asset_src.stat().st_size > MAX_FILE_BYTES:
+                skipped_assets.append({"path": ref, "reason": "file_too_large"})
+                continue
+            asset_bytes = asset_src.read_bytes()
+            _safe_write_bytes(
+                abs_files_dir / rel, abs_files_dir, asset_bytes, check_root_ancestors=2
+            )
+            if mirrored_to_work and work_dir is not None:
+                _safe_write_bytes(work_dir / rel, work_dir, asset_bytes)
+            copied_assets.append(rel.as_posix())
+
+    relative_link = quote(dest_name, safe="/-_.~")
+    local_link = _format_local_url(local_target)
+    markdown = f"[{dest_name}]({relative_link})（[workdeck]({local_link})）"
+    return {
+        "files_path": str(files_target),
+        "relative_link": relative_link,
+        "local_path": local_target.as_posix(),
+        "markdown": markdown,
+        "mirrored_to_work": mirrored_to_work,
+        "copied_assets": copied_assets,
+        "skipped_assets": skipped_assets,
+    }

@@ -111,8 +111,10 @@ def dispatched(h: Harness, repo: Path, tmp_path: Path) -> tuple[dict[str, Any], 
     return started, made
 
 
-def hook(home: Home, event: str, body: dict[str, Any]) -> dict[str, Any]:
-    out = run_hook(event, home, {}, json.dumps(body), host="copilot")
+def hook(
+    home: Home, event: str, body: dict[str, Any], env: dict[str, str] | None = None
+) -> dict[str, Any]:
+    out = run_hook(event, home, {} if env is None else env, json.dumps(body), host="copilot")
     assert out.exit_code == 0
     return json.loads(out.stdout)
 
@@ -134,13 +136,15 @@ def test_render_writes_the_apps_instructions_in_its_words(home: Home) -> None:
     orchestrate = (root / ".github" / "skills" / "tsw-orchestrate" / "SKILL.md").read_text("utf-8")
     assert orchestrate.startswith("---\nname: tsw-orchestrate\ndescription: ")
     assert "create_session" in orchestrate and "list_sessions_and_chats" in orchestrate
-    # File links (CP029 §2): both the worker and the main session give two links per file.
+    # File links (CP029 §2, T439): both the worker and the main session use stage_file.
     worker = worker_copy(root).read_text(encoding="utf-8")
     agents = (root / "AGENTS.md").read_text(encoding="utf-8")
     for text in (worker, agents):
-        assert "每个文件写一行、两个链接" in text
-        assert "tsw dashboard status --json --home <数据目录>" in text
+        assert "stage_file" in text and "CP029 §2" in text
+        assert "http://127.0.0.1:47800" not in text
+        assert "右键选 Open link" not in text
     assert "只给 Dashboard 的 http 链接" not in worker
+    assert "CC-B14" in worker and "create_pull_request" in worker
     # The reference wiring names this data directory and the product's launcher.
     hooks_ref = json.loads((root / install.REF_HOOKS).read_text(encoding="utf-8"))
     line = hooks_ref["hooks"]["preToolUse"][0]["powershell"]
@@ -682,3 +686,169 @@ def test_native_ask_user_orchestrator_guidance_and_cc_b13_cc_b11_guards(
     assert "不要用 Copilot app 内置的提问工具" not in worker_text
     assert "原生的 `ask_user` 工具" in worker_text
     assert "CC-B13" in agents_text and "原生 `ask_user`" in agents_text
+
+
+# -------------------------------------------- stage_file & CC-B14 (CP029, CP008, T439)
+
+
+def test_stage_file_syncs_work_and_worktree_files_with_assets_and_blocks_escapes(
+    home: Home, copilot_env: Path, tmp_path: Path
+) -> None:
+    repo = checkout(tmp_path)
+    h = harness(home, repo)
+    _, made = dispatched(h, repo, tmp_path)
+    work_dir = home.root / "work" / "T001" / "a1"
+    work_dir.mkdir(parents=True, exist_ok=True)
+    (work_dir / "img").mkdir(exist_ok=True)
+    (work_dir / "img" / "chart.png").write_bytes(b"\x89PNG\r\n\x1a\n1")
+    (work_dir / "result.md").write_text(
+        "# Report\n\n![chart](img/chart.png)\n![missing](img/missing.png)\n"
+        "![outside](../secret.png)\n",
+        encoding="utf-8",
+    )
+
+    worker_env = {"COPILOT_HOME": str(copilot_env), "COPILOT_AGENT_SESSION_ID": WORKER}
+    worker_srv = Server(home, worker_env, made)
+    with h.ledger.view() as conn:
+        who_worker = resolve(conn, home, {**worker_env, SESSION_ENV: WORKER}, made)
+    assert "stage_file" in {t["name"] for t in worker_srv.tools(who_worker)}
+
+    # 1. Staging a top-level work file copies it + relative image into session files/ without
+    # mirroring back into work/.
+    staged = worker_srv.call("stage_file", {"path": str(work_dir / "result.md")})
+    files_dir = copilot_env / "session-state" / WORKER / "files"
+    assert staged["mirrored_to_work"] is False
+    assert staged["relative_link"] == "result.md"
+    assert staged["copied_assets"] == ["img/chart.png"]
+    assert len(staged["skipped_assets"]) == 2
+    assert (files_dir / "result.md").read_text(encoding="utf-8").startswith("# Report")
+    assert (files_dir / "img" / "chart.png").read_bytes() == b"\x89PNG\r\n\x1a\n1"
+    assert staged["markdown"].startswith("[result.md](result.md)（[workdeck](")
+    assert "/work/T001/a1/result.md" in staged["markdown"]
+    assert "http://127.0.0.1" not in staged["markdown"]
+
+    # 2. Staging a worktree file mirrors it + relative assets into work/ top-level and overwrites
+    # atomically on subsequent updates.
+    (made / "docs" / "pics").mkdir(parents=True)
+    (made / "docs" / "pics" / "arch.svg").write_text("<svg/>", encoding="utf-8")
+    (made / "docs" / "spec.md").write_text("# v1\n![arch](pics/arch.svg)\n", encoding="utf-8")
+    mirrored = worker_srv.call("stage_file", {"path": "docs/spec.md"})
+    assert mirrored["mirrored_to_work"] is True
+    assert (work_dir / "spec.md").read_text(encoding="utf-8").startswith("# v1")
+    assert (work_dir / "pics" / "arch.svg").read_text(encoding="utf-8") == "<svg/>"
+    assert (files_dir / "spec.md").read_text(encoding="utf-8").startswith("# v1")
+    assert (files_dir / "pics" / "arch.svg").read_text(encoding="utf-8") == "<svg/>"
+    (made / "docs" / "spec.md").write_text("# v2\n", encoding="utf-8")
+    worker_srv.call("stage_file", {"path": "docs/spec.md"})
+    assert (work_dir / "spec.md").read_text(encoding="utf-8") == "# v2\n"
+    assert (files_dir / "spec.md").read_text(encoding="utf-8") == "# v2\n"
+
+    # 3. Orchestrator staging runs/T001/a1/result.md gets task-attempt prefix by default.
+    run_dir = home.root / "runs" / "T001" / "a1"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    (run_dir / "result.md").write_text("# Final\n", encoding="utf-8")
+    orch_env = {"COPILOT_HOME": str(copilot_env), "COPILOT_AGENT_SESSION_ID": "orch-1"}
+    orch_srv = Server(home, orch_env, home.root)
+    orch_staged = orch_srv.call("stage_file", {"path": "runs/T001/a1/result.md"})
+    assert orch_staged["relative_link"] == "T001-a1-result.md"
+    assert (copilot_env / "session-state" / "orch-1" / "files" / "T001-a1-result.md").is_file()
+    assert "/runs/T001/a1/result.md" in orch_staged["markdown"]
+
+    # 4. Security boundaries: outside scope, .git, secret dir, traversal name all rejected.
+    outside = tmp_path / "outside.md"
+    outside.write_text("nope", encoding="utf-8")
+    with pytest.raises(TswError):
+        worker_srv.call("stage_file", {"path": str(outside)})
+    with pytest.raises(TswError):
+        worker_srv.call("stage_file", {"path": str(made / ".git")})
+    with pytest.raises(TswError):
+        worker_srv.call("stage_file", {"path": str(work_dir / "result.md"), "name": "../x.md"})
+    secret = home.root / "work" / "tsw-dashboard-secret" / "tok.txt"
+    secret.parent.mkdir(parents=True, exist_ok=True)
+    secret.write_text("secret", encoding="utf-8")
+    with pytest.raises(TswError):
+        orch_srv.call("stage_file", {"path": str(secret)})
+
+
+def test_guard_allows_own_session_files_only_and_denies_create_pull_request(
+    home: Home, copilot_env: Path, tmp_path: Path
+) -> None:
+    repo = checkout(tmp_path)
+    h = harness(home, repo)
+    _, made = dispatched(h, repo, tmp_path)
+    own_files = copilot_env / "session-state" / WORKER / "files"
+    own_files.mkdir(parents=True, exist_ok=True)
+
+    def pre(
+        tool_name: str, tool_args: dict[str, Any], *, sid: str = WORKER, cwd: Path = made
+    ) -> dict[str, Any]:
+        return hook(
+            home,
+            "preToolUse",
+            {
+                "sessionId": sid,
+                "cwd": "\\\\?\\" + str(cwd),
+                "toolCallId": "c1",
+                "toolName": tool_name,
+                "toolArgs": tool_args,
+            },
+            env={"COPILOT_HOME": str(copilot_env)},
+        )
+
+    # Worker may write into its own session files/ (file tool and PowerShell copy).
+    assert pre("create", {"path": str(own_files / "result.md"), "file_text": "hi"}) == {}
+    assert (
+        pre(
+            "powershell",
+            {"command": f"Copy-Item '{made / 'AGENTS.md'}' '{own_files / 'AGENTS.md'}'"},
+        )
+        == {}
+    )
+
+    # Worker cannot write session metadata (events.jsonl / plan.md) or another session's files/.
+    for bad_path in (
+        copilot_env / "session-state" / WORKER / "events.jsonl",
+        copilot_env / "session-state" / WORKER / "plan.md",
+        copilot_env / "session-state" / "other-session" / "files" / "evil.md",
+        own_files / ".." / "events.jsonl",
+    ):
+        res = pre("create", {"path": str(bad_path), "file_text": "x"})
+        assert res["permissionDecision"] == "deny", bad_path
+        ps_res = pre("powershell", {"command": f"Set-Content '{bad_path}' 'x'"})
+        assert ps_res["permissionDecision"] == "deny", bad_path
+
+    # Symlink / junction escape under files/ is denied.
+    escape_dir = tmp_path / "escape-target"
+    escape_dir.mkdir()
+    link_path = own_files / "linkout"
+    created_link = False
+    try:
+        link_path.symlink_to(escape_dir, target_is_directory=True)
+        created_link = True
+    except OSError:
+        # Windows without Developer Mode: fall back to an NTFS directory junction.
+        proc = subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(link_path), str(escape_dir)],
+            capture_output=True,
+            check=False,
+        )
+        created_link = proc.returncode == 0
+    if created_link:
+        try:
+            escaped = pre("create", {"path": str(link_path / "pwn.md"), "file_text": "x"})
+            assert escaped["permissionDecision"] == "deny"
+        finally:
+            if link_path.is_symlink() or link_path.exists():
+                link_path.rmdir()
+
+    # CC-B14: built-in create_pull_request is denied for worker and routine sessions.
+    denied_pr = pre("create_pull_request", {"title": "fix: demo"})
+    assert denied_pr["permissionDecision"] == "deny"
+    assert "CC-B14" in denied_pr["permissionDecisionReason"]
+    assert "gh pr create" in denied_pr["permissionDecisionReason"]
+
+    started = h.run("routine_start", user_turn=True)
+    h.run("routine_bind", generation=started["events"][0]["data"]["generation"], session_id="r-1")
+    routine_pr = pre("create_pull_request", {"title": "x"}, sid="r-1", cwd=home.root)
+    assert routine_pr["permissionDecision"] == "deny"
+    assert "CC-B11" in routine_pr["permissionDecisionReason"]

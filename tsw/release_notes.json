@@ -118,6 +118,13 @@
       "kind": "feature",
       "zh": "GitHub Copilot app 下的主会话与 worker 现支持原生选择框提问，hook 自动记录真实答复来源且不影响 Claude Code",
       "en": "In GitHub Copilot app, the main session and workers now use native selection forms with hook-verified answers while leaving Claude Code unchanged"
+    },
+    {
+      "n": 18,
+      "date": "2026-12-11",
+      "kind": "change",
+      "zh": "Copilot app 下文档与报告同步副本到会话文件目录以便左键直开，同时保留 workdeck 链接，并拦截内置开 PR 工具",
+      "en": "In Copilot app, reports and documents stage into session files for left-click opening alongside workdeck links, and the built-in PR tool is blocked"
     }
   ]
 }

@@ -46,6 +46,9 @@ class HostCaps:
     # ``<session_automation>``), so a scheduled prompt needs no ``<scheduled-task>`` tag; a
     # worker may then set no timer at all (CC-B8, DN049 §8).
     timer_marked: bool = False
+    # The host opens Markdown relative links from a session-scoped ``files/`` directory
+    # (Copilot's ``~/.copilot/session-state/<session_id>/files/``, CP029 §2, DN049 §10).
+    session_files: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {"name": self.name, "enforcement": self.enforcement, "covers": list(self.covers)}
@@ -264,6 +267,11 @@ class HostIntegration(Protocol):
 
     def clear_worker_settings(self, workdir: Path) -> bool:
         """Remove settings an earlier tsw wrote into a worker's execution directory."""
+        ...
+
+    def session_files_dir(self, session_id: str | None, env: Mapping[str, str]) -> Path | None:
+        """This session's own ``files/`` directory when ``capabilities().session_files`` is true,
+        else None (CP029 §2, DN049 §10)."""
         ...
 
 

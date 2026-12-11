@@ -16,7 +16,8 @@ lose a message it accepted when it restarts (``durable_delivery`` false, CP010 �
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import re
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, cast
 
@@ -109,6 +110,23 @@ COPILOT_APP = SessionCaps(
 )
 
 
+_SAFE_SESSION_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+
+
+def session_files_dir(
+    session_id: str | None,
+    env: Mapping[str, str],
+    home_fn: Callable[[Mapping[str, str]], Path],
+) -> Path | None:
+    """Return ``<COPILOT_HOME>/session-state/<session_id>/files`` when ``session_id`` is a safe
+    single path segment, else None (CP029 §2, DN049 §10)."""
+    if not session_id or not _SAFE_SESSION_ID.fullmatch(session_id):
+        return None
+    if session_id in (".", "..") or ".." in session_id:
+        return None
+    return home_fn(env) / "session-state" / session_id / "files"
+
+
 def strip_long_path(value: str) -> str:
     """A path without the ``\\\\?\\`` prefix the app puts on hook and ``_meta`` paths (CP001
     §3.3 item 3); ``get_session`` gives them without it."""
@@ -175,6 +193,9 @@ class Copilot:
             # The app wraps what save_session_automation sends in <session_automation>
             # (CP008 §3): no <scheduled-task> tag needed, and workers set no timers.
             timer_marked=True,
+            # The app opens relative Markdown links from ~/.copilot/session-state/<id>/files/
+            # (CP029 §2, DN049 §10).
+            session_files=True,
         )
 
     def render_instructions(self, home: Home) -> list[Path]:
@@ -288,6 +309,12 @@ class Copilot:
     def clear_worker_settings(self, workdir: Path) -> bool:
         del workdir
         return False  # tsw never wrote settings into a Copilot worker's directory
+
+    def session_files_dir(self, session_id: str | None, env: Mapping[str, str]) -> Path | None:
+        """This Copilot session's own ``files/`` folder (CP029 §2, DN049 §10)."""
+        from tsw.hosts.copilot import install  # noqa: PLC0415
+
+        return session_files_dir(session_id, env, install.copilot_home)
 
 
 VOCABULARY = HostVocabulary(words=WORDS, session_markers=SESSION_MARKERS)
