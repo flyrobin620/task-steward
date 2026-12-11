@@ -1242,7 +1242,9 @@ class Rules:
                     "主会话接管）。",
                 )
             notes: list[str] = []
-            recorded = self._record_answer(who, text) if self.config.valid else None
+            recorded = (
+                self._record_answer(who, text, raw_user_text=True) if self.config.valid else None
+            )
             if recorded is not None and recorded.get("request_id"):
                 notes.append(
                     f"用户在原生选择框提交的答复已记录为 {recorded['message_id']}"
@@ -1403,7 +1405,9 @@ class Rules:
             '不要发给 "parent"）。'
         )
 
-    def _record_answer(self, who: Identity, prompt: str) -> dict[str, Any] | None:
+    def _record_answer(
+        self, who: Identity, prompt: str, *, raw_user_text: bool = False
+    ) -> dict[str, Any] | None:
         """Record the user's words in the worker's session (DN016 §2, DN034 §2): an
         answer to its open question or the source of a requirement change."""
         if who.phase != "live" or not who.task_id or not who.session_id:
@@ -1414,7 +1418,14 @@ class Rules:
         prompt_id = self._prompt_id()
 
         def build(ctx: CommitContext) -> list[EventDraft]:
-            draft = session_message(ctx.conn, task_id, session_id, prompt, prompt_id=prompt_id)
+            draft = session_message(
+                ctx.conn,
+                task_id,
+                session_id,
+                prompt,
+                prompt_id=prompt_id,
+                raw_user_text=raw_user_text,
+            )
             if draft is not None:
                 out.update(draft.data)
             return [] if draft is None else [draft]

@@ -282,10 +282,15 @@ def session_message(
     prompt: str,
     *,
     prompt_id: str | None = None,
+    raw_user_text: bool = False,
 ) -> EventDraft | None:
     """What the ``UserPromptSubmit`` hook records: every message the user types in the worker's
     session while the task is still open (not accepted, cancelled or archived). Injected messages
     (another session, an app event, a scheduled task) are never recorded (DN016 §2).
+
+    When ``raw_user_text`` is true (a verified native ``ask_user`` form submission from
+    ``postToolUse``, CP016 §3), prompt-wrapper filtering and Dashboard tag stripping are skipped
+    so arbitrary user freeform text is preserved verbatim.
 
     A message belongs to the session's latest question while that question has no answer from
     the user in this session yet; that includes a question the orchestrator or another channel
@@ -301,12 +306,19 @@ def session_message(
     with it the end of the turn finds the message's source (``session_message_via``, T338).
     """
     row = task(conn, task_id)
-    if row["status"] in CLOSED or is_automated(prompt):
+    if row["status"] in CLOSED:
         return None
+    if raw_user_text:
+        if not prompt.strip():
+            return None
+        intended, words = None, prompt
+    else:
+        if is_automated(prompt):
+            return None
+        intended, words = dashboard_answer(user_words(prompt))
     revision = int(row["revision"])
     message_id = next_item_id(conn, "session_messages", "message_id", "M", task_id)
     request_id = collecting(conn, task_id, session_ref, revision)
-    intended, words = dashboard_answer(user_words(prompt))
     if intended is not None and request_id != intended:
         # Delivered for a question that no longer takes answers here (answered elsewhere, a new
         # one asked since): the words answer no question rather than the newer one.

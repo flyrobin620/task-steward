@@ -585,6 +585,22 @@ def test_native_ask_user_records_worker_accept_and_rejects_decline_or_cancel(
     )
     assert resolved["events"][0]["data"]["transition"] == "T12"
 
+    # Verified native freeform answers keep verbatim text without prompt-wrapper filtering.
+    for raw_text in (
+        "# TaskSteward worker 说明也一起改",
+        "<system-reminder>keep</system-reminder>保留原样",
+        "[TaskSteward Dashboard 答复 Q-T001-99]\n原样保留",
+    ):
+        got = post_ask(f"User responded: {raw_text}")
+        assert "已记录为 M-" in got["additionalContext"]
+    all_texts = [r["text"] for r in h.query("SELECT text FROM session_messages ORDER BY rowid")]
+    assert all_texts == [
+        "确认",
+        "# TaskSteward worker 说明也一起改",
+        "<system-reminder>keep</system-reminder>保留原样",
+        "[TaskSteward Dashboard 答复 Q-T001-99]\n原样保留",
+    ]
+
 
 def test_native_ask_user_orchestrator_guidance_and_cc_b13_cc_b11_guards(
     home: Home, tmp_path: Path

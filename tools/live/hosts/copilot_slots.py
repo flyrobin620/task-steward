@@ -113,6 +113,11 @@ def busy(status: Mapping[str, Any]) -> bool:
     return str(activity.get("status") or "") not in ("", "idle")
 
 
+def awaiting_input(status: Mapping[str, Any]) -> bool:
+    """Whether the session is blocked on a native ``ask_user`` form (CP016 §4)."""
+    return bool(status.get("awaiting_user_input") or status.get("awaiting_input"))
+
+
 def trust_pending(status: Mapping[str, Any]) -> bool:
     """The session waits for the user's repository trust decision (``repository_trust``, which
     only the user can give from the trust card, CP001 §3.2 item 2)."""
@@ -189,6 +194,17 @@ class App:
         if proc.returncode != 0:
             return {"state": "failed", "detail": (proc.stderr.strip() or out)[:300]}
         return {"state": "unknown", "detail": f"没有收到投递回执：{out[:200]}"}
+
+    def answer(self, session: str, text: str) -> dict[str, Any]:
+        """Answer a session's open native ``ask_user`` form (CP016 §4)."""
+        try:
+            proc = self.run("session", "answer", session, text)
+        except subprocess.TimeoutExpired:
+            return {"state": "unknown", "detail": "github session answer 超时"}
+        out = proc.stdout.strip()
+        if proc.returncode == 0:
+            return {"state": "delivered"}
+        return {"state": "failed", "detail": (proc.stderr.strip() or out)[:300]}
 
     def chat_new(self, prompt: str) -> None:
         proc = self.run("chat", "new", "--prompt", prompt)
@@ -666,6 +682,20 @@ def drive_loop(
             refused = check_target(status, allowed)
             if refused is not None:
                 note(rule=rule.id, state="failed", to=rule.to, session=session, detail=refused)
+                continue
+            if awaiting_input(status):
+                note(
+                    rule=rule.id,
+                    state="sending",
+                    to=rule.to,
+                    session=session,
+                    via="answer",
+                    text=rule.text,
+                )
+                result = app.answer(session, rule.text)
+                note(rule=rule.id, to=rule.to, session=session, via="answer", **result)
+                if result.get("state") != "delivered":
+                    break
                 continue
             if busy(status):
                 continue  # sent at the session's next turn boundary
