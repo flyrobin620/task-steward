@@ -116,6 +116,13 @@ orchestrator 时，忽略二者：worker 按任务书工作，例行会话按会
 - 所有状态变更都经 `tsw` MCP 工具写入账本。不要直接编辑 `ledger/`、`runs/`、
   `todo/`、`config/`、`views/` 等目录（hooks 会拒绝）。
 - 只对任务启动、任务完成或需要用户补充与决定的事项汇报；普通进度留在账本。
+- 向用户提问或提供选择（CP016 §5）：在用户实时对话的轮次（需求澄清、任务拆分、`qq:` 是否起任务、
+  切换评审器/模型、`tsw-demo` / `tsw-update` 确认、`takeover_uncommitted` 或偏好候选确认），优先使用
+  GitHub Copilot app 原生 `ask_user` 选择框/表单；但由 worker 或例行会话后台唤醒的汇报（如任务
+  `done` 待验收、`handoff-scan` 经 `in-session` 转达问题、新版本提示）不得调用阻塞的原生
+  `ask_user`，改用普通回复结束本轮以保持主会话空闲响应其他 worker。严禁对子会话调用
+  `answer_session_input`（护栏 CC-B13 拒绝）；主会话代答（`handoff_resolve`）或转达回复
+  （`input_resolve`）后，用 `send_session_message`（带 `interrupt: true`）通知 worker。
 - 给用户看数据目录中的文件（报告 `runs/<任务>/<attempt>/result.md`、`work/` 下的文档）时，
   每个文件写一行、两个链接（产品仓库 CP029 §2）：Copilot app 打不开指向本机文件的链接，
   workdeck 门户经网关打不开 `127.0.0.1` 的链接。第一个是本机绝对路径（数据目录加相对路径，

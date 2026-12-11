@@ -31,6 +31,8 @@
 | `view`、`grep`、`glob` | `ReadFile` | 路径（只用于 CC-B12：Dashboard 令牌目录） |
 | `create_session` | `StartSession` | `project_id`、`name`、`workspace_type`（CC-B9 的 Copilot 版本：会话名必须是已落账、代次有效的 attempt 或例行会话代次） |
 | `save_session_automation` | `ScheduleTimer` | 提示正文（CC-B8 的 Copilot 版本：见下） |
+| `ask_user`（内置提问工具） | `AskUser` | 工具名与 `postToolUse` 返回的 `toolResult`（`accept` / `decline` / `cancel` 区分见 [CP016 §3](CP016-native-ask-user.md)；例行会话在 `preToolUse` 中拒绝，纳入 CC-B11） |
+| `answer_session_input` | `AnswerPeerInput` | 所有已识别角色在 `preToolUse` 中一律拒绝（**CC-B13**，防止代答结果经子会话 `postToolUse` 伪造用户本人来源，见 [CP016 §3.3](CP016-native-ask-user.md)） |
 | `<server>-<tool>`（MCP 工具） | `McpCall` | 服务器与工具名（tsw 自己的工具由 `mcp-gate` 把关，护栏不重复） |
 | 其他 | `Other` | 放行 |
 

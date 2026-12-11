@@ -363,3 +363,12 @@ T406 按 §5.2 把需要改核心的五项记为 follow-up（F-T406-1/2/3/4/8）
 | 接班主会话的目标项目（F-T406-8） | 配置键 `control.host_project`（数据目录在宿主中的项目标识）；中性动作 `StartSession` 增加 `project`：宿主按项目建会话时，CC-B9 的接班例外只给目标项目等于它的调用 | 不用（Claude 按 `cwd` 判断） | `create_session` 的 `project_id`；没有登记时接班会话被拒，提示先登记 | DN003 §3.5b、CP008 §5、CP010 §1 |
 
 接口变化只增：`plugin_api` 仍为 1。本版本的插件都在本仓库中随核心一起发布（`tsw/plugins/registry.py`），新方法与参数在同一个 PR 中为每个插件（含测试用的假宿主）实现。
+
+## 9. 原生交互式选择框的中性动作扩展（T436，M-T436-1 已确认）
+
+Copilot 宿主启用内置 `ask_user` 选择框（[CP016](copilot/CP016-native-ask-user.md)）需要核心护栏提供两项宿主无关的最小扩展，同样保持 Claude Code 的行为、渲染产物与 golden 快照完全不变：
+
+| 项 | 核心改动 | 缺省（Claude Code） | Copilot | 详见 |
+| --- | --- | --- | --- | --- |
+| 原生提问工具结果捕获 | `ToolCall.kind` 增加 `ask_user`（附解析后的 `ask_outcome`：`accept` / `decline` / `cancel` / `other` 与 `ask_text`）；`Rules.on_post_tool` 对 worker 的 `accept` 记 `input.session_message` 并返回 `additionalContext`，对 `decline`/`cancel` 拒绝记账并提示降级；对主会话返回来源或取消提醒；`Rules.on_pre_tool` 对例行会话拒绝 `ask_user`（CC-B11） | `ClaudeCodeHookCodec` 永不产出 `ask_user`，行为完全不变 | `postToolUse` 捕获内置 `ask_user`（过滤 `workiq-fetch\|ask_user`） | CP016 §3、CP012 §2.1 |
+| 禁止跨会话代答提问框（CC-B13） | `ToolCall.kind` 增加 `answer_peer_input`；`Rules.on_pre_tool` 对所有已识别角色拒绝该动作，防止代答结果经子会话 `postToolUse` 伪造用户本人来源 | `ClaudeCodeHookCodec` 永不产出 `answer_peer_input`，行为完全不变 | `preToolUse` 映射 `answer_session_input` 为 `answer_peer_input` 并拒绝 | CP016 §3.3、CP008 §3 |

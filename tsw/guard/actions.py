@@ -13,7 +13,18 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
 
-ToolKind = Literal["write", "run", "read", "start_session", "timer", "mcp", "other"]
+ToolKind = Literal[
+    "write",
+    "run",
+    "read",
+    "start_session",
+    "timer",
+    "mcp",
+    "ask_user",
+    "answer_peer_input",
+    "other",
+]
+AskOutcome = Literal["accept", "decline", "cancel", "other"]
 
 
 @dataclass(frozen=True)
@@ -26,9 +37,11 @@ class ToolCall:
     ``PowerShell`` is not, CC008 §5); ``read``: ``paths`` read (``pattern`` for a file
     search); ``start_session``: ``name`` and ``cwd`` of the session to create, or the host
     ``project`` it opens in for a host that starts sessions in projects (DN049 §8); ``timer``: the
-    scheduled ``prompt``; ``mcp``: ``server`` and ``mcp_tool``; ``other``: anything else.
-    ``tool`` is the host's own name, kept for messages and for host-specific checks such as the
-    routine session's fetch tools.
+    scheduled ``prompt``; ``mcp``: ``server`` and ``mcp_tool``; ``ask_user``: the host's native
+    interactive question box (``ask_outcome`` and ``ask_text`` on post-tool, DN049 §9);
+    ``answer_peer_input``: answering another session's open question box (refused by CC-B13);
+    ``other``: anything else. ``tool`` is the host's own name, kept for messages and for
+    host-specific checks such as the routine session's fetch tools.
     """
 
     kind: ToolKind
@@ -48,6 +61,9 @@ class ToolCall:
     prompt: str | None = None
     server: str | None = None
     mcp_tool: str | None = None
+    ask_outcome: AskOutcome | None = None
+    ask_text: str | None = None
+    tool_call_id: str | None = None
     arguments: Mapping[str, Any] = field(default_factory=dict[str, Any])
 
     @property

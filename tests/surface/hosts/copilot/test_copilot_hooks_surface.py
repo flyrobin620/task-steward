@@ -130,3 +130,40 @@ def test_hooks_with_nothing_to_say_skip_python(home: Home, tmp_path: Path) -> No
     assert run_line(meta, other).stdout.strip() == "{}"
     mine = json.loads(run_line(meta, payload("preMcpToolCall", worktree=home.root)).stdout)
     assert mine["metaToUse"]["tsw/sessionId"] == "5e1f0c2a-0000-4000-8000-0000000000a1"
+
+
+def test_post_tool_use_line_captures_ask_user_and_pre_tool_use_denies_cc_b13(home: Home) -> None:
+    copilot_home(home)
+    post = install.powershell_line("postToolUse", home.root, sys.executable)
+    ask_ok = {
+        "sessionId": "orch-1",
+        "cwd": str(home.root),
+        "toolCallId": "call_s1",
+        "toolName": "ask_user",
+        "toolArgs": {"message": "确认？"},
+        "toolResult": {"resultType": "success", "textResultForLlm": "User responded: 确认"},
+    }
+    res_ok = run_line(post, ask_ok)
+    assert res_ok.returncode == 0, res_ok.stderr
+    assert "main-session" in json.loads(res_ok.stdout)["additionalContext"]
+
+    ask_cancel = {
+        **ask_ok,
+        "toolResult": {"resultType": "success", "textResultForLlm": "User cancelled the request."},
+    }
+    res_cancel = run_line(post, ask_cancel)
+    assert res_cancel.returncode == 0, res_cancel.stderr
+    assert "取消或跳过" in json.loads(res_cancel.stdout)["additionalContext"]
+
+    pre = install.powershell_line("preToolUse", home.root, sys.executable)
+    peer = {
+        "sessionId": "orch-1",
+        "cwd": str(home.root),
+        "toolCallId": "call_p1",
+        "toolName": "answer_session_input",
+        "toolArgs": {"project_session_id": "w1", "answer": "确认"},
+    }
+    res_peer = run_line(pre, peer)
+    assert res_peer.returncode == 0, res_peer.stderr
+    denied = json.loads(res_peer.stdout)
+    assert denied["permissionDecision"] == "deny" and "CC-B13" in denied["permissionDecisionReason"]

@@ -142,7 +142,9 @@ class FakeApp:
         self.project_list: list[dict[str, Any]] = []
         self.items: dict[str, dict[str, Any]] = {}
         self.sent: list[tuple[str, str]] = []
+        self.answered: list[tuple[str, str]] = []
         self.on_send: dict[str, Any] = {}
+        self.on_answer: dict[str, Any] = {}
         self.receipt: dict[str, Any] = {"state": "delivered"}
 
     def add(self, sid: str, **fields: Any) -> dict[str, Any]:
@@ -162,6 +164,13 @@ class FakeApp:
     def send(self, sid: str, text: str) -> dict[str, Any]:
         self.sent.append((sid, text))
         hook = self.on_send.get(sid)
+        if hook is not None:
+            hook(text)
+        return dict(self.receipt)
+
+    def answer(self, sid: str, text: str) -> dict[str, Any]:
+        self.answered.append((sid, text))
+        hook = self.on_answer.get(sid)
         if hook is not None:
             hook(text)
         return dict(self.receipt)
@@ -672,3 +681,54 @@ def test_run_keeps_a_failed_run_when_asked_even_if_a_step_raised(
         with pytest.raises(TimeoutError):
             drv.run_all(args)
         assert finished == expected
+
+
+def test_drive_loop_answers_native_form_when_worker_is_busy_awaiting_input(
+    tmp_path: Path,
+) -> None:
+    app = FakeApp()
+    app.add("main-1", project_id="P-home")
+    app.add(
+        "worker-1",
+        project_id="P-repo",
+        activity={"status": "busy"},
+        awaiting_user_input=True,
+    )
+    events: list[dict[str, Any]] = [
+        {"type": "attempt.bound", "task_id": "T001", "data": {"session_ref": "worker-1"}},
+        {"type": "input.escalated", "task_id": "T001", "data": {"request_id": "Q-T001-1"}},
+    ]
+
+    def resolve_form(text: str) -> None:
+        app.items["worker-1"]["awaiting_user_input"] = False
+        app.items["worker-1"]["activity"] = {"status": "idle"}
+        events.append({"type": "input.resolved", "task_id": "T001", "data": {"answer": text}})
+
+    app.on_answer["worker-1"] = resolve_form
+    rules = [
+        live_drive.Rule.parse(
+            {
+                "id": "answer-T001",
+                "to": "T001",
+                "text": "只要 int",
+                "after": [{"event": "input.escalated", "task_id": "T001"}],
+            },
+            {},
+        )
+    ]
+    code = cs.drive_loop(
+        app,
+        rules,
+        [{"event": "input.resolved", "task_id": "T001"}],
+        lambda: list(events),
+        main="main-1",
+        projects=["P-home", "P-repo"],
+        log_path=tmp_path / "drive.jsonl",
+        timeout=30,
+        poll=0,
+        sleep=lambda _s: None,
+        echo=lambda _m: None,
+    )
+    assert code == 0
+    assert app.answered == [("worker-1", "只要 int")]
+    assert app.sent == []
