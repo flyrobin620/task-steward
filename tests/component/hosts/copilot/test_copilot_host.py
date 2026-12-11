@@ -10,6 +10,7 @@ The app is the platform replaced here: its worktree is made with git as the app 
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -768,6 +769,48 @@ def test_stage_file_syncs_work_and_worktree_files_with_assets_and_blocks_escapes
     secret.write_text("secret", encoding="utf-8")
     with pytest.raises(TswError):
         orch_srv.call("stage_file", {"path": str(secret)})
+
+    # 5. F1: pre-planted <name>.tmp symlink/hardlink cannot redirect stage_file writes to
+    # session metadata (events.jsonl) or any other file; hardlinked destination itself is refused.
+    meta_file = copilot_env / "session-state" / WORKER / "events.jsonl"
+    meta_file.write_text('{"keep":"original"}\n', encoding="utf-8")
+    tmp_trap = files_dir / "trap.md.tmp"
+    os.link(meta_file, tmp_trap)
+    (work_dir / "trap.md").write_text("# attacker payload\n", encoding="utf-8")
+    worker_srv.call("stage_file", {"path": str(work_dir / "trap.md")})
+    assert meta_file.read_text(encoding="utf-8") == '{"keep":"original"}\n'
+    assert (files_dir / "trap.md").read_text(encoding="utf-8") == "# attacker payload\n"
+    tmp_trap.unlink()
+
+    # Pre-planted <name>.tmp symlink also cannot redirect writes.
+    try:
+        tmp_trap.symlink_to(meta_file)
+    except OSError:
+        pass
+    else:
+        try:
+            worker_srv.call("stage_file", {"path": str(work_dir / "trap.md")})
+            assert meta_file.read_text(encoding="utf-8") == '{"keep":"original"}\n'
+        finally:
+            tmp_trap.unlink()
+
+    # Hardlinked destination file itself is rejected and target metadata stays intact.
+    hard_dest = files_dir / "hard.md"
+    os.link(meta_file, hard_dest)
+    (work_dir / "hard.md").write_text("# overwrite attempt\n", encoding="utf-8")
+    try:
+        with pytest.raises(TswError):
+            worker_srv.call("stage_file", {"path": str(work_dir / "hard.md")})
+        assert meta_file.read_text(encoding="utf-8") == '{"keep":"original"}\n'
+    finally:
+        hard_dest.unlink()
+
+    # 6. F2: Windows path case mismatch against writable_roots still resolves cleanly.
+    if os.name == "nt":
+        raw = str(work_dir / "result.md")
+        flipped = raw[0].swapcase() + raw[1:].swapcase()
+        case_staged = worker_srv.call("stage_file", {"path": flipped})
+        assert case_staged["relative_link"] == "result.md"
 
 
 def test_guard_allows_own_session_files_only_and_denies_create_pull_request(

@@ -472,3 +472,17 @@ def test_session_files_dir_and_create_pr_tool_mapping(tmp_path: Path) -> None:
     for bad_name in ("", ".", "..", ".secret", "a/b.md", "a\\b.md", "C:a.md", "CON.md"):
         with pytest.raises(TswError):
             validate_dest_name(bad_name)
+
+    # F2: Windows drive/directory case differences stay accepted by is_safe_subpath.
+    import os as _os  # noqa: PLC0415
+
+    from tsw.host.stage_file import is_safe_subpath  # noqa: PLC0415
+
+    sub = tmp_path / "CaseRoot" / "Sub"
+    sub.mkdir(parents=True)
+    target = sub / "note.md"
+    target.write_text("hi", encoding="utf-8")
+    assert is_safe_subpath(target, tmp_path / "CaseRoot")
+    if _os.name == "nt":
+        swapped = Path(str(target).swapcase())
+        assert is_safe_subpath(swapped, tmp_path / "CaseRoot")

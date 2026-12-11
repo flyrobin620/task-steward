@@ -15,8 +15,10 @@ copy, and returns the exact two-link Markdown snippet.
 
 from __future__ import annotations
 
+import contextlib
 import os
 import re
+import secrets
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -26,7 +28,6 @@ from tsw.errors import rejected
 from tsw.home import Home
 from tsw.host.identity import Identity, within
 from tsw.plugins.api import HostIntegration
-from tsw.storage.fs import atomic_write
 
 # Dashboard token folder name (CC-B12; duplicated here so MCP never imports dashboard_service).
 SECRET_DIR = "tsw-dashboard-secret"
@@ -103,6 +104,21 @@ def _lexical_abs(path: Path) -> Path:
     return Path(os.path.normpath(base))
 
 
+def _relative_parts(target: Path, root: Path) -> tuple[str, ...] | None:
+    """Path segments of ``target`` relative to ``root`` using OS case folding (F2, CP029).
+
+    ``Path.relative_to`` is case-sensitive even on Windows, which rejects valid paths whose drive
+    letter or directory casing differs from the configured root.
+    """
+    t_parts, r_parts = target.parts, root.parts
+    if len(t_parts) < len(r_parts):
+        return None
+    for t_seg, r_seg in zip(t_parts, r_parts, strict=False):
+        if _norm_case(t_seg) != _norm_case(r_seg):
+            return None
+    return t_parts[len(r_parts) :]
+
+
 def is_safe_subpath(target: Path, root: Path, *, check_root_ancestors: int = 0) -> bool:
     """Whether ``target`` (which may not exist yet) stays strictly within ``root`` without any
     existing symlink or junction along the path inside ``root`` (and optionally
@@ -112,7 +128,8 @@ def is_safe_subpath(target: Path, root: Path, *, check_root_ancestors: int = 0) 
             return False
         abs_root = _lexical_abs(root)
         abs_target = _lexical_abs(target)
-        if not _within_lexical(abs_target, abs_root):
+        rel_parts = _relative_parts(abs_target, abs_root)
+        if rel_parts is None:
             return False
         # Verify the last ``check_root_ancestors`` levels ending at ``abs_root`` are not links.
         check_chain: list[Path] = []
@@ -127,18 +144,15 @@ def is_safe_subpath(target: Path, root: Path, *, check_root_ancestors: int = 0) 
             if _is_reparse_or_link(node):
                 return False
         # Compute real path of the highest existing ancestor up to abs_root.
-        base_real = (
-            abs_root.resolve()
-            if abs_root.exists()
-            else (
-                anchor_parent.resolve() / abs_root.relative_to(anchor_parent)
-                if anchor_parent.exists()
-                else abs_root
-            )
-        )
-        rel = abs_target.relative_to(abs_root)
+        if abs_root.exists():
+            base_real = abs_root.resolve()
+        elif anchor_parent.exists():
+            tail = _relative_parts(abs_root, anchor_parent)
+            base_real = anchor_parent.resolve().joinpath(*tail) if tail is not None else abs_root
+        else:
+            base_real = abs_root
         walk = abs_root
-        for part in rel.parts:
+        for part in rel_parts:
             walk = walk / part
             if _is_reparse_or_link(walk):
                 return False
@@ -155,14 +169,12 @@ def is_safe_subpath(target: Path, root: Path, *, check_root_ancestors: int = 0) 
 
 
 def _within_lexical(target: Path, root: Path) -> bool:
-    t = _norm_case(str(target))
-    r = _norm_case(str(root)).rstrip("\\/")
-    return t == r or t.startswith(r + os.sep)
+    return _relative_parts(target, root) is not None
 
 
-def _has_forbidden_parts(rel: Path) -> bool:
+def _has_forbidden_parts(parts: Sequence[str]) -> bool:
     forbidden = {".git", SECRET_DIR.lower()}
-    for part in rel.parts:
+    for part in parts:
         low = part.lower()
         if not part or part in (".", "..") or part.startswith(".") or low in forbidden:
             return True
@@ -244,8 +256,8 @@ def _resolve_source(raw_path: str, home: Home, who: Identity, cwd: Path) -> tupl
             reason="symlink_escape",
             path=str(abs_src),
         )
-    rel = abs_src.relative_to(matched_root)
-    if _has_forbidden_parts(rel):
+    rel_parts = _relative_parts(abs_src, matched_root)
+    if rel_parts is None or _has_forbidden_parts(rel_parts):
         raise rejected(
             "禁止同步 .git 目录或以 . 开头的隐藏路径中的文件",
             reason="forbidden_path",
@@ -264,17 +276,17 @@ def _resolve_source(raw_path: str, home: Home, who: Identity, cwd: Path) -> tupl
 
 
 def _default_dest_name(home: Home, who: Identity, src: Path) -> str:
-    """Default filename in ``files/``: workers use the basename; the main session prefixes
-    ``<task>-<attempt>-`` for files under ``runs/<T>/<A>/`` or ``work/<T>/<A>/`` to avoid
-    collisions across tasks."""
+    """Default filename in ``files/``: workers use the canonical basename; the main session
+    prefixes ``<task>-<attempt>-`` for files under ``runs/<T>/<A>/`` or ``work/<T>/<A>/`` to
+    avoid collisions across tasks."""
+    canonical_name = src.resolve().name
     if who.role == "orchestrator":
         for top in ("runs", "work"):
             base = _lexical_abs(home.root / top)
-            if _within_lexical(src, base):
-                rel = src.relative_to(base)
-                if len(rel.parts) >= 3:
-                    return f"{rel.parts[0]}-{rel.parts[1]}-{src.name}"
-    return src.name
+            rel_parts = _relative_parts(src, base)
+            if rel_parts is not None and len(rel_parts) >= 3:
+                return f"{rel_parts[0]}-{rel_parts[1]}-{canonical_name}"
+    return canonical_name
 
 
 def extract_relative_assets(text: str) -> list[str]:
@@ -325,9 +337,34 @@ def _validate_asset_rel(ref: str) -> tuple[Path | None, str | None]:
     return rel, None
 
 
+def _reject_existing_link(path: Path) -> None:
+    """Reject writing over an existing symlink, junction, or multi-hardlink file (F1)."""
+    if not path.exists() and not _is_reparse_or_link(path):
+        return
+    if _is_reparse_or_link(path):
+        raise rejected(
+            "目标路径是符号链接或目录联接，已拒绝写入",
+            reason="target_escape",
+            path=str(path),
+        )
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return
+    if st.st_nlink > 1:
+        raise rejected(
+            "目标路径存在硬链接（指向其他文件），已拒绝写入",
+            reason="target_hardlink",
+            path=str(path),
+        )
+
+
 def _safe_write_bytes(
     target: Path, root: Path, data: bytes, *, check_root_ancestors: int = 0
 ) -> None:
+    """Atomically write ``data`` to ``target`` using an exclusively created unpredictable temp
+    file (``O_CREAT | O_EXCL``), never following pre-planted ``<name>.tmp`` symlinks or hardlinks
+    (F1, CP029)."""
     if not is_safe_subpath(target, root, check_root_ancestors=check_root_ancestors):
         raise rejected(
             "目标路径存在符号链接、目录联接或越界风险，已拒绝写入",
@@ -342,7 +379,46 @@ def _safe_write_bytes(
             reason="target_escape",
             path=str(target),
         )
-    atomic_write(target, data)
+    _reject_existing_link(target)
+    flags = (
+        os.O_WRONLY
+        | os.O_CREAT
+        | os.O_EXCL
+        | getattr(os, "O_BINARY", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+    )
+    tmp: Path | None = None
+    fd = -1
+    for _ in range(16):
+        candidate = target.parent / f".tsw-stage-{secrets.token_hex(12)}.tmp"
+        try:
+            fd = os.open(candidate, flags, 0o600)
+            tmp = candidate
+            break
+        except FileExistsError:
+            continue
+    if tmp is None or fd < 0:
+        raise rejected("无法独占创建临时文件", reason="temp_create_failed", path=str(target))
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            fd = -1
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        st_tmp = os.lstat(tmp)
+        if _is_reparse_or_link(tmp) or st_tmp.st_nlink != 1:
+            raise rejected("临时文件异常（非独占普通文件），已拒绝替换", reason="target_escape")
+        if not is_safe_subpath(target, root, check_root_ancestors=check_root_ancestors):
+            raise rejected("目标路径校验未通过，已拒绝替换", reason="target_escape")
+        _reject_existing_link(target)
+        tmp.replace(target)
+    except Exception:
+        if fd >= 0:
+            with contextlib.suppress(OSError):
+                os.close(fd)
+        with contextlib.suppress(OSError):
+            tmp.unlink()
+        raise
 
 
 def _format_local_url(path: Path) -> str:
