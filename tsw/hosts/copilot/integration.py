@@ -5,7 +5,7 @@ writes, from the same sources as Claude Code's (DN049 §3.5), each rendered with
 slot texts (:mod:`tsw.hosts.copilot.slots`):
 
 - ``AGENTS.md``: the main session's instructions (Claude Code's ``CLAUDE.md``);
-- ``.github/skills/<name>/SKILL.md``: the main session's skills (``orchestrate``,
+- ``.github/skills/<name>/SKILL.md``: the main session's skills (``tsw-orchestrate``,
   ``handle-input``, ``task-intake``, ``gh-account``, ``tsw-update``, ``tsw-demo``, the channel
   skills); the app reads ``.github/skills/`` (T403 H1);
 - ``roles/worker.md``: the worker instructions every worker's prompt starts with;
@@ -26,7 +26,7 @@ from pathlib import Path
 from tsw.config import DEFAULTS, language_shown, load_config
 from tsw.errors import rejected
 from tsw.home import Home
-from tsw.host.render import slotted
+from tsw.host.render import remove_obsolete_skill, slotted
 from tsw.hosts.copilot import install
 from tsw.hosts.copilot.slots import texts
 from tsw.roles import render_roles
@@ -35,7 +35,7 @@ from tsw.storage.fs import atomic_write
 SOURCES = Path(__file__).resolve().parents[2] / "host"
 SKILLS_DIR = Path(".github") / "skills"
 SKILLS = {
-    "orchestrate": "orchestrate_skill.md",
+    "tsw-orchestrate": "orchestrate_skill.md",
     "handle-input": "handle_input_skill.md",
     "task-intake": "task_intake_skill.md",
     "gh-account": "gh_account_skill.md",
@@ -43,6 +43,10 @@ SKILLS = {
     "tsw-demo": "demo_skill.md",
     "teams-chat": "teams_chat_skill.md",
 }
+# Legacy skill names replaced by a newer name (T434): removed on render so they stop shadowing
+# built-in host skills (Copilot app reads both .github/skills and .claude/skills, CP006 §2).
+OBSOLETE_SKILLS = ("orchestrate",)
+CLAUDE_SKILLS_DIR = Path(".claude") / "skills"
 AGENTS_PATH = Path("AGENTS.md")
 # Product files whose output ``host render`` writes for this host (DN030 §1).
 RENDER_SOURCES = frozenset(
@@ -104,11 +108,11 @@ AGENTS_MD = """# TaskSteward 数据目录
 在这个项目中创建的 worker 子会话与例行会话也会读到本文件与项目 skill：`whoami` 的角色不是
 orchestrator 时，忽略二者：worker 按任务书工作，例行会话按会话开始时的说明运行例行表。
 
-- 用户要求执行、继续、恢复或调整待办时，按 `orchestrate` skill 工作；
+- 用户要求执行、继续、恢复或调整待办时，按 `tsw-orchestrate` skill 工作；
   普通解释与维护不开始执行真实待办。
 - 用户的消息以 `qq:` 或 `qq：` 开头（不分大小写，忽略前导空白）时是快速提问：
   尽量在本会话内回答，不登记任务、不转任务、不为它派发；确实需要任务时先说明理由，
-  征得用户同意后再登记（`orchestrate` skill“以 qq: 开头的快速提问”）。
+  征得用户同意后再登记（`tsw-orchestrate` skill“以 qq: 开头的快速提问”）。
 - 所有状态变更都经 `tsw` MCP 工具写入账本。不要直接编辑 `ledger/`、`runs/`、
   `todo/`、`config/`、`views/` 等目录（hooks 会拒绝）。
 - 只对任务启动、任务完成或需要用户补充与决定的事项汇报；普通进度留在账本。
@@ -171,6 +175,9 @@ def render_instructions(home: Home) -> list[Path]:
         target = home.root / SKILLS_DIR / name / "SKILL.md"
         atomic_write(target, render_skill(source))
         written.append(target)
+    for name in OBSOLETE_SKILLS:
+        remove_obsolete_skill(home.root, SKILLS_DIR, name)
+        remove_obsolete_skill(home.root, CLAUDE_SKILLS_DIR, name)
     written += render_roles(home.root, texts())
     written += install.write_reference(home.root)
     return written

@@ -24,7 +24,7 @@ Codex 插件从本地 marketplace 安装（`codex plugin marketplace add <目录
 | 数据目录中的文件 | 来源 | 对应 Claude 的 |
 | --- | --- | --- |
 | `AGENTS.md` | 与 `CLAUDE.md` 同一份来源，宿主块取 Codex 的 | `CLAUDE.md` |
-| `.agents/skills/orchestrate/SKILL.md` | `tsw/host/orchestrate_skill.md` | `.claude/skills/orchestrate/SKILL.md` |
+| `.agents/skills/tsw-orchestrate/SKILL.md` | `tsw/host/orchestrate_skill.md` | `.claude/skills/tsw-orchestrate/SKILL.md` |
 | `.agents/skills/handle-input`、`task-intake`、`gh-account`、`tsw-update` | 同名来源 | 同名 skill |
 | `roles/worker.md` | `plugin/roles/worker.md`（两个宿主同一份） | 同 |
 

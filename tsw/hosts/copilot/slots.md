@@ -25,7 +25,7 @@
 <!-- /slot -->
 
 <!-- slot: demo-1 -->
-1. **你在哪里**：这个会话在 Copilot app 中数据目录的文件夹项目里，是 TaskSteward 的主会话：它受理、规划任务，用 `create_session` 把任务派发给 worker 会话（app 的会话列表中可见），处理它们的回传，核验后交给你验收。以后开主会话也是这样：在数据目录的文件夹项目中新建会话，说“按 orchestrate skill 工作”；旧的主会话还持有调度租约时新会话只读，先在旧主会话中让它交接（`orchestrate` skill 的“交接主会话”），旧会话已不在时按同一节接管。
+1. **你在哪里**：这个会话在 Copilot app 中数据目录的文件夹项目里，是 TaskSteward 的主会话：它受理、规划任务，用 `create_session` 把任务派发给 worker 会话（app 的会话列表中可见），处理它们的回传，核验后交给你验收。以后开主会话也是这样：在数据目录的文件夹项目中新建会话，说“按 tsw-orchestrate skill 工作”；旧的主会话还持有调度租约时新会话只读，先在旧主会话中让它交接（`tsw-orchestrate` skill 的“交接主会话”），旧会话已不在时按同一节接管。
 <!-- /slot -->
 
 <!-- slot: demo-2 -->
@@ -37,7 +37,7 @@
 <!-- /slot -->
 
 <!-- slot: demo-4 -->
-3. `task_plan`（理由写“示例任务，无依赖”），然后按 `orchestrate` skill 派发（Copilot app 中任何一轮都能新建会话）。派发后告诉用户 worker 会话的名称与链接（`ghapp://sessions/<会话 ID>`），说明它会出现在 app 的会话列表中。
+3. `task_plan`（理由写“示例任务，无依赖”），然后按 `tsw-orchestrate` skill 派发（Copilot app 中任何一轮都能新建会话）。派发后告诉用户 worker 会话的名称与链接（`ghapp://sessions/<会话 ID>`），说明它会出现在 app 的会话列表中。
 <!-- /slot -->
 
 <!-- slot: demo-5 -->
@@ -213,7 +213,7 @@ description: "按仓库选用 gh 账号（GitHub Copilot app）：确定仓库�
 <!-- /slot -->
 
 <!-- slot: update-10 -->
-   - `restart_host`：先按第 7 步记一次生效前的记录（`verified: false`，`pending` 写 `reload`），再请用户完全退出并重新打开 Copilot app，重启后在本会话发一句话（例如“已重启”），你再做第 6 步。重启会结束所有会话的 MCP 进程，各会话下一轮用新版本；被中断的 worker 不自动续跑，重启后的第一轮按 orchestrate skill 运行 `sync` 补发；例行会话的定时在重启后恢复。
+   - `restart_host`：先按第 7 步记一次生效前的记录（`verified: false`，`pending` 写 `reload`），再请用户完全退出并重新打开 Copilot app，重启后在本会话发一句话（例如“已重启”），你再做第 6 步。重启会结束所有会话的 MCP 进程，各会话下一轮用新版本；被中断的 worker 不自动续跑，重启后的第一轮按 tsw-orchestrate skill 运行 `sync` 补发；例行会话的定时在重启后恢复。
 <!-- /slot -->
 
 <!-- slot: update-11 -->

@@ -138,7 +138,7 @@ def test_actions_run_in_order_with_impact_and_who() -> None:
     ]
     by_name = {a["action"]: a for a in planned}
     assert by_name["ledger_rebuild"]["impact"] == "blocking"
-    assert by_name["reread_skills"]["skills"] == ["orchestrate"]
+    assert by_name["reread_skills"]["skills"] == ["tsw-orchestrate"]
     reload = by_name["reload"]
     assert (reload["mode"], reload["who"], reload["impact"]) == ("restart_host", "user", "session")
     assert by_name["reread_skills"]["manual"] is True

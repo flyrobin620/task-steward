@@ -97,6 +97,13 @@
       "kind": "feature",
       "zh": "例行会话可按仓库定时查看新 GitHub issue 并转给主会话，受理时乐观锁认领，并自动要求 worker 汇报进展与绑定 PR",
       "en": "The routine session can watch repositories for new GitHub issues, claim accepted ones with an optimistic lock, and brief workers to update progress and link PRs"
+    },
+    {
+      "n": 15,
+      "date": "2026-12-11",
+      "kind": "change",
+      "zh": "主会话 skill 改名为 tsw-orchestrate，避免与 Copilot app 内置的 /orchestrate 冲突，更新时自动清理旧目录",
+      "en": "The main session skill is renamed to tsw-orchestrate to avoid conflicting with GitHub Copilot app's /orchestrate; updates remove the old skill"
     }
   ]
 }

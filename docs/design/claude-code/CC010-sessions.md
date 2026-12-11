@@ -2,7 +2,7 @@
 
 ## 1. 主会话
 
-主会话是在数据目录打开的普通 Claude app 会话，加载数据目录的 `CLAUDE.md` 和项目 skill `orchestrate`（`.claude/skills/orchestrate/SKILL.md`）。两者都由宿主集成生成（`tsw host render`）。插件按用户级启用，任何目录的会话都会加载它，所以插件不携带主会话 skill。用户要求执行、继续、恢复或调整待办时，主会话按 skill 流程工作。普通仓库维护、解释问题不会开始执行真实待办。
+主会话是在数据目录打开的普通 Claude app 会话，加载数据目录的 `CLAUDE.md` 和项目 skill `tsw-orchestrate`（`.claude/skills/tsw-orchestrate/SKILL.md`）。两者都由宿主集成生成（`tsw host render`）。插件按用户级启用，任何目录的会话都会加载它，所以插件不携带主会话 skill。用户要求执行、继续、恢复或调整待办时，主会话按 skill 流程工作。普通仓库维护、解释问题不会开始执行真实待办。
 
 ## 2. worker 会话的创建
 

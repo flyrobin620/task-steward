@@ -1,5 +1,5 @@
 ---
-name: orchestrate
+name: tsw-orchestrate
 description: "TaskSteward 主会话流程：受理（细则见 task-intake）、规划、预启动与派发 worker 子会话、处理回传与判断、核验与验收。只用于在数据目录打开的主会话：用户要求执行、继续、恢复或调整待办时使用。worker 子会话不使用。"
 ---
 

@@ -79,8 +79,8 @@ HOST_CLI_COMMANDS = frozenset(
     }
 )
 # The main session updates itself (T282, CC030 §2): inside a session only the orchestrator role
-# may run these on the command line, once the user confirmed in the conversation (the orchestrate
-# skill asks; tsw cannot tell a confirmation from other words). Every other session, including
+# may run these on the command line, once the user confirmed in the conversation (the
+# tsw-orchestrate skill asks; tsw cannot tell a confirmation from other words). Every other
 # one opened outside the data directory, is refused.
 # ``dashboard restart`` (T283): the OS restarts the user's installed service, which reads its own
 # token; the session never sees it (DN022 §1).

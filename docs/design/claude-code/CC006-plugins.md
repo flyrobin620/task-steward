@@ -114,7 +114,7 @@ T251 依据实测与官方文档（[skills](https://code.claude.com/docs/en/skil
   - 会话目录与分支（或没有 worktree 的原因），不要另建 worktree 或 clone；报告写在执行目录。
   - 仓库指令文件：`repositories.<id>.instructions`（相对仓库根的路径列表），未配置时默认 `AGENTS.md`、`CLAUDE.md`、`.github/copilot-instructions.md`；worker 开始前完整阅读并遵守，改动子目录前也读该子目录中的同名文件，报告写明读了哪些。各仓库的列表由主会话经 `config_change` 维护。
   - gh 账号（T279，F-T279-1）：仓库在 GitHub 上（`provider: github`，或没有 `provider` 但写了 `repository`，且 `auth_profile` 指向的账号没有写明别的提供方）时写一行。配置了 `auth_profile`、指向 `provider: github` 的 `accounts` 条目时，写出账号、主机与配置项，要求用 gh 建 PR、合并、查看 CI 或推送之前核对 gh 当前账号，不一致时按 `gh-account` skill 只对一条命令选择账号（skill 已渲染到数据目录时附它的绝对路径）；没有配置时写明按该 skill 第 1 节确定账号。都写“不用 `gh auth switch`”。其他提供方（如 Azure DevOps）不写。
-  - 有 worktree 时列出数据目录的 skill（`orchestrate`、`handle-input`、`task-intake`、`teams-chat` 只用于主会话，不列；`gh-account` 列出，§4.1）。
+  - 有 worktree 时列出数据目录的 skill（`tsw-orchestrate`、`handle-input`、`task-intake`、`teams-chat` 只用于主会话，不列；`gh-account` 列出，§4.1）。
   - 附加仓库（DN039 §1）：主仓库之后每个附加仓库一小节，写 worktree 与分支（或没有 worktree 的原因）、仓库指令文件、gh 账号与该仓库的交付授权，并写明自评审同时评审这个仓库（合并的 PR head 须等于最后一轮评审记录的该仓库 HEAD，DN039 §2）、附加仓库合并后同样等合并提交的 CI、`submit` 用 `extra_merges` 记录。
 - **评审**：`review_run` 在 worktree 中评审，按其中的提交确定范围；有附加仓库时同时评审每个附加仓库的 worktree（`<执行目录>/<仓库 id>`，各自的范围），评审器仍在主仓库的 worktree 中启动（DN039 §2、§1）。
 - 数据目录的 `CLAUDE.md` 不变，不为 `AGENTS.md` 原生加载改写它（用户决定）。
@@ -128,7 +128,7 @@ TaskSteward 目前只把 Codex 用作评审器。Codex 从项目根（默认以 
 
 ## 4. gh 账号 skill 与受理与写任务书 skill（T279）
 
-用户 2026-11-14 的要求：不包装成 tsw 命令，把“用哪个 gh 账号、怎样只对一条命令生效”直接写进一个只用于 Claude Code、由 `tsw host render` 安装到数据目录的 skill；同时把主会话写任务书的规则从 `orchestrate` 拆成单独的 skill，并在其中要求 code 任务的任务书写明 gh 账号的注意事项。
+用户 2026-11-14 的要求：不包装成 tsw 命令，把“用哪个 gh 账号、怎样只对一条命令生效”直接写进一个只用于 Claude Code、由 `tsw host render` 安装到数据目录的 skill；同时把主会话写任务书的规则从 `tsw-orchestrate` 拆成单独的 skill，并在其中要求 code 任务的任务书写明 gh 账号的注意事项。
 
 ### 4.1 `gh-account`
 
@@ -161,14 +161,14 @@ TaskSteward 目前只把 Codex 用作评审器。Codex 从项目根（默认以 
 
 **来源与安装**：来源 `tsw/host/task_intake_skill.md`，`render_instructions` 写到数据目录 `.claude/skills/task-intake/SKILL.md`；只用于主会话，任务书不列出它（§3.3）。
 
-**为什么单独成 skill**：任务书由两部分组成：tsw 生成的标题、仓库、交付、live、“仓库与 worktree”与 resume 资料，以及主会话写的目标与验收。后者是任务唯一可靠的记录，原来散在 `orchestrate` 的“检索历史”“受理与规划”里，主会话实际遵循的约定（目标以用户原话开头等）没有写下来。拆出后 `orchestrate` 只保留调度流程，在受理、写目标与验收、写回需求变更时引用它，不重复内容。
+**为什么单独成 skill**：任务书由两部分组成：tsw 生成的标题、仓库、交付、live、“仓库与 worktree”与 resume 资料，以及主会话写的目标与验收。后者是任务唯一可靠的记录，原来散在 `tsw-orchestrate` 的“检索历史”“受理与规划”里，主会话实际遵循的约定（目标以用户原话开头等）没有写下来。拆出后 `tsw-orchestrate` 只保留调度流程，在受理、写目标与验收、写回需求变更时引用它，不重复内容。
 
-**为什么仍放在 Claude Code 宿主中渲染**：规则本身只涉及 tsw 工具，与宿主无关；但主会话的说明是按宿主分发的（Claude Code 读项目 skill），与 `orchestrate` 一样由宿主集成生成。其中引用 `gh-account` 的一条只在 Claude Code 上成立。以后增加别的宿主时，由该宿主的集成以自己的方式分发同一份来源，并换掉宿主专有的引用。
+**为什么仍放在 Claude Code 宿主中渲染**：规则本身只涉及 tsw 工具，与宿主无关；但主会话的说明是按宿主分发的（Claude Code 读项目 skill），与 `tsw-orchestrate` 一样由宿主集成生成。其中引用 `gh-account` 的一条只在 Claude Code 上成立。以后增加别的宿主时，由该宿主的集成以自己的方式分发同一份来源，并换掉宿主专有的引用。
 
 **内容**：
 
-1. 检索历史（原 `orchestrate`“检索历史”全文）与受理前的查重、依赖、既有决定。
-   长期偏好不靠主题词搜索（DN044 §1.1）：受理时 `context_decisions` 以 `kind: standing`、`scope: repo`（项目任务加 `project`）、不写 `query` 列全能到达本任务的偏好并翻完分页，逐条判断；派发与续用前再列一次，目标中没写的适用偏好把编号放进 `read_set`，由 tsw 校验后写进任务书开头的“派发时补充的适用偏好”（不用 `task_update` 改目标）。skill 只写这些步骤，不写任何具体的偏好；偏好从账本读取，记录后下一次受理即可用，不需要重新 render。偏好的管理（记录、替代、撤销与 `tsw preference` 命令，DN044 §1.2）写在 `orchestrate` 的“配置与维护”，task-intake 只引用。
+1. 检索历史（原 `tsw-orchestrate`“检索历史”全文）与受理前的查重、依赖、既有决定。
+   长期偏好不靠主题词搜索（DN044 §1.1）：受理时 `context_decisions` 以 `kind: standing`、`scope: repo`（项目任务加 `project`）、不写 `query` 列全能到达本任务的偏好并翻完分页，逐条判断；派发与续用前再列一次，目标中没写的适用偏好把编号放进 `read_set`，由 tsw 校验后写进任务书开头的“派发时补充的适用偏好”（不用 `task_update` 改目标）。skill 只写这些步骤，不写任何具体的偏好；偏好从账本读取，记录后下一次受理即可用，不需要重新 render。偏好的管理（记录、替代、撤销与 `tsw preference` 命令，DN044 §1.2）写在 `tsw-orchestrate` 的“配置与维护”，task-intake 只引用。
 2. 登记：`task_register` 的标题（`[仓库或项目简称] 摘要`）、类型、目标与验收；随后 `task_summary`（`stage: intake`）写 4–8 个具体关键词（模块、接口、现象、方案名，不写泛词）；有疑问时 `intake_question`。
 3. 目标的写法：
    - 以用户原话开头：日期、在哪个会话，按顺序逐条引用；主会话的答复与用户对它的回应也按顺序写入。
@@ -180,7 +180,7 @@ TaskSteward 目前只把 Codex 用作评审器。Codex 从项目根（默认以 
 4. 验收：每条可以逐项核对（有对象、有证据），不写“质量好”一类无法核对的话；交付方式与 live 规则由 tsw 写在任务书开头，不重复。
 5. 交流语言：用户偏好的语言在配置 `control.language`，由 tsw 写进任务书（DN003 §3.5a），主会话不在目标中重复；用户说以后都用别的语言时按原话 `config_change`，只是某个任务要用别的语言时写进该任务的目标。
 6. 推荐读取集合：检索中入围、worker 需要参考的任务，在 `task_dispatch` / `attempt_continue` 的 `read_set` 中给出，并在背景中写明理由（DN043 §3.2）。
-7. 写回：之后的决定影响已登记、尚未完成的任务时，立即 `task_update`（附用户来源），已有会话时告诉它重读任务书（原 `orchestrate` 的两条）。任务在等用户回答 worker 的问题时，先判断用户的话是否回答了问题：是回答就先 `input_resolve` 再 `task_update`，与问题无关时只 `task_update`、问题继续等待，拿不准时问用户（T292，DN034 §1）。
+7. 写回：之后的决定影响已登记、尚未完成的任务时，立即 `task_update`（附用户来源），已有会话时告诉它重读任务书（原 `tsw-orchestrate` 的两条）。任务在等用户回答 worker 的问题时，先判断用户的话是否回答了问题：是回答就先 `input_resolve` 再 `task_update`，与问题无关时只 `task_update`、问题继续等待，拿不准时问用户（T292，DN034 §1）。
 8. 按任务类型的附加说明：
    - code：写明涉及的仓库规则（需要用户确认的改动、live 场景）。gh 账号的注意事项由 tsw 写在任务书的“仓库与 worktree”一节（§3.3，按 `auth_profile`），主会话不再手写；仓库没有配置 `auth_profile` 时，把建议的账号配置告诉用户，按用户原话 `config_change`。
    - design：产出的设计文档位置、需要用户确认的范围。

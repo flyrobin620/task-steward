@@ -74,7 +74,7 @@
 
 ## 6. 转给主会话的消息
 
-有新 issue 时，`routine_run` 的 `forward` 发给主会话（调度租约的持有者，DN019 §3）；一个仓库一条消息。处理步骤直接写在转发消息中，不在 `orchestrate` skill 中展开，避免让 `orchestrate` skill 变复杂：
+有新 issue 时，`routine_run` 的 `forward` 发给主会话（调度租约的持有者，DN019 §3）；一个仓库一条消息。处理步骤直接写在转发消息中，不在 `tsw-orchestrate` skill 中展开，避免让 `tsw-orchestrate` skill 变复杂：
 
 ```text
 TaskSteward 例行项 issue-scan：仓库 example-app（example-org/example-app）有 1 个新 issue。
@@ -150,7 +150,7 @@ TaskSteward 例行项 issue-scan：仓库 example-app（example-org/example-app�
 
 `attention` 列出 `issues`：已转发、没有最终处置的 issue（仓库、编号、标题、链接、转发时间；`waiting_user` 的带 `waiting_user: true` 与说明）。没有 `waiting_user` 的是主会话待办；`waiting_user` 的只提示在等用户。
 
-不在 `orchestrate` skill 中新增专门的 GitHub issue 章节：主会话收到转发消息时直接按 §6 消息中自带的处理步骤执行；若经 `attention.issues` 补看未处置的 issue，同样按 `task-intake` 判断、必要时调用 `issue_claim` 并用 `issue_handle` 记录处置（`orchestrate` skill 仅在 `attention` 清单中保持一句提醒即可，不展开细节）。
+不在 `tsw-orchestrate` skill 中新增专门的 GitHub issue 章节：主会话收到转发消息时直接按 §6 消息中自带的处理步骤执行；若经 `attention.issues` 补看未处置的 issue，同样按 `task-intake` 判断、必要时调用 `issue_claim` 并用 `issue_handle` 记录处置（`tsw-orchestrate` skill 仅在 `attention` 清单中保持一句提醒即可，不展开细节）。
 
 ## 9. 兼容
 
@@ -160,7 +160,7 @@ TaskSteward 例行项 issue-scan：仓库 example-app（example-org/example-app�
 
 以下方案在 T433 设计讨论中评估过，最终未采用，保留作存档：
 
-1. **在 `orchestrate` skill 中新增专门的 GitHub issue 处理章节**：未采用。为避免把 `orchestrate` skill 变复杂，改为把处理步骤直接放在 §6 转发给主会话的消息中，`orchestrate` skill 仅保留 `attention.issues` 的一句提醒。
+1. **在 `tsw-orchestrate` skill 中新增专门的 GitHub issue 处理章节**：未采用。为避免把 `tsw-orchestrate` skill 变复杂，改为把处理步骤直接放在 §6 转发给主会话的消息中，`tsw-orchestrate` skill 仅保留 `attention.issues` 的一句提醒。
 2. **由 worker 执行乐观锁认领**：未采用。worker 在任务登记、排队、建 worktree、启动会话之后才运行，竞争窗口长且抢锁失败后需要取消任务与清理；改为由主会话在决定受理时调用确定性工具 `issue_claim` 抢锁，失败则零成本放弃。
 3. **在 `repositories.<仓库>.issues` 下另设 `claim_comment` 开关（默认关闭）**：未采用。`repositories.*.issues` 本身已是权限类键，启用 `issues.watch` 时默认启用认领更直接，减少配置项。
 4. **把 issue 进度更新与 PR 绑定规则写进静态 `roles/worker.md` 或完全靠主会话每次手抄进 `goal`**：未采用。`roles/worker.md` 为所有任务共用，写入会干扰非 issue 任务；完全手抄易遗漏。改为在 `issue_handle(task)` 关联后由 `tsw` 自动条件注入到该任务的 `brief.md`，并在 `task-intake` skill 补一小段规则覆盖用户手工贴 issue 链接的场景。

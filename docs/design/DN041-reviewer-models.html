@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="tsw-source-sha256" content="707f52cd3a5949f847c2444081a1e1d594a366ba089a69c5c8d88c2cb3cc512a">
+<meta name="tsw-source-sha256" content="b507058f5df8f802fd5b9e8beff0b9bb32160d8ddada7d302b5f9f8989e4b34e">
 <title>DN041 评审模型的选择</title>
 <style>
 :root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
@@ -58,7 +58,7 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 <p><strong>更换：命令行</strong>（用户本人在会话外的终端，DN021）：</p>
 <ul><li><code>tsw reviewer models [--reviewer &lt;评审器&gt;] [--json]</code>：只读，列出模型与支持的推理强度，标出当前配置；缺省为当前配置的评审器。</li><li><code>tsw reviewer set [--reviewer &lt;评审器&gt;] [--model &lt;模型&gt;] [--effort &lt;强度&gt;] [--unlisted] [--yes]</code>：没有给出的项在终端中用方向键选择（非交互运行时必须给全）；显示改动前后的值，确认后写入 <code>roles.reviewer.session</code> / <code>model</code> / <code>effort</code>（换评审器时 <code>fallback_session</code> 置为 <code>null</code>）。写入与 <code>config_change</code> 是同一实现：完整校验、<code>config.changed</code> 事件、原子替换文件（DN003 §7.1）。写入绑定到开始选择时读到的配置文件：选择期间配置被改过时拒绝写入，请用户重新运行；结果读回写入后的配置。换评审器时 <code>roles.reviewer.executable</code>（旧评审器的命令行）一并删除；它写在本机覆盖中时（tsw 不改本机覆盖，DN003 §5）拒绝更换，请用户先改该文件。<code>reviewer_models</code> 给出的 <code>ops</code> 示例同样处理。<code>roles.reviewer</code> 是权限类键：用户本人在终端运行这条命令就是授权，来源由 tsw 记为渠道 <code>user-cli</code>（<code>text</code> 为命令行本身），与 <code>tsw task accept</code> 相同；在任何宿主会话中运行都拒绝。不需要调度租约。</li></ul>
 <p><strong>更换：主会话 chat</strong>：</p>
-<ul><li>只读 MCP 工具 <code>reviewer_models</code>（主会话）：输入可选的 <code>reviewer</code>，返回同样的列表、当前配置、配置文件摘要，以及写入用的 <code>ops</code> 模板。</li><li>用户在主会话中要求更换评审器、模型或推理强度时，主会话调用它，把选项交给用户选（Claude app 中用 <code>wrap_up</code> 的按钮，选项多时列出编号），不替用户选；再以用户选择时的原话为 <code>user_source</code> 调用 <code>config_change</code>（权限类键，DN003 §7.2）。orchestrate skill 写明这一做法。</li></ul>
+<ul><li>只读 MCP 工具 <code>reviewer_models</code>（主会话）：输入可选的 <code>reviewer</code>，返回同样的列表、当前配置、配置文件摘要，以及写入用的 <code>ops</code> 模板。</li><li>用户在主会话中要求更换评审器、模型或推理强度时，主会话调用它，把选项交给用户选（Claude app 中用 <code>wrap_up</code> 的按钮，选项多时列出编号），不替用户选；再以用户选择时的原话为 <code>user_source</code> 调用 <code>config_change</code>（权限类键，DN003 §7.2）。tsw-orchestrate skill 写明这一做法。</li></ul>
 <p><strong>生效</strong>：与其他配置相同，只影响之后开始的评审轮次；正在进行的一轮沿用开轮时的评审器与模型（DN004 §3.2）。</p>
 <h2 id="附录-a备选方案存档">附录 A：备选方案存档</h2>
 <table><thead><tr><th>事项</th><th>采用</th><th>备选与不采用的原因</th></tr></thead><tbody><tr><td>评审模型列表的来源（DN041，T330）</td><td>各宿主公开的列模型方法：Codex <code>model/list</code>、Copilot ACP <code>session/new</code>、Claude 控制请求 <code>initialize</code>；都不调用模型</td><td>代码中的固定清单：宿主更新与组织策略会让它过时（F-T325-2 的起因）；<code>copilot help config</code> 列出的模型：是 CLI 内置的清单，不反映本机账号可用的模型；Copilot 不存在模型时的报错：只说“不可用”，不列出可用模型（T330 实测）；Anthropic <code>GET /v1/models</code>：需要 API 密钥，不走用户设置中的网关，与 <code>claude -p</code> 实际可用的模型不一致；每次加载配置或每轮评审前核对列表：要启动宿主命令行，太慢，模型不可用时评审本来就会失败</td></tr><tr><td>命令行更换评审模型的授权（DN041，T330）</td><td><code>tsw reviewer set</code> 记为 <code>user-cli</code> 渠道的用户本人操作（与 <code>tsw task accept</code> 相同）</td><td>只在主会话中更换：用户要求“cli + chat”都能换；<code>tsw tool run config_change --role orchestrator</code> 加手写的 <code>user_source</code>：要持有调度租约，并要用户手写来源 JSON</td></tr></tbody></table>

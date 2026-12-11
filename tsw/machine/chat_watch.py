@@ -436,7 +436,7 @@ def notice_text(row: Mapping[str, Any], data: Mapping[str, Any]) -> str:
         )
     return body + (
         f"{row['task_id']} {row['attempt']} 的 worker 会话不能接收"
-        f"（阶段 {data.get('phase') or '未知'}），转给主会话：按 orchestrate skill 判断是否"
+        f"（阶段 {data.get('phase') or '未知'}），转给主会话：按 tsw-orchestrate skill 判断是否"
         "恢复任务或告诉用户。"
     )
 
@@ -445,8 +445,8 @@ def fallback_text(row: Mapping[str, Any], data: Mapping[str, Any]) -> str:
     """What the orchestrator gets when the notice could not reach the worker."""
     return (
         f"[TaskSteward chat-watch] 通知没能发到 {row['task_id']} {row['attempt']} 的 worker 会话 "
-        f"{data.get('session_id')}（发送失败），转给主会话。按 orchestrate skill 判断：告诉 worker "
-        f"（会话在时）或用户。原通知：{notice_text(row, {**data, 'to': 'worker'})}"
+        f"{data.get('session_id')}（发送失败），转给主会话。按 tsw-orchestrate skill 判断："
+        f"告诉 worker （会话在时）或用户。原通知：{notice_text(row, {**data, 'to': 'worker'})}"
     )
 
 

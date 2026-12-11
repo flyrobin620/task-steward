@@ -318,7 +318,7 @@ def test_the_orchestrator_is_told_how_to_take_the_picks(home: Home) -> None:
 
 @pytest.mark.use_case(ACCEPT)
 def test_the_orchestrators_keys_record_each_pick_once(home: Home) -> None:
-    """The orchestrate skill's keys (dash-<command_id>-<follow-up>): a message that arrives
+    """The tsw-orchestrate skill's keys (dash-<command_id>-<follow-up>): a message that arrives
     again records nothing twice, even a 暂不处理 that leaves the follow-up open (review r1 F1)."""
     h = Harness(home)
     done_with_follow_ups(h)

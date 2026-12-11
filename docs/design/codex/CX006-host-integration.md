@@ -79,7 +79,7 @@ S2、S3 可以合并为一个 PR；workdeck 的阶段见 DN016，W1（列表、�
 | 位置 | 实现 | 理由 |
 | --- | --- | --- |
 | CX012 §1.2 worker 说明 | 数据目录只有一份 `roles/worker.md`，为配置的主宿主展开；`attempt_start` 的一致性检查比较副本与来源按该宿主展开的内容 | 一个数据目录只有一个主宿主（§2），不需要每个宿主一份 |
-| CX012 §1.2 skill | Codex 得到 `orchestrate`、`handle-input`、`task-intake`、`gh-account`、`tsw-update`、`tsw-demo`；`teams-chat` 不生成 | Teams 渠道经例行会话收回答复，Codex 上的例行会话尚未实现（§1） |
+| CX012 §1.2 skill | Codex 得到 `tsw-orchestrate`、`handle-input`、`task-intake`、`gh-account`、`tsw-update`、`tsw-demo`；`teams-chat` 不生成 | Teams 渠道经例行会话收回答复，Codex 上的例行会话尚未实现（§1） |
 | §2 切换主宿主 | render 把自己写的文件记在 `tsw-home.json` 的 `host_files`，切换后的 render 只删除另一宿主记下的文件；`.claude/settings.json`（与用户的规则合在一起）与 `roles/worker.md` 不删 | 本改动之前 render 的数据目录没有记录，切换时不删任何旧文件 |
 | CX012 §1.1 `update_plugin` | Codex 的插件缓存中已有 `task-steward-local` 的副本时才运行 `codex plugin add task-steward@task-steward-local`；没有时只报告，安装由 `tsw setup` 的 `codex` 步骤完成（CX009）；S3 起另核对市场登记的来源（CX009 第 8 条） | 安装插件要登记市场，属于用户确认的安装流程 |
 | CX012 §1.1 marketplace 与插件清单 | 字段按 Codex 插件格式写出（`marketplace.json` 的 `plugins[].source` 为本地路径，插件 `.mcp.json` 带 `default_tools_approval_mode: approve`）；格式没有在本机实测之外再核对 | S3 的安装与用户验收核对 |
@@ -96,7 +96,7 @@ S2、S3 可以合并为一个 PR；workdeck 的阶段见 DN016，W1（列表、�
 | CX011 列表 | `TSW_HOST=codex` 时 `tools/list` 一律按目录列出，调用没有 `_meta` 线程时是未知会话，继承来的 `CLAUDE_CODE_HOST_SESSION_ID` 都不用（评审 r1 F5） | 从 Claude 会话中启动的 Codex 会把它传给 tsw |
 | CX012 §3 Dashboard 发给会话的话 | Dashboard 对 worker 问题的答复在 Codex 数据目录中作为 worker 线程的一轮投递（在它的会话目录、带 worker 的模型与权限，同 `session_launch`）；验收对话框的 follow-up 选择与「新建任务」作为主会话线程的一轮投递（`codex exec resume`，app 持有线程时 `codex queue`），原样保留 Dashboard 的首行标记、不加 `<tsw-session-message>`（是用户的话，DN018 §4）；结果未知时为 `unknown`、不自动重发；页面显示线程 ID 与 `codex resume <ID>`；主会话 hook 的提示改为在这一轮用 `attempt_start` → `session_launch` 派发（评审 r9 F15、F16）；`codex queue --message` 带多行文字时，Windows 上的 `codex.cmd`（npm 或转发脚本）改为直接启动它转发的程序，否则 cmd.exe 会在第一个换行处截断；无法解析的批处理文件对多行文字不发送 | Claude 的收件箱管道在 Codex 上不存在 |
 | CX009 安装（S3） | 按 CX009 实现：`tsw/host/codex_install.py`（`config.toml` 的表删除、`codex` 命令行与 app-server 的读取）与 `tsw setup` 的 `codex` 步骤、核对与卸载；宿主问题加入 `codex`；`tsw setup` 的 render 用安装所用的解释器与检出；`update_plugin` 先核对市场登记的来源 | 用户 2026-11-30 决定在本任务中完成 S3（M-T371-3）；卸载只移除安装加入的内容，与 DN009 §10 一致 |
-| CX012 §1.2 与 PR 评审 | Codex 的 `handle-input` 与 `tsw-demo` skill 中 Claude 专用的工具与命令改为宿主块（`session_send`、`$orchestrate`），Claude 的输出逐字节不变；测试覆盖 Codex render 写出的每个说明文件。Codex worker 第一轮的 prompt 以关联标记行开头、其后是 worker 说明，hook 把这一组合认作主会话写的 prompt，不记为用户的话 | PR #111 的 Copilot 评审 |
+| CX012 §1.2 与 PR 评审 | Codex 的 `handle-input` 与 `tsw-demo` skill 中 Claude 专用的工具与命令改为宿主块（`session_send`、`$tsw-orchestrate`），Claude 的输出逐字节不变；测试覆盖 Codex render 写出的每个说明文件。Codex worker 第一轮的 prompt 以关联标记行开头、其后是 worker 说明，hook 把这一组合认作主会话写的 prompt，不记为用户的话 | PR #111 的 Copilot 评审 |
 
 ## 8. 搁置状态与从这里继续（T371，2026-12-02）
 

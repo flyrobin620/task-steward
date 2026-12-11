@@ -357,7 +357,7 @@ def classification():
 def architecture():
     for k,t,c,dt,en in [
      ('U','用户','blue','','U · user'),
-     ('O','主会话','blue','cwd = 控制根\nskill: orchestrate（数据目录）','orchestrator'),
+     ('O','主会话','blue','cwd = 控制根\nskill: tsw-orchestrate（数据目录）','orchestrator'),
      ('W1','worker 子会话','orange','cwd = 任务 worktree','T241-a1'),
      ('W2','worker 子会话','orange','cwd = 研究目录','T242-a1'),
      ('MCP','tsw MCP server','purple','按 cwd 解析角色·按角色暴露工具','MCP'),

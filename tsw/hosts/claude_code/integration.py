@@ -3,7 +3,7 @@
 The plugin in ``plugin/`` carries what every session needs wherever it runs: the MCP registration
 and the hooks. It is enabled at user scope, so it carries no orchestrator skill. This module
 generates the orchestrator's instructions into the data directory: ``CLAUDE.md`` and the project
-skills ``.claude/skills/orchestrate/SKILL.md``, ``handle-input`` (questions handed over by the
+skills ``.claude/skills/tsw-orchestrate/SKILL.md``, ``handle-input`` (questions handed over by the
 routine session, CC016), ``task-intake`` (intake and writing briefs, CC006 §4.2),
 ``tsw-update`` (the self-update, CC030 §1.3), ``tsw-demo`` (the example task, DN047 §3)
 and the human channels' skills (``teams-chat``, CC014 §2), and ``gh-account`` (which gh
@@ -33,7 +33,7 @@ from typing import Any, cast
 
 from tsw.config import DEFAULTS, language_shown, load_config
 from tsw.home import Home
-from tsw.host.render import render_file
+from tsw.host.render import remove_obsolete_skill, render_file
 from tsw.roles import render_roles
 from tsw.storage.fs import atomic_write
 
@@ -41,7 +41,8 @@ PLUGIN_DIR = Path(__file__).resolve().parents[3] / "plugin"
 # The skill sources, shared by every host (DN049 §3.5).
 SOURCES = Path(__file__).resolve().parents[2] / "host"
 ORCHESTRATE_SKILL = SOURCES / "orchestrate_skill.md"
-SKILL_PATH = Path(".claude") / "skills" / "orchestrate" / "SKILL.md"
+SKILL_PATH = Path(".claude") / "skills" / "tsw-orchestrate" / "SKILL.md"
+OBSOLETE_SKILLS = ("orchestrate",)
 HANDLE_INPUT_SKILL = SOURCES / "handle_input_skill.md"
 HANDLE_INPUT_PATH = Path(".claude") / "skills" / "handle-input" / "SKILL.md"
 # The main session's intake rules (CC006 §4.2) and the gh account skill every session may use
@@ -129,11 +130,11 @@ CLAUDE_MD = """# TaskSteward 数据目录
 worker 子会话与例行会话（`routine/`）也会读到本文件与项目 skill：`whoami` 的角色不是
 orchestrator 时，忽略二者：worker 按任务书工作，例行会话按会话开始时的说明运行例行表。
 
-- 用户要求执行、继续、恢复或调整待办时，按 `orchestrate` skill 工作；
+- 用户要求执行、继续、恢复或调整待办时，按 `tsw-orchestrate` skill 工作；
   普通解释与维护不开始执行真实待办。
 - 用户的消息以 `qq:` 或 `qq：` 开头（不分大小写，忽略前导空白）时是快速提问：
   尽量在本会话内回答，不登记任务、不转任务、不为它派发；确实需要任务时先说明理由，
-  征得用户同意后再登记（`orchestrate` skill“以 qq: 开头的快速提问”）。
+  征得用户同意后再登记（`tsw-orchestrate` skill“以 qq: 开头的快速提问”）。
 - 所有状态变更都经 `tsw` MCP 工具写入账本。不要直接编辑 `ledger/`、`runs/`、
   `todo/`、`config/`、`views/` 等目录（hooks 会拒绝）。
 - 只对任务启动、任务完成或需要用户补充与决定的事项汇报；普通进度留在账本。
@@ -153,7 +154,7 @@ def claude_md_text(home: Home) -> str:
 
 
 def render_instructions(home: Home) -> list[Path]:
-    """Write the orchestrator's CLAUDE.md, its ``orchestrate`` skill and its permission rules,
+    """Write the orchestrator's CLAUDE.md, its ``tsw-orchestrate`` skill and its permission rules,
     and the worker instructions every brief starts with, into the data directory."""
     claude_md = home.root / "CLAUDE.md"
     atomic_write(claude_md, claude_md_text(home).encode("utf-8"))
@@ -176,6 +177,8 @@ def render_instructions(home: Home) -> list[Path]:
         channel = home.root / ".claude" / "skills" / name / "SKILL.md"
         atomic_write(channel, render_file(source, None))
         channels.append(channel)
+    for name in OBSOLETE_SKILLS:
+        remove_obsolete_skill(home.root, Path(".claude") / "skills", name)
     settings = home.root / SETTINGS_PATH
     allow_actions(settings, ORCHESTRATOR_ALLOW)
     roles = render_roles(home.root)

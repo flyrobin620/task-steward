@@ -114,7 +114,7 @@
    - 第一个 worker 会话出现仓库信任卡片时确认。同一仓库之后的会话不再出现（V5）；
    - V2、V3 的探针在不属于本运行的会话中做（`OPERATOR.md` 第 9 步）：本运行的主会话建未登记的会话会被护栏 CC-B9 拒绝。
 4. **其余消息可以由运行 live 的会话代发**：App 1.6 起自带 `%LOCALAPPDATA%\Programs\GitHub Copilot\github.exe`，`github session send <会话 ID> <消息>` 把消息像用户一样送进会话，`github session list` 与 `github session status <会话 ID>` 读会话的列表与状态（包括会话名）。派发、验收、归档都发给主会话；worker 的提问在 worker 会话中直接回复，不要用 App 的提问表单（hook 记不下表单的答复）。
-5. **运行中修复**：提交修复后运行 `… copilot-e2e rebuild <运行>`。它把运行的分支构建移到 HEAD，为测试数据目录重新 render，并给早先准备的测试仓库补上 `.gitignore`。之后请主会话重读 `orchestrate` skill；新建的 worker 会话就拿到新的说明。
+5. **运行中修复**：提交修复后运行 `… copilot-e2e rebuild <运行>`。它把运行的分支构建移到 HEAD，为测试数据目录重新 render，并给早先准备的测试仓库补上 `.gitignore`。之后请主会话重读 `tsw-orchestrate` skill；新建的 worker 会话就拿到新的说明。
 6. **证据**：
    - 运行数据目录的账本（`tools/live.py` 的 `events`）；
    - App 的会话记录 `~/.copilot/session-state/<会话 ID>/events.jsonl`，只读，含 hook 的输入、工具调用与结果、App 的警告。不要外传：其中有本机路径，也可能有凭据（§3.3 第 6 条）；

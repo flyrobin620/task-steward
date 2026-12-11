@@ -24,7 +24,7 @@ from tsw.host import inbox as inbox_mod
 from tsw.host.identity import SESSION_ENV, resolve
 from tsw.host.mcp import Server, serve
 from tsw.hosts.claude_code.hooks import Guard
-from tsw.hosts.claude_code.integration import clear_worker_settings
+from tsw.hosts.claude_code.integration import clear_worker_settings, render_instructions
 from tsw.ledger import Ledger
 from tsw.machine.base import Caller
 
@@ -954,6 +954,41 @@ def test_clearing_old_rules_never_follows_a_link_out_of_the_directory(
         pytest.skip(f"cannot create a symbolic link here: {exc}")
     assert clear_worker_settings(workdir) is False
     assert target.is_file()
+
+
+@mark.use_case("UC-HOST-004")
+def test_render_removes_legacy_orchestrate_skill_and_keeps_unknown_files(home: Home) -> None:
+    legacy_text = (
+        "---\nname: orchestrate\n"
+        'description: "TaskSteward 主会话流程"\n'
+        "---\n\n# TaskSteward 主会话\n"
+    )
+    legacy = home.root / ".claude" / "skills" / "orchestrate"
+    legacy.mkdir(parents=True)
+    (legacy / "SKILL.md").write_text(legacy_text, encoding="utf-8")
+
+    render_instructions(home)
+
+    skill = home.root / ".claude" / "skills" / "tsw-orchestrate" / "SKILL.md"
+    assert skill.is_file()
+    assert skill.read_text(encoding="utf-8").startswith("---\nname: tsw-orchestrate\ndescription: ")
+    assert not legacy.exists()
+
+    # Unknown files inside the legacy directory stay intact while tsw's SKILL.md is removed.
+    legacy.mkdir(parents=True)
+    (legacy / "SKILL.md").write_text(legacy_text, encoding="utf-8")
+    (legacy / "notes.txt").write_text("keep", encoding="utf-8")
+    render_instructions(home)
+    assert not (legacy / "SKILL.md").exists()
+    assert (legacy / "notes.txt").read_text(encoding="utf-8") == "keep"
+
+    # A non-tsw SKILL.md of the same name is preserved.
+    (legacy / "SKILL.md").write_text(
+        "---\nname: orchestrate\ndescription: User skill\n---\n# Custom\n",
+        encoding="utf-8",
+    )
+    render_instructions(home)
+    assert (legacy / "SKILL.md").is_file()
 
 
 @mark.use_case("UC-HOST-004")

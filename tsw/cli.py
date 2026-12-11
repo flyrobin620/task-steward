@@ -675,19 +675,28 @@ def _cmd_guard(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def _cmd_host_render(args: argparse.Namespace) -> dict[str, Any]:
+    from tsw.host.render import kept_obsolete_skill_warnings  # noqa: PLC0415
+
     home = _home(args)
     with FsStorage(home).writer():
         host = configured_host(load_config(home))
         written = host.render_instructions(home)
         # The commit now rendered: where the next self-update starts (DN030 §2).
         record_render(home, render_record())
+    skills_rels = [host.skills_dir(home).relative_to(home.root)]
+    if host.name == "copilot":
+        skills_rels.append(Path(".claude") / "skills")
+    warnings = kept_obsolete_skill_warnings(home.root, skills_rels, "orchestrate")
     # Keeping the host current is part of rendering for it: the plugin is Claude Code's cached
     # copy, which only Claude Code's own update replaces (T247; idempotent).
-    return {
+    out: dict[str, Any] = {
         "written": [str(p) for p in written],
         "plugin": host.update_plugin(os.environ),
         "restart": host.render_restart(),
     }
+    if warnings:
+        out["warnings"] = warnings
+    return out
 
 
 def _cmd_host_update_plan(args: argparse.Namespace) -> dict[str, Any]:

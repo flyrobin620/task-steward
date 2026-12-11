@@ -1,6 +1,6 @@
 [
   "CLAUDE.md",
-  ".claude/skills/orchestrate/SKILL.md",
+  ".claude/skills/tsw-orchestrate/SKILL.md",
   ".claude/skills/handle-input/SKILL.md",
   ".claude/skills/task-intake/SKILL.md",
   ".claude/skills/gh-account/SKILL.md",

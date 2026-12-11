@@ -15,7 +15,7 @@ DN019 在 Claude app 上的做法。Claude app 托管的会话不能由 tsw 进�
    - `detach_session` 不能撤销，没有确认卡片，不受派发窗口限制（不创建会话）。分离失败或没有记录时 `attention` 的 `routine` 为 `attached`，主会话的 Stop hook 在任何一轮提醒补做；本版本之前启动的例行会话也这样迁移。
 4. 新目录第一次使用时 app 要求用户确认信任，确认只能在用户看着主会话时弹出（CC010 §2），所以启动只在用户 turn 中进行。
 
-数据目录的 `CLAUDE.md` 与 `orchestrate` skill 也会被 `routine/` 中的会话读到；二者已写明角色不是 orchestrator 时忽略（CC012 §1）。例行会话的指令由 SessionStart hook 注入（CC012 §2）。
+数据目录的 `CLAUDE.md` 与 `tsw-orchestrate` skill 也会被 `routine/` 中的会话读到；二者已写明角色不是 orchestrator 时忽略（CC012 §1）。例行会话的指令由 SessionStart hook 注入（CC012 §2）。
 
 ## 2. 每次运行
 

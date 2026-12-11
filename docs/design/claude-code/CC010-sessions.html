@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="tsw-source-sha256" content="95c243845d1ac4779485788d2af69185a369c49658b8d98c2c7367b148775231">
+<meta name="tsw-source-sha256" content="0a82b6c1393076ce3add51781ae5e7dffa3ee4125491aa1756854698d524904e">
 <title>CC010 Claude Code 上的会话</title>
 <style>
 :root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
@@ -46,7 +46,7 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 <main>
 <h1>CC010 Claude Code 上的会话</h1>
 <h2 id="1-主会话">1. 主会话</h2>
-<p>主会话是在数据目录打开的普通 Claude app 会话，加载数据目录的 <code>CLAUDE.md</code> 和项目 skill <code>orchestrate</code>（<code>.claude/skills/orchestrate/SKILL.md</code>）。两者都由宿主集成生成（<code>tsw host render</code>）。插件按用户级启用，任何目录的会话都会加载它，所以插件不携带主会话 skill。用户要求执行、继续、恢复或调整待办时，主会话按 skill 流程工作。普通仓库维护、解释问题不会开始执行真实待办。</p>
+<p>主会话是在数据目录打开的普通 Claude app 会话，加载数据目录的 <code>CLAUDE.md</code> 和项目 skill <code>tsw-orchestrate</code>（<code>.claude/skills/tsw-orchestrate/SKILL.md</code>）。两者都由宿主集成生成（<code>tsw host render</code>）。插件按用户级启用，任何目录的会话都会加载它，所以插件不携带主会话 skill。用户要求执行、继续、恢复或调整待办时，主会话按 skill 流程工作。普通仓库维护、解释问题不会开始执行真实待办。</p>
 <h2 id="2-worker-会话的创建">2. worker 会话的创建</h2>
 <p>创建时调用 app 的 <code>start_session</code>，参数全部来自统一配置的 <code>roles.worker</code>，不继承主会话：</p>
 <table><thead><tr><th>start_session 参数</th><th>取值</th><th>说明</th></tr></thead><tbody><tr><td><code>initiation</code></td><td><code>user_asked</code></td><td>用户已要求执行该任务</td></tr><tr><td><code>context</code></td><td><code>fresh</code></td><td>不 fork 主会话的长上下文；任务所需背景全部在 brief 里</td></tr><tr><td><code>cwd</code></td><td><code>attempt_start</code> 返回的 <code>cwd</code>：仓库任务为执行目录下的仓库 worktree <code>&lt;执行目录&gt;/&lt;仓库 id&gt;</code>，其他任务为执行目录</td><td>worktree 由 tsw 在 <code>attempt_start</code> 中创建（<a href="CC006-plugins.html">CC006 §3</a>），不让 app 另建；执行目录不存在时 <code>attempt_start</code> 先创建（app 不接受不存在的目录，报 “folder does not exist”）</td></tr><tr><td><code>use_worktree</code></td><td><code>false</code></td><td>在已有目录中工作；app 归档会话时不会删除该目录（CC001 §2 假设 A7）</td></tr><tr><td><code>name</code></td><td><code>txxx-aN-gK</code></td><td>K 为创建代次（DN002 §5.3），每次请求创建加 1；用于对账，在 linked 会话中唯一</td></tr><tr><td><code>model</code> / <code>effort</code></td><td><code>roles.worker.model</code> / <code>roles.worker.effort</code></td><td>如实记录请求值；实际值以 <code>get_session</code> 回执为准</td></tr><tr><td><code>permission_mode</code></td><td><code>roles.worker.permission_mode</code></td><td>不能高于主会话自身模式（平台限制）</td></tr><tr><td><code>prompt</code></td><td><code>attempt_start</code> 返回的 <code>prompt</code>，原样传入：worker 说明（数据目录 <code>roles/worker.md</code>）全文，后接待命说明（预启动）或 worker 启动指令（直接启动）</td><td>tsw 生成，主会话不拼接、不改写（DN012 §2，T276）；待命说明要求先调用 whoami、可以先读任务书、等待派发；启动指令为“先调用 whoami，再按任务书 runs/Txxx/aN/brief.md 执行”；任务书正文不进 prompt；任务书 <code>runs/Txxx/aN/brief.md</code> 在预启动时已写出，待命会话可以先阅读（SessionStart 提示它不要开始工作），派发时按最新 revision 重新生成，再用 <code>SendMessage</code> 通知会话开始；需求变更后主会话同样用 <code>SendMessage</code> 通知会话重读；worker 自己登记的变更（DN034 §2）不需要通知</td></tr><tr><td><code>background</code></td><td>任务目标摘要（≥80 字）</td><td>平台对 fresh 会话的要求</td></tr></tbody></table>

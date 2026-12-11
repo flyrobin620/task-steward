@@ -65,7 +65,8 @@ def test_prestart_creates_the_worktree_and_the_session_starts_in_it(
     repo = checkout(tmp_path)
     h = harness(home, repo)
     skill(home, "weekly-update-email", "周报邮件")
-    skill(home, "orchestrate", "主会话流程")
+    skill(home, "tsw-orchestrate", "主会话流程")
+    skill(home, "orchestrate", "旧主会话流程")
     skill(home, "task-intake", "受理与写任务书")
     skill(home, "gh-account", "按仓库选用 gh 账号")
     h.register("T001")
@@ -98,7 +99,8 @@ def test_prestart_creates_the_worktree_and_the_session_starts_in_it(
     assert "`AGENTS.md`、`CLAUDE.md`、`.github/copilot-instructions.md`" in brief
     assert "报告中写明读了哪些" in brief
     # The data directory's skills are listed with their paths; the orchestrator's are not.
-    assert "`weekly-update-email`：周报邮件" in brief and "`orchestrate`" not in brief
+    assert "`weekly-update-email`：周报邮件" in brief
+    assert "`tsw-orchestrate`" not in brief and "`orchestrate`" not in brief
     # gh-account is for every session; the intake rules are the main session's (T279).
     assert "`gh-account`：按仓库选用 gh 账号" in brief and "`task-intake`" not in brief
     assert brief.index("## 仓库与 worktree") < brief.index("## 目标")

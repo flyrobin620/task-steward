@@ -91,8 +91,8 @@ def restart_text() -> str:
     return (
         f"1. 完全退出并重新打开 {w('app')}（新的用户设置与插件在重新打开后才生效）；"
         "2. 在数据目录 {home} 中新建一个会话，它是主会话；"
-        "3. 在会话中输入 /orchestrate 开始主会话（以后每次开主会话都这样；换主会话时先在旧主会话"
-        "中交接"
+        "3. 在会话中输入 /tsw-orchestrate 开始主会话（以后每次开主会话都这样；换主会话时先在旧"
+        "主会话中交接"
         "调度租约）；新环境里主会话先给你导览，"
         "并提议一个示例任务，看 TaskSteward 怎样执行一个任务（可以跳过，之后随时说“开始示例任务”"
         "）。"
@@ -105,8 +105,8 @@ def restart_text() -> str:
 # claude-subagent.
 LEGACY_REVIEWERS: dict[str, str] = {"claude-subagent": "claude-headless"}
 DEMO_PROMPT = "开始示例任务"
-# How the user starts every main session (DN047 §2, M-T308-8): the orchestrate skill.
-START_COMMAND = "/orchestrate"
+# How the user starts every main session (DN047 §2, M-T308-8): the tsw-orchestrate skill.
+START_COMMAND = "/tsw-orchestrate"
 
 
 @dataclass
@@ -599,6 +599,24 @@ def _user_settings(ctx: Context, apply: bool) -> dict[str, Any]:
     return result
 
 
+def _rendered_files_ok(ctx: Context, root: Path | None) -> bool:
+    from tsw.host.render import has_removable_obsolete_skill  # noqa: PLC0415
+
+    if root is None or not (root / MARKER).is_file():
+        return False
+    instructions = root / ("CLAUDE.md" if ctx.host.name == "claude-code" else "AGENTS.md")
+    skills = ctx.host.skills_dir(open_home(root))
+    if not instructions.is_file() or not (skills / "tsw-orchestrate" / "SKILL.md").is_file():
+        return False
+    skills_rel = skills.relative_to(root)
+    if has_removable_obsolete_skill(root, skills_rel, "orchestrate"):
+        return False
+    return not (
+        ctx.host.name == "copilot"
+        and has_removable_obsolete_skill(root, Path(".claude") / "skills", "orchestrate")
+    )
+
+
 def _render(ctx: Context, apply: bool) -> dict[str, Any]:
     root = ctx.home_root
     found = head(ctx.checkout)
@@ -608,7 +626,7 @@ def _render(ctx: Context, apply: bool) -> dict[str, Any]:
     commit: Any = (
         cast("dict[str, Any]", rendered).get("commit") if isinstance(rendered, dict) else None
     )
-    files_ok = root is not None and (root / "CLAUDE.md").is_file()
+    files_ok = _rendered_files_ok(ctx, root)
     plugin = ctx.host_setup.plugin_state(ctx.env, ctx.checkout)
     todo = bool(not files_ok or commit != (found or {}).get("commit") or not plugin["current"])
     result: dict[str, Any] = {"state": "todo" if todo else "ok", "rendered": commit}
