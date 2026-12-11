@@ -486,3 +486,29 @@ def test_session_files_dir_and_create_pr_tool_mapping(tmp_path: Path) -> None:
     if _os.name == "nt":
         swapped = Path(str(target).swapcase())
         assert is_safe_subpath(swapped, tmp_path / "CaseRoot")
+
+
+def test_stage_file_write_retries_transient_permission_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # F3: Windows readers can transiently lock an existing target; _safe_write_bytes retries.
+    from tsw.host.stage_file import _safe_write_bytes  # noqa: PLC0415
+
+    dest = tmp_path / "files" / "report.md"
+    dest.parent.mkdir()
+    dest.write_bytes(b"v1")
+    real_replace = Path.replace
+    attempts = 0
+
+    def flaky_replace(self: Path, target: Path) -> Path:
+        nonlocal attempts
+        attempts += 1
+        if attempts <= 2:
+            raise PermissionError("transient lock")
+        return real_replace(self, target)
+
+    monkeypatch.setattr(Path, "replace", flaky_replace)
+    _safe_write_bytes(dest, dest.parent, b"v2")
+    assert attempts == 3
+    assert dest.read_bytes() == b"v2"
+    assert [p.name for p in dest.parent.iterdir()] == ["report.md"]

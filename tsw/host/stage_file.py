@@ -19,6 +19,7 @@ import contextlib
 import os
 import re
 import secrets
+import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -34,6 +35,7 @@ SECRET_DIR = "tsw-dashboard-secret"
 
 MAX_FILE_BYTES = 10 * 1024 * 1024  # 10 MiB per staged file or asset
 MAX_ASSETS = 100
+_REPLACE_DEADLINE = 5.0  # seconds to retry PermissionError on Windows replace (F3)
 ASSET_EXTS = frozenset(
     {
         ".css",
@@ -359,12 +361,23 @@ def _reject_existing_link(path: Path) -> None:
         )
 
 
+def _fsync_dir(path: Path) -> None:
+    """Flush directory entry updates on POSIX (Windows does not support fsync on directories)."""
+    if os.name == "nt":
+        return
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
 def _safe_write_bytes(
     target: Path, root: Path, data: bytes, *, check_root_ancestors: int = 0
 ) -> None:
     """Atomically write ``data`` to ``target`` using an exclusively created unpredictable temp
-    file (``O_CREAT | O_EXCL``), never following pre-planted ``<name>.tmp`` symlinks or hardlinks
-    (F1, CP029)."""
+    file (``O_CREAT | O_EXCL``), retrying transient Windows ``PermissionError`` while re-checking
+    symlink/hardlink safety on each attempt, and fsyncing the parent directory (F1, F3, CP029)."""
     if not is_safe_subpath(target, root, check_root_ancestors=check_root_ancestors):
         raise rejected(
             "目标路径存在符号链接、目录联接或越界风险，已拒绝写入",
@@ -405,13 +418,22 @@ def _safe_write_bytes(
             handle.write(data)
             handle.flush()
             os.fsync(handle.fileno())
-        st_tmp = os.lstat(tmp)
-        if _is_reparse_or_link(tmp) or st_tmp.st_nlink != 1:
-            raise rejected("临时文件异常（非独占普通文件），已拒绝替换", reason="target_escape")
-        if not is_safe_subpath(target, root, check_root_ancestors=check_root_ancestors):
-            raise rejected("目标路径校验未通过，已拒绝替换", reason="target_escape")
-        _reject_existing_link(target)
-        tmp.replace(target)
+        deadline = time.monotonic() + _REPLACE_DEADLINE
+        while True:
+            st_tmp = os.lstat(tmp)
+            if _is_reparse_or_link(tmp) or st_tmp.st_nlink != 1:
+                raise rejected("临时文件异常（非独占普通文件），已拒绝替换", reason="target_escape")
+            if not is_safe_subpath(target, root, check_root_ancestors=check_root_ancestors):
+                raise rejected("目标路径校验未通过，已拒绝替换", reason="target_escape")
+            _reject_existing_link(target)
+            try:
+                tmp.replace(target)
+                break
+            except PermissionError:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.02)
+        _fsync_dir(target.parent)
     except Exception:
         if fd >= 0:
             with contextlib.suppress(OSError):

@@ -812,6 +812,28 @@ def test_stage_file_syncs_work_and_worktree_files_with_assets_and_blocks_escapes
         case_staged = worker_srv.call("stage_file", {"path": flipped})
         assert case_staged["relative_link"] == "result.md"
 
+    # 7. F3: overwriting an existing staged file while briefly opened for reading succeeds.
+    import threading  # noqa: PLC0415
+    import time as _time  # noqa: PLC0415
+
+    held_target = files_dir / "result.md"
+    ready = threading.Event()
+
+    def brief_reader() -> None:
+        with held_target.open("rb"):
+            ready.set()
+            _time.sleep(0.08)
+
+    reader_thread = threading.Thread(target=brief_reader)
+    reader_thread.start()
+    assert ready.wait(timeout=2.0)
+    (work_dir / "result.md").write_text("# Updated while open\n", encoding="utf-8")
+    try:
+        worker_srv.call("stage_file", {"path": str(work_dir / "result.md")})
+    finally:
+        reader_thread.join(timeout=5.0)
+    assert held_target.read_text(encoding="utf-8") == "# Updated while open\n"
+
 
 def test_guard_allows_own_session_files_only_and_denies_create_pull_request(
     home: Home, copilot_env: Path, tmp_path: Path
