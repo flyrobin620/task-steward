@@ -33,11 +33,13 @@
 | `save_session_automation` | `ScheduleTimer` | 提示正文（CC-B8 的 Copilot 版本：见下） |
 | `ask_user`（内置提问工具） | `AskUser` | 工具名与 `postToolUse` 返回的 `toolResult`（`accept` / `decline` / `cancel` 区分见 [CP016 §3](CP016-native-ask-user.md)；例行会话在 `preToolUse` 中拒绝，纳入 CC-B11） |
 | `answer_session_input` | `AnswerPeerInput` | 所有已识别角色在 `preToolUse` 中一律拒绝（**CC-B13**，防止代答结果经子会话 `postToolUse` 伪造用户本人来源，见 [CP016 §3.3](CP016-native-ask-user.md)） |
+| `create_pull_request`（内置开 PR 工具） | `CreatePullRequest` | worker、例行、已撤销与待绑定会话在 `preToolUse` 中一律拒绝（**CC-B14**，T439）：内置工具会绑定 `created_pr_number` 并把会话标题覆盖为 PR 标题（丢失任务编号前缀、破坏 DN037 标题维护），且绕过 `gh-account` 与 `delivery.create_pr` 按仓校验；worker 开 PR 改用 PowerShell 中的 `gh pr create`（受 CC-B5 校验且不改会话标题） |
 | `<server>-<tool>`（MCP 工具） | `McpCall` | 服务器与工具名（tsw 自己的工具由 `mcp-gate` 把关，护栏不重复） |
 | 其他 | `Other` | 放行 |
 
 - **只看解析出的目标**：hook 能看到完整的工具参数（实测 `create_session` 的 prompt 中出现标记字符串也被探针拦下）。规则只对上表解析出的路径与命令判断，不对整段参数文本匹配，否则任务书或 prompt 中提到的命令会让建会话被误拦。
 - **路径**：去掉 `\\?\` 前缀后规范化；App 建的 worktree 在数据目录之外，CC-B3–CC-B7 中“任务的 worktree”取登记的 worktree（DN049 §3.2）。
+- **本会话 `files/` 写入例外（CP029 §2，T439）**：worker 的写入范围检查在 `writable_roots` 之外，额外放行**仅限当前会话自己的** `<COPILOT_HOME>/session-state/<会话 ID>/files/`（`session_id` 取自 hook 输入，模型不可伪造；逐级校验无符号链接/junction 逃逸且 `realpath` 位于 `files/` 之内），供同步面向用户查看的展示副本。同会话下的其他文件（如 `events.jsonl`、`plan.md`、`checkpoints/`）以及其他会话的 `session-state/<其他 ID>/` 一律拒绝。
 - **CC-B8 的 Copilot 版本**：App 已经给定时触发的提示加 `<session_automation>` 包裹（实测），能与用户消息区分，所以不要求提示以 `<scheduled-task>` 开头；规则改为只检查 worker 不建定时（worker 的唤醒由主会话与例行会话负责）。
 - **CC-B2 的 Copilot 版本**：保护的是 render 生成的 `copilot/plugin/**`、`AGENTS.md` 与 `.github/skills/**`（数据目录中），而不是 `.claude/settings*.json`。
 

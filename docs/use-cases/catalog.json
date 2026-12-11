@@ -1592,13 +1592,15 @@
       "id": "UC-HOST-015",
       "title": "另一个宿主只经插件接入核心（DN049，T405）",
       "actor": "宿主插件（测试用假宿主 tests/fixtures/fake_host）与主会话、worker",
-      "acceptance": "插件注册表（tsw/plugins/registry.py，TSW_PLUGINS 追加）登记的宿主集成与会话适配器决定核心的行为，核心不按宿主名分支：配置的取值与校验、能力表来自注册表；render 用宿主的槽位文字（缺一个就拒绝并列出缺的槽位，Claude 的写法不漏进去）；open_existing_dir 为 false、host_worktree 为 true 的 worker 适配器 attempt_start 不建主仓库 worktree，返回 create（仓库、host_project、远程基线、分支），没有 host_project 时拒绝；attempt_reconcile 校验回执的 worktree（配置仓库的 worktree、顶层、分支、不在其他执行目录、未被其他未结束 attempt 登记）后记 attempt.worktree_adopted 并在其私有 git 目录写 tsw-claim，worker 的可写路径与会话目录一致性认它，评审取它；提示语带一次性绑定标记，whoami(binding) 记 attempt.session_seen，数据目录中的这个会话是待绑定的 worker 而不是主会话；同一个 MCP 进程按每次调用的 _meta 解析会话；hooks 由宿主的 HookCodec 解析成中性动作，规则对中性动作判断并按宿主格式输出，解析或规则出错时输出宿主自己的放行；close_deletes_dir 的会话在 worktree 有未提交或未推送的提交时 session_check 返回 hold；durable_delivery 为 false 时任务书的投递记为待确认，worker 的下一次 tsw 调用确认，sync 列出超时未确认的投递；Claude Code 宿主的渲染、hook、MCP 表面与工具输出与改动前逐字节相同（tests/fixtures/claude/golden）",
+      "acceptance": "插件注册表（tsw/plugins/registry.py，TSW_PLUGINS 追加）登记的宿主集成与会话适配器决定核心的行为，核心不按宿主名分支：配置的取值与校验、能力表来自注册表；render 用宿主的槽位文字（缺一个就拒绝并列出缺的槽位，Claude 的写法不漏进去）；open_existing_dir 为 false、host_worktree 为 true 的 worker 适配器 attempt_start 不建主仓库 worktree，返回 create（仓库、host_project、远程基线、分支），没有 host_project 时拒绝；attempt_reconcile 校验回执的 worktree（配置仓库的 worktree、顶层、分支、不在其他执行目录、未被其他未结束 attempt 登记）后记 attempt.worktree_adopted 并在其私有 git 目录写 tsw-claim，worker 的可写路径与会话目录一致性认它，评审取它；提示语带一次性绑定标记，whoami(binding) 记 attempt.session_seen，数据目录中的这个会话是待绑定的 worker 而不是主会话；同一个 MCP 进程按每次调用的 _meta 解析会话；hooks 由宿主的 HookCodec 解析成中性动作，规则对中性动作判断并按宿主格式输出，解析或规则出错时输出宿主自己的放行；close_deletes_dir 的会话在 worktree 有未提交或未推送的提交时 session_check 返回 hold；durable_delivery 为 false 时任务书的投递记为待确认，worker 的下一次 tsw 调用确认，sync 列出超时未确认的投递；声明 session_files 的宿主开放 MCP 工具 stage_file 把展示文件及相对图片安全同步到本会话 files/ 并返回双链接（worktree 文件自动镜像到 work/<任务>/<attempt>/ 顶层），护栏放行仅限本会话 files/ 的写入且拒绝跨会话与符号链接逃逸，并以 CC-B14 拒绝 worker 调用内置 create_pull_request 改用 gh pr create；Claude Code 宿主的渲染、hook、MCP 表面与工具输出与改动前逐字节相同（tests/fixtures/claude/golden）",
       "surfaces": [
         "mcp",
         "hook",
         "plugin"
       ],
-      "claims": [],
+      "claims": [
+        "mcp:stage_file"
+      ],
       "component": "host",
       "status": "active",
       "requiredTiers": [

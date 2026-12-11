@@ -9,6 +9,7 @@ The app's ``preToolUse`` stops the tool when a hook fails, so every way the hook
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -167,3 +168,152 @@ def test_post_tool_use_line_captures_ask_user_and_pre_tool_use_denies_cc_b13(hom
     assert res_peer.returncode == 0, res_peer.stderr
     denied = json.loads(res_peer.stdout)
     assert denied["permissionDecision"] == "deny" and "CC-B13" in denied["permissionDecisionReason"]
+
+
+def test_surface_cc_b14_session_files_guard_and_mcp_stage_file(home: Home, tmp_path: Path) -> None:
+    # Set up a Copilot data directory with a real bound worker and a work file to stage.
+    copilot_dir = tmp_path / "cp-surface"
+    origin, repo = tmp_path / "origin.git", tmp_path / "repo"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
+    repo.mkdir()
+    subprocess.run(["git", "-C", str(repo), "init", "-q", "-b", "main"], check=True)
+    subprocess.run(["git", "-C", str(repo), "config", "user.name", "t"], check=True)
+    subprocess.run(["git", "-C", str(repo), "config", "user.email", "t@example.com"], check=True)
+    (repo / "README.md").write_text("# demo\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(repo), "add", "README.md"], check=True)
+    subprocess.run(["git", "-C", str(repo), "commit", "-q", "-m", "base"], check=True)
+    subprocess.run(["git", "-C", str(repo), "remote", "add", "origin", str(origin)], check=True)
+    subprocess.run(["git", "-C", str(repo), "push", "-q", "origin", "main"], check=True)
+    wt = tmp_path / "wt"
+    subprocess.run(
+        ["git", "-C", str(repo), "worktree", "add", "-q", "-b", "t001", str(wt), "origin/main"],
+        check=True,
+    )
+
+    cfg = dict(registry.host("copilot").default_config())
+    cfg["repositories"] = {
+        "demo": {"path": str(repo), "host_project": "proj-1", "base_ref": "origin/main"}
+    }
+    h = Harness(home, cfg)
+    registry.host("copilot").render_instructions(home)
+    h.register("T001")
+    h.plan("T001")
+    h.run("task_dispatch", task_id="T001", user_turn=True)
+    started = h.run("attempt_start", task_id="T001", purpose="dispatch", user_turn=True)
+    data = started["events"][0]["data"]
+    sid = "5e1f0c2a-0000-4000-8000-0000000000b9"
+    h.run(
+        "attempt_reconcile",
+        task_id="T001",
+        attempt=data["attempt"],
+        generation=data["generation"],
+        outcome="created",
+        session_ref=sid,
+        brief_delivered=True,
+        worktree={"path": str(wt), "branch": "t001"},
+    )
+    work_dir = home.root / "work" / "T001" / "a1"
+    work_dir.mkdir(parents=True, exist_ok=True)
+    (work_dir / "result.md").write_text("# Surface\n", encoding="utf-8")
+
+    # 1. Surface preToolUse via real PowerShell hook: CC-B14 denies create_pull_request,
+    # own session files/ write is allowed, cross-session write is denied.
+    pre = install.powershell_line("preToolUse", home.root, sys.executable)
+    env_run = {**os.environ, "COPILOT_HOME": str(copilot_dir)}
+
+    def run_pre(body: dict[str, Any]) -> dict[str, Any]:
+        proc = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", pre],
+            input=json.dumps(body, ensure_ascii=False),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=env_run,
+            timeout=120,
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr
+        return json.loads(proc.stdout)
+
+    pr_denied = run_pre(
+        {
+            "sessionId": sid,
+            "cwd": str(wt),
+            "toolCallId": "c_pr",
+            "toolName": "create_pull_request",
+            "toolArgs": {"title": "fix: x"},
+        }
+    )
+    assert pr_denied["permissionDecision"] == "deny"
+    assert "CC-B14" in pr_denied["permissionDecisionReason"]
+
+    own_file = copilot_dir / "session-state" / sid / "files" / "note.md"
+    assert (
+        run_pre(
+            {
+                "sessionId": sid,
+                "cwd": str(wt),
+                "toolCallId": "c_ok",
+                "toolName": "create",
+                "toolArgs": {"path": str(own_file), "file_text": "ok"},
+            }
+        )
+        == {}
+    )
+    other_file = copilot_dir / "session-state" / "other-sid" / "files" / "note.md"
+    cross_denied = run_pre(
+        {
+            "sessionId": sid,
+            "cwd": str(wt),
+            "toolCallId": "c_bad",
+            "toolName": "create",
+            "toolArgs": {"path": str(other_file), "file_text": "bad"},
+        }
+    )
+    assert cross_denied["permissionDecision"] == "deny"
+
+    # 2. Surface MCP stdio process invokes stage_file and writes into session files/.
+    requests = [
+        {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {"protocolVersion": "2025-11-25", "capabilities": {}, "clientInfo": {}},
+        },
+        {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {
+                "name": "stage_file",
+                "arguments": {"path": str(work_dir / "result.md")},
+                "_meta": {"tsw/sessionId": sid, "tsw/cwd": str(wt)},
+            },
+        },
+    ]
+    mcp_env = {
+        **os.environ,
+        "COPILOT_HOME": str(copilot_dir),
+        "TSW_HOME": str(home.root),
+        "TSW_HOST": "copilot",
+    }
+    proc = subprocess.run(
+        [sys.executable, "-X", "utf8", str(LAUNCHER), "mcp"],
+        input="\n".join(json.dumps(r) for r in requests) + "\n",
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=mcp_env,
+        cwd=str(wt),
+        timeout=120,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    lines = [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
+    call_resp = next(item for item in lines if item.get("id") == 2)
+    payload_out = json.loads(call_resp["result"]["content"][0]["text"])
+    assert payload_out["relative_link"] == "result.md"
+    assert "[result.md](result.md)（[workdeck](" in payload_out["markdown"]
+    assert (copilot_dir / "session-state" / sid / "files" / "result.md").read_text(
+        encoding="utf-8"
+    ) == "# Surface\n"

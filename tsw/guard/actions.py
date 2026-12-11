@@ -22,6 +22,7 @@ ToolKind = Literal[
     "mcp",
     "ask_user",
     "answer_peer_input",
+    "create_pr",
     "other",
 ]
 AskOutcome = Literal["accept", "decline", "cancel", "other"]
@@ -69,7 +70,7 @@ class ToolCall:
     @property
     def writes(self) -> bool:
         """A call a session that may not act yet (pending, revoked, routine) is refused."""
-        return self.kind in ("write", "run", "start_session")
+        return self.kind in ("write", "run", "start_session", "create_pr")
 
 
 HookKind = Literal["session_start", "prompt", "pre_tool", "post_tool", "stop", "other"]

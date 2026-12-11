@@ -406,32 +406,109 @@ def test_the_render_names_no_spare_session_and_gives_powershell_account_steps() 
     assert "Remove-Item Env:GH_TOKEN" in gh and "不运行原命令" in gh
 
 
-def test_file_links_name_the_local_path_and_the_dashboard() -> None:
-    # CP029 §2: the app opens no local file outside the session's files folder, the portal
-    # through the gateway no 127.0.0.1 address, so every file gets both links.
-    links = slots.texts()["worker-2"]
-    assert "每个文件写一行、两个链接" in links
-    assert "本机绝对路径" in links and "writable_roots" in links
-    assert "tsw dashboard status --json --home <数据目录>" in links
-    assert "`running` 为 false 时只给第一个链接" in links
-    # open only signs in; a stopped or missing service is started first (PR #145 review).
-    assert "tsw dashboard install --home <数据目录>" in links
-    assert "tsw dashboard restart --home <数据目录>" in links
-    # A plain click opens the app's own browser, which has no Dashboard sign-in (T424 live).
-    assert "右键选 Open link" in links
-    # A file in the app's worktree is copied to the attempt directory first.
-    assert "先复制到执行目录顶层" in links and "CP029 §2 第 4 条" in links
+def test_file_links_use_stage_file_and_two_direct_links() -> None:
+    # CP029 §2 (T439): stage_file syncs into the session files/ folder for left-click opening in
+    # Copilot app and returns the local absolute path for workdeck's manifest.files rewrite.
+    texts = slots.texts()
+    links = texts["worker-2"]
+    assert "stage_file" in links and "CP029 §2" in links
+    assert "每个文件一行、两个均可左键直开的链接" in links
+    assert "[workdeck]" in links and "自动镜像到执行目录顶层" in links
     assert "publish_chat_update" in links and "不用 App" in links
-    # The Dashboard-only rule of T406 is gone.
-    assert "只给 Dashboard 的 http 链接" not in links
+    # The T424 Dashboard http link / right-click Open link instruction is retired.
+    assert "http://127.0.0.1:47800" not in links
+    assert "右键选 Open link" not in links
+    assert "tsw dashboard status --json --home <数据目录>" not in links
+    # Worker PR and rename rules (CP008 CC-B14, CP013).
+    assert "create_pull_request" in texts["worker-3"] and "CC-B14" in texts["worker-3"]
+    assert "gh pr create" in texts["worker-3"]
+    assert "force: true" in texts["worker-1"]
+    assert "force: true" in texts["orchestrate-11"]
+    assert "force 为 true" in texts["orchestrate-18"]
 
 
-def test_the_main_sessions_agents_md_gives_both_links(tmp_path: Path) -> None:
+def test_the_main_sessions_agents_md_uses_stage_file_links(tmp_path: Path) -> None:
     from tsw.hosts.copilot import integration  # noqa: PLC0415
 
     text = integration.agents_md_text(Home(tmp_path))
-    assert "每个文件写一行、两个链接" in text and "CP029 §2" in text
-    assert "tsw dashboard status --json --home <数据目录>" in text
+    assert "stage_file" in text and "CP029 §2" in text
+    assert "[T001-a1-result.md](T001-a1-result.md)" in text
     assert "runs/T001/a1/result.md" in text and "publish_chat_update" in text
-    assert "右键选 Open link" in text
-    assert "tsw dashboard restart --home <数据目录>" in text
+    assert "http://127.0.0.1:47800" not in text
+    assert "右键选 Open link" not in text
+
+
+def test_session_files_dir_and_create_pr_tool_mapping(tmp_path: Path) -> None:
+    from tsw.errors import TswError  # noqa: PLC0415
+    from tsw.host.stage_file import extract_relative_assets, validate_dest_name  # noqa: PLC0415
+
+    host = registry.host("copilot")
+    assert host.capabilities().session_files is True
+    assert registry.host("claude-code").capabilities().session_files is False
+    assert registry.host("claude-code").session_files_dir("s-1", {}) is None
+
+    env = {"COPILOT_HOME": str(tmp_path / "cp")}
+    expected = tmp_path / "cp" / "session-state" / "abc-123" / "files"
+    assert host.session_files_dir("abc-123", env) == expected
+    for bad in ("", None, "..", ".", "../other", "a/b", "a\\b", "c:x", ".hidden", "bad id"):
+        assert host.session_files_dir(bad, env) is None
+
+    pr_call = hooks.tool_call("create_pull_request", {"title": "fix: demo"})
+    assert pr_call.kind == "create_pr" and pr_call.writes
+
+    # Asset extraction ignores external URLs, anchors, absolute paths and data URIs.
+    md = (
+        "![ok](img/a.png) ![ang](<pics/b c.svg>) ![ext](https://example.com/x.png) "
+        "![data](data:image/png;base64,AA) ![abs](/root.png) "
+        '<img src="shots/s1.webp?v=1#h"> <link rel="stylesheet" href="style.css">'
+    )
+    assert extract_relative_assets(md) == [
+        "img/a.png",
+        "pics/b c.svg",
+        "shots/s1.webp",
+        "style.css",
+    ]
+    assert validate_dest_name("result.md") == "result.md"
+    for bad_name in ("", ".", "..", ".secret", "a/b.md", "a\\b.md", "C:a.md", "CON.md"):
+        with pytest.raises(TswError):
+            validate_dest_name(bad_name)
+
+    # F2: Windows drive/directory case differences stay accepted by is_safe_subpath.
+    import os as _os  # noqa: PLC0415
+
+    from tsw.host.stage_file import is_safe_subpath  # noqa: PLC0415
+
+    sub = tmp_path / "CaseRoot" / "Sub"
+    sub.mkdir(parents=True)
+    target = sub / "note.md"
+    target.write_text("hi", encoding="utf-8")
+    assert is_safe_subpath(target, tmp_path / "CaseRoot")
+    if _os.name == "nt":
+        swapped = Path(str(target).swapcase())
+        assert is_safe_subpath(swapped, tmp_path / "CaseRoot")
+
+
+def test_stage_file_write_retries_transient_permission_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # F3: Windows readers can transiently lock an existing target; _safe_write_bytes retries.
+    from tsw.host.stage_file import _safe_write_bytes  # noqa: PLC0415
+
+    dest = tmp_path / "files" / "report.md"
+    dest.parent.mkdir()
+    dest.write_bytes(b"v1")
+    real_replace = Path.replace
+    attempts = 0
+
+    def flaky_replace(self: Path, target: Path) -> Path:
+        nonlocal attempts
+        attempts += 1
+        if attempts <= 2:
+            raise PermissionError("transient lock")
+        return real_replace(self, target)
+
+    monkeypatch.setattr(Path, "replace", flaky_replace)
+    _safe_write_bytes(dest, dest.parent, b"v2")
+    assert attempts == 3
+    assert dest.read_bytes() == b"v2"
+    assert [p.name for p in dest.parent.iterdir()] == ["report.md"]

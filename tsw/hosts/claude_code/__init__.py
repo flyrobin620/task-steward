@@ -208,6 +208,10 @@ class ClaudeCode:
 
         return integration.clear_worker_settings(workdir)
 
+    def session_files_dir(self, session_id: str | None, env: Mapping[str, str]) -> Path | None:
+        del session_id, env
+        return None
+
 
 def _is_app_main(proc: Any) -> bool:
     """Claude app's main process: ``claude.exe`` without Electron's ``--type=`` (its helpers)

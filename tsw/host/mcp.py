@@ -31,6 +31,7 @@ from tsw.events import EventDraft, utc_now
 from tsw.home import Home, open_home, workdir_path
 from tsw.host import binding as binding_mod
 from tsw.host import inbox as inbox_mod
+from tsw.host import stage_file as stage_file_mod
 from tsw.host import update_notice
 from tsw.host.identity import (
     HOST_ENV,
@@ -348,6 +349,28 @@ HOST_TOOLS: dict[str, tuple[tuple[str, ...], str, dict[str, Any]]] = {
             },
         },
     ),
+    "stage_file": (
+        ("orchestrator", "worker"),
+        "把要给用户看的文件（及 Markdown/HTML 引用的相对图片与样式）安全同步到本会话的 files/ "
+        "目录并返回双链接（CP029 §2，仅声明 session_files 的宿主可用）：第一个相对链接供本机 "
+        "App 左键直开，第二个本机路径链接供 workdeck 门户自动改写打开；worker 传入 worktree "
+        "中的文件时自动镜像到 work/<任务>/<attempt>/ 顶层",
+        {
+            "type": "object",
+            "properties": {
+                "path": {
+                    "type": "string",
+                    "description": "源文件路径（绝对路径，或相对会话目录 / 执行目录 / 数据目录）",
+                },
+                "name": {
+                    "type": "string",
+                    "description": "可选：目标单段文件名（不含路径分隔符；主会话对 runs/、work/ "
+                    "文件缺省加 <任务>-<attempt>- 前缀）",
+                },
+            },
+            "required": ["path"],
+        },
+    ),
 }
 
 
@@ -485,13 +508,21 @@ class Server:
         # its first listing (hosts may never ask again); calls still wait for the binding.
         role = (who.pending_role or "worker") if who.pending else who.role
         config = self._config()
+        include_session_files = False
+        try:
+            host_name = str(config.get("plugins.host_integration"))
+            include_session_files = bool(registry.host(host_name).capabilities().session_files)
+        except Exception:
+            include_session_files = False
         with words.using_config(config):
-            listed = words.fill_all(self._listed(role))
+            listed = words.fill_all(self._listed(role, include_session_files=include_session_files))
         return _with_host_fields(listed, config)
 
-    def _listed(self, role: str) -> list[dict[str, Any]]:
+    def _listed(self, role: str, *, include_session_files: bool = False) -> list[dict[str, Any]]:
         listed: list[dict[str, Any]] = []
         for name, (roles, description, schema) in HOST_TOOLS.items():
+            if name == "stage_file" and not include_session_files:
+                continue
             if role in roles:
                 listed.append({"name": name, "description": description, "inputSchema": schema})
         if role in ("orchestrator", "worker", "routine"):
@@ -1311,6 +1342,17 @@ class Server:
     ) -> Any:
         if name == "routine_board":
             return self._routine_board(who, config.require_valid(), ledger)
+        if name == "stage_file":
+            host_name = str(config.get("plugins.host_integration"))
+            return stage_file_mod.stage_file(
+                self.home,
+                who,
+                registry.host(host_name),
+                env=self.caller_env(),
+                cwd=self.caller_cwd(),
+                raw_path=str(args.get("path") or ""),
+                name=_opt_str(args, "name"),
+            )
         if name == "lease_acquire":
             command = lease.acquire(
                 str(who.session_id),

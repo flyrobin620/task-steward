@@ -319,6 +319,10 @@ class FakeHost:
         del workdir
         return False
 
+    def session_files_dir(self, session_id: str | None, env: Mapping[str, str]) -> Path | None:
+        del session_id, env
+        return None
+
 
 class FakeApp:
     name = ADAPTER

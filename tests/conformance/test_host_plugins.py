@@ -85,9 +85,10 @@ def test_host_integration_declares_and_answers(name: str) -> None:
     # Every word the core asks for, the host has (DN049 §3.6).
     missing = sorted(_used_words() - set(host.vocabulary().words))
     assert missing == []
-    # Capabilities and their implementations agree (DN049 §3.9).
+    # Capabilities and their implementations agree (DN049 §3.9, §10).
     assert (host.session_inbox() is not None) == caps.dashboard_delivery
     assert (host.app_process() is not None) == caps.update_on_app_close
+    assert (host.session_files_dir("s-1", {}) is not None) == caps.session_files
     assert isinstance(host.render_sources(), frozenset)
 
 

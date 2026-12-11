@@ -372,3 +372,12 @@ Copilot 宿主启用内置 `ask_user` 选择框（[CP016](copilot/CP016-native-a
 | --- | --- | --- | --- | --- |
 | 原生提问工具结果捕获 | `ToolCall.kind` 增加 `ask_user`（附解析后的 `ask_outcome`：`accept` / `decline` / `cancel` / `other` 与 `ask_text`）；`Rules.on_post_tool` 对 worker 的 `accept` 记 `input.session_message` 并返回 `additionalContext`，对 `decline`/`cancel` 拒绝记账并提示降级；对主会话返回来源或取消提醒；`Rules.on_pre_tool` 对例行会话拒绝 `ask_user`（CC-B11） | `ClaudeCodeHookCodec` 永不产出 `ask_user`，行为完全不变 | `postToolUse` 捕获内置 `ask_user`（过滤 `workiq-fetch\|ask_user`） | CP016 §3、CP012 §2.1 |
 | 禁止跨会话代答提问框（CC-B13） | `ToolCall.kind` 增加 `answer_peer_input`；`Rules.on_pre_tool` 对所有已识别角色拒绝该动作，防止代答结果经子会话 `postToolUse` 伪造用户本人来源 | `ClaudeCodeHookCodec` 永不产出 `answer_peer_input`，行为完全不变 | `preToolUse` 映射 `answer_session_input` 为 `answer_peer_input` 并拒绝 | CP016 §3.3、CP008 §3 |
+
+## 10. 会话文件目录与内置 PR 工具拦截（T439）
+
+状态：已确认（M-T439-1）。为支持 Copilot 宿主把面向用户查看的展示文件同步到本会话 `files/`（[CP029](copilot/CP029-outputs-in-work-dir.md)）并防止内置 PR 工具覆盖 worker 会话标题（[CP008 §3](copilot/CP008-guardrails.md#3-解析copilot-的工具与-hook-输入)），核心增加两项最小、宿主无关的能力扩展；Claude Code 宿主的缺省取值使它的行为、MCP `tools/list` 与 golden 快照逐字节不变：
+
+| 项 | 核心改动 | 缺省（Claude Code） | Copilot | 详见 |
+| --- | --- | --- | --- | --- |
+| 本会话展示文件目录与确定性同步工具（`stage_file`） | `HostCaps.session_files: bool = False` 与 `HostIntegration.session_files_dir(session_id, env) -> Path | None`；MCP 工具 `stage_file` 仅在配置宿主 `session_files=True` 时于 `tools/list` 列出，负责安全复制（含 worktree 镜像到 `work/<任务>/<attempt>/` 与相对图片资源复制）并格式化双链接；护栏 `Rules` 对 worker 放行本会话 `session_files_dir` 内的写入（逐级防符号链接逃逸与跨会话写入） | `session_files=False`、`session_files_dir` 返回 `None`；`tools/list` 不含 `stage_file`，护栏与 golden 不变 | `session_files=True`、`session_files_dir` 返回 `<COPILOT_HOME>/session-state/<会话 ID>/files` | CP029 §2、CP008 §3 |
+| 拒绝内置开 PR 工具覆盖会话标题（CC-B14） | `ToolCall.kind` 增加 `create_pr`（纳入 `ToolCall.writes`）；`Rules.on_pre_tool` 对 worker 拒绝 `create_pr`，引导改用命令行 `gh pr create`（受 CC-B5 与 `gh-account` 约束且不触发宿主改名） | `ClaudeCodeHookCodec` 永不产出 `create_pr`，行为完全不变 | `preToolUse` 映射 `create_pull_request` 为 `create_pr` 并拒绝 | CP008 §3、CP013 |

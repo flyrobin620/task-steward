@@ -54,6 +54,7 @@ START_SESSION = "create_session"
 SCHEDULER = "save_session_automation"
 ASK_USER_TOOL = "ask_user"
 ANSWER_PEER_INPUT_TOOL = "answer_session_input"
+CREATE_PR_TOOL = "create_pull_request"
 # Observed textResultForLlm prefixes from Copilot 1.0.124 ask_user (CP016 §2).
 _ASK_ACCEPT_PREFIXES = ("User responded: ", "User selected: ")
 _ASK_DECLINE_PREFIX = "The user is not available to respond"
@@ -178,6 +179,8 @@ def tool_call(
         return ToolCall(kind="ask_user", paths=paths, **common)
     if name == ANSWER_PEER_INPUT_TOOL:
         return ToolCall(kind="answer_peer_input", paths=paths, **common)
+    if name == CREATE_PR_TOOL:
+        return ToolCall(kind="create_pr", paths=paths, **common)
     if name in WRITE_TOOLS:
         target = paths[0] if paths else ""
         return ToolCall(kind="write", target=target, paths=paths, **common)
