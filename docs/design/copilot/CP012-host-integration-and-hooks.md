@@ -61,10 +61,10 @@ MCP 注册带 `TSW_HOST=copilot`，由 Copilot 插件的 `call_identity` 解析�
 `HostCaps.dashboard_delivery` 为 true，`session_inbox()` 返回 `tsw.hosts.copilot.session_inbox`，供 Dashboard 的回答提问（DN025）、新建任务（DN026）与验收对话框（DN024）直接把用户确认的原话送进运行中的 Copilot app 会话。
 
 1. **命令行定位**：按顺序查找 GitHub Copilot app 1.6+ 自带的命令行：环境变量 `TSW_COPILOT_GITHUB`（测试替身用，值为 `off` 或 `none` 时视为不存在）→ `%LOCALAPPDATA%\Programs\GitHub Copilot\github.exe` → `PATH` 中的 `github`。找不到时 `targets()` 返回空列表，`deliver()` 返回 `unsupported` 与引导提示（前端隐藏无效的「重新发送」按钮、保留原话并提供一键复制，由用户在 GitHub Copilot app 会话中直接粘贴）。
-2. **会话存活检查（`targets`）**：不经 shell 直接执行 `github session status --json -- <会话 ID>`（Windows 下带 `CREATE_NO_WINDOW`，超时 30 秒，关闭标准输入）。退出码为 0 且 JSON 中 `archived`、`archived_at` 均不为真时返回目标条目；否则返回空列表。
-3. **消息投递（`deliver`）**：
-   - 先执行 `github session status --json -- <会话 ID>` 核对会话存在且未归档：退出码非 0、会话已归档或无法启动查询时，尚未发出任何消息，返回 `not_running`。
-   - 再执行 `github session send -- <会话 ID> <消息>`（用 `--` 隔开参数，避免以 `-` 开头的内容被当作选项；`CREATE_NO_WINDOW`、超时 30 秒、`stdin=DEVNULL`）。退出码为 0 且标准输出给出 `Message sent to …` 回执时返回 `written`；超时或退出码为 0 但缺少回执时返回 `unknown`（绝不自动重发）；退出码非 0 时，输出明确表明会话不存在、已归档或 App 未运行返回 `not_running`，其余明确拒绝返回 `failed`。
+2. **会话存活检查**（`targets`）：不经 shell 直接执行 `github session status --json -- <会话 ID>`（Windows 下带 `CREATE_NO_WINDOW`，超时 30 秒，关闭标准输入）。退出码为 0 且 JSON 中 `archived`、`archived_at` 均不为真时返回目标条目；否则返回空列表。
+3. **消息投递**（`deliver`）：
+   - 先拒绝含空字符（NUL）的输入并返回 `failed`，再执行 `github session status --json -- <会话 ID>` 核对会话存在且未归档：退出码非 0、会话已归档或无法启动查询时，尚未发出任何消息，返回 `not_running`。
+   - 再执行 `github session send -- <会话 ID> <消息>`（用 `--` 隔开参数，避免以 `-` 开头的内容被当作选项；`CREATE_NO_WINDOW`、超时 30 秒、`stdin=DEVNULL`）。退出码为 0 且标准输出给出 `Message sent to …` 回执时返回 `written`；退出码非 0 且明确提示权限/参数拒绝返回 `failed`、明确提示会话不在运行或已归档返回 `not_running`；超时、缺少回执或其余无法证明未提交的非零退出一律返回 `unknown`（绝不自动重发）。
 4. **标记与 hook 联动**：`github session send` 投递的消息由 App 作为用户消息进入目标会话（CP001 §7.5），经 `userPromptSubmitted` hook 处理：回答提问的 `[TaskSteward Dashboard 答复 <问题编号>]` 由 hook 剥离并记为 `input.session_message` 关联该问题；验收对话框与新建任务的标记由主会话 hook 识别并引导处理。因 Copilot app 任何一轮都能新建会话（`dispatch_window` 为 false），hook 注入与主会话 skill 不附带“非用户 turn 不能新建会话 / 须用备用会话”的限制，Dashboard「新建任务」也不再显示备用会话池缺失警告。
 5. **安全边界**：投递仅能由 Dashboard 已通过回环地址、令牌 cookie、`X-TSW-Token` 及 `Host`/`Origin` 校验的接口触发，会话本身不可触发；所有子进程调用以参数列表执行、不经 shell，不记录或传递凭据。
 

@@ -25,7 +25,9 @@
       area.setAttribute("readonly", "");
       area.style.position = "fixed";
       area.style.opacity = "0";
-      document.body.append(area);
+      const host = (button && button.closest && button.closest("dialog[open]")) || document.body;
+      host.append(area);
+      area.focus();
       area.select();
       try { ok = document.execCommand("copy"); } catch (_) { ok = false; }
       area.remove();

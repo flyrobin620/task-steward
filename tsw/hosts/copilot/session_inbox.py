@@ -30,6 +30,12 @@ from tsw.winproc import no_window
 GITHUB_ENV = "TSW_COPILOT_GITHUB"
 TIMEOUT_SECONDS = 30.0
 _UNSUPPORTED_MARKERS = ("unrecognized subcommand", "unknown subcommand")
+_FAILED_MARKERS = (
+    "permission denied",
+    "invalid argument",
+    "unexpected argument",
+    "usage:",
+)
 _NOT_RUNNING_MARKERS = (
     "not found",
     "no session",
@@ -142,6 +148,8 @@ def _status(cmd: list[str], host_session_id: str) -> tuple[dict[str, Any] | None
 def targets(host_session_id: str, directory: Path | None = None) -> list[Target]:
     """Return a target entry when the Copilot session exists and is not archived."""
     del directory
+    if "\x00" in host_session_id:
+        return []
     cmd = command()
     if cmd is None:
         return []
@@ -159,6 +167,8 @@ def targets(host_session_id: str, directory: Path | None = None) -> list[Target]
 def deliver(host_session_id: str, text: str, directory: Path | None = None) -> Outcome:
     """Deliver ``text`` into the Copilot session ``host_session_id`` via ``github session send``."""
     del directory
+    if "\x00" in host_session_id or "\x00" in text:
+        return Outcome("failed", "消息或会话 ID 包含空字符（NUL），无法投递")
     cmd = command()
     if cmd is None:
         return _missing_cli()
@@ -166,6 +176,8 @@ def deliver(host_session_id: str, text: str, directory: Path | None = None) -> O
     if info is None or problem is not None:
         return problem or Outcome("not_running", "没有找到正在运行的会话")
     target_id = str(info.get("id") or host_session_id)
+    if "\x00" in target_id:
+        return Outcome("failed", "会话 ID 包含空字符（NUL），无法投递")
     try:
         proc = _run(cmd, "session", "send", "--", target_id, text)
     except subprocess.TimeoutExpired:
@@ -183,7 +195,13 @@ def deliver(host_session_id: str, text: str, directory: Path | None = None) -> O
         return _unsupported_cli()
     if any(marker in lowered for marker in _NOT_RUNNING_MARKERS):
         return Outcome("not_running", f"会话不在运行或已归档：{said}")
-    return Outcome("failed", f"投递被拒绝：{said or f'退出码 {proc.returncode}'}")
+    if any(marker in lowered for marker in _FAILED_MARKERS):
+        return Outcome("failed", f"投递被拒绝：{said}")
+    # Any other non-zero exit cannot prove the message was not already submitted (PR #152 review).
+    return Outcome(
+        "unknown",
+        f"投递异常退出（退出码 {proc.returncode}），不知道消息是否到达会话：{said or '无输出'}",
+    )
 
 
 __all__ = [

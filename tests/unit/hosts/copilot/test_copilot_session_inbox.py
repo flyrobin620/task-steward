@@ -115,7 +115,7 @@ def test_deliver_distinguishes_unknown_unsupported_not_running_and_failed(
         )
         assert session_inbox.deliver("s1", "msg").state == delivery.UNSUPPORTED
 
-        # Generic refusal on send -> failed.
+        # Explicit refusal on send -> failed.
         state_file.write_text(
             json.dumps(
                 {
@@ -127,3 +127,23 @@ def test_deliver_distinguishes_unknown_unsupported_not_running_and_failed(
         )
         outcome = session_inbox.deliver("s1", "msg")
         assert outcome.state == "failed" and "permission denied" in outcome.detail
+
+        # Unclassified non-zero exit cannot prove non-delivery -> unknown.
+        state_file.write_text(
+            json.dumps(
+                {
+                    "sessions": {"s1": {"id": "s1"}},
+                    "send_error": {"rc": 1, "stderr": "unexpected crash after write"},
+                }
+            ),
+            encoding="utf-8",
+        )
+        crashed = session_inbox.deliver("s1", "msg")
+        assert crashed.state == "unknown" and "退出码 1" in crashed.detail
+
+        # Embedded NUL byte is rejected cleanly before invoking subprocess.
+        assert session_inbox.targets("s1\x00bad") == []
+        nul_msg = session_inbox.deliver("s1", "hello\x00world")
+        assert nul_msg.state == "failed" and "NUL" in nul_msg.detail
+        nul_id = session_inbox.deliver("s1\x00bad", "hello")
+        assert nul_id.state == "failed" and "NUL" in nul_id.detail
