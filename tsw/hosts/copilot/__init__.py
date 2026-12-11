@@ -170,7 +170,7 @@ class Copilot:
             # Hooks deny (CP001 §3.2 item 3); CP001 §4 V1 decides for the user-level hooks.
             enforcement="enforced",
             covers=("write_scope", "push", "pr", "ledger", "hashing", "session_start"),
-            dashboard_delivery=False,  # no way into a running app session from outside
+            dashboard_delivery=True,  # github.exe session send (CP012 §2.4)
             update_on_app_close=False,  # the app's exit is not recognised (CP006 §4)
             # The app wraps what save_session_automation sends in <session_automation>
             # (CP008 §3): no <scheduled-task> tag needed, and workers set no timers.
@@ -240,7 +240,9 @@ class Copilot:
         return cast("TurnReader", NoTurns())
 
     def session_inbox(self) -> SessionInbox | None:
-        return None
+        from tsw.hosts.copilot import session_inbox  # noqa: PLC0415
+
+        return cast("SessionInbox", session_inbox)
 
     def app_process(self) -> AppProcess | None:
         return None

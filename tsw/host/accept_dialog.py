@@ -32,6 +32,7 @@ from tsw.host.status import orchestrator_adapter, session_href
 from tsw.ledger import Ledger
 from tsw.machine.ask_user import DASHBOARD_ACCEPT_TAG
 from tsw.machine.model import loads
+from tsw.plugins import words as host_words
 from tsw.plugins.words import w
 
 DECISIONS = {"convert": "转任务", "dismiss": "驳回", "defer": "暂不处理"}
@@ -240,7 +241,7 @@ class Accepts:
         digest = hashlib.sha256(
             json.dumps([task_id, revision, seen, picked], ensure_ascii=False).encode("utf-8")
         ).hexdigest()
-        with self._lock:
+        with host_words.using_config(config), self._lock:
             known = self._done.get(command_id)
             if known is not None and known["digest"] != digest:
                 return 409, {
@@ -401,6 +402,14 @@ class Accepts:
                         "code": delivery.UNSUPPORTED,
                         **link,
                         "reason": outcome.detail,
+                    }
+                elif outcome.state == "failed":
+                    known["message"] = {
+                        "state": "not_sent",
+                        "code": "failed",
+                        **link,
+                        "reason": outcome.detail
+                        or f"投递失败：在 {w('app')} 中打开主会话后点「重新发送」",
                     }
                 else:
                     known["message"] = {

@@ -298,6 +298,7 @@ class AppView:
     history: dict[str, list[Revision]] = field(default_factory=_no_history)
     # The count on 「＋ 新建任务」: the spare sessions the 「新建任务」 dialog lists (DN038).
     spares: int = 0
+    spares_needed: bool = True
 
 
 def _requirement(goal: str, acceptance: list[Any] | tuple[str, ...]) -> str:
@@ -712,13 +713,22 @@ def new_task_count(available: int) -> str:
     return '<span class="nt-n zero" title="没有可用的备用会话：任务会留在“待启动”">0</span>'
 
 
-def new_task_button(available: int) -> str:
+def new_task_button(available: int, *, needed: bool = True) -> str:
     """「＋ 新建任务」 beside the title (Dashboard app only; DN026, T363, T375).
 
     It opens the 「新建任务」 dialog, which hands the user's request to the orchestrator
     (DN038). ``available`` is the number of spare sessions the dialog lists, shown as a
-    small count; at 0 the button still opens the dialog. A narrow screen shows 「＋ 新建」.
+    small count; at 0 the button still opens the dialog. Hosts without a dispatch window
+    (``needed`` False, e.g. Copilot) need no spare pool and omit the count badge. A narrow
+    screen shows 「＋ 新建」.
     """
+    if not needed:
+        return (
+            '<button type="button" class="new-btn" id="new-task" aria-haspopup="dialog" '
+            'title="新建任务：交给主会话受理并派发">'
+            '<span class="plus" aria-hidden="true">＋</span><span class="long">新建任务</span>'
+            '<span class="short">新建</span></button>\n'
+        )
     hint = (
         f"新建任务：交给主会话受理；可用的备用会话 {available} 个"
         if available
@@ -968,7 +978,7 @@ def render(conn: sqlite3.Connection, app: AppView | None = None) -> str:
             f"长期偏好 {in_force}</a>\n"
         )
         # A new task through the orchestrator, from beside the title (DN026, T375).
-        new_task = new_task_button(app.spares)
+        new_task = new_task_button(app.spares, needed=app.spares_needed)
     else:
         new_task = ""
         prefs_link = ""

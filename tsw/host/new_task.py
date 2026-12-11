@@ -33,9 +33,18 @@ from tsw.host import inbox as inbox_mod
 from tsw.host.status import orchestrator_adapter, session_href
 from tsw.ledger import Ledger
 from tsw.machine.ask_user import DASHBOARD_TASK_TAG
+from tsw.plugins import words as host_words
+from tsw.plugins.catalog import SESSIONS
 from tsw.plugins.words import w
 
 COMMAND_ID = re.compile(r"[A-Za-z0-9_-]{8,64}")
+
+
+def needs_spares(config: EffectiveConfig) -> bool:
+    """Whether the orchestrator's session adapter needs spare sessions to dispatch outside a
+    user turn (``dispatch_window``; True for Claude Code, False for Copilot)."""
+    caps = SESSIONS.get(orchestrator_adapter(config))
+    return caps is None or caps.dispatch_window
 
 
 def no_spare_hint() -> str:
@@ -56,7 +65,8 @@ def available_count(
     """The count on 「＋ 新建任务」: the spare sessions the dialog lists as available (running, not
     too old, within the target; PR #97 review). 0 when the pool cannot be read."""
     try:
-        found = inbox_mod.spare_attention(conn, config, directory=sessions_dir)
+        with host_words.using_config(config):
+            found = inbox_mod.spare_attention(conn, config, directory=sessions_dir)
     except (TswError, sqlite3.Error, OSError):
         return 0
     return len(found[0]["available"]) if found else 0
@@ -66,18 +76,20 @@ def pool_status(
     ledger: Ledger, config: EffectiveConfig, sessions_dir: Path | None = None
 ) -> dict[str, Any]:
     """What the dialog shows: the pool's target, the sessions waiting and whether they run."""
-    with ledger.view() as conn:
-        found = inbox_mod.spare_attention(conn, config, directory=sessions_dir)
-    summary: dict[str, Any] = found[0] if found else {}
-    available: list[dict[str, Any]] = list(summary.get("available") or [])
-    retire: list[dict[str, Any]] = list(summary.get("retire") or [])
-    return {
-        "enabled": bool(config.get("scheduling.spare.enabled")),
-        "target": int(summary.get("target") or 0),
-        "available": available,
-        "retire": [{"spare_id": r["spare_id"], "reason": r["reason"]} for r in retire],
-        "hint": no_spare_hint(),
-    }
+    with host_words.using_config(config):
+        with ledger.view() as conn:
+            found = inbox_mod.spare_attention(conn, config, directory=sessions_dir)
+        summary: dict[str, Any] = found[0] if found else {}
+        available: list[dict[str, Any]] = list(summary.get("available") or [])
+        retire: list[dict[str, Any]] = list(summary.get("retire") or [])
+        return {
+            "needed": needs_spares(config),
+            "enabled": bool(config.get("scheduling.spare.enabled")),
+            "target": int(summary.get("target") or 0),
+            "available": available,
+            "retire": [{"spare_id": r["spare_id"], "reason": r["reason"]} for r in retire],
+            "hint": no_spare_hint(),
+        }
 
 
 class Requests:
@@ -105,66 +117,79 @@ class Requests:
         if not isinstance(command_id, str) or not COMMAND_ID.fullmatch(command_id):
             return 400, {"ok": False, "message": "缺少或无效的 command_id"}
         digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
-        with self._lock:
-            seen = self._done.get(command_id)
-            if seen is not None:
-                if seen["digest"] != digest:
+        with host_words.using_config(config):
+            with self._lock:
+                seen = self._done.get(command_id)
+                if seen is not None:
+                    if seen["digest"] != digest:
+                        return 409, {
+                            "ok": False,
+                            "code": "command_reused",
+                            "message": "同一个 command_id 已用于另一条请求",
+                        }
+                    return seen["status"], {**seen["result"], "duplicate": True}
+                with ledger.view() as conn:
+                    main = lease.orchestrator_session(conn)
+                if main is None:
                     return 409, {
                         "ok": False,
-                        "code": "command_reused",
-                        "message": "同一个 command_id 已用于另一条请求",
+                        "code": "no_orchestrator",
+                        "message": f"还没有主会话：在 {w('app')} 中打开数据目录中的会话"
+                        "（主会话）后再试",
                     }
-                return seen["status"], {**seen["result"], "duplicate": True}
-            with ledger.view() as conn:
-                main = lease.orchestrator_session(conn)
-            if main is None:
-                return 409, {
-                    "ok": False,
-                    "code": "no_orchestrator",
-                    "message": f"还没有主会话：在 {w('app')} 中打开数据目录中的会话"
-                    "（主会话）后再试",
-                }
-            outcome = delivery.session_inbox().deliver(main, tagged(command_id, text), sessions_dir)
-            link = {"session_id": main, "href": session_href(orchestrator_adapter(config), main)}
-            if outcome.state == "written":
-                print("tsw status: 已把新建任务的请求发给主会话", flush=True)
-                status, result = 200, {"ok": True, "state": "sent", **link}
-            elif outcome.state == "unknown":
-                status, result = (
-                    502,
-                    {
-                        "ok": False,
-                        "state": "unknown",
-                        "code": "unknown",
-                        **link,
-                        "message": outcome.detail or "写入时出错，不知道消息是否到达主会话",
-                    },
+                outcome = delivery.session_inbox().deliver(
+                    main, tagged(command_id, text), sessions_dir
                 )
-            elif outcome.state == delivery.UNSUPPORTED:
-                # The host cannot deliver into sessions at all: the user types it there.
-                return 409, {
-                    "ok": False,
-                    "code": delivery.UNSUPPORTED,
-                    **link,
-                    "message": outcome.detail,
+                link = {
+                    "session_id": main,
+                    "href": session_href(orchestrator_adapter(config), main),
                 }
-            else:
-                # Nothing was written: the orchestrator is not running (or its inbox refused).
-                return 409, {
-                    "ok": False,
-                    "code": "not_running",
-                    **link,
-                    "message": "主会话不在运行（app 没开，或会话已关闭）："
-                    f"在 {w('app')} 中打开主会话后再试",
-                }
-            # Kept for the process's life, never evicted: a retry of a request that went out
-            # (or may have) is never written again (PR #97 review). Small: the words' hash only.
-            self._done[command_id] = {"digest": digest, "status": status, "result": result}
-        if status == 200:
-            # The pool as it stands, for the result. The request already went out: a failed
-            # read only leaves the pool out.
-            with contextlib.suppress(TswError, sqlite3.Error, OSError):
-                result = {**result, "pool": pool_status(ledger, config, sessions_dir)}
+                if outcome.state == "written":
+                    print("tsw status: 已把新建任务的请求发给主会话", flush=True)
+                    status, result = 200, {"ok": True, "state": "sent", **link}
+                elif outcome.state == "unknown":
+                    status, result = (
+                        502,
+                        {
+                            "ok": False,
+                            "state": "unknown",
+                            "code": "unknown",
+                            **link,
+                            "message": outcome.detail or "写入时出错，不知道消息是否到达主会话",
+                        },
+                    )
+                elif outcome.state == delivery.UNSUPPORTED:
+                    # The host cannot deliver into sessions at all: the user types it there.
+                    return 409, {
+                        "ok": False,
+                        "code": delivery.UNSUPPORTED,
+                        **link,
+                        "message": outcome.detail,
+                    }
+                elif outcome.state == "failed":
+                    return 409, {
+                        "ok": False,
+                        "code": "failed",
+                        **link,
+                        "message": outcome.detail or f"投递失败：在 {w('app')} 中打开主会话后再试",
+                    }
+                else:
+                    # Nothing was written: the orchestrator is not running (or its inbox refused).
+                    return 409, {
+                        "ok": False,
+                        "code": "not_running",
+                        **link,
+                        "message": "主会话不在运行（app 没开，或会话已关闭）："
+                        f"在 {w('app')} 中打开主会话后再试",
+                    }
+                # Kept for the process's life, never evicted: a retry of a request that went out
+                # (or may have) is never written again (PR #97 review). Small: the words' hash only.
+                self._done[command_id] = {"digest": digest, "status": status, "result": result}
+            if status == 200:
+                # The pool as it stands, for the result. The request already went out: a failed
+                # read only leaves the pool out.
+                with contextlib.suppress(TswError, sqlite3.Error, OSError):
+                    result = {**result, "pool": pool_status(ledger, config, sessions_dir)}
         return status, result
 
 

@@ -104,6 +104,13 @@
       "kind": "change",
       "zh": "主会话 skill 改名为 tsw-orchestrate，避免与 Copilot app 内置的 /orchestrate 冲突，更新时自动清理旧目录",
       "en": "The main session skill is renamed to tsw-orchestrate to avoid conflicting with GitHub Copilot app's /orchestrate; updates remove the old skill"
+    },
+    {
+      "n": 16,
+      "date": "2026-12-11",
+      "kind": "fix",
+      "zh": "修复 Copilot app 下 Dashboard 验收、答复与新建任务误回退为 Claude app 的问题，支持直接向会话投递并在不支持时提供复制原话",
+      "en": "Fix Dashboard accept, answer and new-task flows falling back to Claude app on Copilot app, delivering directly to sessions and offering copy when unsupported"
     }
   ]
 }

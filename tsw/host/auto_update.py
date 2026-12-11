@@ -59,7 +59,10 @@ def app(home: Home | None = None) -> AppProcess:
 def _label(home: Home | None = None) -> str:
     try:
         return app(home).label
-    except RuntimeError:  # a host without one: the notice still reads
+    except RuntimeError:  # a host without an app process: use its vocabulary name when known
+        if home is not None:
+            with contextlib.suppress(Exception):
+                return registry.configured_host(load_config(home)).vocabulary().word("app")
         return "宿主应用"
 
 
@@ -227,6 +230,12 @@ class Watcher:
         """Watch until stopped; True when an update ran and the service should end so that Task
         Scheduler starts it again on the new code."""
         poll = _seconds(self.env, POLL_ENV, POLL_SECONDS)
+        if registry.configured_host(load_config(self.home)).app_process() is None:
+            if not enabled(self.home):
+                self.log(f"自动更新未开启（{CONFIG_KEY}），不守候 {_label(self.home)}")
+                return False
+            self.log(f"{_label(self.home)} 不支持关闭时自动更新（update_on_app_close），不守候")
+            return False
         cut_short = marker_path(self.env, self.key).is_file() and not app_mains(self.env, self.home)
         if cut_short and self.resume():
             return True

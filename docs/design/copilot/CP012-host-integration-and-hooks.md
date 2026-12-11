@@ -15,6 +15,7 @@
 | `text_slots`、`vocabulary` | 说明中的宿主段落与工具名（CP006 §3） |
 | `hook_codec` | Copilot 的 hook 输入与输出（§2、CP008 §3） |
 | `call_identity` | §2.2 |
+| `session_inbox` | 通过 App 1.6+ 自带的命令行 `github.exe` 向运行中的会话投递 Dashboard 消息（§2.4） |
 | `install_plugin`、`update_plugin`、`remove` | 安装、更新、卸载用户级插件（CP006 §1、§5） |
 | `apply_user_settings` | 不写 App 的设置；返回“无需改动”（Copilot 没有 Claude 的 auto 模式规则，放行由护栏的 `allow` 完成，CP008 §4） |
 
@@ -55,9 +56,21 @@ MCP 注册带 `TSW_HOST=copilot`，由 Copilot 插件的 `call_identity` 解析�
 
 `sessionStart` 与 `userPromptSubmitted` 返回 `additionalContext`（实测会进入模型上下文）；注入内容与 Claude 相同，由核心生成，宿主相关的词取自 `vocabulary`（DN049 §3.6）。
 
-## 3. 第 3 步的实现记录（T406）
+### 2.4 Dashboard 投递（`session_inbox`）
 
-- `tsw/hosts/copilot/__init__.py`：`Copilot`（宿主集成）、`CopilotApp`（会话适配器）、`register()`；`call_identity` 先读 `_meta` 的 `tsw/sessionId` 与 `tsw/cwd`，没有时读 MCP 进程环境的 `COPILOT_AGENT_SESSION_ID` 与 `COPILOT_SESSION_CWD`，都去掉 `\\?\` 前缀。`HostCaps`：`enforced`（CP001 §4 V1 的实测见 CP001 §5），`dashboard_delivery` 与 `update_on_app_close` 为 false（`session_inbox()`、`app_process()` 为 None），`turns()` 不读 App 的记录（一轮的来源由 hook 记下的包装决定，CC008 CC-S6 的退路）。
+`HostCaps.dashboard_delivery` 为 true，`session_inbox()` 返回 `tsw.hosts.copilot.session_inbox`，供 Dashboard 的回答提问（DN025）、新建任务（DN026）与验收对话框（DN024）直接把用户确认的原话送进运行中的 Copilot app 会话。
+
+1. **命令行定位**：按顺序查找 GitHub Copilot app 1.6+ 自带的命令行：环境变量 `TSW_COPILOT_GITHUB`（测试替身用，值为 `off` 或 `none` 时视为不存在）→ `%LOCALAPPDATA%\Programs\GitHub Copilot\github.exe` → `PATH` 中的 `github`。找不到时 `targets()` 返回空列表，`deliver()` 返回 `unsupported` 与引导提示（前端隐藏无效的「重新发送」按钮、保留原话并提供一键复制，由用户在 GitHub Copilot app 会话中直接粘贴）。
+2. **会话存活检查（`targets`）**：不经 shell 直接执行 `github session status --json -- <会话 ID>`（Windows 下带 `CREATE_NO_WINDOW`，超时 30 秒，关闭标准输入）。退出码为 0 且 JSON 中 `archived`、`archived_at` 均不为真时返回目标条目；否则返回空列表。
+3. **消息投递（`deliver`）**：
+   - 先执行 `github session status --json -- <会话 ID>` 核对会话存在且未归档：退出码非 0、会话已归档或无法启动查询时，尚未发出任何消息，返回 `not_running`。
+   - 再执行 `github session send -- <会话 ID> <消息>`（用 `--` 隔开参数，避免以 `-` 开头的内容被当作选项；`CREATE_NO_WINDOW`、超时 30 秒、`stdin=DEVNULL`）。退出码为 0 且标准输出给出 `Message sent to …` 回执时返回 `written`；超时或退出码为 0 但缺少回执时返回 `unknown`（绝不自动重发）；退出码非 0 时，输出明确表明会话不存在、已归档或 App 未运行返回 `not_running`，其余明确拒绝返回 `failed`。
+4. **标记与 hook 联动**：`github session send` 投递的消息由 App 作为用户消息进入目标会话（CP001 §7.5），经 `userPromptSubmitted` hook 处理：回答提问的 `[TaskSteward Dashboard 答复 <问题编号>]` 由 hook 剥离并记为 `input.session_message` 关联该问题；验收对话框与新建任务的标记由主会话 hook 识别并引导处理。因 Copilot app 任何一轮都能新建会话（`dispatch_window` 为 false），hook 注入与主会话 skill 不附带“非用户 turn 不能新建会话 / 须用备用会话”的限制，Dashboard「新建任务」也不再显示备用会话池缺失警告。
+5. **安全边界**：投递仅能由 Dashboard 已通过回环地址、令牌 cookie、`X-TSW-Token` 及 `Host`/`Origin` 校验的接口触发，会话本身不可触发；所有子进程调用以参数列表执行、不经 shell，不记录或传递凭据。
+
+## 3. 实现记录
+
+- `tsw/hosts/copilot/__init__.py`：`Copilot`（宿主集成）、`CopilotApp`（会话适配器）、`register()`；`call_identity` 先读 `_meta` 的 `tsw/sessionId` 与 `tsw/cwd`，没有时读 MCP 进程环境的 `COPILOT_AGENT_SESSION_ID` 与 `COPILOT_SESSION_CWD`，都去掉 `\\?\` 前缀。`HostCaps`：`enforced`（CP001 §4 V1 的实测见 CP001 §5），`dashboard_delivery` 为 true（`session_inbox()` 为 `tsw.hosts.copilot.session_inbox`，§2.4），`update_on_app_close` 为 false（`app_process()` 为 None），`turns()` 不读 App 的记录（一轮的来源由 hook 记下的包装决定，CC008 CC-S6 的退路）。
 - 注册的事件：`sessionStart`、`userPromptSubmitted`、`preToolUse`、`preMcpToolCall`、`postToolUse`、`agentStop`（CP006 §6 第 4 条：后两个在 PowerShell 中先过滤）。`sessionStart` 的首条提示取自输入的 `initialPrompt`，绑定标记在其中时按 DN049 §3.3 关联。
 - `apply_user_settings` 写的是 tsw 的 hooks 文件与 MCP 服务器（CP006 §6 第 1、2 条），不是 App 的设置；`auto_mode_rules()` 为空。
 - T423（DN049 §8）：`HookCodec.local` 带核心入口已解析的数据目录与环境，批量 `preToolUse` 用它们逐个进入核心入口（CP008 §5 第 1 条）。
