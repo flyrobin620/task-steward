@@ -522,3 +522,147 @@ def test_an_unreadable_mcp_file_leaves_the_hooks_alone(home: Home, copilot_env: 
     with pytest.raises(ValueError, match="JSON"):
         install.write_wiring(env, home.root, "py.exe")
     assert not (copilot_env / "hooks" / "task-steward.json").exists()
+
+
+# ------------------------------------------------------------ native ask_user (CP016, T436)
+
+
+def test_native_ask_user_records_worker_accept_and_rejects_decline_or_cancel(
+    home: Home, tmp_path: Path
+) -> None:
+    repo = checkout(tmp_path)
+    h = harness(home, repo)
+    _, made = dispatched(h, repo, tmp_path)
+    worker_caller = Caller(role="worker", session_id=WORKER, machine=MACHINE)
+    asked = h.run(
+        "ask_user",
+        worker_caller,
+        task_id="T001",
+        question="确认设计？",
+        options=["确认", "修改"],
+        reserved=True,
+    )
+    req_id = asked["events"][0]["data"]["request_id"]
+
+    def post_ask(text: str, result_type: str = "success") -> dict[str, Any]:
+        return hook(
+            home,
+            "postToolUse",
+            {
+                "sessionId": WORKER,
+                "cwd": "\\\\?\\" + str(made),
+                "toolCallId": "call_ask_1",
+                "toolName": "ask_user",
+                "toolArgs": {"message": "确认设计？"},
+                "toolResult": {"resultType": result_type, "textResultForLlm": text},
+            },
+        )
+
+    # Decline, cancel and non-success results never record an input.session_message.
+    declined = post_ask("The user is not available to respond and will review your work later.")
+    assert "未记录用户消息" in declined["additionalContext"]
+    cancelled = post_ask("User cancelled the request.")
+    assert "未记录用户消息" in cancelled["additionalContext"]
+    failed = post_ask("User responded: 确认", result_type="failure")
+    assert "未记录用户消息" in failed["additionalContext"]
+    assert h.query("SELECT message_id FROM session_messages") == []
+
+    # Accepted answer records M-T001-1 bound to Q-T001-1 and lets user_answer resolve T12.
+    accepted = post_ask("User responded: 确认")
+    rows = h.query("SELECT message_id, request_id, text FROM session_messages")
+    assert len(rows) == 1
+    msg_id = rows[0]["message_id"]
+    assert rows[0]["request_id"] == req_id and rows[0]["text"] == "确认"
+    assert msg_id in accepted["additionalContext"] and req_id in accepted["additionalContext"]
+
+    resolved = h.run(
+        "user_answer",
+        worker_caller,
+        task_id="T001",
+        request_id=req_id,
+        message_id=msg_id,
+        answer="确认",
+    )
+    assert resolved["events"][0]["data"]["transition"] == "T12"
+
+
+def test_native_ask_user_orchestrator_guidance_and_cc_b13_cc_b11_guards(
+    home: Home, tmp_path: Path
+) -> None:
+    repo = checkout(tmp_path)
+    h = harness(home, repo)
+    _, made = dispatched(h, repo, tmp_path)
+
+    # Orchestrator postToolUse returns source guidance on accept and warning on cancel.
+    orch_accept = hook(
+        home,
+        "postToolUse",
+        {
+            "sessionId": "orch-1",
+            "cwd": str(home.root),
+            "toolCallId": "call_orch_1",
+            "toolName": "ask_user",
+            "toolArgs": {"message": "新建任务？"},
+            "toolResult": {"resultType": "success", "textResultForLlm": "User responded: 新建任务"},
+        },
+    )
+    assert "main-session" in orch_accept["additionalContext"]
+    assert "call_orch_1" in orch_accept["additionalContext"]
+    orch_cancel = hook(
+        home,
+        "postToolUse",
+        {
+            "sessionId": "orch-1",
+            "cwd": str(home.root),
+            "toolCallId": "call_orch_2",
+            "toolName": "ask_user",
+            "toolArgs": {"message": "新建任务？"},
+            "toolResult": {
+                "resultType": "success",
+                "textResultForLlm": "User cancelled the request.",
+            },
+        },
+    )
+    assert "取消或跳过" in orch_cancel["additionalContext"]
+    assert h.query("SELECT message_id FROM session_messages") == []
+
+    # CC-B13: answer_session_input is denied for both orchestrator and worker.
+    for sid, cwd in (("orch-1", str(home.root)), (WORKER, str(made))):
+        denied = hook(
+            home,
+            "preToolUse",
+            {
+                "sessionId": sid,
+                "cwd": cwd,
+                "toolCallId": "call_peer_1",
+                "toolName": "answer_session_input",
+                "toolArgs": {"project_session_id": WORKER, "answer": "确认"},
+            },
+        )
+        assert denied["permissionDecision"] == "deny"
+        assert "CC-B13" in denied["permissionDecisionReason"]
+
+    # CC-B11: routine session cannot invoke native ask_user.
+    started = h.run("routine_start", user_turn=True)
+    gen = started["events"][0]["data"]["generation"]
+    h.run("routine_bind", generation=gen, session_id="routine-1")
+    routine_denied = hook(
+        home,
+        "preToolUse",
+        {
+            "sessionId": "routine-1",
+            "cwd": str(home.root),
+            "toolCallId": "call_r_1",
+            "toolName": "ask_user",
+            "toolArgs": {"message": "hello"},
+        },
+    )
+    assert routine_denied["permissionDecision"] == "deny"
+    assert "CC-B11" in routine_denied["permissionDecisionReason"]
+
+    # Rendered Copilot instructions guide native ask_user and forbid answer_session_input.
+    worker_text = worker_copy(home.root).read_text(encoding="utf-8")
+    agents_text = (home.root / "AGENTS.md").read_text(encoding="utf-8")
+    assert "不要用 Copilot app 内置的提问工具" not in worker_text
+    assert "原生的 `ask_user` 工具" in worker_text
+    assert "CC-B13" in agents_text and "原生 `ask_user`" in agents_text

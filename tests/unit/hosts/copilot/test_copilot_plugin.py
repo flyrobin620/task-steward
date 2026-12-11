@@ -278,6 +278,73 @@ def test_the_apps_blocks_around_a_typed_message_are_not_the_users_words() -> Non
     assert event.prompt == "只要 int"
     dated = "<current_datetime>2026-12-06T16:36:34+08:00</current_datetime>\n\n验收 T001"
     assert hooks.user_prompt(dated) == "验收 T001"
+
+
+def test_ask_user_post_tool_result_distinguishes_accept_decline_cancel() -> None:
+    assert hooks.parse_ask_user_result(
+        {"resultType": "success", "textResultForLlm": "User responded: Option A"}
+    ) == ("accept", "Option A")
+    assert hooks.parse_ask_user_result(
+        {"resultType": "success", "textResultForLlm": "User responded: a, c"}
+    ) == ("accept", "a, c")
+    assert hooks.parse_ask_user_result(
+        {"resultType": "success", "textResultForLlm": "User selected: 确认合并"}
+    ) == ("accept", "确认合并")
+    assert hooks.parse_ask_user_result(
+        {
+            "resultType": "success",
+            "textResultForLlm": "The user is not available to respond and will review later.",
+        }
+    ) == ("decline", None)
+    assert hooks.parse_ask_user_result(
+        {"resultType": "success", "textResultForLlm": "User cancelled the request."}
+    ) == ("cancel", None)
+    assert hooks.parse_ask_user_result(
+        {"resultType": "success", "textResultForLlm": "User skipped question"}
+    ) == ("cancel", None)
+    assert hooks.parse_ask_user_result(
+        {"resultType": "success", "textResultForLlm": "User responded:   "}
+    ) == ("other", None)
+    assert hooks.parse_ask_user_result(
+        {"resultType": "failure", "textResultForLlm": "User responded: Option A"}
+    ) == ("other", None)
+    # Telemetry action overrides even if text looks like an answer.
+    assert hooks.parse_ask_user_result(
+        {
+            "resultType": "success",
+            "textResultForLlm": "User responded: Option A",
+            "toolTelemetry": {"properties": {"elicitation_action": "cancel"}},
+        }
+    ) == ("cancel", None)
+
+
+def test_ask_user_and_answer_session_input_map_to_neutral_actions() -> None:
+    pre = hooks.tool_call("ask_user", {"message": "Pick"})
+    assert pre.kind == "ask_user" and pre.ask_outcome is None
+    mcp = hooks.tool_call("tsw-ask_user", {"task_id": "T1", "question": "Pick"})
+    assert mcp.kind == "mcp" and mcp.server == "tsw" and mcp.mcp_tool == "ask_user"
+    peer = hooks.tool_call("answer_session_input", {"project_session_id": "s1", "answer": "A"})
+    assert peer.kind == "answer_peer_input"
+    post = hooks.CODEC.decode(
+        "postToolUse",
+        {
+            "sessionId": "s-1",
+            "cwd": "C:/h",
+            "toolCallId": "call_123",
+            "toolName": "ask_user",
+            "toolArgs": {"message": "Q1"},
+            "toolResult": {"resultType": "success", "textResultForLlm": "User responded: 选 A"},
+        },
+    )
+    assert post.tool is not None
+    assert (post.tool.kind, post.tool.ask_outcome, post.tool.ask_text, post.tool.tool_call_id) == (
+        "ask_user",
+        "accept",
+        "选 A",
+        "call_123",
+    )
+    line = install.hooks_config(Path("C:\\home"), "py.exe")["hooks"]["postToolUse"][0]["powershell"]
+    assert "ask_user" in line and "workiq-fetch" in line
     # A block in the middle of the user's words stays.
     middle = "前 <system_reminder>x</system_reminder> 后"
     assert hooks.user_prompt(middle) == middle

@@ -61,7 +61,7 @@ HOOK_EVENTS = (
 HOOK_TIMEOUT_SECONDS = 20  # CP008 §2: the app allows the tool when a hook times out
 # Hooks the PowerShell line answers ``{}`` without starting Python unless the input matches.
 HOOK_FILTERS = {
-    "postToolUse": r'"toolName"\s*:\s*"workiq-fetch"',
+    "postToolUse": r'"toolName"\s*:\s*"(?:workiq-fetch|ask_user)"',
     "preMcpToolCall": rf'"serverName"\s*:\s*"{MCP_SERVER}"',
 }
 COMMENT = "TaskSteward (tsw host render / tsw setup install); edits are overwritten"

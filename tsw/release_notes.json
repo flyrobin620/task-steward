@@ -111,6 +111,13 @@
       "kind": "fix",
       "zh": "修复 Copilot app 下 Dashboard 验收、答复与新建任务误回退为 Claude app 的问题，支持直接向会话投递并在不支持时提供复制原话",
       "en": "Fix Dashboard accept, answer and new-task flows falling back to Claude app on Copilot app, delivering directly to sessions and offering copy when unsupported"
+    },
+    {
+      "n": 17,
+      "date": "2026-12-11",
+      "kind": "feature",
+      "zh": "GitHub Copilot app 下的主会话与 worker 现支持原生选择框提问，hook 自动记录真实答复来源且不影响 Claude Code",
+      "en": "In GitHub Copilot app, the main session and workers now use native selection forms with hook-verified answers while leaving Claude Code unchanged"
     }
   ]
 }

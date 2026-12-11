@@ -32,7 +32,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, cast
 
-from tsw.guard.actions import Decision, HookEvent, HookKind, HookOutput, ToolCall
+from tsw.guard.actions import AskOutcome, Decision, HookEvent, HookKind, HookOutput, ToolCall
 from tsw.home import Home
 from tsw.hosts.copilot import MCP_SERVER, META_CWD, META_SESSION, strip_long_path
 
@@ -52,6 +52,12 @@ SHELL_TOOLS = ("powershell", "bash", "shell")
 READ_TOOLS = ("view", "grep", "glob", "rg")
 START_SESSION = "create_session"
 SCHEDULER = "save_session_automation"
+ASK_USER_TOOL = "ask_user"
+ANSWER_PEER_INPUT_TOOL = "answer_session_input"
+# Observed textResultForLlm prefixes from Copilot 1.0.124 ask_user (CP016 §2).
+_ASK_ACCEPT_PREFIXES = ("User responded: ", "User selected: ")
+_ASK_DECLINE_PREFIX = "The user is not available to respond"
+_ASK_CANCEL_TEXTS = ("User cancelled the request.", "User skipped question")
 PATH_FIELDS = ("path", "file_path", "filePath")
 # The app's wrappers of injected messages, and the core's name for the same kind of message.
 WRAPPERS = (
@@ -108,7 +114,52 @@ def is_successor(args: Mapping[str, Any]) -> bool:
     )
 
 
-def tool_call(name: str, args: Mapping[str, Any], cwd: str | None = None) -> ToolCall:
+def parse_ask_user_result(tool_result: object) -> tuple[AskOutcome, str | None]:
+    """Classify a Copilot ``ask_user`` postToolUse ``toolResult`` (CP016 §2–§3).
+
+    Command hooks receive ``{resultType, textResultForLlm}`` (SDK callbacks may also carry
+    ``toolTelemetry.properties.elicitation_action``). Only ``resultType == "success"`` with a
+    non-empty ``User responded: `` or ``User selected: `` payload (and no non-accept telemetry
+    action) counts as ``accept``.
+    """
+    if not isinstance(tool_result, Mapping):
+        return "other", None
+    result = cast("Mapping[str, Any]", tool_result)
+    if result.get("resultType") != "success":
+        return "other", None
+    telemetry = _mapping(result.get("toolTelemetry"))
+    props = _mapping(telemetry.get("properties"))
+    action = props.get("elicitation_action")
+    if isinstance(action, str) and action:
+        if action == "decline":
+            return "decline", None
+        if action == "cancel":
+            return "cancel", None
+        if action != "accept":
+            return "other", None
+    text = result.get("textResultForLlm")
+    if not isinstance(text, str):
+        return "other", None
+    if text.startswith(_ASK_DECLINE_PREFIX):
+        return "decline", None
+    stripped = text.strip()
+    if stripped in _ASK_CANCEL_TEXTS:
+        return "cancel", None
+    for prefix in _ASK_ACCEPT_PREFIXES:
+        if text.startswith(prefix):
+            body = text[len(prefix) :].strip()
+            return ("accept", body) if body else ("other", None)
+    return "other", None
+
+
+def tool_call(
+    name: str,
+    args: Mapping[str, Any],
+    cwd: str | None = None,
+    *,
+    tool_result: object = None,
+    tool_call_id: str | None = None,
+) -> ToolCall:
     """An app tool call in neutral terms (CP008 §3)."""
     paths = tuple(
         strip_long_path(value)
@@ -116,6 +167,17 @@ def tool_call(name: str, args: Mapping[str, Any], cwd: str | None = None) -> Too
         if isinstance(value := args.get(field), str) and value
     )
     common: dict[str, Any] = {"tool": name, "arguments": args}
+    if tool_call_id:
+        common["tool_call_id"] = tool_call_id
+    if name == ASK_USER_TOOL:
+        if tool_result is not None:
+            outcome, answer = parse_ask_user_result(tool_result)
+            return ToolCall(
+                kind="ask_user", ask_outcome=outcome, ask_text=answer, paths=paths, **common
+            )
+        return ToolCall(kind="ask_user", paths=paths, **common)
+    if name == ANSWER_PEER_INPUT_TOOL:
+        return ToolCall(kind="answer_peer_input", paths=paths, **common)
     if name in WRITE_TOOLS:
         target = paths[0] if paths else ""
         return ToolCall(kind="write", target=target, paths=paths, **common)
@@ -230,8 +292,16 @@ class CopilotHookCodec:
         call: ToolCall | None = None
         if kind in ("pre_tool", "post_tool"):
             name = str(payload.get("toolName") or "")
+            raw_call_id = payload.get("toolCallId")
+            call_id = raw_call_id if isinstance(raw_call_id, str) and raw_call_id else None
             if name:
-                call = tool_call(name, _args(payload.get("toolArgs")), cwd)
+                call = tool_call(
+                    name,
+                    _args(payload.get("toolArgs")),
+                    cwd,
+                    tool_result=payload.get("toolResult") if kind == "post_tool" else None,
+                    tool_call_id=call_id,
+                )
         if event == "sessionStart":
             prompt = str(payload.get("initialPrompt") or "")
         else:

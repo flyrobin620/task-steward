@@ -1043,6 +1043,20 @@ class Rules:
             return None
         if touches_secret(call):
             return deny("PreToolUse", SECRET_REASON)
+        if call.kind == "answer_peer_input" and who.role in (
+            "orchestrator",
+            "worker",
+            "routine",
+            "revoked",
+        ):
+            # CC-B13 (CP008 §3, CP016 §3.3): never answer another session's native ask_user box.
+            # Its postToolUse hook would record the text as the user's own input.session_message.
+            return deny(
+                "PreToolUse",
+                "CC-B13 禁止代答其他会话的原生提问框（防止伪造用户本人来源）："
+                f"主会话在授权内代答（handoff_resolve）或转达用户回复（input_resolve）后，"
+                f"请用 {w('send_message')}（带 interrupt: true）打断等待并送达结果",
+            )
         if who.role == "revoked":
             if call.writes:
                 return deny(
@@ -1050,12 +1064,13 @@ class Rules:
                     f"本会话绑定的 {_bound_name(who)} 已{who.phase}，不能再写入；请回到主会话",
                 )
             return None
-        if who.role == "routine" and call.writes:
-            # CC-B11 (CC008 §3): the routine session runs the routine board and nothing else.
+        if who.role == "routine" and (call.writes or call.kind == "ask_user"):
+            # CC-B11 (CC008 §3, CP008 §3): the routine session runs the routine board and nothing
+            # else, including never prompting the user with a native question box.
             return deny(
                 "PreToolUse",
                 "CC-B11 例行会话只执行例行表（routine_board）中的例行项：不编辑文件、不运行命令、"
-                "不建会话；其余事项发消息交主会话。确属需要时请用户自己执行",
+                "不建会话、不向用户弹提问框；其余事项发消息交主会话。确属需要时请用户自己执行",
             )
         checked = call.kind == "run" and call.check_command
         if who.role == "worker" and not who.cwd_consistent and (call.kind == "write" or checked):
@@ -1185,10 +1200,20 @@ class Rules:
         return None
 
     def on_post_tool(self, who: Identity) -> Decision | None:
-        """The routine session fetched data for a routine job: tsw keeps the tool result for
-        ``routine_run``, so the session does not copy it (CC019 §2, T286)."""
+        """Handle post-tool observations:
+
+        - A host's native interactive ``ask_user`` box (DN049 §9, CP016 §3): record an accepted
+          user answer in a live worker session as ``input.session_message`` and return its id (or
+          tell the worker/orchestrator when the user declined or cancelled).
+        - The routine session fetched data for a routine job: tsw keeps the tool result for
+          ``routine_run``, so the session does not copy it (CC019 §2, T286).
+        """
         call = self.hook.tool
-        if who.role != "routine" or call is None or call.tool not in routine_mod.capture_tools():
+        if call is None:
+            return None
+        if call.kind == "ask_user":
+            return self._on_ask_user_post_tool(who, call)
+        if who.role != "routine" or call.tool not in routine_mod.capture_tools():
             return None
         kept = routine_mod.record_fetch(
             self.home,
@@ -1202,6 +1227,54 @@ class Rules:
             "PostToolUse",
             "tsw 已记下这次取数的结果：用 run（或 next.run）直接调用 routine_run，不用传 fetched。",
         )
+
+    def _on_ask_user_post_tool(self, who: Identity, call: ToolCall) -> Decision | None:
+        """Record or report the outcome of a host's native ``ask_user`` call (CP016 §3)."""
+        text = (call.ask_text or "").strip()
+        accepted = call.ask_outcome == "accept" and bool(text)
+        if who.role == "worker":
+            if not accepted:
+                return context(
+                    "PostToolUse",
+                    "用户未通过原生选择框提交答复（已取消或跳过），tsw 未记录用户消息。"
+                    "不得假装获得确认或自行决定：若有待答问题，请在普通回复中写出问题与选项后"
+                    "直接结束本轮等待（任务仍保持 waiting_user，用户后续直接回复或超时后由"
+                    "主会话接管）。",
+                )
+            notes: list[str] = []
+            recorded = self._record_answer(who, text) if self.config.valid else None
+            if recorded is not None and recorded.get("request_id"):
+                notes.append(
+                    f"用户在原生选择框提交的答复已记录为 {recorded['message_id']}"
+                    f"（问题 {recorded['request_id']}）。它回答了问题时，请在本轮用 "
+                    "user_answer 引用这个编号登记答复；它修改了任务的目标、范围或验收时，"
+                    "登记答复后再用 requirement_change 引用这个编号登记需求变更。"
+                )
+            elif recorded is not None:
+                notes.append(
+                    f"用户在原生选择框提交的答复已记录为 {recorded['message_id']}。"
+                    "它修改了任务的目标、范围或验收时，用 requirement_change 引用这个编号登记"
+                    "需求变更；要求把某些事记成 follow-up 时，用 follow_up_record 引用这个编号"
+                    "记录；只是任务内澄清时不登记。"
+                )
+            reread = self._instructions_notice(who)
+            if reread:
+                notes.append(reread)
+            return context("PostToolUse", "".join(notes)) if notes else None
+        if who.role == "orchestrator":
+            if not accepted:
+                return context(
+                    "PostToolUse",
+                    "用户取消或跳过了原生选择框（未同意），不得据此登记任务、验收、配置变更、"
+                    "偏好或执行需要用户确认的动作；请直接结束本轮或等待用户明确指示。",
+                )
+            ref_hint = f"，message_ref 可写 `{call.tool_call_id}`" if call.tool_call_id else ""
+            return context(
+                "PostToolUse",
+                "用户已通过原生选择框提交答复。需要填写 user_source 时，channel 写 "
+                f"main-session，text 写本次返回的实际答复内容{ref_hint}。",
+            )
+        return None
 
     def on_prompt(self, who: Identity) -> Decision | None:
         prompt = self.hook.prompt or ""
