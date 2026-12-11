@@ -30,7 +30,7 @@ import pytest
 from tsw.home import Home, claiming_home, init_home
 from tsw.ledger import Ledger
 
-SCRUBBED_PREFIXES = ("CLAUDE", "ANTHROPIC", "CODEX")
+SCRUBBED_PREFIXES = ("CLAUDE", "ANTHROPIC", "CODEX", "COPILOT")
 RESULTS_ENV = "TSW_RESULTS_FILE"
 TIERS = ("unit", "component", "surface", "conformance")
 FAKE_SCHTASKS = Path(__file__).resolve().parent / "fixtures" / "fake_schtasks.py"
@@ -39,12 +39,20 @@ FAKE_MODEL_LISTS = Path(__file__).resolve().parent / "fixtures" / "fake_model_li
 
 @functools.lru_cache(maxsize=8)
 def without_workdeck(path: str) -> str:
-    """``path`` without the folders that hold a ``workdeck`` command.
+    """``path`` without the folders that hold a real ``workdeck`` or Copilot ``github`` app CLI.
 
     Cached per ``PATH`` value: the autouse fixture calls it for every test, and checking every
     folder of a long ``PATH`` each time costs hundreds of file lookups per test (T317).
     """
-    names = ("workdeck", "workdeck.cmd", "workdeck.exe", "workdeck.ps1")
+    names = (
+        "workdeck",
+        "workdeck.cmd",
+        "workdeck.exe",
+        "workdeck.ps1",
+        "github",
+        "github.exe",
+        "github.cmd",
+    )
     kept = [
         folder
         for folder in path.split(os.pathsep)
@@ -92,6 +100,8 @@ def isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reviewer_bin: 
     # No main session a test runs checks the real product repository for a new version (T400);
     # the tests of the check remove this.
     monkeypatch.setenv("TSW_UPDATE_CHECK", "off")
+    # Never invoke the machine's real GitHub Copilot app CLI during tests (CP012 §2.4).
+    monkeypatch.setenv("TSW_COPILOT_GITHUB", "off")
     # The install script's user Path is a JSON file standing in for HKCU\Environment, and the
     # per-user program folders are the test's (T308): no test reads or writes the real ones.
     monkeypatch.setenv("TSW_REG", str(tmp_path / "state" / "fake-reg.json"))

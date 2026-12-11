@@ -7,6 +7,35 @@
   const pending = new Set();
   const sending = new WeakSet();
 
+  /* Copy plain text to the clipboard, updating the button label briefly. */
+  async function copyWords(text, button) {
+    const before = button.textContent;
+    let ok = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      }
+    } catch (_) {
+      ok = false;
+    }
+    if (!ok) {
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      const host = (button && button.closest && button.closest("dialog[open]")) || document.body;
+      host.append(area);
+      area.focus();
+      area.select();
+      try { ok = document.execCommand("copy"); } catch (_) { ok = false; }
+      area.remove();
+    }
+    button.textContent = ok ? "已复制" : "请手动选中复制";
+    window.setTimeout(() => { if (button.isConnected) button.textContent = before; }, 2000);
+  }
+
   /* While anything is unsent or a document is open, the root carries data-hold-refresh and
      status.js skips reloads. */
   function hold() {
@@ -181,8 +210,20 @@
       if (code === "changed" || code === "command_reused") {
         return refused(qa, "没有发出：任务在你打开页面之后有变化", body.message, true);
       }
-      if (code === "not_running" || code === "failed") {
-        return refused(qa, "没有发出：worker 会话不在运行", `${body.message || ""}。可以在 worker 会话中回答，或在主会话中回答。`, false);
+      if (code === "unsupported") {
+        return refused(
+          qa,
+          "当前宿主不支持直接投递",
+          body.message || "请复制下面的原话，在 worker 会话中直接回复。",
+          false,
+          true,
+        );
+      }
+      if (code === "not_running") {
+        return refused(qa, "没有发出：worker 会话不在运行", `${body.message || ""}。可以在 worker 会话中回答，或在主会话中回答。`, false, true);
+      }
+      if (code === "failed") {
+        return refused(qa, "没有发出", `${body.message || ""}。可以在 worker 会话中回答，或在主会话中回答。`, false, true);
       }
       if (code === "unknown" || code === "network" || (response && response.status >= 500)) return unknown(qa);
       return refused(qa, "没有发出", body.message || `HTTP ${response ? response.status : ""}`, true);
@@ -269,7 +310,7 @@
       );
       box.querySelector(".qa-btns").append(button("仍发给 worker", "late", true), button("知道了", "back"));
     }
-    function refused(qa, head, why, reload) {
+    function refused(qa, head, why, reload, copy) {
       const s = state.get(qa);
       const box = step(
         qa, "unknown",
@@ -279,6 +320,11 @@
         el("div", "qa-btns"),
       );
       const row = box.querySelector(".qa-btns");
+      if (copy) {
+        const cp = button("复制原话", "copy", true);
+        cp.addEventListener("click", () => copyWords(s.words, cp));
+        row.append(cp);
+      }
       if (reload) row.append(button("刷新", "reload", true));
       row.append(button("返回", "back"));
     }
@@ -810,6 +856,10 @@
       document.body.append(dialog);
     }
     function count(info) {
+      if (info.needed === false) {
+        entry.title = "新建任务：交给主会话受理并派发";
+        return 0;
+      }
       const n = (info.available || []).length;
       const badge = entry.querySelector(".nt-n");
       if (badge) {
@@ -845,7 +895,10 @@
       area.maxLength = 4000;
       area.placeholder = "要做什么…（Ctrl+Enter 发送）";
       area.value = words || "";
-      const hint = el("p", "note", "这句话作为你的话发给主会话：它照常登记任务、有疑问时在主会话中问你、规划并派发。这一轮不是你在 app 中输入的，需要新会话时用备用会话。");
+      const needsSpares = info.needed !== false;
+      const hint = el("p", "note", needsSpares
+        ? "这句话作为你的话发给主会话：它照常登记任务、有疑问时在主会话中问你、规划并派发。这一轮不是你在 app 中输入的，需要新会话时用备用会话。"
+        : "这句话作为你的话发给主会话：它照常登记任务、有疑问时在主会话中问你、规划并派发。");
       const go = el("button", "", "发送");
       go.type = "button";
       const cancel = el("button", "ghost", "取消");
@@ -861,7 +914,10 @@
       });
       const row = el("div", "ns-actions");
       row.append(cancel, go);
-      body.replaceChildren(el("label", "", "要做什么"), area, hint, pool(info), row);
+      const nodes = [el("label", "", "要做什么"), area, hint];
+      if (needsSpares) nodes.push(pool(info));
+      nodes.push(row);
+      body.replaceChildren(...nodes);
       area.focus();
     }
     function confirm(info, words) {
@@ -917,7 +973,10 @@
         const where = el("p", "");
         where.append(link(result), document.createTextNode("：主会话在那里受理，有疑问时在那里问你（经 workdeck 时在门户中打开）。任务登记后出现在看板上。"));
         const parts = [el("p", "ok", `✓ 已发给主会话${again}`), where];
-        if (result.pool) { count(result.pool); parts.push(pool(result.pool)); }
+        if (result.pool) {
+          count(result.pool);
+          if (result.pool.needed !== false) parts.push(pool(result.pool));
+        }
         body.replaceChildren(...parts, row);
         return;
       }
@@ -931,8 +990,22 @@
       const back = el("button", "ghost", "返回修改");
       back.type = "button";
       back.addEventListener("click", () => write(info, words));
-      row.prepend(back);
-      body.replaceChildren(el("p", "note warn", `没有发出：${result.message || "出错了"}`), el("div", "ns-quote", words), row);
+      const cp = el("button", "ghost ns-copy", "复制原话");
+      cp.type = "button";
+      cp.addEventListener("click", () => copyWords(words, cp));
+      row.prepend(back, cp);
+      const parts = [
+        el("p", "note warn", result.code === "unsupported"
+          ? `当前宿主不支持直接投递：${result.message || ""}`
+          : `没有发出：${result.message || "出错了"}`),
+      ];
+      if (result.code === "unsupported" && result.session_id) {
+        const where = el("p", "");
+        where.append("请复制下面的原话，在", link(result), "中直接发送：");
+        parts.push(where);
+      }
+      parts.push(el("div", "ns-quote", words), row);
+      body.replaceChildren(...parts);
     }
     async function load() {
       try {
@@ -1224,15 +1297,28 @@
       } else if (m.state === "not_sent" || m.state === "unknown") {
         const li = el("li", "acc-unsent");
         const text = el("span");
+        const unsupported = m.state === "not_sent" && m.code === "unsupported";
         const why = m.state === "unknown"
           ? `结果未知：${m.reason || "消息可能已经到达主会话"}`
           : `follow-up 的选择没有发给主会话：${m.reason || ""}`;
-        text.append(why, el("br"),
-          el("span", "why", "follow-up 仍为 open，看板与主会话照旧列出。可以再发送（主会话对同一次提交只处理一次）。要发的原话："),
-          el("div", "acc-words", body.words || ""));
+        const hint = el("span", "why");
+        if (unsupported) {
+          hint.append("follow-up 仍为 open，看板与主会话照旧列出。请复制下面的原话，在");
+          hint.append(m.session_id ? link(m) : "主会话");
+          hint.append("中直接粘贴发送：");
+        } else {
+          hint.textContent = "follow-up 仍为 open，看板与主会话照旧列出。可以再发送（主会话对同一次提交只处理一次）。要发的原话：";
+        }
+        text.append(why, el("br"), hint, el("div", "acc-words", body.words || ""));
         li.append(el("span", "warn", "⚠"), text);
         ul.append(li);
-        row.append(btn("重新发送", "act act-reject acc-resend", () => submit(true)));
+        if (unsupported) {
+          const cp = btn("复制原话", "act acc-copy");
+          cp.addEventListener("click", () => copyWords(body.words || "", cp));
+          row.append(cp);
+        } else {
+          row.append(btn("重新发送", "act act-reject acc-resend", () => submit(true)));
+        }
       }
       list.append(ul);
       const state = el("p", "acc-state");

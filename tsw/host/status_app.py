@@ -62,6 +62,7 @@ from tsw.host.task_view import card_state, not_found, render_task, timeline
 from tsw.host.version import REPO_ROOT
 from tsw.ledger import Ledger
 from tsw.machine.ask_user import dashboard_tagged
+from tsw.plugins import words
 from tsw.projection import REDUCER_VERSION, stored_version
 from tsw.storage.fs import FsStorage
 
@@ -296,20 +297,26 @@ class StatusApp:
     def page(self, token: str | None = None) -> str:
         """The board; ``token`` is the requesting browser's, which its buttons send back."""
         ledger, config = self.ledger()
-        with ledger.view() as conn:
+        with words.using_config(config), ledger.view() as conn:
             actions: dict[str, tuple[tuple[str, ...], str | None]] = {}
             for row in conn.execute("SELECT * FROM tasks"):
                 found = direct.availability(conn, row)
                 actions[str(row["task_id"])] = (found.actions, found.cancel_blocked)
             past = history(ledger.storage.read(since=0))
             spares = new_task.available_count(conn, config, self.sessions_dir)
-            view = AppView(token=token or self.token, actions=actions, history=past, spares=spares)
+            view = AppView(
+                token=token or self.token,
+                actions=actions,
+                history=past,
+                spares=spares,
+                spares_needed=new_task.needs_spares(config),
+            )
             return render(conn, view)
 
     def task_page(self, task_id: str, token: str | None = None) -> tuple[bool, str]:
         """The task's view (DN022 §4); False with the not-found page when there is no task."""
-        ledger, _ = self.ledger()
-        with ledger.view() as conn:
+        ledger, config = self.ledger()
+        with words.using_config(config), ledger.view() as conn:
             row = conn.execute("SELECT * FROM tasks WHERE task_id = ?", (task_id,)).fetchone()
             actions: dict[str, tuple[tuple[str, ...], str | None]] = {}
             if row is not None:
@@ -406,8 +413,8 @@ class StatusApp:
 
     def preferences_page(self, query: str = "", token: str | None = None) -> str:
         """The standing-preferences page (DN044 §2, T290) for the address's filter."""
-        ledger, _ = self.ledger()
-        with ledger.view() as conn:
+        ledger, config = self.ledger()
+        with words.using_config(config), ledger.view() as conn:
             view = AppView(token=token or self.token, actions={})
             return render_preferences(conn, view, parse_filter(query))
 
@@ -535,9 +542,10 @@ class StatusApp:
                 command_id=command_id,
             )
 
-        status, result = self.accepts.submit(
-            ledger, config, task_id, body, accept, sessions_dir=self.sessions_dir
-        )
+        with words.using_config(config):
+            status, result = self.accepts.submit(
+                ledger, config, task_id, body, accept, sessions_dir=self.sessions_dir
+            )
         return HTTPStatus(status), result
 
     def answer(self, task_id: str, body: Mapping[str, Any]) -> tuple[HTTPStatus, dict[str, Any]]:
@@ -570,57 +578,58 @@ class StatusApp:
                     "code": "command_reused",
                     "message": "同一个 command_id 已用于另一次答复",
                 }
-            ledger, _ = self.ledger()
-            with ledger.view() as conn:
-                try:
-                    # The question as it stands; whether the words may go out is asked last, so
-                    # a retry or an answer given elsewhere is told as such (review r2 F6).
-                    found = answering.question(conn, task_id, request_id)
-                except answering.Refused as refused:
-                    return HTTPStatus.CONFLICT, {
-                        "ok": False,
-                        "code": refused.code,
-                        "message": refused.message,
-                        **refused.details,
-                    }
-                already = answering.received(conn, found, text)
-                if seen is not None or already is not None:
-                    # A retry, or these words already reached the session: never twice. After an
-                    # unknown write the same answer is not written again either: the ledger only
-                    # shows it once the hook ran, so its absence proves nothing (review F2); the
-                    # user sends again as a new answer if the session never got it.
-                    self._remember(command_id, task_id, request_id, text)
-                    state = answering.progress(conn, task_id, request_id, text)
-                    unconfirmed = seen is not None and seen["state"] == "unknown"
-                    return HTTPStatus.OK, {
-                        "ok": True,
-                        "duplicate": True,
-                        **({"unconfirmed": True} if unconfirmed and already is None else {}),
-                        **state,
-                    }
-                if found.status != "pending" and not late:
-                    return HTTPStatus.CONFLICT, {
-                        "ok": False,
-                        "code": "answered",
-                        "message": "这个问题已经有答复",
-                        "effective": answering.effective(found.resolution),
-                    }
-                try:
-                    found = answering.deliverable(conn, task_id, request_id)
-                except answering.Refused as refused:
-                    return HTTPStatus.CONFLICT, {
-                        "ok": False,
-                        "code": refused.code,
-                        "message": refused.message,
-                        **refused.details,
-                    }
-            # The tag names the question, so the hook never ties the words to another one,
-            # however the question moves on before the session reads them (review r2–r3 F1).
-            outcome = delivery.session_inbox().deliver(
-                found.session_ref, dashboard_tagged(request_id, text), self.sessions_dir
-            )
-            if outcome.state in ("written", "unknown"):
-                self._remember(command_id, task_id, request_id, text, outcome.state)
+            ledger, config = self.ledger()
+            with words.using_config(config):
+                with ledger.view() as conn:
+                    try:
+                        # The question as it stands; whether the words may go out is asked last, so
+                        # a retry or an answer given elsewhere is told as such (review r2 F6).
+                        found = answering.question(conn, task_id, request_id)
+                    except answering.Refused as refused:
+                        return HTTPStatus.CONFLICT, {
+                            "ok": False,
+                            "code": refused.code,
+                            "message": refused.message,
+                            **refused.details,
+                        }
+                    already = answering.received(conn, found, text)
+                    if seen is not None or already is not None:
+                        # A retry, or these words already reached the session: never twice. After an
+                        # unknown write the same answer is not written again either: the ledger only
+                        # shows it once the hook ran, so its absence proves nothing (review F2); the
+                        # user sends again as a new answer if the session never got it.
+                        self._remember(command_id, task_id, request_id, text)
+                        state = answering.progress(conn, task_id, request_id, text)
+                        unconfirmed = seen is not None and seen["state"] == "unknown"
+                        return HTTPStatus.OK, {
+                            "ok": True,
+                            "duplicate": True,
+                            **({"unconfirmed": True} if unconfirmed and already is None else {}),
+                            **state,
+                        }
+                    if found.status != "pending" and not late:
+                        return HTTPStatus.CONFLICT, {
+                            "ok": False,
+                            "code": "answered",
+                            "message": "这个问题已经有答复",
+                            "effective": answering.effective(found.resolution),
+                        }
+                    try:
+                        found = answering.deliverable(conn, task_id, request_id)
+                    except answering.Refused as refused:
+                        return HTTPStatus.CONFLICT, {
+                            "ok": False,
+                            "code": refused.code,
+                            "message": refused.message,
+                            **refused.details,
+                        }
+                # The tag names the question, so the hook never ties the words to another one,
+                # however the question moves on before the session reads them (review r2–r3 F1).
+                outcome = delivery.session_inbox().deliver(
+                    found.session_ref, dashboard_tagged(request_id, text), self.sessions_dir
+                )
+                if outcome.state in ("written", "unknown"):
+                    self._remember(command_id, task_id, request_id, text, outcome.state)
         if outcome.state == "written":
             print(f"tsw status: 已把 {request_id} 的答复发到 {task_id} 的 worker 会话", flush=True)
             return HTTPStatus.OK, {"ok": True, "state": "sent", "late": found.status != "pending"}
@@ -645,12 +654,14 @@ class StatusApp:
     def spares(self) -> dict[str, Any]:
         """``GET /api/spares``: the spare pool as the 「新建任务」 dialog shows it (read-only)."""
         ledger, config = self.ledger()
-        return {"ok": True, **new_task.pool_status(ledger, config, self.sessions_dir)}
+        with words.using_config(config):
+            return {"ok": True, **new_task.pool_status(ledger, config, self.sessions_dir)}
 
     def new_task(self, body: Mapping[str, Any]) -> tuple[HTTPStatus, dict[str, Any]]:
         """``POST /api/tasks/new``: send the user's request to the orchestrator (DN026)."""
         ledger, config = self.ledger()
-        status, result = self.requests.send(ledger, config, body, self.sessions_dir)
+        with words.using_config(config):
+            status, result = self.requests.send(ledger, config, body, self.sessions_dir)
         return HTTPStatus(status), result
 
     def answer_status(self, task_id: str, query: str) -> dict[str, Any]:
@@ -1163,6 +1174,7 @@ def serve_status(
     ``respawned``: whoever started it starts it again when it exits (workdeck, T7), so it ends
     itself once a newer tsw has rebuilt the projection.
     """
+    words.adopt_config(load_config(home))
     app = StatusApp(home, health=health)
     server = make_server(app, port)
     url = f"http://127.0.0.1:{app.port}/?token={app.token}"
@@ -1204,6 +1216,7 @@ def serve_hosted(
         "home_key": key,
         "started_at": utc_now(),
     }
+    words.adopt_config(load_config(home))
     app = StatusApp(home, cookie_max_age=cookie_max_age, health=health, verify=verify)
     server = make_server(app, port)
     print(f"TaskSteward Dashboard 服务：http://127.0.0.1:{app.port}/（{utc_now()}）", flush=True)

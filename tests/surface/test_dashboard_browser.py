@@ -43,6 +43,7 @@ ANSWER_CHECK = CHECK.with_name("answer_check.js")
 NEW_TASK_CHECK = CHECK.with_name("new_task_check.js")
 # The 验收对话框 (DN024, T376).
 ACCEPT_CHECK = CHECK.with_name("accept_check.js")
+UNSUPPORTED_CHECK = CHECK.with_name("unsupported_delivery_check.js")
 # Windows runners (CI and the developers' machines) have Edge; Playwright finds it by its channel
 # (not through ProgramFiles alone, which the test environment points at the test directory).
 # ``TSW_TEST_BROWSER`` names another Chromium-based browser's executable instead.
@@ -460,3 +461,87 @@ def test_the_accept_dialog_in_a_browser_wide_and_narrow(
             assert "options: at least 44px tall on a narrow screen" in names
             # The narrow layout applies (a headless window may be a little wider than asked).
             assert result["sizes"]["narrow_dialog"]["vw"] <= 640, result["sizes"]
+
+
+@mark.use_case("UC-DIRECT-015")
+@mark.use_case("UC-DIRECT-013")
+@mark.use_case("UC-HOST-015")
+def test_unsupported_delivery_in_a_browser_hides_resend_and_offers_copy(
+    edge: Launch, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When delivery returns UNSUPPORTED on Copilot (e.g. github.exe missing), the accept dialog
+    hides 重新发送 and offers 复制原话, the answer panel hides 刷新 and offers 复制原话, and
+    the new-task dialog hides the spare pool when spares are not needed."""
+    from tests.machine_harness import MACHINE  # noqa: PLC0415
+    from tsw import lease  # noqa: PLC0415
+    from tsw.home import init_home  # noqa: PLC0415
+    from tsw.host.status_app import StatusApp  # noqa: PLC0415
+    from tsw.hosts.copilot import session_inbox  # noqa: PLC0415
+    from tsw.plugins import registry  # noqa: PLC0415
+
+    monkeypatch.setattr(lease, "this_machine", lambda: MACHINE)
+    monkeypatch.setenv(session_inbox.GITHUB_ENV, "off")
+    home, _ = init_home(tmp_path / "copilot-browser", registry.host("copilot").text_slots())
+    settings: dict[str, Any] = dict(registry.host("copilot").default_config())
+    settings["plugins"] = {**settings["plugins"], "human_channels": ["in-session"]}
+    h = Harness(home, settings)
+    registry.host("copilot").render_instructions(home)
+    worker = h.complete("T001")
+    h.run("follow_up_record", worker, task_id="T001", items=[{"title": "跟进项", "detail": "说明"}])
+    h.register("T002")
+    h.plan("T002")
+    asking = h.dispatch("T002")
+    q_id = h.run("ask_user", asking, task_id="T002", question="选哪个？", options=["A", "B"])[
+        "events"
+    ][0]["data"]["request_id"]
+
+    app = StatusApp(home, token="t" * 32)
+    page = app.page()
+    follow_ups = app.follow_ups("T001")
+    _, accepted = app.accept_with(
+        "T001",
+        {
+            "revision": 1,
+            "command_id": "acc-unsup-b1",
+            "follow_ups_seen": ["F-T001-1"],
+            "follow_ups": [{"follow_up_id": "F-T001-1", "decision": "convert", "comment": ""}],
+        },
+    )
+    _, answered = app.answer(
+        "T002", {"request_id": q_id, "text": "A", "command_id": "ans-unsup-b1"}
+    )
+    _, new_resp = app.new_task({"text": "测试新建任务原话", "command_id": "new-unsup-b1"})
+    spares = app.spares()
+    replies = json.dumps(
+        {
+            "follow_ups": follow_ups,
+            "accept": accepted,
+            "answer": answered,
+            "new_task": new_resp,
+            "spares": spares,
+        },
+        ensure_ascii=False,
+    ).replace("</", "<\\/")
+    page = page.replace(
+        "</body>",
+        f'<script type="application/json" id="check-replies">{replies}</script></body>',
+        1,
+    )
+    target = tmp_path / "copilot-app.html"
+    target.write_text(page, encoding="utf-8")
+    result = look(edge, target, tmp_path, "wide", (1400, 900), check=UNSUPPORTED_CHECK)
+    assert not failed(result), failed(result)
+    names = {c["name"] for c in result["checks"]}
+    for name in (
+        "new-task: no spare count badge when spares not needed",
+        "new-task: spare pool hidden when needed is false",
+        "new-task: unsupported shows 复制原话 and Copilot wording",
+        "new-task: unsupported links main session",
+        "answer: unsupported offers 复制原话",
+        "answer: unsupported hides 刷新",
+        "answer: unsupported names Copilot app",
+        "accept: unsupported hides 重新发送",
+        "accept: unsupported offers 复制原话",
+        "accept: unsupported names Copilot app and links main session",
+    ):
+        assert name in names, name

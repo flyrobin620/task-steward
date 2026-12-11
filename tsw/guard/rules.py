@@ -64,6 +64,7 @@ from tsw.machine.guards import extra_repo_ids, merge_authorized, repo_delivery
 from tsw.machine.model import row_dict
 from tsw.plugins import registry
 from tsw.plugins.api import HostIntegration, HostVocabulary
+from tsw.plugins.catalog import SESSIONS
 from tsw.plugins.words import current as current_host
 from tsw.plugins.words import using, w
 from tsw.roles import RENDERED_DIR, WORKER, reread_notice
@@ -1212,17 +1213,28 @@ class Rules:
             words = "" if automated else user_words(prompt)
             command_id = None if automated else dashboard_task(words)
             accepted = None if automated else dashboard_accept(words)
+            orch_caps = (
+                SESSIONS.get(str(self.config.get("roles.orchestrator.session")))
+                if self.config.valid
+                else None
+            )
+            has_window = orch_caps is None or orch_caps.dispatch_window
             if accepted is not None:
                 # The follow-up picks from the Dashboard's 验收对话框 (DN024, T376).
                 task_id, command_id = accepted
+                dispatch_note = (
+                    "这一轮由 Dashboard 投递的这条消息开始时，不是用户在 app 中输入的，"
+                    "不能新建会话，派发用待命会话或备用会话。"
+                    if has_window
+                    else "当前宿主任何一轮都能新建会话，"
+                    "按 tsw-orchestrate skill 的“派发”一节直接创建。"
+                )
                 return context(
                     "UserPromptSubmit",
                     f"这是用户在 Dashboard 验收 {task_id} 时对 follow-up 的选择（command_id "
                     f"{command_id}）：按 tsw-orchestrate skill 的“Dashboard 验收对话框发来的 "
                     "follow-up 选择”处理（标记之后是用户的话；验收已由 Dashboard 记下，不要再登记；"
-                    "同一 "
-                    "command_id 已处理过的不再处理）。这一轮由 Dashboard 投递的这条消息开始时，不是"
-                    "用户在 app 中输入的，不能新建会话，派发用待命会话或备用会话。",
+                    f"同一 command_id 已处理过的不再处理）。{dispatch_note}",
                 )
             if command_id is None:
                 return context("UserPromptSubmit", QUICK_NOTE) if quick_question(words) else None
@@ -1235,14 +1247,19 @@ class Rules:
                     f"command_id 已回答过的不再回答）。{QUICK_NOTE}",
                 )
             # A task request from the Dashboard's 「新建任务」 (DN038, T363).
+            task_dispatch_note = (
+                "标记不说明消息由谁输入：这一轮由 Dashboard 投递的这条消息开始时，不是用户在 app 中"
+                "输入的，不能新建会话，派发用待命会话或备用会话；这一轮由用户在 app 中亲手输入开始"
+                "（包括用户自己粘贴了标记，或这条消息在用户的一轮中途到达）时，这一轮仍是用户的，"
+                "照常新建会话、不用备用会话。"
+                if has_window
+                else "当前宿主任何一轮都能新建会话，按 tsw-orchestrate skill 的“派发”一节直接创建。"
+            )
             return context(
                 "UserPromptSubmit",
                 f"这是用户在 Dashboard「新建任务」中写下的任务请求（command_id {command_id}）："
                 "按 tsw-orchestrate skill 的“Dashboard 发来的新建任务”受理（标记之后是用户原话；"
-                "同一 command_id 已受理过的不再受理）。标记不说明消息由谁输入：这一轮由 Dashboard "
-                "投递的这条消息开始时，不是用户在 app 中输入的，不能新建会话，派发用待命会话或备用"
-                "会话；这一轮由用户在 app 中亲手输入开始（包括用户自己粘贴了标记，或这条消息在用户"
-                "的一轮中途到达）时，这一轮仍是用户的，照常新建会话、不用备用会话。",
+                f"同一 command_id 已受理过的不再受理）。{task_dispatch_note}",
             )
         if who.role != "worker":
             return None
