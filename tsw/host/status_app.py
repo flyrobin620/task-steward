@@ -594,9 +594,9 @@ class StatusApp:
             etag = self._task_etag(task_id, tail.sequence, tail.checksum)
             if row is not None and _etag_matches(if_none_match, etag):
                 return True, None, etag
-        # Sync incremental event cache and render task HTML outside COMMIT_LOCK (DN022 §13.3).
+        # Sync incremental event cache outside COMMIT_LOCK first so any cold full read never
+        # holds the lock or a SQLite read transaction.
         past, timelines, checksums = self._events.sync(ledger.storage, tail.sequence, tail.checksum)
-        steps = timelines.get(task_id, [])
         ro_conn = sqlite3.connect(
             f"{ledger.projection.path.resolve().as_uri()}?mode=ro",
             uri=True,
@@ -605,10 +605,20 @@ class StatusApp:
         )
         ro_conn.row_factory = sqlite3.Row
         try:
+            # Explicit BEGIN pins every SELECT in render_task to one consistent SQLite snapshot
+            # (DN022 §13.3); re-align ETag and event cache if a commit landed before BEGIN.
+            ro_conn.execute("BEGIN")
+            ro_tail = projected_tail(ro_conn)
+            etag = self._task_etag(task_id, ro_tail.sequence, ro_tail.checksum)
+            row = ro_conn.execute("SELECT * FROM tasks WHERE task_id = ?", (task_id,)).fetchone()
+            if row is not None and _etag_matches(if_none_match, etag):
+                return True, None, etag
+            if ro_tail != tail:
+                past, timelines, checksums = self._events.sync(
+                    ledger.storage, ro_tail.sequence, ro_tail.checksum
+                )
+            steps = timelines.get(task_id, [])
             with words.using_config(config):
-                row = ro_conn.execute(
-                    "SELECT * FROM tasks WHERE task_id = ?", (task_id,)
-                ).fetchone()
                 actions: dict[str, tuple[tuple[str, ...], str | None]] = {}
                 if row is not None:
                     found = direct.availability(ro_conn, row)
@@ -627,6 +637,8 @@ class StatusApp:
                     return False, not_found(task_id, view), ""
                 return True, page, etag
         finally:
+            with contextlib.suppress(sqlite3.Error):
+                ro_conn.execute("ROLLBACK")
             ro_conn.close()
 
     def task_page(self, task_id: str, token: str | None = None) -> tuple[bool, str]:

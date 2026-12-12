@@ -333,3 +333,42 @@ def test_runs_and_work_file_caching_js_mime_downgrade_and_md_favicon(
         _request(served, "GET", "/work/T001/a1/draft.md", headers={"If-None-Match": h_w["etag"]})[0]
         == 304
     )
+
+
+@mark.use_case("UC-DIRECT-003")
+def test_task_page_realigns_etag_and_timeline_when_commit_lands_before_ro_begin(
+    h: Harness, served: StatusApp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """If a commit lands after ``ledger.view()`` releases ``COMMIT_LOCK`` and before the
+    read-only SQLite ``BEGIN`` snapshot, ``task_page_response`` re-syncs its event cache and ETag
+    to ``ro_tail`` so status, timeline and ETag stay consistent (DN022 §13.3)."""
+    h.register("T001", title="快照一致性测试", goal="初版")
+    # Warm the event cache on rev 1.
+    found, _, etag1 = served.task_page_response("T001")
+    assert found and etag1
+
+    orig_sync = served._events.sync  # pyright: ignore[reportPrivateUsage]
+    injected = {"done": False}
+
+    def _sync_with_racing_commit(storage: Any, seq: int, checksum: str) -> Any:
+        out = orig_sync(storage, seq, checksum)
+        if not injected["done"]:
+            injected["done"] = True
+            h.run(
+                "task_update",
+                task_id="T001",
+                goal="并发提交后的第二版",
+                acceptance=["一致性"],
+                user_source=h.source("T001", 1, "change", text="并发改动"),
+            )
+        return out
+
+    monkeypatch.setattr(served._events, "sync", _sync_with_racing_commit)  # pyright: ignore[reportPrivateUsage]
+    found2, page2, etag2 = served.task_page_response("T001")
+    assert found2 and page2 is not None
+    assert etag2 != etag1
+    assert "并发提交后的第二版" in page2
+    assert "task.requirement_changed" in page2
+    # Subsequent request with etag2 hits 304 cleanly.
+    found3, page3, etag3 = served.task_page_response("T001", if_none_match=etag2)
+    assert found3 and page3 is None and etag3 == etag2
