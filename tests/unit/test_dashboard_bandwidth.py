@@ -173,45 +173,77 @@ def test_event_cache_hits_catches_up_incrementally_and_falls_back_on_rebuild() -
     assert chks[1] == "new1"
 
 
+@mark.use_case("UC-DIRECT-002")
+def test_event_cache_rebuild_failure_preserves_previous_snapshot() -> None:
+    class _FailingStorage(_FakeStorage):
+        fail_full = False
+
+        def read(self, *, since: int = 0) -> list[Event]:
+            if since == 0 and self.fail_full:
+                raise OSError("disk read failed")
+            return super().read(since=since)
+
+    e1 = _event(1, "task.registered", "T001", 1, prev="", checksum="c1", goal="keep-me")
+    storage = _FailingStorage([e1])
+    cache = _EventCache()
+    past, lines, chks = cache.sync(storage, 1, "c1")
+    assert [r.goal for r in past["T001"]] == ["keep-me"] and len(lines["T001"]) == 1
+
+    # Trigger full-read fallback (rollback/mismatch) that raises: old snapshot must stay intact.
+    storage.fail_full = True
+    with pytest.raises(OSError, match="disk read failed"):
+        cache.sync(storage, 1, "different-checksum")
+    past2, lines2, chks2 = cache.sync(storage, 1, "c1")
+    assert [r.goal for r in past2["T001"]] == ["keep-me"]
+    assert len(lines2["T001"]) == 1 and chks2 == chks
+
+
 @mark.use_case("UC-DIRECT-004")
 def test_flow_payload_computes_only_the_requested_combination() -> None:
     tasks = [
         FlowTask("T001", "arch ctx", "alpha", "code", "archived", 1, "2026-12-01T00:00:00Z", ""),
         FlowTask("T002", "arch alone", "beta", "code", "archived", 2, "2026-12-02T00:00:00Z", ""),
-        FlowTask("T003", "live", "alpha", "code", "in_progress", 3, "2026-12-03T00:00:00Z", ""),
+        FlowTask("T003", "live a", "alpha", "code", "in_progress", 3, "2026-12-03T00:00:00Z", ""),
+        FlowTask("T004", "live b", "beta", "code", "in_progress", 4, "2026-12-04T00:00:00Z", ""),
     ]
     live = flow_payload(
         tasks,
         {"T003": ["T001"]},
         {},
-        flags={"T003": ""},
+        flags={"T003": "", "T004": ""},
         app=True,
-        on_board=frozenset({"T003"}),
+        on_board=frozenset({"T003", "T004"}),
         repo_hue=lambda _: 212,
-        references={"T003": ["T002"]},
+        references={"T003": ["T002", "T004"]},
         archived=False,
         fu=True,
         refs=False,
     )
     assert live["key"] == "live:dep,fu"
     assert len(live["layout"]["sets"]) == 1
-    assert set(live["layout"]["ids"]) == {"T001", "T003"}
-    assert "T002" not in live["nodes_html"]
+    assert set(live["layout"]["ids"]) == {"T001", "T003", "T004"}
+    assert 'data-id="T002"' not in live["nodes_html"]
+    # Hover preview keeps peek ref routes and data-refs even when refs=0; wide stays omitted.
+    assert 'data-refs="T002 T004"' in live["nodes_html"]
+    peek = live["layout"]["sets"][0]["peek"]
+    assert isinstance(peek, list) and any(row[0] == 2 for row in peek)
     assert live["layout"]["sets"][0]["wide"] == 0
 
     with_all = flow_payload(
         tasks,
         {"T003": ["T001"]},
         {},
-        flags={"T003": ""},
+        flags={"T003": "", "T004": ""},
         app=True,
-        on_board=frozenset({"T003"}),
+        on_board=frozenset({"T003", "T004"}),
         repo_hue=lambda _: 212,
-        references={"T003": ["T002"]},
+        references={"T003": ["T002", "T004"]},
         archived=True,
         fu=True,
         refs=True,
     )
     assert with_all["key"] == "all:dep,fu,ref"
-    assert set(with_all["layout"]["ids"]) == {"T001", "T002", "T003"}
-    assert 'data-refs="T002"' in with_all["nodes_html"]
+    assert set(with_all["layout"]["ids"]) == {"T001", "T002", "T003", "T004"}
+    assert 'data-refs="T002 T004"' in with_all["nodes_html"]
+    wide = with_all["layout"]["sets"][0]["wide"]
+    assert isinstance(wide, list) and any(row[0] == 2 for row in wide)

@@ -1073,7 +1073,7 @@ def render_flow_api(
         app=True,
         on_board=on_board,
         repo_hue=repo_hue,
-        references=snap.flow_refs if refs else None,
+        references=snap.flow_refs,
         archived=archived,
         fu=fu,
         refs=refs,

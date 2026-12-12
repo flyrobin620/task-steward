@@ -68,7 +68,11 @@ from tsw.host import (
 )
 from tsw.host import answer as answering
 from tsw.host.markdown import MAX_SOURCE_CHARS, render_markdown, render_page
-from tsw.host.preference_view import parse_filter, render_preferences
+from tsw.host.preference_view import (
+    collect_preferences,
+    parse_filter,
+    render_preferences_snapshot,
+)
 from tsw.host.session_labels import LABELS_PATH, MAX_LABELS_BODY, answer, requested_ids
 from tsw.host.status import (
     AppView,
@@ -319,13 +323,19 @@ class _EventCache:
                     self.checksum = target_checksum
                     self.incremental_reads += 1
                     return self._snapshot()
-            # Full read fallback: first load, rebuild, rollback or diverged checksum.
-            self.history = {}
-            self.timelines = {}
-            self.seq_checksums = {}
+            # Full read fallback: build into fresh dicts first so an I/O error never corrupts
+            # the previously cached snapshot (DN022 §13.3).
+            new_history: dict[str, list[Revision]] = {}
+            new_timelines: dict[str, list[Step]] = {}
+            new_checksums: dict[int, str] = {}
             events = [e for e in storage.read(since=0) if e.sequence <= target_seq]
             for event in events:
-                self._fold(event)
+                _apply_history_event(new_history, event)
+                apply_timeline_event(new_timelines, event)
+                new_checksums[event.sequence] = event.checksum
+            self.history = new_history
+            self.timelines = new_timelines
+            self.seq_checksums = new_checksums
             self.loaded = True
             self.seq = target_seq
             self.checksum = target_checksum
@@ -584,28 +594,40 @@ class StatusApp:
             etag = self._task_etag(task_id, tail.sequence, tail.checksum)
             if row is not None and _etag_matches(if_none_match, etag):
                 return True, None, etag
-        # Sync incremental event cache outside COMMIT_LOCK so a cold full read never holds it.
+        # Sync incremental event cache and render task HTML outside COMMIT_LOCK (DN022 §13.3).
         past, timelines, checksums = self._events.sync(ledger.storage, tail.sequence, tail.checksum)
         steps = timelines.get(task_id, [])
-        with words.using_config(config), ledger.view() as conn:
-            row = conn.execute("SELECT * FROM tasks WHERE task_id = ?", (task_id,)).fetchone()
-            actions: dict[str, tuple[tuple[str, ...], str | None]] = {}
-            if row is not None:
-                found = direct.availability(conn, row)
-                actions[task_id] = (found.actions, found.cancel_blocked)
-            view = AppView(token=mask_token(token or self.token), actions=actions, history=past)
-            # The index card is read without touching the index (DN028 §2, T278).
-            card = card_state(
-                conn,
-                task_id,
-                read_card(index_path(self.home), task_id),
-                checksums,
-                max((s.sequence for s in steps), default=0),
-            )
-            page = render_task(conn, task_id, view, steps, card)
-            if page is None:
-                return False, not_found(task_id, view), ""
-            return True, page, etag
+        ro_conn = sqlite3.connect(
+            f"{ledger.projection.path.resolve().as_uri()}?mode=ro",
+            uri=True,
+            isolation_level=None,
+            timeout=30,
+        )
+        ro_conn.row_factory = sqlite3.Row
+        try:
+            with words.using_config(config):
+                row = ro_conn.execute(
+                    "SELECT * FROM tasks WHERE task_id = ?", (task_id,)
+                ).fetchone()
+                actions: dict[str, tuple[tuple[str, ...], str | None]] = {}
+                if row is not None:
+                    found = direct.availability(ro_conn, row)
+                    actions[task_id] = (found.actions, found.cancel_blocked)
+                view = AppView(token=mask_token(token or self.token), actions=actions, history=past)
+                # The index card is read without touching the index (DN028 §2, T278).
+                card = card_state(
+                    ro_conn,
+                    task_id,
+                    read_card(index_path(self.home), task_id),
+                    checksums,
+                    max((s.sequence for s in steps), default=0),
+                )
+                page = render_task(ro_conn, task_id, view, steps, card)
+                if page is None:
+                    return False, not_found(task_id, view), ""
+                return True, page, etag
+        finally:
+            ro_conn.close()
 
     def task_page(self, task_id: str, token: str | None = None) -> tuple[bool, str]:
         """The task's view (DN022 §4); False with the not-found page when there is no task."""
@@ -629,7 +651,7 @@ class StatusApp:
             )
             if _etag_matches(if_none_match, etag):
                 return None, etag
-            snap = collect_flow(conn, include_refs=refs)
+            snap = collect_flow(conn, include_refs=True)
         with words.using_config(config):
             return render_flow_api(snap, archived=archived, fu=fu, refs=refs), etag
 
@@ -825,8 +847,10 @@ class StatusApp:
             etag = self._preferences_etag(query, tail.sequence, tail.checksum)
             if _etag_matches(if_none_match, etag):
                 return None, etag
+            snap = collect_preferences(conn)
+        with words.using_config(config):
             view = AppView(token=mask_token(token or self.token), actions={})
-            return render_preferences(conn, view, parse_filter(query)), etag
+            return render_preferences_snapshot(snap, view, parse_filter(query)), etag
 
     def preferences_page(self, query: str = "", token: str | None = None) -> str:
         """The standing-preferences page (DN044 §2, T290) for the address's filter."""

@@ -311,13 +311,33 @@ def _item(
     )
 
 
-def render_preferences(conn: sqlite3.Connection, app: AppView, chosen: Filter | None = None) -> str:
-    """The standing-preferences page for ``chosen`` (default: every scope, those in force)."""
+@dataclass(frozen=True)
+class PreferencesSnapshot:
+    """Projection rows needed to render ``/preferences`` outside ``COMMIT_LOCK`` (DN022 §13.3)."""
+
+    every: list[dict[str, Any]]
+    revocations: dict[str, dict[str, Any]]
+    repos: list[str]
+
+
+def collect_preferences(conn: sqlite3.Connection) -> PreferencesSnapshot:
+    """Read preference rows into memory so HTML rendering can run outside ``COMMIT_LOCK``."""
+    return PreferencesSnapshot(
+        every=preferences.load(conn, None),
+        revocations=preferences.revocations(conn),
+        repos=[str(r["repo"]) for r in conn.execute("SELECT DISTINCT repo FROM tasks")],
+    )
+
+
+def render_preferences_snapshot(
+    snap: PreferencesSnapshot, app: AppView, chosen: Filter | None = None
+) -> str:
+    """Render the standing-preferences page from an in-memory :class:`PreferencesSnapshot`."""
     chosen = chosen or Filter()
-    every = preferences.load(conn, None)
-    revocations = preferences.revocations(conn)
+    every = snap.every
+    revocations = snap.revocations
     scopes = {str(i["ref"]): str(i["scope"]) for i in every}
-    repos = [str(r["repo"]) for r in conn.execute("SELECT DISTINCT repo FROM tasks")]
+    repos = snap.repos
     choices = scope_choices(scopes.values(), repos)
     in_force = [i for i in every if preferences.in_force(i)]
     shown = [
@@ -383,3 +403,8 @@ def render_preferences(conn: sqlite3.Connection, app: AppView, chosen: Filter | 
 </main></body>
 </html>
 """
+
+
+def render_preferences(conn: sqlite3.Connection, app: AppView, chosen: Filter | None = None) -> str:
+    """The standing-preferences page for ``chosen`` (default: every scope, those in force)."""
+    return render_preferences_snapshot(collect_preferences(conn), app, chosen)

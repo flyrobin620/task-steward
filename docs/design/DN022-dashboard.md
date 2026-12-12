@@ -129,7 +129,7 @@ Markdown 弹框（用户 2026-11-12 要求，T278）：Dashboard 应用中，指
 
 1. **任务流按需分级加载（`GET /api/flow`）**：
    - 应用模式 `GET /` 不再内嵌任务流节点与 4 套布局 JSON，也不执行 `flow_layouts()` 与 `references()`，仅输出带工具栏与空画布的 `<section class="flow" id="flow" hidden data-flow-lazy="1">` 占位；
-   - 新增只读端点 `GET /api/flow?archived=0|1&fu=0|1&refs=0|1`（需 cookie 与 `Host`，带 `ETag` + `gzip`）：每次仅计算当前参数对应的 **1 套**布局，返回节点/泳道 HTML 片段与单套布局 JSON。用户切到「任务流」视图时默认拉取 `archived=0&fu=1&refs=0`（live + 直接上下文，不含引用路由）；勾选「含已归档」、切换 follow-up 或勾选「显示引用」时再按需拉取对应组合，并在当前页面按参数键缓存，避免重复请求。
+   - 新增只读端点 `GET /api/flow?archived=0|1&fu=0|1&refs=0|1`（需 cookie 与 `Host`，带 `ETag` + `gzip`）：每次仅计算当前参数对应的 **1 套**布局，返回节点/泳道 HTML 片段与单套布局 JSON。用户切到「任务流」视图时默认拉取 `archived=0&fu=1&refs=0`（live + 直接上下文，保留悬停引用预览 `peek` 路由与节点 `data-refs`、不含常显 `wide` 路由）；勾选「含已归档」、切换 follow-up 或勾选「显示引用」时再按需拉取对应组合，并在当前页面按参数键缓存，避免重复请求。
 2. **卡片折叠区按需加载（`GET /api/tasks/<id>/brief`）**：
    - 应用模式 `GET /` 中，卡片默认折叠的 `<details class="brief">`（当前任务书）、`<details class="brief history">`（历史任务书，`revision > 1` 时显示占位）与 `<details class="more">`（详情）仅输出带摘要与 `data-lazy-brief="<task_id>"` / `data-lazy-more="<task_id>"` 标记的空壳，`GET /` 不再调用 `history()`；
    - 用户首次展开任一折叠区（或点击筛选面板中的「全部展开详情」）时，前端请求 `GET ./api/tasks/<id>/brief`（带 `ETag` + `gzip`），返回 `{"ok": true, "brief": "<html?>", "history": "<html?>", "more": "<html?>"}`，一次填充该卡片的全部折叠区并标记已加载，后续展开 0 请求。

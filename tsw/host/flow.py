@@ -1079,15 +1079,13 @@ def flow_payload(
     refs: bool = False,
 ) -> dict[str, Any]:
     """Compute a single requested task flow layout and its HTML fragments for ``/api/flow``
-    (DN022 §13.5). Only the selected tasks and the single requested combination are laid out."""
+    (DN022 §13.5). Only the selected tasks and the single requested combination are laid out;
+    references are passed to ``lay_out`` even when ``refs=False`` so hover preview (``peek``,
+    T304) keeps working while ``wide`` routes are omitted until ``refs=True``."""
     known = {t.task_id for t in tasks}
     deps = {tid: sorted(d for d in ds if d in known) for tid, ds in depends_on.items()}
     sources = {tid: sorted(s for s in ss if s in known) for tid, ss in follow_up_of.items()}
-    ref_map = (
-        {tid: sorted(r for r in rs if r in known) for tid, rs in (references or {}).items()}
-        if refs
-        else {}
-    )
+    ref_map = {tid: sorted(r for r in rs if r in known) for tid, rs in (references or {}).items()}
     if archived:
         selected = list(tasks)
     else:
@@ -1107,10 +1105,13 @@ def flow_payload(
 
     chosen: tuple[str, ...] = tuple(r for r, on in (("dep", True), ("fu", fu), ("ref", refs)) if on)
     key = layout_key(archived, chosen)
-    layout = lay_out(selected, deps, sources if fu else None, ref_map if refs else None)
+    layout = lay_out(selected, deps, sources if fu else None, ref_map)
     ordered = sorted(selected, key=lambda t: -t.seq)
     repos = lane_order(selected)
     data = _layout_data({key: layout}, [t.task_id for t in ordered], repos)
+    if not refs and data["sets"]:
+        # Keep hover-preview ``peek`` routes, drop always-on widened ``wide`` routes until refs=1.
+        data["sets"][0]["wide"] = 0
     names_html, lanes_html, nodes_html = _render_lanes_and_nodes(
         ordered,
         repos,
