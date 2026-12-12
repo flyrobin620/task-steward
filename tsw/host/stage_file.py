@@ -277,6 +277,17 @@ def _resolve_source(raw_path: str, home: Home, who: Identity, cwd: Path) -> tupl
     return abs_src, matched_root
 
 
+def _validate_namespace_segment(segment: str) -> str:
+    """Validate an orchestrator namespace segment without altering it via ``strip()``."""
+    validated = validate_dest_name(segment)
+    if validated != segment:
+        raise rejected(
+            f"来源目录段 {segment!r} 包含首尾空白，拒绝映射到合并的命名空间目录",
+            reason="invalid_name",
+        )
+    return validated
+
+
 def orchestrator_namespace(home: Home, src: Path) -> Path:
     """Compute the isolated subdirectory inside ``files/`` for an orchestrator-staged file
     (CP029 §2, F-T439-1) so documents and relative assets from different tasks never collide:
@@ -305,7 +316,7 @@ def orchestrator_namespace(home: Home, src: Path) -> Path:
                 segments = ("work", *rel_parts[:-1])
         else:
             segments = ("legacy", *rel_parts[:-1])
-        return Path(*(validate_dest_name(seg) for seg in segments))
+        return Path(*(_validate_namespace_segment(seg) for seg in segments))
     raise rejected(
         "无法为主会话文件计算隔离命名空间目录（源文件不在 work/、runs/ 或 legacy/ 内）",
         reason="source_out_of_scope",

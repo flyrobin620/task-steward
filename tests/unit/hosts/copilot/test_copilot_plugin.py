@@ -467,6 +467,14 @@ def test_orchestrator_namespace_maps_runs_work_and_legacy_paths(tmp_path: Path) 
     with pytest.raises(TswError):
         orchestrator_namespace(home, outside)
 
+    # Leading/trailing whitespace in source directory segments must be rejected rather than
+    # silently merged with the trimmed sibling directory name.
+    padded = tmp_path / "work" / "T001" / "a1" / " Draft" / "result.md"
+    padded.parent.mkdir(parents=True, exist_ok=True)
+    padded.write_text("padded", encoding="utf-8")
+    with pytest.raises(TswError):
+        orchestrator_namespace(home, padded)
+
 
 def test_session_files_dir_and_create_pr_tool_mapping(tmp_path: Path) -> None:
     from tsw.errors import TswError  # noqa: PLC0415
