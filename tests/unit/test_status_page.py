@@ -200,10 +200,28 @@ def test_the_status_app_page_adds_the_direct_actions(conn: sqlite3.Connection) -
     assert "先停止 worker" in _card(page, "T002")
     assert 'data-act="cancel"' in _card(page, "T003")
     assert '<meta name="tsw-token" content="tok-1">' in page
-    scripts = re.findall(r"<script>(.*?)</script>", page, re.S)
-    assert scripts == [SCRIPT, APP_SCRIPT]
+    # App mode externalises fingerprinted CSS/JS with SRI hashes while keeping pure-hash script-src.
+    from tsw.host.status_assets import (  # noqa: PLC0415
+        APP_SCRIPT_ASSET,
+        APP_SCRIPT_HASH,
+        CSS_ASSET,
+        SCRIPT_ASSET,
+        SCRIPT_HASH,
+    )
+
+    assert f'<link rel="stylesheet" href="./assets/{CSS_ASSET.name}">' in page
+    assert (
+        f'<script src="./assets/{SCRIPT_ASSET.name}" integrity="{SCRIPT_HASH}" defer></script>'
+        in page
+    )
+    assert (
+        f'<script src="./assets/{APP_SCRIPT_ASSET.name}" '
+        f'integrity="{APP_SCRIPT_HASH}" defer></script>' in page
+    )
+    assert re.findall(r"<script>(.*?)</script>", page, re.S) == []
     digest = base64.b64encode(hashlib.sha256(APP_SCRIPT.encode("utf-8")).digest()).decode()
     assert f"'sha256-{digest}'" in APP_CSP and "connect-src 'self'" in APP_CSP
+    assert "script-src 'self'" not in APP_CSP and "style-src 'self' 'unsafe-inline'" in APP_CSP
     assert f'content="{APP_CSP}"' in page.replace("&#x27;", "'")
     # The offline page stays as it was: only the app talks to a server.
     assert "connect-src" not in CSP
@@ -252,21 +270,24 @@ def test_long_notes_scroll_and_the_brief_folds_at_the_foot(conn: sqlite3.Connect
 
 @mark.use_case("UC-DIRECT-002")
 def test_the_status_app_lists_the_earlier_revisions(conn: sqlite3.Connection) -> None:
+    from tsw.host.status import card_details_html  # noqa: PLC0415
+
     _task(conn, "T001", "in_progress", revision=3, goal="第三版")
-    history = {
-        "T001": [
-            Revision(1, "2026-11-10T01:00:00Z", "登记", "第一版", ("a",)),
-            Revision(2, "2026-11-10T02:00:00Z", "需求变更", "第二版", ("a", "b"), "加一个按钮"),
-            Revision(3, "2026-11-10T03:00:00Z", "用户退回", "第二版", ("a", "b"), "缺导出"),
-        ]
-    }
-    card = _card(render(conn, AppView(token="t", actions={}, history=history)), "T001")
-    past = re.search(
-        r'<details class="brief history"><summary>历史任务书（2）</summary>.*?</details>', card
-    )
-    assert past, card
-    text = past.group(0)
-    # Newest first; the current revision is the brief above, not history.
+    past = [
+        Revision(1, "2026-11-10T01:00:00Z", "登记", "第一版", ("a",)),
+        Revision(2, "2026-11-10T02:00:00Z", "需求变更", "第二版", ("a", "b"), "加一个按钮"),
+        Revision(3, "2026-11-10T03:00:00Z", "用户退回", "第二版", ("a", "b"), "缺导出"),
+    ]
+    # On GET / the app renders lazy brief/history shells (DN022 §13.5).
+    card = _card(render(conn, AppView(token="t", actions={})), "T001")
+    assert '<details class="brief" data-lazy-brief="T001">' in card
+    assert '<details class="brief history" data-lazy-brief="T001">' in card
+    assert "第三版" not in card and "第一版" not in card
+    # On-demand /api/tasks/<id>/brief renders the current brief and earlier revisions newest first.
+    row = dict(conn.execute("SELECT * FROM tasks WHERE task_id = 'T001'").fetchone())
+    details = card_details_html(row, None, [], None, past, up="")
+    assert details["history_count"] == 2 and "第三版" in details["brief"]
+    text = details["history"]
     assert text.index("revision 2 · 需求变更") < text.index("revision 1 · 登记")
     assert "加一个按钮" in text and "第一版" in text and "缺导出" not in text
 

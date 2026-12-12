@@ -162,14 +162,39 @@
       if (open) set.delete(key); else set.add(key);
       store.set("closed:" + mode, JSON.stringify(Array.from(set)));
     }
-    function selects(d, s, haystack, words) {
+    const appMode = board.dataset.app === "1";
+    const boardEtag = board.dataset.boardEtag || "";
+    let remoteSearch = {q: "", ids: null};
+    let searchTimer = null;
+    let searchSeq = 0;
+    function scheduleSearch() {
+      if (!appMode) return;
+      clearTimeout(searchTimer);
+      const trimmed = (state.q || "").trim();
+      if (!trimmed) { remoteSearch = {q: "", ids: null}; return; }
+      if (remoteSearch.q === trimmed && remoteSearch.ids) return;
+      const mySeq = ++searchSeq;
+      searchTimer = setTimeout(async () => {
+        try {
+          const res = await fetch(`./api/board/search?q=${encodeURIComponent(trimmed)}`, {credentials: "same-origin"});
+          if (!res.ok) return;
+          const body = await res.json();
+          if (mySeq !== searchSeq || (state.q || "").trim() !== trimmed) return;
+          remoteSearch = {q: trimmed, ids: new Set(Array.isArray(body.task_ids) ? body.task_ids : [])};
+          render();
+        } catch (_) { /* keep local matches when offline */ }
+      }, 200);
+    }
+    function selects(d, s, haystack, words, taskId) {
       if (s.st.length && !s.st.includes(d.status)) return false;
       if (s.kind.length && !s.kind.includes(d.kind)) return false;
       if (s.repo && d.repo !== s.repo) return false;
       if (s.flag && !(d.flags || "").split(" ").includes(s.flag)) return false;
-      return words.every(w => haystack.includes(w));
+      if (!words.length) return true;
+      if (words.every(w => haystack.includes(w))) return true;
+      return Boolean(appMode && taskId && remoteSearch.ids && remoteSearch.q === (s.q || "").trim() && remoteSearch.ids.has(taskId));
     }
-    const matches = (card, s, words) => selects(card.dataset, s, text.get(card), words);
+    const matches = (card, s, words) => selects(card.dataset, s, text.get(card), words, card.id.slice(5));
     const rank = card => { const i = ORDER.indexOf(card.dataset.status); return i < 0 ? 99 : i; };
     const seq = card => Number(card.dataset.seq) || 0;
     const act = card => card.dataset.activity || "";
@@ -371,82 +396,126 @@
       save();
     }
 
-    /* The task flow (DN027): cards placed and lines routed by tsw for every choice; the
-       script takes the layout of the current choice, shows cards by the filters, closes up the
-       columns and lanes left empty and draws the lines along their waypoints. */
+    /* The task flow (DN027, DN022 §13.5): in offline STATUS.html the layouts are inline; in the
+       Dashboard app (#flow[data-flow-lazy="1"]) each requested combination is fetched on demand
+       from ./api/flow?archived=0|1&fu=0|1&refs=0|1 and cached for the page's lifetime. */
     const flow = (() => {
       const pane = $("flow"), grid = $("flow-grid"), canvas = $("flow-canvas"), svg = $("flow-edges");
       const names = $("flow-names"), data = $("flow-layouts");
       const scroller = $("flow-scroll"), sizer = $("flow-size"), slot = $("flow-slot");
-      if (!pane || !grid || !canvas || !svg || !names || !scroller || !sizer || !data || !slot) return null;
+      const lazy = pane?.dataset.flowLazy === "1";
+      if (!pane || !grid || !canvas || !svg || !names || !scroller || !sizer || (!lazy && !data) || !slot) return null;
       const SVG = "http://www.w3.org/2000/svg";
-      const nodes = Array.from(canvas.querySelectorAll(".fnode"));
-      const nodeById = new Map(nodes.map(n => [n.dataset.id, n]));
-      const ids = value => (value || "").split(" ").filter(id => nodeById.has(id));
-      // The tasks each relation joins a task to, both ways.
       const ATTR = {dep: "deps", fu: "from", ref: "refs"};
-      const joined = Object.fromEntries(RELATIONS.map(r => [r, new Map(nodes.map(n => [n.dataset.id, new Set()]))]));
-      for (const n of nodes) {
-        for (const r of RELATIONS) {
-          for (const other of ids(n.dataset[ATTR[r]])) {
-            joined[r].get(n.dataset.id).add(other);
-            joined[r].get(other).add(n.dataset.id);
-          }
-        }
-      }
-      // The tasks joined to each task by the relations shown (set by render).
-      let near = new Map();
-      // Search reads a task's card where it has one, so both views select the same tasks.
-      const haystack = new Map(nodes.map(n => {
-        const card = byId.get("task-" + n.dataset.id);
-        return [n, card ? text.get(card) : (n.title || "").toLowerCase()];
-      }));
-      const bands = new Map(Array.from(canvas.querySelectorAll(".lane")).map(l => [l.dataset.repo, l]));
-      const labels = new Map(Array.from(names.querySelectorAll(".lane-name")).map(l => [l.dataset.repo, l]));
-      // The layouts tsw computed for every choice, with and without the archived tasks; equal
-      // ones are written once.
-      const layouts = JSON.parse(data.textContent);
-      const order = layouts.ids.map(id => nodeById.get(id));
-      const index = new Map(layouts.ids.map((id, i) => [id, i]));
-      const [W, H] = layouts.card;
       const KIND = ["dep", "fu", "ref"];
       const ZOOMS = [0.3, 0.4, 0.5, 0.6, 0.75, 0.9, 1, 1.15, 1.3, 1.5];
+      let nodes = [], nodeById = new Map(), joined = Object.fromEntries(RELATIONS.map(r => [r, new Map()]));
+      let near = new Map(), haystack = new Map(), bands = new Map(), labels = new Map();
+      let layouts = null, order = [], index = new Map(), W = 236, H = 96;
       let zoom = Number(store.get("zoom")) || 1;
       let shown = new Set(), set = null, peek = "";
+      const flowCache = new Map();
+      let activeKey = "", fetchSeq = 0, pendingScroll = null;
       // Each card shows the time of its latest ledger record, in the browser's time zone.
       const clock = new Intl.DateTimeFormat(undefined, {month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false});
       const when = value => {
         const t = Date.parse(value);
         return Number.isFinite(t) ? clock.format(new Date(t)).replace(",", "") : "";
       };
-      for (const n of nodes) {
-        const t = n.querySelector(".ftime");
-        if (t) t.textContent = when(n.dataset.when);
-        n.style.width = `${W}px`;
-        n.style.height = `${H}px`;
+
+      function bindData(parsed) {
+        nodes = Array.from(canvas.querySelectorAll(".fnode"));
+        nodeById = new Map(nodes.map(n => [n.dataset.id, n]));
+        const ids = value => (value || "").split(" ").filter(id => nodeById.has(id));
+        joined = Object.fromEntries(RELATIONS.map(r => [r, new Map(nodes.map(n => [n.dataset.id, new Set()]))]));
+        for (const n of nodes) {
+          for (const r of RELATIONS) {
+            for (const other of ids(n.dataset[ATTR[r]])) {
+              joined[r].get(n.dataset.id).add(other);
+              joined[r].get(other).add(n.dataset.id);
+            }
+          }
+        }
+        haystack = new Map(nodes.map(n => {
+          const card = byId.get("task-" + n.dataset.id);
+          return [n, card ? text.get(card) : (n.title || "").toLowerCase()];
+        }));
+        bands = new Map(Array.from(canvas.querySelectorAll(".lane")).map(l => [l.dataset.repo, l]));
+        labels = new Map(Array.from(names.querySelectorAll(".lane-name")).map(l => [l.dataset.repo, l]));
+        layouts = parsed;
+        order = layouts.ids.map(id => nodeById.get(id));
+        index = new Map(layouts.ids.map((id, i) => [id, i]));
+        [W, H] = layouts.card;
+        for (const n of nodes) {
+          const t = n.querySelector(".ftime");
+          if (t) t.textContent = when(n.dataset.when);
+          n.style.width = `${W}px`;
+          n.style.height = `${H}px`;
+        }
       }
+      function hydrate(payload) {
+        names.innerHTML = payload.names_html || "";
+        canvas.replaceChildren(svg);
+        if (payload.lanes_html) canvas.insertAdjacentHTML("afterbegin", payload.lanes_html);
+        if (payload.nodes_html) canvas.insertAdjacentHTML("beforeend", payload.nodes_html);
+        bindData(payload.layout);
+      }
+      if (!lazy) bindData(JSON.parse(data.textContent));
 
       // Dependencies are always shown; the follow-ups unless unticked, the references if ticked.
       const showing = () => ["dep", ...(state.hide.includes("fu") ? [] : ["fu"]), ...(state.refs ? ["ref"] : [])];
       function arrange() {
-        set = layouts.sets[layouts.pick[(state.arch ? "all" : "live") + ":" + showing().join(",")]];
+        const idx = layouts.pick[(state.arch ? "all" : "live") + ":" + showing().join(",")];
+        set = layouts.sets[idx !== undefined ? idx : 0];
         order.forEach((n, i) => n.classList.toggle("out", !set.cards[i]));
       }
       function inLayout(n) { return !n.classList.contains("out"); }
-      function render() {
-        arrange();
+      function syncControls() {
         $("flow-archived").checked = state.arch;
         for (const box of $("flow-legend").querySelectorAll("input[data-rel]")) {
           box.checked = box.dataset.rel === "ref" ? state.refs : !state.hide.includes(box.dataset.rel);
         }
         for (const radio of pane.querySelectorAll("input[name=flow-shape]")) radio.checked = radio.value === state.shape;
+      }
+      function render() {
+        syncControls();
+        if (lazy) {
+          const arch = state.arch ? 1 : 0;
+          const fu = state.hide.includes("fu") ? 0 : 1;
+          const refs = state.refs ? 1 : 0;
+          const key = `${arch}:${fu}:${refs}`;
+          if (activeKey !== key || !layouts) {
+            if (flowCache.has(key)) {
+              hydrate(flowCache.get(key));
+              activeKey = key;
+            } else {
+              $("count").textContent = "正在加载任务流…";
+              $("flow-empty").hidden = true;
+              const mySeq = ++fetchSeq;
+              fetch(`./api/flow?archived=${arch}&fu=${fu}&refs=${refs}`, {credentials: "same-origin"})
+                .then(res => { if (!res.ok) throw new Error(`HTTP ${res.status}`); return res.json(); })
+                .then(body => {
+                  flowCache.set(key, body);
+                  if (mySeq !== fetchSeq || state.view !== "flow" || pane.hidden) return;
+                  hydrate(body);
+                  activeKey = key;
+                  render();
+                })
+                .catch(() => {
+                  if (mySeq === fetchSeq && state.view === "flow") $("count").textContent = "任务流加载失败";
+                });
+              return;
+            }
+          }
+        }
+        arrange();
         // References never make a task context (T304: showing them moves no card).
         const kinds = showing().filter(r => r !== "ref");
         near = new Map(nodes.map(n => [n.dataset.id, new Set(kinds.flatMap(r => [...joined[r].get(n.dataset.id)]))]));
         const w = words();
         const matched = new Set(nodes.filter(n => inLayout(n)
           && (n.dataset.status !== "archived" || (state.arch && !state.st.length))
-          && selects(n.dataset, state, haystack.get(n), w)));
+          && selects(n.dataset, state, haystack.get(n), w, n.dataset.id)));
         const context = new Set();
         for (const n of matched) {
           for (const id of near.get(n.dataset.id)) {
@@ -468,6 +537,11 @@
         draw();
         applyZoom();
         fit();
+        if (pendingScroll) {
+          const [px, py] = pendingScroll;
+          pendingScroll = null;
+          scroller.scrollTo(px, py);
+        }
       }
       /* The area fills the window (T353): its slot is a window tall and ends the page, and the
          area in it is as tall as the part of the slot in the window, so it starts above the
@@ -770,7 +844,9 @@
         scroll: () => `${scroller.scrollLeft},${scroller.scrollTop}`,
         restore(raw) {
           const [x, y] = (raw || "").split(",").map(Number);
-          if (Number.isFinite(x) && Number.isFinite(y)) scroller.scrollTo(x, y);
+          if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+          if (lazy && !layouts) { pendingScroll = [x, y]; return; }
+          scroller.scrollTo(x, y);
         },
       };
     })();
@@ -861,8 +937,8 @@
         tools.scrollIntoView({block: "start"});
       });
     }
-    $("clear-empty").addEventListener("click", () => { reset(); render(); });
-    q.addEventListener("input", () => { state.q = q.value; render(); });
+    $("clear-empty").addEventListener("click", () => { reset(); scheduleSearch(); render(); });
+    q.addEventListener("input", () => { state.q = q.value; scheduleSearch(); render(); });
     repo.addEventListener("change", () => { state.repo = repo.value; render(); });
     flag.addEventListener("change", () => { state.flag = flag.value; render(); });
     sort.addEventListener("change", () => { state.sort = sort.value; render(); });
@@ -874,11 +950,11 @@
       if (event.key === "/" && !typing) { event.preventDefault(); q.focus(); q.select(); }
       else if (event.key === "Escape" && !filterPop.hidden) panel(false, true);
       else if (event.key === "Escape" && hero.classList.contains("open")) { heroOpen(false); heroMore.focus(); }
-      else if (event.key === "Escape" && document.activeElement === q) { state.q = ""; render(); q.blur(); }
+      else if (event.key === "Escape" && document.activeElement === q) { state.q = ""; scheduleSearch(); render(); q.blur(); }
     });
     window.addEventListener("hashchange", () => {
       const raw = location.hash.slice(1);
-      if (raw.includes("=")) { state = parse(raw); render(); }
+      if (raw.includes("=")) { state = parse(raw); scheduleSearch(); render(); }
       else if (raw) { try { reveal(decodeURIComponent(raw)); } catch (_) { /* not an anchor */ } }
     });
 
@@ -895,19 +971,50 @@
     }
 
     const refresh = $("refresh");
-    let timer = null;
-    function arm(on) {
-      store.set("refresh", on ? "1" : "0");
-      refresh.setAttribute("aria-pressed", String(on));
-      clearInterval(timer);
-      if (on) timer = setInterval(() => {
-        // [data-hold-refresh] on the root: the Dashboard app has an unsent reason or a request.
-        const busy = document.activeElement === q || !(window.getSelection()?.isCollapsed ?? true)
-          || document.querySelector("[data-hold-refresh]") !== null || tools.classList.contains("open");
-        if (busy || document.hidden) return;
+    const BASE_POLL = 30000, MAX_POLL = 120000;
+    let timer = null, pollDelay = BASE_POLL, refreshOn = false;
+    function schedulePoll(ms) {
+      clearTimeout(timer);
+      if (!refreshOn) return;
+      timer = setTimeout(pollOnce, ms);
+    }
+    async function pollOnce() {
+      if (!refreshOn) return;
+      // [data-hold-refresh] on the root: the Dashboard app has an unsent reason or a request.
+      const busy = document.activeElement === q || !(window.getSelection()?.isCollapsed ?? true)
+        || document.querySelector("[data-hold-refresh]") !== null || tools.classList.contains("open");
+      if (busy || document.hidden) { schedulePoll(BASE_POLL); return; }
+      if (!appMode) {
         session.set("reload", "1");
         location.reload();
-      }, 30000);
+        return;
+      }
+      try {
+        const res = await fetch("./api/version", {credentials: "same-origin", cache: "no-store"});
+        if (!res.ok) {
+          pollDelay = Math.min(pollDelay * 2, MAX_POLL);
+          schedulePoll(pollDelay);
+          return;
+        }
+        const body = await res.json();
+        pollDelay = BASE_POLL;
+        if (boardEtag && body && body.etag && body.etag !== boardEtag) {
+          session.set("reload", "1");
+          location.reload();
+          return;
+        }
+      } catch (_) {
+        pollDelay = Math.min(pollDelay * 2, MAX_POLL);
+      }
+      schedulePoll(pollDelay);
+    }
+    function arm(on) {
+      refreshOn = !!on;
+      pollDelay = BASE_POLL;
+      store.set("refresh", on ? "1" : "0");
+      refresh.setAttribute("aria-pressed", String(on));
+      clearTimeout(timer);
+      if (on) schedulePoll(BASE_POLL);
     }
     refresh.addEventListener("click", () => arm(refresh.getAttribute("aria-pressed") !== "true"));
     arm(store.get("refresh") === "1");
@@ -917,6 +1024,7 @@
       if (flow) session.set("flow-scroll", flow.scroll());
     });
 
+    scheduleSearch();
     render();
     const y = Number(session.take("scroll"));
     const flowAt = session.take("flow-scroll");

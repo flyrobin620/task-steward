@@ -12,7 +12,14 @@ import pytest
 
 from tsw.events import Event
 from tsw.host.status import AppView, Revision, render, session_href, session_link
-from tsw.host.status_assets import APP_CSP, APP_SCRIPT, SCRIPT
+from tsw.host.status_assets import (
+    APP_CSP,
+    APP_SCRIPT_ASSET,
+    APP_SCRIPT_HASH,
+    CSS_ASSET,
+    SCRIPT_ASSET,
+    SCRIPT_HASH,
+)
 from tsw.host.task_view import TIMELINE_LIMIT, Step, not_found, render_task, timeline
 from tsw.projection import SCHEMA_SQL
 
@@ -400,10 +407,19 @@ def test_the_task_view_is_relative_escaped_and_keeps_the_app_policy(
     page = render_task(conn, "T005", APP, [])
     assert page is not None
     assert "<script>alert(1)</script>" not in page and "&lt;script&gt;" in page
-    # The same head as the board: its policy, token and scripts, nothing else runs.
+    # Same head as the board: policy, token and external scripts with SRI, nothing else runs.
     assert f'content="{APP_CSP}"' in page.replace("&#x27;", "'")
     assert '<meta name="tsw-token" content="tok-1">' in page
-    assert re.findall(r"<script>(.*?)</script>", page, re.S) == [SCRIPT, APP_SCRIPT]
+    assert f'<link rel="stylesheet" href="../assets/{CSS_ASSET.name}">' in page
+    assert (
+        f'<script src="../assets/{SCRIPT_ASSET.name}" integrity="{SCRIPT_HASH}" defer></script>'
+        in page
+    )
+    assert (
+        f'<script src="../assets/{APP_SCRIPT_ASSET.name}" '
+        f'integrity="{APP_SCRIPT_HASH}" defer></script>' in page
+    )
+    assert re.findall(r"<script>(.*?)</script>", page, re.S) == []
     # No host or port anywhere; in-app links are relative so a path prefix keeps working.
     hrefs = re.findall(r'href="([^"]*)"', page)
     assert hrefs

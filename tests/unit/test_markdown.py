@@ -266,7 +266,9 @@ def test_unmatched_markup_renders_in_one_pass(piece: str) -> None:
 def test_the_page_shows_relative_images_and_the_dialog_does_not() -> None:
     source = "# 报告\n\n![蓝图](img/pic.png) ![远处](https://example.com/x.png) ![根](/x.png)\n"
     page = render_markdown(source, images=True)
-    assert '<img class="md-img" src="img/pic.png" alt="蓝图">' in page
+    assert (
+        '<img class="md-img" src="img/pic.png" alt="蓝图" loading="lazy" decoding="async">' in page
+    )
     # Only relative addresses are shown inline; others stay links (the page loads only its own).
     assert '<a href="https://example.com/x.png" class="img">图片：远处</a>' in page
     assert '<a href="/x.png" class="img">图片：根</a>' in page
@@ -297,17 +299,21 @@ def test_an_inline_image_is_a_safe_relative_address_only() -> None:
         assert local_image(target) is None, target
     # The alt text and the address are escaped like every other text.
     out = render_markdown('![a"<b>](x".png)', images=True)
-    assert '<img class="md-img" src="x&quot;.png" alt="a&quot;&lt;b&gt;">' in out
+    assert (
+        '<img class="md-img" src="x&quot;.png" alt="a&quot;&lt;b&gt;" '
+        'loading="lazy" decoding="async">' in out
+    )
 
 
 @mark.use_case("UC-DIRECT-014")
 def test_the_page_is_a_whole_document_with_a_link_to_the_original() -> None:
     page = render_page("# 设计\n\n<script>alert(1)</script>\n\n![图](pic.png)\n", "设计 稿.md")
     assert page.startswith('<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">')
+    assert '<link rel="icon" href="data:,">' in page
     assert "<title>设计 稿.md</title>" in page
     assert '<a href="%E8%AE%BE%E8%AE%A1%20%E7%A8%BF.md?view=raw">原文</a>' in page
     assert '<h1 id="设计">设计</h1>' in page
-    assert '<img class="md-img" src="pic.png" alt="图">' in page
+    assert '<img class="md-img" src="pic.png" alt="图" loading="lazy" decoding="async">' in page
     # A whole page keeps GitHub's plain heading ids, so links between documents and an address
     # with a fragment land on the heading; the dialog's fragment keeps its prefix (PR #101 review).
     source = "## Section 2\n\n[here](#section-2) [there](other.md#section-2)\n"

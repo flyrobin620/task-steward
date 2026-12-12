@@ -197,6 +197,66 @@ def look(
     return json.loads(text)
 
 
+def look_app(
+    edge: Launch,
+    app: Any,
+    page_html: str,
+    mode: str,
+    size: tuple[int, int],
+    *,
+    check: Path,
+    flags: tuple[str, ...] = (),
+    abort_paths: tuple[str, ...] = (),
+) -> dict[str, Any]:
+    """Open an app-mode Dashboard page over a real ``make_server(app)`` HTTP/1.1 server so
+    external ``/assets/*``, SRI + ``APP_CSP`` and ``/api/flow`` all run for real."""
+    import threading  # noqa: PLC0415
+
+    from tsw.host.status_app import COOKIE, make_server  # noqa: PLC0415
+
+    server = make_server(app)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    injected = with_check(page_html, check)
+    context = edge(flags).new_context(viewport={"width": size[0], "height": size[1]})
+    errors: list[str] = []
+    console: list[str] = []
+    seconds = slack(CHECK_SECONDS)
+    text: str | None = None
+    problem = ""
+    try:
+        origin = f"http://127.0.0.1:{app.port}"
+        context.add_cookies([{"name": f"{COOKIE}_{app.port}", "value": app.token, "url": origin}])
+        tab = context.new_page()
+        tab.on("pageerror", lambda error: errors.append(f"{error.name}: {error.message}"))
+        tab.on("console", lambda message: console.append(f"[{message.type}] {message.text}"))
+        tab.route(
+            f"{origin}/?mode={mode}",
+            lambda route: route.fulfill(
+                status=200, content_type="text/html; charset=utf-8", body=injected
+            ),
+        )
+        for pattern in abort_paths:
+            tab.route(pattern, lambda route: route.abort())
+        tab.goto(f"{origin}/?mode={mode}", timeout=seconds * 1000)
+        tab.wait_for_selector("#check-result", state="attached", timeout=seconds * 1000)
+        text = tab.text_content("#check-result")
+    except PlaywrightTimeout:
+        problem = f"在 {seconds:.0f} 秒内没有写出结果"
+    except PlaywrightError as error:
+        problem = f"运行失败：{error.message}\n{HINT}"
+    finally:
+        context.close()
+        server.shutdown()
+        server.server_close()
+    seen = f"\n页面错误：{errors or '无'}\n控制台（最后 20 条）：{console[-20:] or '无'}"
+    if problem:
+        pytest.fail(f"检查脚本 {check.name}（{mode}）{problem}{seen}", pytrace=False)
+    assert not errors, f"页面抛出了错误（{check.name}，{mode}）：{seen}"
+    assert text, f"{check.name}（{mode}）的结果是空的"
+    return json.loads(text)
+
+
 def failed(result: dict[str, Any]) -> list[str]:
     return [f"{c['name']}: {c['detail']}" for c in result["checks"] if not c["ok"]]
 
@@ -257,7 +317,7 @@ def test_the_page_in_a_browser_wide_and_narrow(h: Harness, edge: Launch, tmp_pat
     assert sizes["header"] <= 44 and sizes["filters"] <= 60 and sizes["flow_bar"] <= 40, sizes
 
 
-def waiting(h: Harness, tmp: Path) -> Path:
+def waiting(h: Harness) -> tuple[Any, str]:
     """The Dashboard app's page with a task waiting on a question with options and an output."""
     from tsw.host.status_app import StatusApp  # noqa: PLC0415
 
@@ -277,18 +337,23 @@ def waiting(h: Harness, tmp: Path) -> Path:
     )
     question = "调研结论见产出 design。\n方案 A：…\n方案 B：…\n选哪个？"
     h.run("ask_user", worker, task_id="T001", question=question, options=["方案 A", "方案 B"])
-    page = tmp / "app.html"
-    page.write_text(StatusApp(h.home, token="t" * 32).page(), encoding="utf-8")
-    return page
+    app = StatusApp(h.home, token="t" * 32)
+    return app, app.page()
 
 
 @mark.use_case("UC-DIRECT-013")
-def test_the_answer_panel_in_a_browser_wide_and_narrow(
-    h: Harness, edge: Launch, tmp_path: Path
-) -> None:
-    page = waiting(h, tmp_path)
+def test_the_answer_panel_in_a_browser_wide_and_narrow(h: Harness, edge: Launch) -> None:
+    app, page = waiting(h)
     for mode, size in (("wide", (1400, 900)), ("narrow", (390, 844))):
-        result = look(edge, page, tmp_path, mode, size, check=ANSWER_CHECK)
+        result = look_app(
+            edge,
+            app,
+            page,
+            mode,
+            size,
+            check=ANSWER_CHECK,
+            abort_paths=("**/api/tasks/*/answer",),
+        )
         assert not failed(result), (mode, failed(result))
         names = {c["name"] for c in result["checks"]}
         for name in (
@@ -305,9 +370,7 @@ def test_the_answer_panel_in_a_browser_wide_and_narrow(
 
 
 @mark.use_case("UC-SPARE-004")
-def test_the_new_task_dialog_in_a_browser_wide_and_narrow(
-    h: Harness, edge: Launch, tmp_path: Path
-) -> None:
+def test_the_new_task_dialog_in_a_browser_wide_and_narrow(h: Harness, edge: Launch) -> None:
     """「＋ 新建任务」 beside the title opens 「新建任务」 (T363, T375).
 
     The entry costs the header no height and is in view on a narrow screen; the dialog is
@@ -318,8 +381,8 @@ def test_the_new_task_dialog_in_a_browser_wide_and_narrow(
     h.register("T001", repo=REPOS[0], title="一个任务")
     h.register("T002", repo=REPOS[1], title="另一个任务")
     h.plan("T001")
-    page = tmp_path / "app.html"
-    page.write_text(StatusApp(h.home, token="t" * 32).page(), encoding="utf-8")
+    app = StatusApp(h.home, token="t" * 32)
+    page = app.page()
     # 1024px: the header row is tightest there (T375 review); the entry must not wrap it. The
     # phone and the tablet are touch screens: their fields are 16px (iOS zooms into smaller ones).
     for mode, size, flags in (
@@ -328,7 +391,16 @@ def test_the_new_task_dialog_in_a_browser_wide_and_narrow(
         ("narrow", (390, 844), TOUCH),
         ("tablet", (1024, 900), TOUCH),
     ):
-        result = look(edge, page, tmp_path, mode, size, check=NEW_TASK_CHECK, flags=flags)
+        result = look_app(
+            edge,
+            app,
+            page,
+            mode,
+            size,
+            check=NEW_TASK_CHECK,
+            flags=flags,
+            abort_paths=("**/api/spares", "**/api/tasks/new"),
+        )
         assert not failed(result), (mode, failed(result), result.get("sizes"))
         names = {c["name"] for c in result["checks"]}
         narrow_only = ("narrow: as tall as 「⋯」", "title: gives way when cut off")
@@ -432,10 +504,8 @@ def test_the_accept_dialog_in_a_browser_wide_and_narrow(
         f'<script type="application/json" id="check-replies">{replies}</script></body>',
         1,
     )
-    target = tmp_path / "app.html"
-    target.write_text(page, encoding="utf-8")
     for mode, size in (("wide", (1400, 900)), ("narrow", (390, 844))):
-        result = look(edge, target, tmp_path, mode, size, check=ACCEPT_CHECK)
+        result = look_app(edge, app, page, mode, size, check=ACCEPT_CHECK)
         assert not failed(result), (mode, failed(result), result.get("sizes"))
         names = {c["name"] for c in result["checks"]}
         for name in (
@@ -527,9 +597,7 @@ def test_unsupported_delivery_in_a_browser_hides_resend_and_offers_copy(
         f'<script type="application/json" id="check-replies">{replies}</script></body>',
         1,
     )
-    target = tmp_path / "copilot-app.html"
-    target.write_text(page, encoding="utf-8")
-    result = look(edge, target, tmp_path, "wide", (1400, 900), check=UNSUPPORTED_CHECK)
+    result = look_app(edge, app, page, "wide", (1400, 900), check=UNSUPPORTED_CHECK)
     assert not failed(result), failed(result)
     names = {c["name"] for c in result["checks"]}
     for name in (
@@ -545,3 +613,220 @@ def test_unsupported_delivery_in_a_browser_hides_resend_and_offers_copy(
         "accept: unsupported names Copilot app and links main session",
     ):
         assert name in names, name
+
+
+@mark.use_case("UC-DIRECT-002")
+@mark.use_case("UC-DIRECT-004")
+@mark.use_case("UC-DIRECT-014")
+def test_dashboard_bandwidth_and_workdeck_prefix_in_a_real_browser(
+    h: Harness, edge: Launch, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Real browser verification of DN022 §13: external fingerprinted assets with SRI under
+    hash-only script-src, gzip + ETag/304, lazy #flow & card briefs, /api/board/search,
+    zero /favicon.ico 404 on Markdown pages, and workdeck path-prefix + shim CSP compatibility."""
+    import http.client  # noqa: PLC0415
+    import threading  # noqa: PLC0415
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer  # noqa: PLC0415
+
+    from tests.machine_harness import MACHINE  # noqa: PLC0415
+    from tsw import lease  # noqa: PLC0415
+    from tsw.host.status_app import COOKIE, StatusApp, make_server  # noqa: PLC0415
+
+    monkeypatch.setattr(lease, "this_machine", lambda: MACHINE)
+    h.register("T001", repo=REPOS[0], title="归档依赖任务", goal="已归档目标")
+    h.register(
+        "T002",
+        repo=REPOS[0],
+        title="活跃看板任务",
+        goal="唯一任务书关键词 nebula_brief_458",
+        acceptance=["首屏瘦身验收"],
+    )
+    h.plan("T002", ["T001"])
+    h.run("task_cancel", task_id="T001", user_source=h.source("T001", 1, "cancel"))
+    h.run("task_archive", task_id="T001", user_source=h.source("T001", 1, "archive"))
+    h.run(
+        "task_update",
+        task_id="T002",
+        goal="第二版任务书关键词 quasar_brief_458",
+        acceptance=["后端全文搜索无回归"],
+        user_source=h.source("T002", 1, "change", text="补充修订说明"),
+    )
+    h.register("T003", repo=REPOS[1], title="另一个无关归档任务")
+    h.run("task_cancel", task_id="T003", user_source=h.source("T003", 1, "cancel"))
+    h.run("task_archive", task_id="T003", user_source=h.source("T003", 1, "archive"))
+
+    runs_dir = h.home.root / "runs" / "T002" / "a1"
+    runs_dir.mkdir(parents=True, exist_ok=True)
+    (runs_dir / "result.md").write_text("# 报告标题\n\n正文内容。\n", encoding="utf-8")
+
+    app = StatusApp(h.home, token="tok-real-browser-458")
+    server = make_server(app)
+    wire_log: list[tuple[str, int]] = []
+    handler_cls: Any = server.RequestHandlerClass
+    orig_send_response = handler_cls.send_response
+
+    def _logged_send_response(handler: Any, code: int, message: str | None = None) -> None:
+        wire_log.append((str(handler.path), int(code)))
+        orig_send_response(handler, code, message)
+
+    monkeypatch.setattr(handler_cls, "send_response", _logged_send_response)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+
+    # Tiny reverse proxy simulating workdeck's /d/<devbox>/plugins/tsw/ prefix + shim CSP append.
+    prefix = "/d/devbox-1/plugins/tsw"
+    shim_code = "window.__workdeckShimLoaded = true;"
+    shim_hash = (
+        "sha256-" + base64.b64encode(hashlib.sha256(shim_code.encode("utf-8")).digest()).decode()
+    )
+
+    class ProxyHandler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, format: str, *args: Any) -> None:
+            return
+
+        def do_GET(self) -> None:
+            upstream_path = self.path[len(prefix) :] if self.path.startswith(prefix) else self.path
+            upstream_path = upstream_path or "/"
+            conn = http.client.HTTPConnection("127.0.0.1", app.port, timeout=15)
+            fwd_headers = {
+                "Host": f"127.0.0.1:{app.port}",
+                "Cookie": self.headers.get("Cookie") or "",
+                "Accept-Encoding": "identity",
+            }
+            if self.headers.get("If-None-Match"):
+                fwd_headers["If-None-Match"] = self.headers["If-None-Match"]
+            conn.request("GET", upstream_path, headers=fwd_headers)
+            resp = conn.getresponse()
+            raw = resp.read()
+            ctype = resp.getheader("Content-Type") or ""
+            if resp.status == 200 and ctype.startswith("text/html"):
+                text = raw.decode("utf-8")
+                text = text.replace(
+                    "script-src &#x27;sha256-",
+                    f"script-src &#x27;{shim_hash}&#x27; &#x27;sha256-",
+                    1,
+                )
+                text = text.replace("<script ", f"<script>{shim_code}</script><script ", 1)
+                raw = text.encode("utf-8")
+            self.send_response(resp.status)
+            for k, v in resp.getheaders():
+                if k.lower() in ("content-length", "content-encoding", "transfer-encoding"):
+                    continue
+                self.send_header(k, v)
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            if raw:
+                self.wfile.write(raw)
+            conn.close()
+
+    proxy = ThreadingHTTPServer(("127.0.0.1", 0), ProxyHandler)
+    proxy_port = int(proxy.server_address[1])
+    proxy_thread = threading.Thread(target=proxy.serve_forever, daemon=True)
+    proxy_thread.start()
+
+    seconds = slack(CHECK_SECONDS)
+    context = edge(()).new_context(viewport={"width": 1280, "height": 840})
+    try:
+        origin = f"http://127.0.0.1:{app.port}"
+        tab = context.new_page()
+        errors: list[str] = []
+        csp_errors: list[str] = []
+        responses: list[tuple[str, int, dict[str, str]]] = []
+        tab.on("pageerror", lambda e: errors.append(f"{e.name}: {e.message}"))
+        tab.on(
+            "console",
+            lambda m: (
+                csp_errors.append(m.text)
+                if "Content Security Policy" in m.text or m.type == "error"
+                else None
+            ),
+        )
+        tab.on("response", lambda r: responses.append((r.url, r.status, dict(r.headers))))
+
+        # 1. Direct mode: sign in via ?token=..., load /, verify gzip + external SRI assets.
+        tab.goto(f"{origin}/?token={app.token}", timeout=seconds * 1000)
+        tab.wait_for_selector("#tools:not([hidden])", timeout=seconds * 1000)
+        assert not errors and not csp_errors, (errors, csp_errors)
+        asset_resps = [(u, s, hdrs) for u, s, hdrs in responses if "/assets/" in u]
+        assert len(asset_resps) == 3 and all(s == 200 for _, s, _ in asset_resps), asset_resps
+        assert all("immutable" in hdrs.get("cache-control", "") for _, _, hdrs in asset_resps)
+        root_resps = [(u, s, hdrs) for u, s, hdrs in responses if u == f"{origin}/"]
+        assert root_resps and root_resps[-1][1] == 200
+        assert root_resps[-1][2].get("content-encoding") == "gzip"
+        assert root_resps[-1][2].get("etag")
+
+        # 2. Reload hits 304 on / and serves /assets/* from browser cache (no server hits).
+        responses.clear()
+        wire_log.clear()
+        tab.reload(timeout=seconds * 1000)
+        tab.wait_for_selector("#tools:not([hidden])", timeout=seconds * 1000)
+        reload_root = [code for path, code in wire_log if path == "/"]
+        assert reload_root == [304], wire_log
+        assert not [path for path, _ in wire_log if path.startswith("/assets/")], wire_log
+
+        # 3. Lazy #flow fetches /api/flow?archived=0 then archived=1.
+        tab.click("#view-flow")
+        tab.wait_for_selector('.fnode[data-id="T002"]', timeout=seconds * 1000)
+        assert tab.locator('.fnode[data-id="T003"]').count() == 0
+        tab.check("#flow-archived")
+        tab.wait_for_selector('.fnode[data-id="T003"]', timeout=seconds * 1000)
+
+        # 4. Lazy card brief fetches /api/tasks/T002/brief on first expand.
+        tab.click("#view-status")
+        tab.wait_for_selector(
+            '#task-T002 details.brief[data-lazy-brief="T002"]', timeout=seconds * 1000
+        )
+        tab.click("#task-T002 details.brief:not(.history) summary")
+        brief_ready = (
+            "() => document.querySelector('#task-T002 details.brief:not(.history)')"
+            ".textContent.includes('quasar_brief_458')"
+        )
+        tab.wait_for_function(brief_ready, timeout=seconds * 1000)
+        assert "历史任务书（1）" in (
+            tab.text_content("#task-T002 details.brief.history summary") or ""
+        )
+
+        # 5. Full-text search via /api/board/search finds earlier revision 'nebula_brief_458'.
+        tab.fill("#q", "nebula_brief_458")
+        tab.wait_for_function(
+            "() => document.querySelectorAll('#board article.card').length === 1 "
+            "&& !!document.querySelector('#board #task-T002')",
+            timeout=seconds * 1000,
+        )
+        tab.fill("#q", "")
+
+        # 6. Markdown full page triggers zero /favicon.ico 404.
+        responses.clear()
+        tab.goto(f"{origin}/runs/T002/a1/result.md", timeout=seconds * 1000)
+        tab.wait_for_selector("h1", timeout=seconds * 1000)
+        assert not [u for u, s, _ in responses if "favicon.ico" in u or s == 404], responses
+
+        # 7. Workdeck prefix (/d/devbox-1/plugins/tsw/) + PluginProxy shim CSP compatibility.
+        proxy_origin = f"http://127.0.0.1:{proxy_port}"
+        context.add_cookies(
+            [{"name": f"{COOKIE}_{app.port}", "value": app.token, "url": proxy_origin}]
+        )
+        errors.clear()
+        csp_errors.clear()
+        responses.clear()
+        tab.goto(f"{proxy_origin}{prefix}/", timeout=seconds * 1000)
+        tab.wait_for_selector("#tools:not([hidden])", timeout=seconds * 1000)
+        assert tab.evaluate("() => window.__workdeckShimLoaded === true")
+        assert not errors and not csp_errors, (errors, csp_errors)
+        tab.click("#view-flow")
+        tab.wait_for_selector('.fnode[data-id="T002"]', timeout=seconds * 1000)
+        tab.click("#view-status")
+        tab.click("#task-T002 details.brief:not(.history) summary")
+        tab.wait_for_function(brief_ready, timeout=seconds * 1000)
+        assert not errors and not csp_errors, (errors, csp_errors)
+        assert all(f"{prefix}/" in u for u, _, _ in responses if u.startswith(proxy_origin)), [
+            u for u, _, _ in responses if u.startswith(proxy_origin)
+        ]
+    finally:
+        context.close()
+        proxy.shutdown()
+        proxy.server_close()
+        server.shutdown()
+        server.server_close()

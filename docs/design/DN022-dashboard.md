@@ -88,7 +88,53 @@ Markdown 弹框（用户 2026-11-12 要求，T278）：Dashboard 应用中，指
 
 ## 12. `views/STATUS.html` 保留
 
-`views/STATUS.html` 保留：每次提交后照常生成，离线可读，会话也能读取。它没有按钮，待验收的卡片上提示用 `tsw task accept` 或 Dashboard 应用。
+`views/STATUS.html` 保留：每次提交后照常生成，离线可读，会话也能读取。它没有按钮，待验收的卡片上提示用 `tsw task accept` 或 Dashboard 应用。它继续全量内联样式、脚本、任务流与当前任务书正文，保持单文件离线可用（§13 的外置资产与按需拆分仅作用于 Dashboard 应用）。
+
+## 13. 小带宽传输、缓存与按需加载
+
+当账本累积数百个任务与上万条事件、且经 1 Mbps 弱网或 `workdeck` 代理（256 KiB Base64 分块）访问时，Dashboard 应用按以下 5 项机制消除冗余传输与服务端重算；离线 `views/STATUS.html` 不受影响（§12）。
+
+### 13.1 HTTP/1.1、`gzip` 压缩与 BREACH 掩码令牌
+
+1. **连接复用**：HTTP 处理器使用 `HTTP/1.1`（`protocol_version = "HTTP/1.1"`），全部响应输出精确 `Content-Length` 以支持 Keep-Alive；在拒绝请求且未读完请求体的分支（非法 `Host`/`Origin`、无效令牌、请求体超限、非 JSON 类型等）显式发送 `Connection: close`，配合既有的 linger 读取关闭连接，避免 Windows 连接重置。
+2. **RFC 1952 `gzip` 压缩**：请求头 `Accept-Encoding` 包含 `gzip`、响应 MIME 可压缩（`text/*`、`application/json`、`application/javascript`、`application/manifest+json`、`image/svg+xml`）且响应体不小于 512 字节时，使用 Python 标准库 `gzip.compress(..., compresslevel=4)`（等价 `zlib` `wbits=16+MAX_WBITS`）压缩，附 `Content-Encoding: gzip` 与 `Vary: Accept-Encoding`；已压缩二进制（`.png`/`.jpg`/`.webp`/`.woff2`/`.pdf` 等）跳过。静态指纹资产在进程启动时预压缩一份 `gzip-9` 缓存在内存。
+3. **每响应 XOR 掩码令牌（防 BREACH）**：含 `<meta name="tsw-token">` 的 HTML（看板、单任务视图、偏好页）在每次渲染时生成与令牌 UTF-8 字节等长的密码学随机 `mask`，输出掩码后的令牌 `m1.<base64url(mask)>.<base64url(token XOR mask)>`；前端脚本无需改动，写请求照旧将该值放入 `X-TSW-Token`。服务端校验 `X-TSW-Token` 时对 `m1.` 格式先解掩码再与 cookie 令牌作常量时间比对（同时兼容未掩码原始令牌以保持既有直连与测试接口不变）。每次新响应的密文独立随机，阻断 gzip 压缩字典长度侧信道；命中 `304` 时页面沿用缓存中的既有掩码令牌。
+
+### 13.2 外置指纹静态资产、文件缓存与 `APP_CSP` 边界
+
+1. **应用模式外置静态资产**：Dashboard 应用将 `status.css`（含动态色表）、`status.js`、`status_app.js` 外置为带 12 位内容 SHA-256 指纹的只读端点：`/assets/status.<hash>.css`、`/assets/status.<hash>.js`、`/assets/status_app.<hash>.js`（进程启动时预计算明文与 `gzip-9` 字节，响应头 `Cache-Control: public, max-age=31536000, immutable`、`ETag`、`Vary: Accept-Encoding`）。它们纯为产品静态代码，不含任何账本或安装信息，同 `/healthz` 与 PWA 图标免令牌提供。HTML 按相对路径引用（看板与偏好页 `./assets/...`，单任务视图 `../assets/...`），兼容独立模式与 `workdeck` 路径前缀（§5）。
+2. **`APP_CSP` 安全边界**：
+   - `script-src` **保持纯 SHA-256 哈希放行**（`script-src '<SCRIPT_HASH>' '<APP_SCRIPT_HASH>'`，不加入 `'self'`），外置 `<script>` 携带对应的 SRI `integrity="sha256-..."`（CSP Level 3 支持外部脚本哈希 + SRI 匹配，且与 `workdeck` 注入内联 shim 追加 `'sha256-<shim>'` 兼容，不扩大同源 `runs/`/`legacy/`/`work/` 的脚本执行面）；
+   - 作为纵深防御（及未来如需回退 `'self'` 时的前置加固）：`_send_file()` 对 `runs/`、`legacy/` 与 `work/` 下提供的 `.js` / `.mjs` 文件强制降级为 `text/plain; charset=utf-8`，配合 `X-Content-Type-Options: nosniff` 阻止非资产目录脚本执行；
+   - `style-src` 更新为 `style-src 'self' 'unsafe-inline'`，允许加载同源外置样式表并保留仓库标签 `--h` 内联样式（与报告页 `SERVED_CSP` 一致）。
+3. **PWA 与只读文件缓存**：
+   - `/icon.svg`、`/*.png`、`/manifest.webmanifest` 下发 `Cache-Control: public, max-age=86400` + `ETag`，支持 `If-None-Match` → `304`；
+   - `runs/`、`legacy/` 文件基于 `(st_mtime_ns, st_size)`（Markdown 渲染含 `?view=` 与渲染版本）生成 `ETag`，下发 `Cache-Control: private, max-age=300`，文本类按 §13.1 启用 `gzip`；`work/` 下文件下发 `Cache-Control: private, no-cache` + `ETag`（修改即刷新，未改走 `304`）；
+   - Markdown 整页（§10 第 7 项）`<head>` 增加 `<link rel="icon" href="data:,">` 消除 `/favicon.ico` 404，并为相对 `<img>` 增加 `loading="lazy" decoding="async"`。
+
+### 13.3 增量事件缓存、锁外渲染与 `ETag / 304`
+
+1. **增量事件缓存**：`StatusApp` 维护受内部锁保护的内存缓存 `(projected_seq, projected_checksum, history_by_task, timeline_by_task, seq_checksums)`。读取前先查投影 `meta` 表的 `(projected_seq, projected_checksum)`：相等时 0 ms 复用；`projected_seq > cached_seq` 时仅调用 `ledger.storage.read(since=cached_seq)` 增量追平并核对尾事件校验和；若序号回退、校验和不匹配或发生 `rebuild`，自动全量重读兜底。
+2. **锁外渲染**：看板 `/`、单任务视图 `/tasks/<id>`、`/api/flow` 等在 `with ledger.view():` 中仅完成 SQLite 读取与必要数据拷贝，随即释放 `COMMIT_LOCK`，在锁外执行 HTML 拼接、拓扑布线与 `gzip` 压缩，避免慢渲染阻塞账本写入与并发请求。
+3. **条件请求 `ETag / 304`**：看板 `/`、单任务 `/tasks/<id>`、偏好页 `/preferences` 及按需只读 API（`/api/flow`、`/api/tasks/<id>/brief`、`/api/board/search`）均基于 `(projected_seq, projected_checksum, 视图相关输入, 静态资源指纹)` 生成 `ETag`，下发 `Cache-Control: private, no-cache`；客户端携带匹配的 `If-None-Match` 时直接返回 `304 Not Modified`（跳过渲染与压缩）。
+
+### 13.4 `/api/version` 轻量自动刷新轮询
+
+1. 新增只读端点 `GET /api/version`（需 cookie 与 `Host` 核对，`Cache-Control: no-store`），仅读投影元信息与备用会话数，返回 `{"ok": true, "seq": <int>, "checksum": "<prefix>", "etag": "<board_etag>", "spares": <int>}`（约百字节，不扫描事件、不渲染页面）。
+2. 应用模式下看板自动刷新（§11）每 30 秒先 `fetch('./api/version')`（相对路径兼容代理前缀）：仅当返回的 `etag` 与当前页面记录值不同时才执行 `location.reload()`；仍遵守隐藏标签页暂停、`[data-hold-refresh]` 与筛选面板打开不刷新规则；探测失败（403 / 5xx / 网络异常）时按 30 s → 60 s → 120 s 退避，恢复后重置为 30 s。离线静态页照旧直接刷新。
+
+### 13.5 首屏瘦身（P1a）：任务流、折叠任务书按需加载与后端搜索
+
+在 Dashboard 应用模式下，保留全部非归档看板卡片及其卡面筛选、排序、按时间顺序视图，将默认隐藏与折叠的载荷拆分为按需接口（独立模式与 `workdeck` 路径前缀下均用相对路径 `./api/...` 调用）：
+
+1. **任务流按需分级加载（`GET /api/flow`）**：
+   - 应用模式 `GET /` 不再内嵌任务流节点与 4 套布局 JSON，也不执行 `flow_layouts()` 与 `references()`，仅输出带工具栏与空画布的 `<section class="flow" id="flow" hidden data-flow-lazy="1">` 占位；
+   - 新增只读端点 `GET /api/flow?archived=0|1&fu=0|1&refs=0|1`（需 cookie 与 `Host`，带 `ETag` + `gzip`）：每次仅计算当前参数对应的 **1 套**布局，返回节点/泳道 HTML 片段与单套布局 JSON。用户切到「任务流」视图时默认拉取 `archived=0&fu=1&refs=0`（live + 直接上下文，保留悬停引用预览 `peek` 路由与节点 `data-refs`、不含常显 `wide` 路由）；勾选「含已归档」、切换 follow-up 或勾选「显示引用」时再按需拉取对应组合，并在当前页面按参数键缓存，避免重复请求。
+2. **卡片折叠区按需加载（`GET /api/tasks/<id>/brief`）**：
+   - 应用模式 `GET /` 中，卡片默认折叠的 `<details class="brief">`（当前任务书）、`<details class="brief history">`（历史任务书，`revision > 1` 时显示占位）与 `<details class="more">`（详情）仅输出带摘要与 `data-lazy-brief="<task_id>"` / `data-lazy-more="<task_id>"` 标记的空壳，`GET /` 不再调用 `history()`；
+   - 用户首次展开任一折叠区（或点击筛选面板中的「全部展开详情」）时，前端请求 `GET ./api/tasks/<id>/brief`（带 `ETag` + `gzip`），返回 `{"ok": true, "brief": "<html?>", "history": "<html?>", "more": "<html?>"}`，一次填充该卡片的全部折叠区并标记已加载，后续展开 0 请求。
+3. **后端全文搜索补齐（`GET /api/board/search`）**：
+   - 因未展开的任务书与历史 revision 正文不再内联在 `GET /` 中，客户端本地搜索立即可搜全部非归档卡片的卡面字段（编号、标题、仓库、状态、待答问题、产出、PR 链接等），同时在输入搜索词后经短防抖（约 200 ms）请求 `GET ./api/board/search?q=<query>`（带 `ETag` + `gzip`），服务端在当前 `goal`/`acceptance`、增量缓存中的历史 revision 正文与最近进展中按词分词匹配并返回 `{"ok": true, "q": "...", "task_ids": [...]}`；前端将后端命中的任务 ID 与本地命中取并集展示，保证搜任务书正文无功能回归。
 
 ## 附录 A：备选方案存档
 
@@ -96,3 +142,8 @@ Markdown 弹框（用户 2026-11-12 要求，T278）：Dashboard 应用中，指
 | --- | --- | --- |
 | 看板的筛选区（§9 第 2 项，T353） | 一行搜索、「筛选」与视图切换，已选条件为带 × 的标签，其余在面板中（窄屏为底部抽屉） | 搜索行加一行横向滑动的 chip（快捷、状态、类型、仓库、关注排成一行）：总要占两行，条件多时要滑动才能看到已选的（用户 2026-11-24 看过示例后选定面板） |
 | 任务流区域的高度与滚轮（§9 第 4 项，T353） | 区域随页面滚动展开到占满窗口，滚轮先滚页面再滚区域 | 区域在显示时填满窗口剩余高度、滚轮总是滚页面，区域内部只能拖动、Shift+滚轮或用滚动条，另有「全屏」按钮：看区域内部要多一步（用户 2026-11-24 选定随页面展开）；原来的固定 `max-height: 78vh` 区域：滚轮先滚区域内部，常看不到区域下沿的横向滚动条（用户 2026-11-24 指出） |
+| 响应压缩算法（§13.1） | 标准库 `gzip`（RFC 1952，动态 level 4，静态预压缩 level 9） | Brotli（`br`）：`tsw/` 运行时仅依赖 Python 标准库（不含 `brotli`），且实测实时压缩档位下 `gzip` 与 `br-4` 体积差不足 4%、速度反而快 2–3 倍 |
+| BREACH 令牌防护（§13.1） | 每响应随机 XOR 掩码令牌（`m1.<mask>.<masked>`），前端零改动、0 额外 RTT | 从 HTML 移除 `<meta name="tsw-token">` 改为独立未压缩 `GET /api/csrf`：冷加载增加 1 次 RTT（1 Mbps 150 ms 环境下多 ~170 ms）且需改造全部写请求初始化链路 |
+| 外置脚本 CSP 策略（§13.2） | 保持 `script-src` 纯 SHA-256 哈希 + `<script integrity="sha256-...">`（同时 `_send_file` 禁用非资产目录 JS MIME 作为纵深防御） | 将 `script-src` 放宽为 `'self'`：同源下提供 `runs/`、`legacy/`、`work/` 文件，直接放宽 `'self'` 会扩大脚本执行面；仅在明确遇到不支持外部脚本哈希的客户端时才评估回退 |
+| 移出任务书后的搜索覆盖（§13.5） | 本地卡面即时搜索 + 防抖后端 `GET /api/board/search?q=...` 取并集 | 仅保留纯客户端卡面搜索并在占位符提示不搜任务书：会造成既有搜索任务书正文能力的回归 |
+| 折叠分组（`accepted` / `cancelled`）首屏策略（§13.5） | P1a：首屏保留全部非归档卡片卡面（仅移出 `#flow` 与折叠任务书/详情），保持本地筛选/排序/时间线零等待，且 HTML 已压入 `workdeck` 单分块 | P1b：将折叠的 `accepted`/`cancelled` 分组改为按需分页加载（`/api/board/group/...`）：复杂度更高，影响前端分组/排序/时间线状态机，当前规模下 P1a 已将 1 Mbps 冷首屏降至 < 1 s，作为后续历史任务进一步增长时的可选演进 |

@@ -26,6 +26,11 @@ and ``Host`` but not the header token, which an embedding portal's proxy does no
 
 from __future__ import annotations
 
+import base64
+import binascii
+import contextlib
+import gzip
+import hashlib
 import hmac
 import json
 import mimetypes
@@ -44,7 +49,7 @@ from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path, PurePosixPath
 from typing import Any, cast
-from urllib.parse import parse_qs, parse_qsl, unquote, urlencode, urlsplit
+from urllib.parse import parse_qs, parse_qsl, quote, unquote, urlencode, urlsplit
 
 from tsw import direct
 from tsw.config import load_config
@@ -52,21 +57,52 @@ from tsw.context.index import index_path, read_card
 from tsw.errors import TswError, rejected
 from tsw.events import Event, utc_now
 from tsw.home import Home
-from tsw.host import accept_dialog, delivery, new_task, pwa, workdeck, workdeck_metrics
+from tsw.host import (
+    accept_dialog,
+    delivery,
+    new_task,
+    pwa,
+    status_assets,
+    workdeck,
+    workdeck_metrics,
+)
 from tsw.host import answer as answering
 from tsw.host.markdown import MAX_SOURCE_CHARS, render_markdown, render_page
-from tsw.host.preference_view import parse_filter, render_preferences
+from tsw.host.preference_view import (
+    collect_preferences,
+    parse_filter,
+    render_preferences_snapshot,
+)
 from tsw.host.session_labels import LABELS_PATH, MAX_LABELS_BODY, answer, requested_ids
-from tsw.host.status import AppView, Revision, render, work_parts
-from tsw.host.task_view import card_state, not_found, render_task, timeline
+from tsw.host.status import (
+    OUTPUT_TYPES,
+    AppView,
+    Revision,
+    card_details_html,
+    collect_board,
+    collect_flow,
+    outputs_by_task,
+    pending_asks,
+    render_board,
+    render_flow_api,
+    work_parts,
+)
+from tsw.host.task_view import Step, apply_timeline_event, card_state, not_found, render_task
 from tsw.host.version import REPO_ROOT
 from tsw.ledger import Ledger
 from tsw.machine.ask_user import dashboard_tagged
+from tsw.machine.model import loads
 from tsw.plugins import words
-from tsw.projection import REDUCER_VERSION, stored_version
+from tsw.projection import REDUCER_VERSION, projected_tail, stored_version
 from tsw.storage.fs import FsStorage
+from tsw.tasks import KINDS, STATUS_LABELS
 
 HEALTH_PATH = "/healthz"
+# Minimum uncompressed payload size and dynamic gzip level (DN022 §13.1).
+GZIP_MIN_BYTES = 512
+GZIP_LEVEL = 4
+_MASK_PREFIX = "m1."
+_NON_ASSET_JS_SUFFIXES = frozenset({".js", ".mjs", ".cjs"})
 # How often a Dashboard that workdeck starts again checks whether a newer tsw rebuilt the
 # projection (DN032 T7); tests check more often.
 OUTDATED_CHECK_SECONDS = 5.0
@@ -94,6 +130,8 @@ MAX_BODY = 16 * 1024
 # (_Server).
 LINGER_SECONDS = 2.0
 LINGER_BYTES = 8 << 20
+# How long an idle HTTP/1.1 Keep-Alive connection waits for the next request before closing.
+KEEPALIVE_TIMEOUT = 15.0
 # The preference page's retries (command_id) remembered by one server run.
 REMEMBERED_COMMANDS = 256
 COMMAND_ID = re.compile(r"[A-Za-z0-9_-]{8,80}")
@@ -122,6 +160,118 @@ def without_token(path: str, query: list[tuple[str, str]]) -> str:
     return "./" + path.rsplit("/", 1)[1] + suffix
 
 
+def mask_token(token: str) -> str:
+    """Per-response XOR-masked write token embedded in HTML to prevent BREACH (DN022 §13.1)."""
+    raw = token.encode("utf-8")
+    mask = secrets.token_bytes(len(raw))
+    masked = bytes(a ^ b for a, b in zip(raw, mask, strict=True))
+    m_b64 = base64.urlsafe_b64encode(mask).decode("ascii").rstrip("=")
+    x_b64 = base64.urlsafe_b64encode(masked).decode("ascii").rstrip("=")
+    return f"{_MASK_PREFIX}{m_b64}.{x_b64}"
+
+
+def unmask_token(presented: str) -> str:
+    """Decode a masked ``X-TSW-Token`` header (or pass through an unmasked raw token)."""
+    if not presented.startswith(_MASK_PREFIX):
+        return presented
+    parts = presented[len(_MASK_PREFIX) :].split(".")
+    if len(parts) != 2 or not parts[0] or not parts[1]:
+        return ""
+    try:
+
+        def _dec(value: str) -> bytes:
+            pad = "=" * (-len(value) % 4)
+            return base64.urlsafe_b64decode(value + pad)
+
+        mask = _dec(parts[0])
+        masked = _dec(parts[1])
+    except (ValueError, binascii.Error):
+        return ""
+    if not mask or len(mask) != len(masked):
+        return ""
+    try:
+        return bytes(a ^ b for a, b in zip(masked, mask, strict=True)).decode("utf-8")
+    except UnicodeDecodeError:
+        return ""
+
+
+def _accepts_gzip(header: str | None) -> bool:
+    """Whether an ``Accept-Encoding`` header allows ``gzip`` (respecting ``q=0``)."""
+    if not header:
+        return False
+    for raw in header.split(","):
+        parts = [p.strip() for p in raw.split(";") if p.strip()]
+        if not parts:
+            continue
+        coding = parts[0].lower()
+        if coding not in ("gzip", "x-gzip"):
+            continue
+        q = 1.0
+        for param in parts[1:]:
+            if param.lower().startswith("q="):
+                try:
+                    q = float(param[2:].strip())
+                except ValueError:
+                    q = 0.0
+        if q > 0:
+            return True
+    return False
+
+
+def _compressible(content_type: str) -> bool:
+    mime = content_type.split(";", 1)[0].strip().lower()
+    return mime.startswith("text/") or mime in (
+        "application/json",
+        "application/javascript",
+        "application/manifest+json",
+        "image/svg+xml",
+    )
+
+
+def _etag_matches(header: str | None, etag: str) -> bool:
+    """RFC 9110 weak comparison for ``If-None-Match`` against ``etag``."""
+    if not header or not etag:
+        return False
+    target = etag[2:] if etag.startswith("W/") else etag
+    for raw in header.split(","):
+        token = raw.strip()
+        if token == "*":
+            return True
+        candidate = token[2:] if token.startswith("W/") else token
+        if candidate == target:
+            return True
+    return False
+
+
+def _apply_history_event(out: dict[str, list[Revision]], event: Event) -> None:
+    """Fold one ledger event into ``out`` for :func:`history` and :class:`_EventCache`."""
+    data: Mapping[str, Any] = event.data
+    task_id = event.task_id
+    if task_id is None:
+        return
+    if event.type == "task.renumbered":
+        out[str(data["to"])] = out.pop(str(data["from"]), [])
+        return
+    past = out.setdefault(task_id, [])
+    if event.type in ("task.registered", "import.task_imported"):
+        past.clear()  # a new task under this number, or an import replacing the snapshot
+        how = "登记" if event.type == "task.registered" else "导入"
+        revision, words = event.revision or 1, ""
+        goal, acceptance = str(data.get("goal") or ""), _strings(data.get("acceptance"))
+    elif event.type == "task.requirement_changed":
+        source: Mapping[str, Any] = data.get("user_source") or {}
+        how, revision = "需求变更", int(data["revision"])
+        words = str(source.get("text") or "")
+        goal, acceptance = str(data.get("goal") or ""), _strings(data.get("acceptance"))
+    elif event.type == "task.user_rejected" and past:
+        how, revision = "用户退回", int(data["revision"])
+        words = str(data.get("reason") or "")
+        goal, acceptance = past[-1].goal, past[-1].acceptance
+    else:
+        return
+    past.append(Revision(revision, event.time, how, goal, acceptance, words))
+
+
 def history(events: Iterable[Event]) -> dict[str, list[Revision]]:
     """Every revision of every task's requirement, oldest first, read from the ledger.
 
@@ -132,32 +282,82 @@ def history(events: Iterable[Event]) -> dict[str, list[Revision]]:
     """
     out: dict[str, list[Revision]] = {}
     for event in events:
-        data: Mapping[str, Any] = event.data
-        task_id = event.task_id
-        if task_id is None:
-            continue
-        if event.type == "task.renumbered":
-            out[str(data["to"])] = out.pop(str(data["from"]), [])
-            continue
-        past = out.setdefault(task_id, [])
-        if event.type in ("task.registered", "import.task_imported"):
-            past.clear()  # a new task under this number, or an import replacing the snapshot
-            how = "登记" if event.type == "task.registered" else "导入"
-            revision, words = event.revision or 1, ""
-            goal, acceptance = str(data.get("goal") or ""), _strings(data.get("acceptance"))
-        elif event.type == "task.requirement_changed":
-            source: Mapping[str, Any] = data.get("user_source") or {}
-            how, revision = "需求变更", int(data["revision"])
-            words = str(source.get("text") or "")
-            goal, acceptance = str(data.get("goal") or ""), _strings(data.get("acceptance"))
-        elif event.type == "task.user_rejected" and past:
-            how, revision = "用户退回", int(data["revision"])
-            words = str(data.get("reason") or "")
-            goal, acceptance = past[-1].goal, past[-1].acceptance
-        else:
-            continue
-        past.append(Revision(revision, event.time, how, goal, acceptance, words))
+        _apply_history_event(out, event)
     return {task_id: past for task_id, past in out.items() if past}
+
+
+class _EventCache:
+    """In-memory incremental cache of ledger event folds keyed by ``(projected_seq, checksum)``
+    (DN022 §13.3). Catches up via ``read(since=seq)`` on normal appends and falls back to a full
+    rebuild whenever sequence rolls back or checksums diverge."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self.loaded = False
+        self.seq = 0
+        self.checksum = ""
+        self.history: dict[str, list[Revision]] = {}
+        self.timelines: dict[str, list[Step]] = {}
+        self.seq_checksums: dict[int, str] = {}
+        self.hits = 0
+        self.incremental_reads = 0
+        self.full_reads = 0
+
+    def sync(
+        self, storage: Any, target_seq: int, target_checksum: str
+    ) -> tuple[dict[str, list[Revision]], dict[str, list[Step]], dict[int, str]]:
+        with self._lock:
+            if self.loaded and self.seq == target_seq and self.checksum == target_checksum:
+                self.hits += 1
+                return self._snapshot()
+            if self.loaded and target_seq > self.seq:
+                delta = [e for e in storage.read(since=self.seq) if e.sequence <= target_seq]
+                continuous = (
+                    bool(delta)
+                    and delta[0].sequence == self.seq + 1
+                    and delta[-1].sequence == target_seq
+                    and (not target_checksum or delta[-1].checksum == target_checksum)
+                    and (self.seq == 0 or not self.checksum or delta[0].prev == self.checksum)
+                )
+                if continuous:
+                    for event in delta:
+                        self._fold(event)
+                    self.seq = target_seq
+                    self.checksum = target_checksum
+                    self.incremental_reads += 1
+                    return self._snapshot()
+            # Full read fallback: build into fresh dicts first so an I/O error never corrupts
+            # the previously cached snapshot (DN022 §13.3).
+            new_history: dict[str, list[Revision]] = {}
+            new_timelines: dict[str, list[Step]] = {}
+            new_checksums: dict[int, str] = {}
+            events = [e for e in storage.read(since=0) if e.sequence <= target_seq]
+            for event in events:
+                _apply_history_event(new_history, event)
+                apply_timeline_event(new_timelines, event)
+                new_checksums[event.sequence] = event.checksum
+            self.history = new_history
+            self.timelines = new_timelines
+            self.seq_checksums = new_checksums
+            self.loaded = True
+            self.seq = target_seq
+            self.checksum = target_checksum
+            self.full_reads += 1
+            return self._snapshot()
+
+    def _fold(self, event: Event) -> None:
+        _apply_history_event(self.history, event)
+        apply_timeline_event(self.timelines, event)
+        self.seq_checksums[event.sequence] = event.checksum
+
+    def _snapshot(
+        self,
+    ) -> tuple[dict[str, list[Revision]], dict[str, list[Step]], dict[int, str]]:
+        return (
+            {k: list(v) for k, v in self.history.items() if v},
+            {k: list(v) for k, v in self.timelines.items() if v},
+            dict(self.seq_checksums),
+        )
 
 
 def attempt_repos(conn: sqlite3.Connection, parts: list[str]) -> frozenset[str] | None:
@@ -247,6 +447,53 @@ class StatusApp:
         # Why writes are refused right now: the hosted service is updating tsw after Claude app
         # closed (DN033, T398); None otherwise.
         self.updating: str | None = None
+        # Incremental ledger-event fold cache keyed by (projected_seq, checksum) (DN022 §13.3).
+        self._events = _EventCache()
+
+    @staticmethod
+    def _token_tag(token: str) -> str:
+        return hashlib.sha256(token.encode("utf-8")).hexdigest()[:8]
+
+    def _board_etag(
+        self, seq: int, checksum: str, spares: int, spares_needed: bool, token: str
+    ) -> str:
+        return (
+            f'W/"b-{seq}-{checksum[:8]}-{spares}-{int(spares_needed)}-'
+            f'{self._token_tag(token)}-{status_assets.ASSETS_VERSION}"'
+        )
+
+    def _task_etag(self, task_id: str, seq: int, checksum: str, token: str) -> str:
+        idx = index_path(self.home)
+        try:
+            idx_stamp = f"{idx.stat().st_mtime_ns:x}"
+        except OSError:
+            idx_stamp = "0"
+        return (
+            f'W/"t-{quote(task_id, safe="")}-{seq}-{checksum[:8]}-{idx_stamp}-'
+            f'{self._token_tag(token)}-{status_assets.ASSETS_VERSION}"'
+        )
+
+    def _preferences_etag(self, query: str, seq: int, checksum: str, token: str) -> str:
+        qhash = hashlib.sha256(query.encode("utf-8")).hexdigest()[:8]
+        return (
+            f'W/"p-{seq}-{checksum[:8]}-{qhash}-{self._token_tag(token)}-'
+            f'{status_assets.ASSETS_VERSION}"'
+        )
+
+    def _flow_etag(self, seq: int, checksum: str, *, archived: bool, fu: bool, refs: bool) -> str:
+        return (
+            f'W/"f-{seq}-{checksum[:8]}-{int(archived)}{int(fu)}{int(refs)}-'
+            f'{status_assets.ASSETS_VERSION}"'
+        )
+
+    def _brief_etag(self, task_id: str, seq: int, checksum: str) -> str:
+        return (
+            f'W/"br-{quote(task_id, safe="")}-{seq}-{checksum[:8]}-{status_assets.ASSETS_VERSION}"'
+        )
+
+    def _search_etag(self, query: str, seq: int, checksum: str) -> str:
+        qhash = hashlib.sha256(query.encode("utf-8")).hexdigest()[:12]
+        return f'W/"s-{seq}-{checksum[:8]}-{qhash}"'
 
     def workdeck_manifest(self) -> dict[str, Any]:
         """This Dashboard's workdeck plugin manifest: its own interpreter, product checkout and
@@ -294,49 +541,296 @@ class StatusApp:
         )
         return ledger, config
 
-    def page(self, token: str | None = None) -> str:
-        """The board; ``token`` is the requesting browser's, which its buttons send back."""
+    def board_version(self, token: str | None = None) -> dict[str, Any]:
+        """``GET /api/version`` (DN022 §13.4): lightweight poll telling auto-refresh whether the
+        board changed without rendering HTML or reading events."""
+        raw_token = token or self.token
         ledger, config = self.ledger()
+        spares_needed = new_task.needs_spares(config)
         with words.using_config(config), ledger.view() as conn:
+            tail = projected_tail(conn)
+            spares = new_task.available_count(conn, config, self.sessions_dir)
+        etag = self._board_etag(tail.sequence, tail.checksum, spares, spares_needed, raw_token)
+        return {
+            "ok": True,
+            "seq": tail.sequence,
+            "checksum": tail.checksum[:12],
+            "etag": etag,
+            "spares": spares,
+        }
+
+    def page_response(
+        self, token: str | None = None, if_none_match: str | None = None
+    ) -> tuple[str | None, str]:
+        """Render the board outside ``COMMIT_LOCK``; returns ``(None, etag)`` on 304 match."""
+        raw_token = token or self.token
+        ledger, config = self.ledger()
+        spares_needed = new_task.needs_spares(config)
+        with words.using_config(config), ledger.view() as conn:
+            tail = projected_tail(conn)
+            spares = new_task.available_count(conn, config, self.sessions_dir)
+            etag = self._board_etag(tail.sequence, tail.checksum, spares, spares_needed, raw_token)
+            if _etag_matches(if_none_match, etag):
+                return None, etag
             actions: dict[str, tuple[tuple[str, ...], str | None]] = {}
-            for row in conn.execute("SELECT * FROM tasks"):
+            for row in conn.execute("SELECT * FROM tasks WHERE status != 'archived'"):
                 found = direct.availability(conn, row)
                 actions[str(row["task_id"])] = (found.actions, found.cancel_blocked)
-            past = history(ledger.storage.read(since=0))
-            spares = new_task.available_count(conn, config, self.sessions_dir)
+            snap = collect_board(conn, include_flow_refs=False, include_prefs=True)
+        # Render HTML outside COMMIT_LOCK so slow formatting never blocks ledger writers.
+        with words.using_config(config):
             view = AppView(
-                token=token or self.token,
+                token=mask_token(raw_token),
                 actions=actions,
-                history=past,
                 spares=spares,
-                spares_needed=new_task.needs_spares(config),
+                spares_needed=spares_needed,
+                etag=etag,
             )
-            return render(conn, view)
+            return render_board(snap, view), etag
+
+    def page(self, token: str | None = None) -> str:
+        """The board; ``token`` is the requesting browser's, which its buttons send back."""
+        rendered, _ = self.page_response(token)
+        assert rendered is not None
+        return rendered
+
+    def task_page_response(
+        self,
+        task_id: str,
+        token: str | None = None,
+        if_none_match: str | None = None,
+    ) -> tuple[bool, str | None, str]:
+        """The task's view (DN022 §4, §13.3); ``(True, None, etag)`` on 304 match."""
+        raw_token = token or self.token
+        ledger, config = self.ledger()
+        with words.using_config(config), ledger.view() as conn:
+            tail = projected_tail(conn)
+            row = conn.execute("SELECT * FROM tasks WHERE task_id = ?", (task_id,)).fetchone()
+            etag = self._task_etag(task_id, tail.sequence, tail.checksum, raw_token)
+            if row is not None and _etag_matches(if_none_match, etag):
+                return True, None, etag
+        # Sync incremental event cache outside COMMIT_LOCK first so any cold full read never
+        # holds the lock or a SQLite read transaction.
+        past, timelines, checksums = self._events.sync(ledger.storage, tail.sequence, tail.checksum)
+        ro_conn = sqlite3.connect(
+            f"{ledger.projection.path.resolve().as_uri()}?mode=ro",
+            uri=True,
+            isolation_level=None,
+            timeout=30,
+        )
+        ro_conn.row_factory = sqlite3.Row
+        try:
+            # Explicit BEGIN pins every SELECT in render_task to one consistent SQLite snapshot
+            # (DN022 §13.3); re-align ETag and event cache if a commit landed before BEGIN.
+            ro_conn.execute("BEGIN")
+            ro_tail = projected_tail(ro_conn)
+            etag = self._task_etag(task_id, ro_tail.sequence, ro_tail.checksum, raw_token)
+            row = ro_conn.execute("SELECT * FROM tasks WHERE task_id = ?", (task_id,)).fetchone()
+            if row is not None and _etag_matches(if_none_match, etag):
+                return True, None, etag
+            if ro_tail != tail:
+                past, timelines, checksums = self._events.sync(
+                    ledger.storage, ro_tail.sequence, ro_tail.checksum
+                )
+            steps = timelines.get(task_id, [])
+            with words.using_config(config):
+                actions: dict[str, tuple[tuple[str, ...], str | None]] = {}
+                if row is not None:
+                    found = direct.availability(ro_conn, row)
+                    actions[task_id] = (found.actions, found.cancel_blocked)
+                view = AppView(token=mask_token(raw_token), actions=actions, history=past)
+                # The index card is read without touching the index (DN028 §2, T278).
+                card = card_state(
+                    ro_conn,
+                    task_id,
+                    read_card(index_path(self.home), task_id),
+                    checksums,
+                    max((s.sequence for s in steps), default=0),
+                )
+                page = render_task(ro_conn, task_id, view, steps, card)
+                if page is None:
+                    return False, not_found(task_id, view), ""
+                return True, page, etag
+        finally:
+            with contextlib.suppress(sqlite3.Error):
+                ro_conn.execute("ROLLBACK")
+            ro_conn.close()
 
     def task_page(self, task_id: str, token: str | None = None) -> tuple[bool, str]:
         """The task's view (DN022 §4); False with the not-found page when there is no task."""
+        found, page, _ = self.task_page_response(task_id, token)
+        assert page is not None
+        return found, page
+
+    def flow_response(
+        self, query: str = "", if_none_match: str | None = None
+    ) -> tuple[dict[str, Any] | None, str]:
+        """``GET /api/flow?archived=0|1&fu=0|1&refs=0|1`` (DN022 §13.5)."""
+        params = parse_qs(query)
+        archived = params.get("archived", ["0"])[0] == "1"
+        fu = params.get("fu", ["1"])[0] != "0"
+        refs = params.get("refs", ["0"])[0] == "1"
         ledger, config = self.ledger()
         with words.using_config(config), ledger.view() as conn:
-            row = conn.execute("SELECT * FROM tasks WHERE task_id = ?", (task_id,)).fetchone()
-            actions: dict[str, tuple[tuple[str, ...], str | None]] = {}
-            if row is not None:
-                found = direct.availability(conn, row)
-                actions[task_id] = (found.actions, found.cancel_blocked)
-            events = list(ledger.storage.read(since=0))
-            view = AppView(token=token or self.token, actions=actions, history=history(events))
-            steps = timeline(events).get(task_id, [])
-            # The index card is read without touching the index (DN028 §2, T278).
-            card = card_state(
-                conn,
-                task_id,
-                read_card(index_path(self.home), task_id),
-                {e.sequence: e.checksum for e in events},
-                max((s.sequence for s in steps), default=0),
+            tail = projected_tail(conn)
+            etag = self._flow_etag(
+                tail.sequence, tail.checksum, archived=archived, fu=fu, refs=refs
             )
-            page = render_task(conn, task_id, view, steps, card)
-            if page is None:
-                return False, not_found(task_id, view)
-            return True, page
+            if _etag_matches(if_none_match, etag):
+                return None, etag
+            snap = collect_flow(conn, include_refs=True)
+        with words.using_config(config):
+            return render_flow_api(snap, archived=archived, fu=fu, refs=refs), etag
+
+    def brief_response(
+        self, task_id: str, if_none_match: str | None = None
+    ) -> tuple[dict[str, Any] | None, str, bool]:
+        """``GET /api/tasks/<id>/brief`` (DN022 §13.5): lazy brief, earlier revisions and
+        collapsible details for one board card. Returns ``(payload, etag, found)``."""
+        ledger, config = self.ledger()
+        with words.using_config(config), ledger.view() as conn:
+            tail = projected_tail(conn)
+            row = conn.execute("SELECT * FROM tasks WHERE task_id = ?", (task_id,)).fetchone()
+            if row is None:
+                return None, "", False
+            etag = self._brief_etag(task_id, tail.sequence, tail.checksum)
+            if _etag_matches(if_none_match, etag):
+                return None, etag, True
+            row_dict = dict(row)
+            att_row = (
+                conn.execute(
+                    "SELECT * FROM attempts WHERE task_id = ? AND attempt = ?",
+                    (task_id, row_dict["current_attempt"]),
+                ).fetchone()
+                if row_dict.get("current_attempt")
+                else None
+            )
+            attempt_dict = dict(att_row) if att_row is not None else None
+            outputs = outputs_by_task(conn).get(task_id, [])
+            note_row = conn.execute(
+                "SELECT text FROM task_notes WHERE task_id = ? ORDER BY sequence DESC LIMIT 1",
+                (task_id,),
+            ).fetchone()
+            note = str(note_row["text"]) if note_row is not None else None
+            ask_row = conn.execute(
+                "SELECT 1 FROM input_requests r JOIN in_session_requests s "
+                "ON s.request_id = r.request_id WHERE r.task_id = ? AND r.status = 'pending' "
+                "AND r.kind = 'in_session' AND s.asked_at IS NOT NULL LIMIT 1",
+                (task_id,),
+            ).fetchone()
+            has_ask = ask_row is not None
+        past, _, _ = self._events.sync(ledger.storage, tail.sequence, tail.checksum)
+        payload = card_details_html(
+            row_dict,
+            attempt_dict,
+            outputs,
+            note,
+            past.get(task_id, []),
+            has_ask=has_ask,
+            up="",
+        )
+        return payload, etag, True
+
+    def search_response(
+        self, query: str = "", if_none_match: str | None = None
+    ) -> tuple[dict[str, Any] | None, str]:
+        """``GET /api/board/search?q=...`` (DN022 §13.5): lightweight full-text search across
+        non-archived tasks' briefs, earlier revisions and latest notes."""
+        params = parse_qs(query)
+        q = params.get("q", [""])[0].strip()
+        terms = [w for w in q.lower().split() if w]
+        ledger, _ = self.ledger()
+        with ledger.view() as conn:
+            tail = projected_tail(conn)
+            etag = self._search_etag(q, tail.sequence, tail.checksum)
+            if _etag_matches(if_none_match, etag):
+                return None, etag
+            if not terms:
+                return {"ok": True, "q": q, "task_ids": []}, etag
+            rows = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT task_id, title, repo, status, substate, kind, goal, acceptance, "
+                    "current_attempt, pause, done_at, accepted_at "
+                    "FROM tasks WHERE status != 'archived' ORDER BY registered_seq"
+                )
+            ]
+            notes = {
+                str(r["task_id"]): str(r["text"])
+                for r in conn.execute(
+                    "SELECT task_id, text FROM task_notes n WHERE sequence = "
+                    "(SELECT MAX(sequence) FROM task_notes m WHERE m.task_id = n.task_id)"
+                )
+            }
+            branches = {
+                (str(r["task_id"]), str(r["attempt"])): str(r["branch"] or "")
+                for r in conn.execute("SELECT task_id, attempt, branch FROM attempts")
+            }
+            outputs = outputs_by_task(conn)
+            deps: dict[str, list[str]] = {}
+            for r in conn.execute("SELECT task_id, dep_id FROM dependencies"):
+                deps.setdefault(str(r["task_id"]), []).append(str(r["dep_id"]))
+            asking = pending_asks(conn)
+            sources: dict[str, list[str]] = {}
+            for r in conn.execute(
+                "SELECT task_id, follow_up_id, converted_to FROM follow_ups "
+                "WHERE converted_to IS NOT NULL"
+            ):
+                sources.setdefault(str(r["converted_to"]), []).extend(
+                    (str(r["task_id"]), str(r["follow_up_id"]))
+                )
+        past, _, _ = self._events.sync(ledger.storage, tail.sequence, tail.checksum)
+        matched: list[str] = []
+        for row in rows:
+            tid = str(row["task_id"])
+            status = str(row["status"] or "")
+            kind = str(row["kind"] or "")
+            parts: list[str] = [
+                tid,
+                str(row["title"] or ""),
+                str(row["repo"] or ""),
+                status,
+                STATUS_LABELS.get(status, status),
+                str(row["substate"] or ""),
+                kind,
+                KINDS.get(kind, kind),
+                str(row["goal"] or ""),
+                str(row["done_at"] or ""),
+                str(row["accepted_at"] or ""),
+                notes.get(tid, ""),
+                branches.get((tid, str(row["current_attempt"] or "")), ""),
+            ]
+            acc: list[Any] = loads(row["acceptance"], []) or []
+            parts.extend(str(a) for a in acc)
+            for out_item in outputs.get(tid, []):
+                parts.extend(
+                    (
+                        out_item.label,
+                        out_item.ref,
+                        out_item.kind,
+                        OUTPUT_TYPES.get(out_item.kind, out_item.kind),
+                        str(out_item.delivery or ""),
+                        str(out_item.role or ""),
+                    )
+                )
+            parts.extend(deps.get(tid, ()))
+            parts.extend(sources.get(tid, ()))
+            ask = asking.get(tid)
+            if ask is not None:
+                parts.extend((str(ask.get("request_id") or ""), str(ask.get("question") or "")))
+            pause_data: dict[str, Any] = loads(row["pause"], None) or {}
+            if pause_data:
+                parts.extend(
+                    str(pause_data.get(k) or "")
+                    for k in ("category", "owner", "next_action", "resume_condition")
+                )
+            for rev in past.get(tid, []):
+                parts.extend((rev.how, rev.goal, rev.words))
+                parts.extend(rev.acceptance)
+            haystack = "\n".join(p for p in parts if p).lower()
+            if all(term in haystack for term in terms):
+                matched.append(tid)
+        return {"ok": True, "q": q, "task_ids": matched}, etag
 
     def work_file(self, path: str) -> tuple[Path | None, str]:
         """The file a ``work/`` path names when it is a registered output or a style, image or
@@ -411,12 +905,30 @@ class StatusApp:
                 return real, ""
         return None, NOT_REGISTERED
 
-    def preferences_page(self, query: str = "", token: str | None = None) -> str:
-        """The standing-preferences page (DN044 §2, T290) for the address's filter."""
+    def preferences_page_response(
+        self,
+        query: str = "",
+        token: str | None = None,
+        if_none_match: str | None = None,
+    ) -> tuple[str | None, str]:
+        """The standing-preferences page (DN044 §2, DN022 §13.3); ``(None, etag)`` on 304."""
+        raw_token = token or self.token
         ledger, config = self.ledger()
         with words.using_config(config), ledger.view() as conn:
-            view = AppView(token=token or self.token, actions={})
-            return render_preferences(conn, view, parse_filter(query))
+            tail = projected_tail(conn)
+            etag = self._preferences_etag(query, tail.sequence, tail.checksum, raw_token)
+            if _etag_matches(if_none_match, etag):
+                return None, etag
+            snap = collect_preferences(conn)
+        with words.using_config(config):
+            view = AppView(token=mask_token(raw_token), actions={})
+            return render_preferences_snapshot(snap, view, parse_filter(query)), etag
+
+    def preferences_page(self, query: str = "", token: str | None = None) -> str:
+        """The standing-preferences page (DN044 §2, T290) for the address's filter."""
+        rendered, _ = self.preferences_page_response(query, token)
+        assert rendered is not None
+        return rendered
 
     def labels(self, body: Any) -> dict[str, Any]:
         """The session labels an embedding portal asked for (DN018 §2, T297); reads only."""
@@ -682,8 +1194,16 @@ _REFUSED = object()  # a request body that was not read: the response is already
 
 def _handler(app: StatusApp) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        timeout = KEEPALIVE_TIMEOUT
         server_version = "tsw-status"
         sys_version = ""
+
+        def handle(self) -> None:
+            try:
+                super().handle()
+            except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError, TimeoutError):
+                return
 
         def log_message(self, format: str, *args: Any) -> None:
             return  # quiet: the terminal shows only the address and errors
@@ -719,35 +1239,85 @@ def _handler(app: StatusApp) -> type[BaseHTTPRequestHandler]:
             body: bytes,
             content_type: str,
             extra: dict[str, str] | None = None,
+            *,
+            cache_control: str = "no-store",
+            close: bool = False,
+            compress: bool = True,
+            precompressed: bytes | None = None,
         ) -> None:
+            headers = dict(extra or {})
+            if compress and _compressible(content_type):
+                headers.setdefault("Vary", "Accept-Encoding")
+                if _accepts_gzip(self.headers.get("Accept-Encoding")):
+                    if precompressed is not None:
+                        body = precompressed
+                        headers["Content-Encoding"] = "gzip"
+                    elif len(body) >= GZIP_MIN_BYTES:
+                        body = gzip.compress(body, compresslevel=GZIP_LEVEL)
+                        headers["Content-Encoding"] = "gzip"
+            if close:
+                self.close_connection = True
+                headers["Connection"] = "close"
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
-            self.send_header("Cache-Control", "no-store")
+            self.send_header("Cache-Control", cache_control)
             self.send_header("X-Content-Type-Options", "nosniff")
             # same-origin, not no-referrer: behind the workdeck gateway, App Service's built-in
             # authentication refuses a cookie-authenticated POST without a Referer (T333). Other
             # sites still get none, and the address carries no token after the first visit.
             self.send_header("Referrer-Policy", "same-origin")
             self.send_header("X-Frame-Options", "DENY")
-            for key, value in (extra or {}).items():
+            for key, value in headers.items():
                 self.send_header(key, value)
             self.end_headers()
-            if self.command != "HEAD":
+            if self.command != "HEAD" and body:
                 self.wfile.write(body)
 
-        def _text(self, status: HTTPStatus, text: str) -> None:
-            self._send(status, text.encode("utf-8"), "text/plain; charset=utf-8")
+        def _not_modified(
+            self,
+            etag: str,
+            cache_control: str,
+            extra: dict[str, str] | None = None,
+        ) -> None:
+            headers = {"ETag": etag, "Vary": "Accept-Encoding", **(extra or {})}
+            self.send_response(HTTPStatus.NOT_MODIFIED)
+            self.send_header("Content-Length", "0")
+            self.send_header("Cache-Control", cache_control)
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "same-origin")
+            self.send_header("X-Frame-Options", "DENY")
+            for key, value in headers.items():
+                self.send_header(key, value)
+            self.end_headers()
 
-        def _json(self, status: HTTPStatus, value: dict[str, Any]) -> None:
+        def _text(self, status: HTTPStatus, text: str, *, close: bool = False) -> None:
+            self._send(status, text.encode("utf-8"), "text/plain; charset=utf-8", close=close)
+
+        def _json(
+            self,
+            status: HTTPStatus,
+            value: dict[str, Any],
+            *,
+            extra: dict[str, str] | None = None,
+            cache_control: str = "no-store",
+            close: bool = False,
+        ) -> None:
             body = json.dumps(value, ensure_ascii=False).encode("utf-8")
-            self._send(status, body, "application/json; charset=utf-8")
+            self._send(
+                status,
+                body,
+                "application/json; charset=utf-8",
+                extra,
+                cache_control=cache_control,
+                close=close,
+            )
 
         # ------------------------------------------------------------ GET
 
         def do_GET(self) -> None:
             if not self._host_ok():
-                self._text(HTTPStatus.FORBIDDEN, "只接受本机地址的访问")
+                self._text(HTTPStatus.FORBIDDEN, "只接受本机地址的访问", close=True)
                 return
             url = urlsplit(self.path)
             if url.path == HEALTH_PATH and app.health is not None:
@@ -758,11 +1328,39 @@ def _handler(app: StatusApp) -> type[BaseHTTPRequestHandler]:
                 # holds local paths only, no token and no ledger data (DN018 §3, T309).
                 self._json(HTTPStatus.OK, app.workdeck_manifest())
                 return
+            static = status_assets.asset(url.path)
+            if static is not None:
+                # Fingerprinted product CSS/JS (DN022 §13.2): no ledger data, token-free, immutable.
+                cache_control = "public, max-age=31536000, immutable"
+                if _etag_matches(self.headers.get("If-None-Match"), static.etag):
+                    self._not_modified(static.etag, cache_control)
+                    return
+                self._send(
+                    HTTPStatus.OK,
+                    static.body,
+                    static.content_type,
+                    {"ETag": static.etag},
+                    cache_control=cache_control,
+                    precompressed=static.gzip_body,
+                )
+                return
             found = pwa.asset(url.path)
             if found is not None:
                 # Token-free too: the home-screen manifest and the icons are the product's own
-                # static files, no ledger data (DN023, T355).
-                self._send(HTTPStatus.OK, *found)
+                # static files, no ledger data (DN023, T355; cached per DN022 §13.2).
+                body, content_type = found
+                etag = pwa.asset_etag(body)
+                cache_control = "public, max-age=86400"
+                if _etag_matches(self.headers.get("If-None-Match"), etag):
+                    self._not_modified(etag, cache_control)
+                    return
+                self._send(
+                    HTTPStatus.OK,
+                    body,
+                    content_type,
+                    {"ETag": etag},
+                    cache_control=cache_control,
+                )
                 return
             query = parse_qsl(url.query, keep_blank_values=True)
             presented = [value for key, value in query if key == "token"]
@@ -791,6 +1389,7 @@ def _handler(app: StatusApp) -> type[BaseHTTPRequestHandler]:
                     "（常驻服务：在终端运行 tsw dashboard open）",
                 )
                 return
+            inm = self.headers.get("If-None-Match")
             if url.path == workdeck_metrics.METRICS_PATH:
                 # The portal's daemon asks with the proxy's cookie, like /workdeck/labels: counts
                 # only, no header token (DN018 §2a, T427).
@@ -805,13 +1404,29 @@ def _handler(app: StatusApp) -> type[BaseHTTPRequestHandler]:
                 self._send(HTTPStatus.OK, text.encode("utf-8"), workdeck_metrics.CONTENT_TYPE)
                 return
             if url.path == "/":
-                self._serve(lambda: app.page(token).encode("utf-8"), "text/html; charset=utf-8")
+                self._serve_cached_html(lambda: app.page_response(token, inm))
                 return
             if url.path == "/preferences":
-                self._serve(
-                    lambda: app.preferences_page(url.query, token).encode("utf-8"),
-                    "text/html; charset=utf-8",
+                self._serve_cached_html(
+                    lambda: app.preferences_page_response(url.query, token, inm)
                 )
+                return
+            if url.path == "/api/version":
+                try:
+                    info = app.board_version(token)
+                except (TswError, sqlite3.Error, OSError) as exc:
+                    self._json(
+                        HTTPStatus.SERVICE_UNAVAILABLE,
+                        {"ok": False, "message": f"无法读取账本（{type(exc).__name__}）"},
+                    )
+                    return
+                self._json(HTTPStatus.OK, info)
+                return
+            if url.path == "/api/flow":
+                self._serve_cached_json(lambda: app.flow_response(url.query, inm))
+                return
+            if url.path == "/api/board/search":
+                self._serve_cached_json(lambda: app.search_response(url.query, inm))
                 return
             parts = url.path.split("/")
             if url.path == "/api/spares":
@@ -825,6 +1440,25 @@ def _handler(app: StatusApp) -> type[BaseHTTPRequestHandler]:
                     )
                     return
                 self._json(HTTPStatus.OK, pool)
+                return
+            if len(parts) == 5 and parts[1:3] == ["api", "tasks"] and parts[4] == "brief":
+                try:
+                    payload, etag, exists = app.brief_response(unquote(parts[3]), inm)
+                except (TswError, sqlite3.Error, OSError) as exc:
+                    self._json(
+                        HTTPStatus.SERVICE_UNAVAILABLE,
+                        {"ok": False, "message": f"无法读取账本（{type(exc).__name__}）"},
+                    )
+                    return
+                if not exists:
+                    self._json(HTTPStatus.NOT_FOUND, {"ok": False, "message": "没有这个任务"})
+                    return
+                if payload is None:
+                    self._not_modified(etag, "private, no-cache")
+                    return
+                self._json(
+                    HTTPStatus.OK, payload, extra={"ETag": etag}, cache_control="private, no-cache"
+                )
                 return
             if len(parts) == 5 and parts[1:3] == ["api", "tasks"] and parts[4] == "answer":
                 # Read-only: the cookie and Host admit it, like the page itself (T357).
@@ -852,26 +1486,67 @@ def _handler(app: StatusApp) -> type[BaseHTTPRequestHandler]:
                 self._json(found, listed)
                 return
             if len(parts) == 3 and parts[1] == "tasks" and parts[2]:
-                self._serve_task(unquote(parts[2]), token)
+                self._serve_task(unquote(parts[2]), token, inm)
                 return
             self._serve_file(unquote(url.path), parse_qs(url.query).get("view", [""])[0])
 
-        def _serve(self, produce: Callable[[], bytes], content_type: str) -> None:
+        def _serve_cached_html(self, produce: Callable[[], tuple[str | None, str]]) -> None:
             try:
-                body = produce()
+                body, etag = produce()
             except TswError as exc:
                 self._text(HTTPStatus.SERVICE_UNAVAILABLE, f"错误 [{exc.code.value}] {exc.message}")
                 return
-            self._send(HTTPStatus.OK, body, content_type)
+            vary = {"Vary": "Accept-Encoding, Cookie"}
+            if body is None:
+                self._not_modified(etag, "private, no-cache", vary)
+                return
+            self._send(
+                HTTPStatus.OK,
+                body.encode("utf-8"),
+                "text/html; charset=utf-8",
+                {"ETag": etag, **vary},
+                cache_control="private, no-cache",
+            )
 
-        def _serve_task(self, task_id: str, token: str) -> None:
+        def _serve_cached_json(
+            self, produce: Callable[[], tuple[dict[str, Any] | None, str]]
+        ) -> None:
             try:
-                found, page = app.task_page(task_id, token)
+                payload, etag = produce()
+            except (TswError, sqlite3.Error, OSError) as exc:
+                self._json(
+                    HTTPStatus.SERVICE_UNAVAILABLE,
+                    {"ok": False, "message": f"无法读取账本（{type(exc).__name__}）"},
+                )
+                return
+            if payload is None:
+                self._not_modified(etag, "private, no-cache")
+                return
+            self._json(
+                HTTPStatus.OK, payload, extra={"ETag": etag}, cache_control="private, no-cache"
+            )
+
+        def _serve_task(self, task_id: str, token: str, inm: str | None) -> None:
+            try:
+                found, page, etag = app.task_page_response(task_id, token, inm)
             except TswError as exc:
                 self._text(HTTPStatus.SERVICE_UNAVAILABLE, f"错误 [{exc.code.value}] {exc.message}")
                 return
+            vary = {"Vary": "Accept-Encoding, Cookie"}
+            if found and page is None:
+                self._not_modified(etag, "private, no-cache", vary)
+                return
+            assert page is not None
             status = HTTPStatus.OK if found else HTTPStatus.NOT_FOUND
-            self._send(status, page.encode("utf-8"), "text/html; charset=utf-8")
+            extra = {"ETag": etag, **vary} if etag else vary
+            cache_control = "private, no-cache" if found and etag else "no-store"
+            self._send(
+                status,
+                page.encode("utf-8"),
+                "text/html; charset=utf-8",
+                extra,
+                cache_control=cache_control,
+            )
 
         def _serve_file(self, path: str, view: str = "") -> None:
             if path.startswith(f"/{WORK_DIR}/"):
@@ -885,7 +1560,7 @@ def _handler(app: StatusApp) -> type[BaseHTTPRequestHandler]:
                 if found is None:
                     self._text(HTTPStatus.NOT_FOUND, why)
                     return
-                self._send_file(found, view, PurePosixPath(path).name)
+                self._send_file(found, view, PurePosixPath(path).name, is_work=True)
                 return
             parts = [p for p in path.split("/") if p]
             if not parts or parts[0] not in SERVED_DIRS or any(p in ("..", ".") for p in parts):
@@ -896,14 +1571,24 @@ def _handler(app: StatusApp) -> type[BaseHTTPRequestHandler]:
             if not target.is_relative_to(root / parts[0]) or not target.is_file():
                 self._text(HTTPStatus.NOT_FOUND, "没有这个文件")
                 return
-            self._send_file(target, view, parts[-1])
+            self._send_file(target, view, parts[-1], is_work=False)
 
-        def _send_file(self, target: Path, view: str, name: str) -> None:
+        def _send_file(self, target: Path, view: str, name: str, *, is_work: bool = False) -> None:
             """A file of the data directory, read-only, under the documents' CSP; its type follows
             the ``name`` asked for, not the file a link leads to."""
-            extra = {"Content-Security-Policy": SERVED_CSP}
+            st = target.stat()
+            cache_control = "private, no-cache" if is_work else "private, max-age=300"
             suffix = PurePosixPath(name).suffix.lower()
             markdown = suffix == ".md"
+            if markdown:
+                mode = "html" if view == "html" else "raw" if view == "raw" else "page"
+            else:
+                mode = "file"
+            etag = f'"{st.st_mtime_ns:x}-{st.st_size:x}-{mode}"'
+            extra = {"Content-Security-Policy": SERVED_CSP, "ETag": etag}
+            if _etag_matches(self.headers.get("If-None-Match"), etag):
+                self._not_modified(etag, cache_control, {"Content-Security-Policy": SERVED_CSP})
+                return
             if markdown and view == "html":
                 # The page's document dialog (DN022 §10, T278): the file rendered, escaped.
                 source = target.read_bytes().decode("utf-8", errors="replace")
@@ -912,28 +1597,49 @@ def _handler(app: StatusApp) -> type[BaseHTTPRequestHandler]:
                     if len(source) <= MAX_SOURCE_CHARS
                     else f'<p class="none">文件过大（{len(source)} 个字符），请打开原文。</p>'
                 )
-                self._send(HTTPStatus.OK, body.encode("utf-8"), "text/html; charset=utf-8", extra)
+                self._send(
+                    HTTPStatus.OK,
+                    body.encode("utf-8"),
+                    "text/html; charset=utf-8",
+                    extra,
+                    cache_control=cache_control,
+                )
                 return
             if markdown and view != "raw":
                 # Opened directly (a new tab, a link from workdeck): the rendered page, with its
                 # relative images (DN022 §10 "Markdown 弹框" item 7, T368).
                 source = target.read_bytes().decode("utf-8", errors="replace")
                 page = render_page(source, PurePosixPath(name).name)
-                self._send(HTTPStatus.OK, page.encode("utf-8"), "text/html; charset=utf-8", extra)
+                self._send(
+                    HTTPStatus.OK,
+                    page.encode("utf-8"),
+                    "text/html; charset=utf-8",
+                    extra,
+                    cache_control=cache_control,
+                )
                 return
-            # ?view=raw Markdown, and text files, are shown as text, not downloaded.
-            plain = markdown or suffix in (".txt", ".log")
+            # ?view=raw Markdown, text files, and non-asset JS files (defense-in-depth, DN022 §13.2)
+            # are served as text/plain (with nosniff), never executable JS MIME.
+            plain = markdown or suffix in (".txt", ".log") or suffix in _NON_ASSET_JS_SUFFIXES
             kind = "text/plain" if plain else mimetypes.guess_type(name)[0]
             kind = kind or "application/octet-stream"
             if kind.startswith("text/") or kind in ("application/json", "application/xml"):
                 kind += "; charset=utf-8"
-            self._send(HTTPStatus.OK, target.read_bytes(), kind, extra)
+            self._send(
+                HTTPStatus.OK,
+                target.read_bytes(),
+                kind,
+                extra,
+                cache_control=cache_control,
+            )
 
         # ------------------------------------------------------------ POST
 
         def do_POST(self) -> None:
             if not (self._host_ok() and self._origin_ok()):
-                self._json(HTTPStatus.FORBIDDEN, {"ok": False, "message": "只接受本页面的请求"})
+                self._json(
+                    HTTPStatus.FORBIDDEN, {"ok": False, "message": "只接受本页面的请求"}, close=True
+                )
                 return
             if urlsplit(self.path).path == LABELS_PATH:
                 self._labels()
@@ -942,9 +1648,10 @@ def _handler(app: StatusApp) -> type[BaseHTTPRequestHandler]:
                 self._json(
                     HTTPStatus.SERVICE_UNAVAILABLE,
                     {"ok": False, "message": app.updating, "reason": "updating"},
+                    close=True,
                 )
                 return
-            given = self.headers.get(TOKEN_HEADER) or ""
+            given = unmask_token(self.headers.get(TOKEN_HEADER) or "")
             token = self._cookie_token()
             if token is None or not hmac.compare_digest(given, token):
                 # A page opened before this Dashboard (re)started carries the old page token
@@ -956,6 +1663,7 @@ def _handler(app: StatusApp) -> type[BaseHTTPRequestHandler]:
                         "message": "令牌无效：Dashboard 可能已重启，请刷新页面",
                         "reason": TOKEN_INVALID,
                     },
+                    close=True,
                 )
                 return
             parts = [p for p in urlsplit(self.path).path.split("/") if p]
@@ -968,7 +1676,9 @@ def _handler(app: StatusApp) -> type[BaseHTTPRequestHandler]:
             )
             started = parts == ["api", "tasks", "new"]
             if not (task or reply or record or revoke or started):
-                self._json(HTTPStatus.NOT_FOUND, {"ok": False, "message": "没有这个操作"})
+                self._json(
+                    HTTPStatus.NOT_FOUND, {"ok": False, "message": "没有这个操作"}, close=True
+                )
                 return
             body = self._json_body(MAX_BODY)
             if body is _REFUSED:
@@ -1035,14 +1745,20 @@ def _handler(app: StatusApp) -> type[BaseHTTPRequestHandler]:
         def _json_body(self, limit: int) -> Any:
             """The request's JSON body, or ``_REFUSED`` after answering why it is not read."""
             if "application/json" not in (self.headers.get("Content-Type") or ""):
-                self._json(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, {"ok": False, "message": "需要 JSON"})
+                self._json(
+                    HTTPStatus.UNSUPPORTED_MEDIA_TYPE,
+                    {"ok": False, "message": "需要 JSON"},
+                    close=True,
+                )
                 return _REFUSED
             try:
                 length = int(self.headers.get("Content-Length") or "0")
             except ValueError:
                 length = -1
             if not 0 <= length <= limit:
-                self._json(HTTPStatus.BAD_REQUEST, {"ok": False, "message": "请求体过大或无效"})
+                self._json(
+                    HTTPStatus.BAD_REQUEST, {"ok": False, "message": "请求体过大或无效"}, close=True
+                )
                 return _REFUSED
             try:
                 return json.loads(self.rfile.read(length) or b"{}")
@@ -1053,7 +1769,7 @@ def _handler(app: StatusApp) -> type[BaseHTTPRequestHandler]:
             """``POST /workdeck/labels`` (DN018 §2, T297): the page's cookie and ``Host``
             (checked by the caller with ``Origin``), no header token: it only reads."""
             if self._cookie_token() is None:
-                self._json(HTTPStatus.FORBIDDEN, {"ok": False, "message": "令牌无效"})
+                self._json(HTTPStatus.FORBIDDEN, {"ok": False, "message": "令牌无效"}, close=True)
                 return
             body = self._json_body(MAX_LABELS_BODY)
             if body is _REFUSED:
@@ -1102,6 +1818,31 @@ class _Server(ThreadingHTTPServer):
     unread, and closing a socket with unread data resets the connection on Windows, so the
     client lost the answer (ConnectionAbortedError 10053). Reading stops at the client's close,
     ``LINGER_SECONDS`` after the answer in all, or after ``LINGER_BYTES``."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._active_lock = threading.Lock()
+        self._active: set[socket.socket] = set()
+
+    def process_request_thread(self, request: Any, client_address: Any) -> None:
+        sock: socket.socket = request
+        with self._active_lock:
+            self._active.add(sock)
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            with self._active_lock:
+                self._active.discard(sock)
+
+    def server_close(self) -> None:
+        with self._active_lock:
+            sockets = list(self._active)
+        for sock in sockets:
+            with contextlib.suppress(OSError):
+                sock.shutdown(socket.SHUT_RDWR)
+            with contextlib.suppress(OSError):
+                sock.close()
+        super().server_close()
 
     def shutdown_request(self, request: Any) -> None:
         sock: socket.socket = request

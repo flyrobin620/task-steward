@@ -139,6 +139,13 @@
       "kind": "fix",
       "zh": "Copilot app 主会话展示不同任务的报告与文档时改按任务子目录隔离副本与相对图片，避免同名截图互相覆盖",
       "en": "In Copilot app, main-session staged reports now isolate copies and relative images per task subdirectory so same-named images never overwrite each other"
+    },
+    {
+      "n": 21,
+      "date": "2026-12-12",
+      "kind": "change",
+      "zh": "优化 Dashboard 小带宽加载：支持压缩、缓存与轻量自动刷新，任务流与折叠任务书按需加载并保持全文搜索可用",
+      "en": "Speed up Dashboard over slow links with compression, caching, light refresh, on-demand task flow and briefs, and full-text search"
     }
   ]
 }

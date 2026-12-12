@@ -103,9 +103,11 @@ def test_the_page_records_replaces_and_revokes_as_the_user(h: Harness, app: Stat
         ("current", "P-2"),
         ("revoked", "P-3"),
     ]
-    assert (
-        "撤销：Dashboard（status-app）" in page and '<meta name="tsw-token" content="tok">' in page
-    )
+    from tsw.host.status_app import unmask_token  # noqa: PLC0415
+
+    meta_token = re.search(r'<meta name="tsw-token" content="([^"]+)"', page)
+    assert "撤销：Dashboard（status-app）" in page
+    assert meta_token and unmask_token(meta_token.group(1)) == "tok"
     assert "现行 1 条 · 共 3 条" in app.preferences_page("", "tok")
 
 

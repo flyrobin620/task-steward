@@ -123,10 +123,23 @@ def test_the_flow_has_a_node_per_task_with_its_relations_and_two_layouts(
 
 @mark.use_case("UC-DIRECT-004")
 def test_in_the_app_every_node_opens_its_task_view(conn: sqlite3.Connection) -> None:
+    from tsw.host.status import collect_flow, render_flow_api  # noqa: PLC0415
+
     _board(conn)
+    # App board embeds only the lazy flow shell (DN022 §13.5); /api/flow builds the nodes on demand.
     page = render(conn, AppView(token="t", actions={}))
+    assert 'data-flow-lazy="1"' in page and 'id="flow-layouts"' not in page
+    live = render_flow_api(
+        collect_flow(conn, include_refs=False), archived=False, fu=True, refs=False
+    )
+    for tid in ("T001", "T003", "T004"):
+        assert f'href="tasks/{tid}"' in _node(live["nodes_html"], tid), tid
+    assert 'data-id="T002"' not in live["nodes_html"]
+    every = render_flow_api(
+        collect_flow(conn, include_refs=False), archived=True, fu=True, refs=False
+    )
     for tid in ("T001", "T002", "T003", "T004"):
-        assert f'href="tasks/{tid}"' in _node(page, tid), tid
+        assert f'href="tasks/{tid}"' in _node(every["nodes_html"], tid), tid
 
 
 @mark.use_case("UC-DIRECT-004")

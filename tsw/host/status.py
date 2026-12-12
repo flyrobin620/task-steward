@@ -26,16 +26,20 @@ from urllib.parse import quote
 from tsw import preferences
 from tsw.commands import CommitContext
 from tsw.host import pwa
-from tsw.host.flow import FlowTask, render_flow
+from tsw.host.flow import FlowTask, flow_payload, render_flow, render_flow_shell
 from tsw.host.relations import references
 from tsw.host.status_assets import (
     APP_CSP,
-    APP_SCRIPT,
+    APP_SCRIPT_ASSET,
+    APP_SCRIPT_HASH,
+    COLORS_CSS,
     CSP,
     CSS,
-    KIND_COLORS,
+    CSS_ASSET,
     REPO_HUES,
     SCRIPT,
+    SCRIPT_ASSET,
+    SCRIPT_HASH,
     STATUS_COLORS,
 )
 from tsw.machine.chat_watch import status_lines as watch_lines
@@ -299,6 +303,9 @@ class AppView:
     # The count on 「＋ 新建任务」: the spare sessions the 「新建任务」 dialog lists (DN038).
     spares: int = 0
     spares_needed: bool = True
+    # The board's current ETag, embedded on ``#board`` so ``/api/version`` auto-refresh knows
+    # whether the board changed (DN022 §13.4).
+    etag: str = ""
 
 
 def _requirement(goal: str, acceptance: list[Any] | tuple[str, ...]) -> str:
@@ -308,6 +315,67 @@ def _requirement(goal: str, acceptance: list[Any] | tuple[str, ...]) -> str:
     return out
 
 
+def brief_body_html(
+    row: dict[str, Any],
+    attempt: dict[str, Any] | None,
+    up: str = "../",
+) -> str:
+    """Inner HTML for the task's current revision brief."""
+    acceptance: list[Any] = loads(row["acceptance"], []) or []
+    path = attempt.get("brief_path") if attempt else None
+    href = link_for(str(path), up) if path else None
+    link = f'<p><a href="{_e(href)}">打开 worker 的任务书（brief.md）</a></p>' if href else ""
+    return _requirement(str(row["goal"] or ""), acceptance) + link
+
+
+def history_body_html(revision: int, past: list[Revision] | None) -> tuple[str, int]:
+    """Inner HTML and count of earlier revisions for a task."""
+    earlier = [r for r in past or [] if r.revision < revision]
+    if not earlier:
+        return "", 0
+    sections = "".join(
+        f'<section class="rev"><h4>revision {r.revision} · {_e(r.how)} · '
+        f'<time datetime="{_e(r.time)}">{_e(r.time)}</time></h4>'
+        + (f'<p class="pre words">{_e(r.words)}</p>' if r.words else "")
+        + _requirement(r.goal, r.acceptance)
+        + "</section>"
+        for r in reversed(earlier)
+    )
+    return sections, len(earlier)
+
+
+def more_body_html(
+    row: dict[str, Any],
+    attempt: dict[str, Any] | None,
+    rest: list[Output],
+    note: str | None,
+    up: str = "",
+) -> str:
+    """Inner HTML for the card's collapsible ``详情`` section."""
+    body: list[str] = []
+    if note:
+        body.append(f'<h4>最近进展</h4><p class="pre">{_e(note)}</p>')
+    times = [
+        (label, row[key])
+        for label, key in (("完成", "done_at"), ("验收", "accepted_at"))
+        if row[key]
+    ]
+    if attempt and attempt.get("branch"):
+        times.append(("分支", attempt["branch"]))
+    if times:
+        body.append(
+            '<dl class="facts">'
+            + "".join(f"<div><dt>{_e(k)}</dt><dd>{_e(v)}</dd></div>" for k, v in times)
+            + "</dl>"
+        )
+    if rest:
+        items = "".join(
+            f"<li>{_e(OUTPUT_TYPES.get(o.kind, o.kind))} · {o.html('', up)}</li>" for o in rest
+        )
+        body.append(f"<h4>其他产出（{len(rest)}）</h4><ul>{items}</ul>")
+    return "".join(body)
+
+
 def brief_html(
     row: dict[str, Any],
     attempt: dict[str, Any] | None,
@@ -315,32 +383,49 @@ def brief_html(
     up: str = "../",
 ) -> str:
     """The task's brief at its current revision, and, in the app, the earlier revisions."""
-    acceptance: list[Any] = loads(row["acceptance"], []) or []
-    path = attempt.get("brief_path") if attempt else None
-    href = link_for(str(path), up) if path else None
-    link = f'<p><a href="{_e(href)}">打开 worker 的任务书（brief.md）</a></p>' if href else ""
-    body = _requirement(str(row["goal"] or ""), acceptance) + link
+    body = brief_body_html(row, attempt, up)
     if not body:
         return ""
     out = (
         f'<details class="brief"><summary>任务书 · revision {_e(row["revision"])}</summary>'
         f'<div class="body scroll">{body}</div></details>'
     )
-    earlier = [r for r in history or [] if r.revision < int(row["revision"])]
-    if earlier:
-        sections = "".join(
-            f'<section class="rev"><h4>revision {r.revision} · {_e(r.how)} · '
-            f'<time datetime="{_e(r.time)}">{_e(r.time)}</time></h4>'
-            + (f'<p class="pre words">{_e(r.words)}</p>' if r.words else "")
-            + _requirement(r.goal, r.acceptance)
-            + "</section>"
-            for r in reversed(earlier)
-        )
+    sections, count = history_body_html(int(row["revision"]), history)
+    if count:
         out += (
-            f'<details class="brief history"><summary>历史任务书（{len(earlier)}）</summary>'
+            f'<details class="brief history"><summary>历史任务书（{count}）</summary>'
             f'<div class="body scroll">{sections}</div></details>'
         )
     return out
+
+
+def card_details_html(
+    row: dict[str, Any],
+    attempt: dict[str, Any] | None,
+    outputs: list[Output],
+    note: str | None,
+    past: list[Revision] | None,
+    *,
+    has_ask: bool = False,
+    up: str = "",
+) -> dict[str, Any]:
+    """Payloads for ``GET /api/tasks/<id>/brief`` (DN022 §13.5): current brief, earlier
+    revisions and collapsible details for a board card."""
+    others = [o for o in outputs if o.kind not in PR_TYPES]
+    face = [o for o in others if o.kind == "report"][:2]
+    rest = [] if has_ask else [o for o in others if o not in face]
+    brief = brief_body_html(row, attempt, up)
+    hist_html, hist_count = history_body_html(int(row["revision"]), past)
+    more = more_body_html(row, attempt, rest, note, up)
+    return {
+        "ok": True,
+        "task_id": str(row["task_id"]),
+        "revision": int(row["revision"]),
+        "brief": brief,
+        "history": hist_html,
+        "history_count": hist_count,
+        "more": more,
+    }
 
 
 def actions_html(task_id: str, revision: Any, app: AppView) -> str:
@@ -535,34 +620,46 @@ def _card(
         + "</div>"
         for cls, head, text in card.notes
     )
-    brief = brief_html(row, attempt, app.history.get(task_id, []) if app else None, up)
-
-    body: list[str] = []
-    if note:
-        body.append(f'<h4>最近进展</h4><p class="pre">{_e(note)}</p>')
-    times = [
-        (label, row[key])
-        for label, key in (("完成", "done_at"), ("验收", "accepted_at"))
-        if row[key]
-    ]
-    if attempt and attempt.get("branch"):
-        times.append(("分支", attempt["branch"]))
-    if times:
-        body.append(
-            '<dl class="facts">'
-            + "".join(f"<div><dt>{_e(k)}</dt><dd>{_e(v)}</dd></div>" for k, v in times)
-            + "</dl>"
+    if app is not None:
+        has_brief = bool(
+            row["goal"]
+            or loads(row["acceptance"], [])
+            or (attempt and attempt.get("brief_path") and link_for(str(attempt["brief_path"]), up))
         )
-    if rest:
-        items = "".join(
-            f"<li>{_e(OUTPUT_TYPES.get(o.kind, o.kind))} · {o.html('', up)}</li>" for o in rest
+        brief = ""
+        if has_brief:
+            brief = (
+                f'<details class="brief" data-lazy-brief="{_e(task_id)}">'
+                f"<summary>任务书 · revision {_e(row['revision'])}</summary>"
+                '<div class="body scroll"><p class="none">正在加载…</p></div></details>'
+            )
+            if int(row["revision"]) > 1:
+                brief += (
+                    f'<details class="brief history" data-lazy-brief="{_e(task_id)}">'
+                    "<summary>历史任务书</summary>"
+                    '<div class="body scroll"><p class="none">正在加载…</p></div></details>'
+                )
+        has_more = bool(
+            note
+            or row["done_at"]
+            or row["accepted_at"]
+            or (attempt and attempt.get("branch"))
+            or rest
         )
-        body.append(f"<h4>其他产出（{len(rest)}）</h4><ul>{items}</ul>")
-    more = (
-        f'<details class="more"><summary>详情</summary><div class="body">{"".join(body)}</div></details>'
-        if body
-        else ""
-    )
+        more = (
+            f'<details class="more" data-lazy-more="{_e(task_id)}"><summary>详情</summary>'
+            '<div class="body"><p class="none">正在加载…</p></div></details>'
+            if has_more
+            else ""
+        )
+    else:
+        brief = brief_html(row, attempt, None, up)
+        body_html = more_body_html(row, attempt, rest, note, up)
+        more = (
+            f'<details class="more"><summary>详情</summary><div class="body">{body_html}</div></details>'
+            if body_html
+            else ""
+        )
     classes = (
         f"card st-{_e(status)} k-{_e(kind)}"
         + (" user" if "user" in card.flags else "")
@@ -593,11 +690,7 @@ def _card(
 
 
 def _colors() -> str:
-    rules = [f".st-{k}{{--c:{v}}}" for k, v in STATUS_COLORS.items()]
-    rules += [
-        f".k-{k} .chip.kind,.pick.k-{k},.group.k-{k}{{--c:{v}}}" for k, v in KIND_COLORS.items()
-    ]
-    return "\n".join(rules)
+    return COLORS_CSS
 
 
 def card_notes(
@@ -783,34 +876,66 @@ def pending_asks(conn: sqlite3.Connection) -> dict[str, dict[str, Any]]:
 def page_head(title: str, app: AppView | None, base: str = "./") -> str:
     """The page's ``<head>``: its policy, styles and scripts, and in the app the request token
     and the links that make it installable (:mod:`tsw.host.pwa`, relative to ``base``, the app's
-    root seen from the page). The offline ``views/STATUS.html`` has no server for them.
+    root seen from the page). The offline ``views/STATUS.html`` keeps CSS and script inline.
 
-    The board and the task view share it, so both keep the same Content-Security-Policy.
+    The board, task view and preferences page share it, so all keep the same Content-Security-Policy
+    and fingerprinted ``/assets/*`` references (DN022 §13.2).
     """
     if app:
         policy = (
             f'<meta http-equiv="Content-Security-Policy" content="{_e(APP_CSP)}">\n'
             f'<meta name="tsw-token" content="{_e(app.token)}">\n{pwa.head_links(base)}'
         )
-        app_script = f"<script>{APP_SCRIPT}</script>"
+        styles = f'<link rel="stylesheet" href="{base}assets/{CSS_ASSET.name}">'
+        scripts = (
+            f'<script src="{base}assets/{SCRIPT_ASSET.name}" integrity="{SCRIPT_HASH}" defer>'
+            "</script>"
+            f'<script src="{base}assets/{APP_SCRIPT_ASSET.name}" '
+            f'integrity="{APP_SCRIPT_HASH}" defer></script>'
+        )
     else:
         policy = f'<meta http-equiv="Content-Security-Policy" content="{_e(CSP)}">'
-        app_script = ""
+        styles = f"<style>{CSS}{_colors()}</style>"
+        scripts = f"<script>{SCRIPT}</script>"
     return (
         '<head><meta charset="utf-8"><meta name="viewport" '
         'content="width=device-width, initial-scale=1">\n'
-        f"{policy}\n<title>{_e(title)}</title>\n<style>{CSS}{_colors()}</style>\n"
-        f"<script>{SCRIPT}</script>{app_script}</head>"
+        f"{policy}\n<title>{_e(title)}</title>\n{styles}\n{scripts}</head>"
     )
 
 
-def render(conn: sqlite3.Connection, app: AppView | None = None) -> str:
+@dataclass(frozen=True)
+class BoardSnapshot:
+    """All projection rows needed to render the board outside ``COMMIT_LOCK`` (DN022 §13.3)."""
+
+    tasks: list[dict[str, Any]]
+    outputs: dict[str, list[Output]]
+    meta: dict[str, Any]
+    lease: dict[str, Any] | None
+    attempts: dict[tuple[str, str], dict[str, Any]]
+    deps: dict[str, list[str]]
+    latest_note: dict[str, str]
+    invalid: frozenset[str]
+    asking: dict[str, dict[str, Any]]
+    open_follow_ups: dict[str, int]
+    sources: dict[str, list[tuple[str, str]]]
+    watching: dict[str, list[dict[str, Any]]]
+    in_force_prefs: int
+    flow_refs: dict[str, list[str]]
+
+
+def collect_board(
+    conn: sqlite3.Connection, *, include_flow_refs: bool = True, include_prefs: bool = True
+) -> BoardSnapshot:
+    """Read the board's SQLite rows into memory so rendering can run outside ``COMMIT_LOCK``."""
     tasks = [dict(r) for r in conn.execute("SELECT * FROM tasks ORDER BY registered_seq")]
     outputs = outputs_by_task(conn)
-    meta = {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM meta")}
-    lease = conn.execute("SELECT * FROM leases WHERE name = 'scheduler'").fetchone()
+    meta = {str(r["key"]): r["value"] for r in conn.execute("SELECT key, value FROM meta")}
+    lease_row = conn.execute("SELECT * FROM leases WHERE name = 'scheduler'").fetchone()
+    lease = dict(lease_row) if lease_row is not None else None
     attempts = {
-        (r["task_id"], r["attempt"]): dict(r) for r in conn.execute("SELECT * FROM attempts")
+        (str(r["task_id"]), str(r["attempt"])): dict(r)
+        for r in conn.execute("SELECT * FROM attempts")
     }
     deps: dict[str, list[str]] = {}
     for r in conn.execute("SELECT task_id, dep_id FROM dependencies ORDER BY task_id, dep_id"):
@@ -822,8 +947,150 @@ def render(conn: sqlite3.Connection, app: AppView | None = None) -> str:
             "(SELECT MAX(sequence) FROM task_notes m WHERE m.task_id = n.task_id)"
         )
     }
-    invalid = invalidated(conn)
+    invalid = frozenset(invalidated(conn))
     asking = pending_asks(conn)
+    open_follow_ups = open_count(conn)
+    sources: dict[str, list[tuple[str, str]]] = {}
+    for r in conn.execute(
+        "SELECT task_id, follow_up_id, converted_to FROM follow_ups "
+        "WHERE converted_to IS NOT NULL ORDER BY task_id, recorded_seq, follow_up_id"
+    ):
+        sources.setdefault(str(r["converted_to"]), []).append(
+            (str(r["task_id"]), str(r["follow_up_id"]))
+        )
+    watching = watch_lines(conn)
+    in_force_prefs = (
+        sum(1 for p in preferences.load(conn, None) if preferences.in_force(p))
+        if include_prefs
+        else 0
+    )
+    flow_refs = (
+        {a: list(found) for a, found in references(conn).items()} if include_flow_refs else {}
+    )
+    return BoardSnapshot(
+        tasks=tasks,
+        outputs=outputs,
+        meta=meta,
+        lease=lease,
+        attempts=attempts,
+        deps=deps,
+        latest_note=latest_note,
+        invalid=invalid,
+        asking=asking,
+        open_follow_ups=open_follow_ups,
+        sources=sources,
+        watching=watching,
+        in_force_prefs=in_force_prefs,
+        flow_refs=flow_refs,
+    )
+
+
+@dataclass(frozen=True)
+class FlowSnapshot:
+    """All projection rows needed to render ``GET /api/flow`` outside ``COMMIT_LOCK``."""
+
+    tasks: list[dict[str, Any]]
+    attempts: dict[tuple[str, str], dict[str, Any]]
+    deps: dict[str, list[str]]
+    invalid: frozenset[str]
+    asking: dict[str, dict[str, Any]]
+    open_follow_ups: dict[str, int]
+    sources: dict[str, list[tuple[str, str]]]
+    flow_refs: dict[str, list[str]]
+
+
+def collect_flow(conn: sqlite3.Connection, *, include_refs: bool = False) -> FlowSnapshot:
+    """Read the projection rows needed for ``/api/flow``; references are scanned only if asked."""
+    tasks = [dict(r) for r in conn.execute("SELECT * FROM tasks ORDER BY registered_seq")]
+    attempts = {
+        (str(r["task_id"]), str(r["attempt"])): dict(r)
+        for r in conn.execute("SELECT * FROM attempts")
+    }
+    deps: dict[str, list[str]] = {}
+    for r in conn.execute("SELECT task_id, dep_id FROM dependencies ORDER BY task_id, dep_id"):
+        deps.setdefault(str(r["task_id"]), []).append(str(r["dep_id"]))
+    invalid = frozenset(invalidated(conn))
+    asking = pending_asks(conn)
+    open_follow_ups = open_count(conn)
+    sources: dict[str, list[tuple[str, str]]] = {}
+    for r in conn.execute(
+        "SELECT task_id, follow_up_id, converted_to FROM follow_ups "
+        "WHERE converted_to IS NOT NULL ORDER BY task_id, recorded_seq, follow_up_id"
+    ):
+        sources.setdefault(str(r["converted_to"]), []).append(
+            (str(r["task_id"]), str(r["follow_up_id"]))
+        )
+    flow_refs = {a: list(found) for a, found in references(conn).items()} if include_refs else {}
+    return FlowSnapshot(
+        tasks=tasks,
+        attempts=attempts,
+        deps=deps,
+        invalid=invalid,
+        asking=asking,
+        open_follow_ups=open_follow_ups,
+        sources=sources,
+        flow_refs=flow_refs,
+    )
+
+
+def render_flow_api(
+    snap: FlowSnapshot, *, archived: bool = False, fu: bool = True, refs: bool = False
+) -> dict[str, Any]:
+    """Build the ``GET /api/flow`` JSON payload outside ``COMMIT_LOCK`` (DN022 §13.5)."""
+    app_stub = AppView(token="", actions={})
+    shown = [t for t in snap.tasks if t["status"] != "archived"]
+    on_board = frozenset(str(t["task_id"]) for t in shown)
+    flags: dict[str, str] = {}
+    for row in shown:
+        tid = str(row["task_id"])
+        c = card_notes(
+            row,
+            snap.attempts.get((tid, str(row["current_attempt"] or ""))),
+            snap.asking.get(tid),
+            tid in snap.invalid,
+            app_stub,
+        )
+        if snap.open_follow_ups.get(tid, 0):
+            c.flags.add("followups")
+        flags[tid] = " ".join(sorted(c.flags))
+    return flow_payload(
+        [
+            FlowTask(
+                str(t["task_id"]),
+                str(t["title"]),
+                str(t["repo"]),
+                str(t["kind"]),
+                str(t["status"]),
+                int(t["registered_seq"]),
+                str(t["last_activity"]),
+                str(t["last_record"] or ""),
+            )
+            for t in snap.tasks
+        ],
+        snap.deps,
+        {new: [src for src, _ in found] for new, found in snap.sources.items()},
+        flags=flags,
+        app=True,
+        on_board=on_board,
+        repo_hue=repo_hue,
+        references=snap.flow_refs,
+        archived=archived,
+        fu=fu,
+        refs=refs,
+    )
+
+
+def render_board(snap: BoardSnapshot, app: AppView | None = None) -> str:
+    """Render the board HTML from an in-memory :class:`BoardSnapshot` (safe outside lock)."""
+    tasks = snap.tasks
+    outputs = snap.outputs
+    meta = snap.meta
+    lease = snap.lease
+    attempts = snap.attempts
+    deps = snap.deps
+    latest_note = snap.latest_note
+    invalid = snap.invalid
+    asking = snap.asking
     counts: dict[str, int] = {}
     for row in tasks:
         counts[row["status"]] = counts.get(row["status"], 0) + 1
@@ -838,24 +1105,17 @@ def render(conn: sqlite3.Connection, app: AppView | None = None) -> str:
     cards = [
         card_notes(
             row,
-            attempts.get((row["task_id"], row["current_attempt"])),
-            asking.get(row["task_id"]),
-            row["task_id"] in invalid,
+            attempts.get((str(row["task_id"]), str(row["current_attempt"] or ""))),
+            asking.get(str(row["task_id"])),
+            str(row["task_id"]) in invalid,
             app,
         )
         for row in shown
     ]
     # Follow-ups (DN036 §1): open ones on their task's card, the source on the task made.
-    open_follow_ups = open_count(conn)
-    sources: dict[str, list[tuple[str, str]]] = {}
-    for r in conn.execute(
-        "SELECT task_id, follow_up_id, converted_to FROM follow_ups "
-        "WHERE converted_to IS NOT NULL ORDER BY task_id, recorded_seq, follow_up_id"
-    ):
-        sources.setdefault(str(r["converted_to"]), []).append(
-            (str(r["task_id"]), str(r["follow_up_id"]))
-        )
-    watching = watch_lines(conn)
+    open_follow_ups = snap.open_follow_ups
+    sources = snap.sources
+    watching = snap.watching
     for c in cards:
         c.watches = watching.get(str(c.row["task_id"]), [])
         c.follow_ups = open_follow_ups.get(str(c.row["task_id"]), 0)
@@ -919,10 +1179,10 @@ def render(conn: sqlite3.Connection, app: AppView | None = None) -> str:
         body = "".join(
             _card(
                 c,
-                attempts.get((c.row["task_id"], c.row["current_attempt"])),
-                outputs.get(c.row["task_id"], []),
-                deps.get(c.row["task_id"], []),
-                latest_note.get(c.row["task_id"]),
+                attempts.get((str(c.row["task_id"]), str(c.row["current_attempt"] or ""))),
+                outputs.get(str(c.row["task_id"]), []),
+                deps.get(str(c.row["task_id"]), []),
+                latest_note.get(str(c.row["task_id"])),
                 app=app,
                 on_board=on_board,
             )
@@ -934,28 +1194,31 @@ def render(conn: sqlite3.Connection, app: AppView | None = None) -> str:
             f'<span class="n">{len(members)}</span></summary><div class="grid">{body}</div></details>'
         )
 
-    flow = render_flow(
-        [
-            FlowTask(
-                str(t["task_id"]),
-                str(t["title"]),
-                str(t["repo"]),
-                str(t["kind"]),
-                str(t["status"]),
-                int(t["registered_seq"]),
-                str(t["last_activity"]),
-                str(t["last_record"] or ""),
-            )
-            for t in tasks
-        ],
-        deps,
-        {new: [src for src, _ in found] for new, found in sources.items()},
-        flags={str(c.row["task_id"]): " ".join(sorted(c.flags)) for c in cards},
-        app=app is not None,
-        on_board=on_board,
-        repo_hue=repo_hue,
-        references={a: list(found) for a, found in references(conn).items()},
-    )
+    if app is not None:
+        flow = render_flow_shell()
+    else:
+        flow = render_flow(
+            [
+                FlowTask(
+                    str(t["task_id"]),
+                    str(t["title"]),
+                    str(t["repo"]),
+                    str(t["kind"]),
+                    str(t["status"]),
+                    int(t["registered_seq"]),
+                    str(t["last_activity"]),
+                    str(t["last_record"] or ""),
+                )
+                for t in tasks
+            ],
+            deps,
+            {new: [src for src, _ in found] for new, found in sources.items()},
+            flags={str(c.row["task_id"]): " ".join(sorted(c.flags)) for c in cards},
+            app=False,
+            on_board=on_board,
+            repo_hue=repo_hue,
+            references=snap.flow_refs,
+        )
     lease_text = (
         f"调度租约：{_e(lease['holder_session'])}（{_e(lease['machine'])}，到期 {_e(lease['expires_at'])}）"
         if lease is not None and lease["holder_session"]
@@ -972,10 +1235,9 @@ def render(conn: sqlite3.Connection, app: AppView | None = None) -> str:
             "按钮直接写入账本，记为你本人的操作"
         )
         # The standing preferences have their own page in the app (DN044 §2, T290).
-        in_force = sum(1 for p in preferences.load(conn, None) if preferences.in_force(p))
         prefs_link = (
             '<a class="ghost" id="prefs" href="preferences" title="查看与管理长期偏好">'
-            f"长期偏好 {in_force}</a>\n"
+            f"长期偏好 {snap.in_force_prefs}</a>\n"
         )
         # A new task through the orchestrator, from beside the title (DN026, T375).
         new_task = new_task_button(app.spares, needed=app.spares_needed)
@@ -987,6 +1249,11 @@ def render(conn: sqlite3.Connection, app: AppView | None = None) -> str:
             "验收、退回、取消可运行 tsw status serve 在页面上操作；"
             "长期偏好可用 tsw preference list 查看，或在 Dashboard 应用中管理"
         )
+    board_attrs = (
+        f' data-app="1" data-board-etag="{_e(app.etag)}"'
+        if app and app.etag
+        else (' data-app="1"' if app else "")
+    )
     return f"""<!DOCTYPE html>
 <html lang="zh-CN">
 {page_head(TITLE, app)}
@@ -1000,7 +1267,7 @@ def render(conn: sqlite3.Connection, app: AppView | None = None) -> str:
 <div class="hero-info" id="hero-info"><p class="meta" title="{ledger_line}">{ledger_line}</p>
 <div class="hero-buttons">{
         prefs_link
-    }<button type="button" class="ghost" id="refresh" hidden aria-pressed="false" title="每 30 秒重新载入本页">自动刷新</button>
+    }<button type="button" class="ghost" id="refresh" hidden aria-pressed="false" title="每 30 秒检查更新并按需重新载入">自动刷新</button>
 <button type="button" class="ghost" id="style" hidden title="朴素或鲜艳">风格：朴素</button>
 <button type="button" class="ghost" id="theme" hidden>主题：跟随系统</button></div></div></header>
 <section class="tiles">{tiles_html}</section>
@@ -1039,7 +1306,7 @@ def render(conn: sqlite3.Connection, app: AppView | None = None) -> str:
 <button type="button" class="ghost" id="filter-done">完成</button></div></div></section>
 <div id="board" data-order="{_e(order)}" data-kinds="{_e(" ".join(KINDS))}" data-running="{
         " ".join(RUNNING)
-    }">{"".join(groups)}</div>
+    }"{board_attrs}>{"".join(groups)}</div>
 {flow}
 <p class="empty" id="empty" hidden>没有符合筛选条件的任务。<button type="button" class="ghost" id="clear-empty">清除筛选</button></p>
 {"" if cards else '<p class="empty">没有任务</p>'}
@@ -1049,6 +1316,13 @@ def render(conn: sqlite3.Connection, app: AppView | None = None) -> str:
 </main></body>
 </html>
 """
+
+
+def render(conn: sqlite3.Connection, app: AppView | None = None) -> str:
+    return render_board(
+        collect_board(conn, include_flow_refs=app is None, include_prefs=app is not None),
+        app,
+    )
 
 
 def write_status(ctx: CommitContext) -> None:
