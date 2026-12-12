@@ -372,3 +372,107 @@ def test_task_page_realigns_etag_and_timeline_when_commit_lands_before_ro_begin(
     # Subsequent request with etag2 hits 304 cleanly.
     found3, page3, etag3 = served.task_page_response("T001", if_none_match=etag2)
     assert found3 and page3 is None and etag3 == etag2
+
+
+@mark.use_case("UC-DIRECT-002")
+@mark.use_case("UC-DIRECT-014")
+def test_file_etag_normalises_view_param_preventing_header_injection(
+    h: Harness, served: StatusApp
+) -> None:
+    runs_dir = h.home.root / "runs" / "T001" / "a1"
+    runs_dir.mkdir(parents=True, exist_ok=True)
+    (runs_dir / "result.md").write_text("# 安全检查\n", encoding="utf-8")
+    status, headers, _, _ = _request(
+        served, "GET", "/runs/T001/a1/result.md?view=page%0D%0AX-Injected%3A%20yes"
+    )
+    assert status == 200
+    assert "x-injected" not in headers
+    assert headers["etag"].endswith('-page"')
+    assert "\r" not in headers["etag"] and "\n" not in headers["etag"]
+
+
+@mark.use_case("UC-DIRECT-002")
+@mark.use_case("UC-DIRECT-003")
+def test_token_pages_vary_on_cookie_and_never_304_across_different_tokens(
+    h: Harness,
+) -> None:
+    h.register("T001", title="多浏览器令牌测试")
+    valid = {"tok-browser-a", "tok-browser-b"}
+    app = StatusApp(h.home, verify=lambda t: t in valid)
+    server = make_server(app)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        for path in ("/", "/tasks/T001", "/preferences"):
+            s_a, h_a, _, _ = _request(
+                app,
+                "GET",
+                path,
+                cookie=False,
+                headers={"Cookie": f"{COOKIE}_{app.port}=tok-browser-a"},
+            )
+            assert s_a == 200
+            assert "cookie" in h_a.get("vary", "").lower()
+            etag_a = h_a["etag"]
+
+            # Same token hits 304 and still carries Vary: Accept-Encoding, Cookie.
+            s_304, h_304, _, _ = _request(
+                app,
+                "GET",
+                path,
+                cookie=False,
+                headers={
+                    "Cookie": f"{COOKIE}_{app.port}=tok-browser-a",
+                    "If-None-Match": etag_a,
+                },
+            )
+            assert s_304 == 304 and "cookie" in h_304.get("vary", "").lower()
+
+            # Different browser token with old If-None-Match gets 200 (never stale 304).
+            s_b, h_b, _, _ = _request(
+                app,
+                "GET",
+                path,
+                cookie=False,
+                headers={
+                    "Cookie": f"{COOKIE}_{app.port}=tok-browser-b",
+                    "If-None-Match": etag_a,
+                },
+            )
+            assert s_b == 200 and h_b["etag"] != etag_a
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+@mark.use_case("UC-DIRECT-002")
+def test_board_search_covers_outputs_in_more_and_cross_field_multi_word_queries(
+    h: Harness, served: StatusApp
+) -> None:
+    from urllib.parse import quote  # noqa: PLC0415
+
+    from tsw.tasks import STATUS_LABELS  # noqa: PLC0415
+
+    h.register("T001", title="搜索测试", goal="包含任务书词 brief_token_99")
+    h.plan("T001")
+    worker = h.dispatch("T001")
+    h.run(
+        "output_link",
+        worker,
+        task_id="T001",
+        output_id="O-T001-design",
+        type="dataset",
+        ref="runs/T001/a1/metrics_xyz.csv",
+        role="基准数据",
+        evidence=["e"],
+    )
+    status_label = STATUS_LABELS["in_progress"]
+    # Query spanning card-face status label, brief text and lazy-more output name/role.
+    for query in (
+        "metrics_xyz.csv",
+        "基准数据",
+        f"{status_label} brief_token_99",
+        "O-T001-design brief_token_99",
+    ):
+        status, _, body, _ = _request(served, "GET", f"/api/board/search?q={quote(query)}")
+        assert status == 200 and json.loads(body)["task_ids"] == ["T001"], query

@@ -415,7 +415,7 @@
       let zoom = Number(store.get("zoom")) || 1;
       let shown = new Set(), set = null, peek = "";
       const flowCache = new Map();
-      let activeKey = "", fetchSeq = 0;
+      let activeKey = "", fetchSeq = 0, pendingScroll = null;
       // Each card shows the time of its latest ledger record, in the browser's time zone.
       const clock = new Intl.DateTimeFormat(undefined, {month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false});
       const when = value => {
@@ -537,6 +537,11 @@
         draw();
         applyZoom();
         fit();
+        if (pendingScroll) {
+          const [px, py] = pendingScroll;
+          pendingScroll = null;
+          scroller.scrollTo(px, py);
+        }
       }
       /* The area fills the window (T353): its slot is a window tall and ends the page, and the
          area in it is as tall as the part of the slot in the window, so it starts above the
@@ -839,7 +844,9 @@
         scroll: () => `${scroller.scrollLeft},${scroller.scrollTop}`,
         restore(raw) {
           const [x, y] = (raw || "").split(",").map(Number);
-          if (Number.isFinite(x) && Number.isFinite(y)) scroller.scrollTo(x, y);
+          if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+          if (lazy && !layouts) { pendingScroll = [x, y]; return; }
+          scroller.scrollTo(x, y);
         },
       };
     })();

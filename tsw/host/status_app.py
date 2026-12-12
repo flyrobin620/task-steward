@@ -75,12 +75,14 @@ from tsw.host.preference_view import (
 )
 from tsw.host.session_labels import LABELS_PATH, MAX_LABELS_BODY, answer, requested_ids
 from tsw.host.status import (
+    OUTPUT_TYPES,
     AppView,
     Revision,
     card_details_html,
     collect_board,
     collect_flow,
     outputs_by_task,
+    pending_asks,
     render_board,
     render_flow_api,
     work_parts,
@@ -93,6 +95,7 @@ from tsw.machine.model import loads
 from tsw.plugins import words
 from tsw.projection import REDUCER_VERSION, projected_tail, stored_version
 from tsw.storage.fs import FsStorage
+from tsw.tasks import KINDS, STATUS_LABELS
 
 HEALTH_PATH = "/healthz"
 # Minimum uncompressed payload size and dynamic gzip level (DN022 §13.1).
@@ -447,13 +450,19 @@ class StatusApp:
         # Incremental ledger-event fold cache keyed by (projected_seq, checksum) (DN022 §13.3).
         self._events = _EventCache()
 
-    def _board_etag(self, seq: int, checksum: str, spares: int, spares_needed: bool) -> str:
+    @staticmethod
+    def _token_tag(token: str) -> str:
+        return hashlib.sha256(token.encode("utf-8")).hexdigest()[:8]
+
+    def _board_etag(
+        self, seq: int, checksum: str, spares: int, spares_needed: bool, token: str
+    ) -> str:
         return (
             f'W/"b-{seq}-{checksum[:8]}-{spares}-{int(spares_needed)}-'
-            f'{status_assets.ASSETS_VERSION}"'
+            f'{self._token_tag(token)}-{status_assets.ASSETS_VERSION}"'
         )
 
-    def _task_etag(self, task_id: str, seq: int, checksum: str) -> str:
+    def _task_etag(self, task_id: str, seq: int, checksum: str, token: str) -> str:
         idx = index_path(self.home)
         try:
             idx_stamp = f"{idx.stat().st_mtime_ns:x}"
@@ -461,12 +470,15 @@ class StatusApp:
             idx_stamp = "0"
         return (
             f'W/"t-{quote(task_id, safe="")}-{seq}-{checksum[:8]}-{idx_stamp}-'
-            f'{status_assets.ASSETS_VERSION}"'
+            f'{self._token_tag(token)}-{status_assets.ASSETS_VERSION}"'
         )
 
-    def _preferences_etag(self, query: str, seq: int, checksum: str) -> str:
+    def _preferences_etag(self, query: str, seq: int, checksum: str, token: str) -> str:
         qhash = hashlib.sha256(query.encode("utf-8")).hexdigest()[:8]
-        return f'W/"p-{seq}-{checksum[:8]}-{qhash}-{status_assets.ASSETS_VERSION}"'
+        return (
+            f'W/"p-{seq}-{checksum[:8]}-{qhash}-{self._token_tag(token)}-'
+            f'{status_assets.ASSETS_VERSION}"'
+        )
 
     def _flow_etag(self, seq: int, checksum: str, *, archived: bool, fu: bool, refs: bool) -> str:
         return (
@@ -529,15 +541,16 @@ class StatusApp:
         )
         return ledger, config
 
-    def board_version(self) -> dict[str, Any]:
+    def board_version(self, token: str | None = None) -> dict[str, Any]:
         """``GET /api/version`` (DN022 §13.4): lightweight poll telling auto-refresh whether the
         board changed without rendering HTML or reading events."""
+        raw_token = token or self.token
         ledger, config = self.ledger()
         spares_needed = new_task.needs_spares(config)
         with words.using_config(config), ledger.view() as conn:
             tail = projected_tail(conn)
             spares = new_task.available_count(conn, config, self.sessions_dir)
-        etag = self._board_etag(tail.sequence, tail.checksum, spares, spares_needed)
+        etag = self._board_etag(tail.sequence, tail.checksum, spares, spares_needed, raw_token)
         return {
             "ok": True,
             "seq": tail.sequence,
@@ -550,12 +563,13 @@ class StatusApp:
         self, token: str | None = None, if_none_match: str | None = None
     ) -> tuple[str | None, str]:
         """Render the board outside ``COMMIT_LOCK``; returns ``(None, etag)`` on 304 match."""
+        raw_token = token or self.token
         ledger, config = self.ledger()
         spares_needed = new_task.needs_spares(config)
         with words.using_config(config), ledger.view() as conn:
             tail = projected_tail(conn)
             spares = new_task.available_count(conn, config, self.sessions_dir)
-            etag = self._board_etag(tail.sequence, tail.checksum, spares, spares_needed)
+            etag = self._board_etag(tail.sequence, tail.checksum, spares, spares_needed, raw_token)
             if _etag_matches(if_none_match, etag):
                 return None, etag
             actions: dict[str, tuple[tuple[str, ...], str | None]] = {}
@@ -566,7 +580,7 @@ class StatusApp:
         # Render HTML outside COMMIT_LOCK so slow formatting never blocks ledger writers.
         with words.using_config(config):
             view = AppView(
-                token=mask_token(token or self.token),
+                token=mask_token(raw_token),
                 actions=actions,
                 spares=spares,
                 spares_needed=spares_needed,
@@ -587,11 +601,12 @@ class StatusApp:
         if_none_match: str | None = None,
     ) -> tuple[bool, str | None, str]:
         """The task's view (DN022 §4, §13.3); ``(True, None, etag)`` on 304 match."""
+        raw_token = token or self.token
         ledger, config = self.ledger()
         with words.using_config(config), ledger.view() as conn:
             tail = projected_tail(conn)
             row = conn.execute("SELECT * FROM tasks WHERE task_id = ?", (task_id,)).fetchone()
-            etag = self._task_etag(task_id, tail.sequence, tail.checksum)
+            etag = self._task_etag(task_id, tail.sequence, tail.checksum, raw_token)
             if row is not None and _etag_matches(if_none_match, etag):
                 return True, None, etag
         # Sync incremental event cache outside COMMIT_LOCK first so any cold full read never
@@ -609,7 +624,7 @@ class StatusApp:
             # (DN022 §13.3); re-align ETag and event cache if a commit landed before BEGIN.
             ro_conn.execute("BEGIN")
             ro_tail = projected_tail(ro_conn)
-            etag = self._task_etag(task_id, ro_tail.sequence, ro_tail.checksum)
+            etag = self._task_etag(task_id, ro_tail.sequence, ro_tail.checksum, raw_token)
             row = ro_conn.execute("SELECT * FROM tasks WHERE task_id = ?", (task_id,)).fetchone()
             if row is not None and _etag_matches(if_none_match, etag):
                 return True, None, etag
@@ -623,7 +638,7 @@ class StatusApp:
                 if row is not None:
                     found = direct.availability(ro_conn, row)
                     actions[task_id] = (found.actions, found.cancel_blocked)
-                view = AppView(token=mask_token(token or self.token), actions=actions, history=past)
+                view = AppView(token=mask_token(raw_token), actions=actions, history=past)
                 # The index card is read without touching the index (DN028 §2, T278).
                 card = card_state(
                     ro_conn,
@@ -735,7 +750,8 @@ class StatusApp:
             rows = [
                 dict(r)
                 for r in conn.execute(
-                    "SELECT task_id, title, repo, status, kind, goal, acceptance, current_attempt "
+                    "SELECT task_id, title, repo, status, substate, kind, goal, acceptance, "
+                    "current_attempt, pause, done_at, accepted_at "
                     "FROM tasks WHERE status != 'archived' ORDER BY registered_seq"
                 )
             ]
@@ -750,25 +766,68 @@ class StatusApp:
                 (str(r["task_id"]), str(r["attempt"])): str(r["branch"] or "")
                 for r in conn.execute("SELECT task_id, attempt, branch FROM attempts")
             }
+            outputs = outputs_by_task(conn)
+            deps: dict[str, list[str]] = {}
+            for r in conn.execute("SELECT task_id, dep_id FROM dependencies"):
+                deps.setdefault(str(r["task_id"]), []).append(str(r["dep_id"]))
+            asking = pending_asks(conn)
+            sources: dict[str, list[str]] = {}
+            for r in conn.execute(
+                "SELECT task_id, follow_up_id, converted_to FROM follow_ups "
+                "WHERE converted_to IS NOT NULL"
+            ):
+                sources.setdefault(str(r["converted_to"]), []).extend(
+                    (str(r["task_id"]), str(r["follow_up_id"]))
+                )
         past, _, _ = self._events.sync(ledger.storage, tail.sequence, tail.checksum)
         matched: list[str] = []
         for row in rows:
             tid = str(row["task_id"])
+            status = str(row["status"] or "")
+            kind = str(row["kind"] or "")
             parts: list[str] = [
                 tid,
                 str(row["title"] or ""),
                 str(row["repo"] or ""),
+                status,
+                STATUS_LABELS.get(status, status),
+                str(row["substate"] or ""),
+                kind,
+                KINDS.get(kind, kind),
                 str(row["goal"] or ""),
+                str(row["done_at"] or ""),
+                str(row["accepted_at"] or ""),
                 notes.get(tid, ""),
                 branches.get((tid, str(row["current_attempt"] or "")), ""),
             ]
             acc: list[Any] = loads(row["acceptance"], []) or []
             parts.extend(str(a) for a in acc)
+            for out_item in outputs.get(tid, []):
+                parts.extend(
+                    (
+                        out_item.label,
+                        out_item.ref,
+                        out_item.kind,
+                        OUTPUT_TYPES.get(out_item.kind, out_item.kind),
+                        str(out_item.delivery or ""),
+                        str(out_item.role or ""),
+                    )
+                )
+            parts.extend(deps.get(tid, ()))
+            parts.extend(sources.get(tid, ()))
+            ask = asking.get(tid)
+            if ask is not None:
+                parts.extend((str(ask.get("request_id") or ""), str(ask.get("question") or "")))
+            pause_data: dict[str, Any] = loads(row["pause"], None) or {}
+            if pause_data:
+                parts.extend(
+                    str(pause_data.get(k) or "")
+                    for k in ("category", "owner", "next_action", "resume_condition")
+                )
             for rev in past.get(tid, []):
-                parts.append(rev.goal)
-                parts.append(rev.words)
+                parts.extend((rev.how, rev.goal, rev.words))
                 parts.extend(rev.acceptance)
-            haystack = "\n".join(parts).lower()
+            haystack = "\n".join(p for p in parts if p).lower()
             if all(term in haystack for term in terms):
                 matched.append(tid)
         return {"ok": True, "q": q, "task_ids": matched}, etag
@@ -853,15 +912,16 @@ class StatusApp:
         if_none_match: str | None = None,
     ) -> tuple[str | None, str]:
         """The standing-preferences page (DN044 §2, DN022 §13.3); ``(None, etag)`` on 304."""
+        raw_token = token or self.token
         ledger, config = self.ledger()
         with words.using_config(config), ledger.view() as conn:
             tail = projected_tail(conn)
-            etag = self._preferences_etag(query, tail.sequence, tail.checksum)
+            etag = self._preferences_etag(query, tail.sequence, tail.checksum, raw_token)
             if _etag_matches(if_none_match, etag):
                 return None, etag
             snap = collect_preferences(conn)
         with words.using_config(config):
-            view = AppView(token=mask_token(token or self.token), actions={})
+            view = AppView(token=mask_token(raw_token), actions={})
             return render_preferences_snapshot(snap, view, parse_filter(query)), etag
 
     def preferences_page(self, query: str = "", token: str | None = None) -> str:
@@ -1353,7 +1413,7 @@ def _handler(app: StatusApp) -> type[BaseHTTPRequestHandler]:
                 return
             if url.path == "/api/version":
                 try:
-                    info = app.board_version()
+                    info = app.board_version(token)
                 except (TswError, sqlite3.Error, OSError) as exc:
                     self._json(
                         HTTPStatus.SERVICE_UNAVAILABLE,
@@ -1436,14 +1496,15 @@ def _handler(app: StatusApp) -> type[BaseHTTPRequestHandler]:
             except TswError as exc:
                 self._text(HTTPStatus.SERVICE_UNAVAILABLE, f"错误 [{exc.code.value}] {exc.message}")
                 return
+            vary = {"Vary": "Accept-Encoding, Cookie"}
             if body is None:
-                self._not_modified(etag, "private, no-cache")
+                self._not_modified(etag, "private, no-cache", vary)
                 return
             self._send(
                 HTTPStatus.OK,
                 body.encode("utf-8"),
                 "text/html; charset=utf-8",
-                {"ETag": etag},
+                {"ETag": etag, **vary},
                 cache_control="private, no-cache",
             )
 
@@ -1471,12 +1532,13 @@ def _handler(app: StatusApp) -> type[BaseHTTPRequestHandler]:
             except TswError as exc:
                 self._text(HTTPStatus.SERVICE_UNAVAILABLE, f"错误 [{exc.code.value}] {exc.message}")
                 return
+            vary = {"Vary": "Accept-Encoding, Cookie"}
             if found and page is None:
-                self._not_modified(etag, "private, no-cache")
+                self._not_modified(etag, "private, no-cache", vary)
                 return
             assert page is not None
             status = HTTPStatus.OK if found else HTTPStatus.NOT_FOUND
-            extra = {"ETag": etag} if etag else None
+            extra = {"ETag": etag, **vary} if etag else vary
             cache_control = "private, no-cache" if found and etag else "no-store"
             self._send(
                 status,
@@ -1518,7 +1580,10 @@ def _handler(app: StatusApp) -> type[BaseHTTPRequestHandler]:
             cache_control = "private, no-cache" if is_work else "private, max-age=300"
             suffix = PurePosixPath(name).suffix.lower()
             markdown = suffix == ".md"
-            mode = (view or "page") if markdown else "file"
+            if markdown:
+                mode = "html" if view == "html" else "raw" if view == "raw" else "page"
+            else:
+                mode = "file"
             etag = f'"{st.st_mtime_ns:x}-{st.st_size:x}-{mode}"'
             extra = {"Content-Security-Policy": SERVED_CSP, "ETag": etag}
             if _etag_matches(self.headers.get("If-None-Match"), etag):
