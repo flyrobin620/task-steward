@@ -394,8 +394,8 @@ def _session_steps(actions: Mapping[str, Mapping[str, Any]], *, rebuilt: bool) -
         if action is None or not (action.get("pending") or action.get("manual")):
             continue
         mode = action.get("mode")
-        if rebuilt and mode in ("restart_host", "new_session", "reload_mcp"):
-            continue  # the restart above reloads every session
+        if rebuilt and mode in ("restart_host", "new_session", "reload_mcp", "compact", "clear"):
+            continue  # the restart above reloads every session and its instructions
         if mode == "restart_host":
             if restart_step() not in steps:
                 steps.append(restart_step())

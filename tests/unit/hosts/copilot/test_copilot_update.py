@@ -259,7 +259,12 @@ def test_self_update_session_steps_for_reload_mcp_and_rebuild() -> None:
     assert "/mcp reload" in steps_hooks[0] and "新建会话自动生效" in steps_hooks[0]
 
     steps_rebuilt = su._session_steps(
-        {"reload": {"action": "reload", "mode": "reload_mcp", "pending": True}},
+        {
+            "reload": {"action": "reload", "mode": "reload_mcp", "pending": True},
+            "instructions": {"action": "instructions", "mode": "compact", "manual": True},
+        },
         rebuilt=True,
     )
-    assert len(steps_rebuilt) == 1 and "完全退出并重新打开" in steps_rebuilt[0]
+    assert len(steps_rebuilt) == 1
+    assert "完全退出并重新打开" in steps_rebuilt[0]
+    assert not any("/compact" in step for step in steps_rebuilt)
