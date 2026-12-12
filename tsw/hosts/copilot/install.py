@@ -379,7 +379,10 @@ def update_wiring(env: Mapping[str, str]) -> dict[str, Any]:
         "current": True,
         "home": str(home),
         **report,
-        "next": "Copilot app 中新开始的一轮使用新的 hooks；MCP 在会话下次启动时生效",
+        "next": (
+            "Copilot app 中新建会话自动使用新的 hooks 与 MCP；"
+            "已有主会话输入 /mcp reload 原地重载 MCP（不重载已有会话的 hooks，CP030 §1）"
+        ),
     }
 
 

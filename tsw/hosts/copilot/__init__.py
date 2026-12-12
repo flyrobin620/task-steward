@@ -196,6 +196,9 @@ class Copilot:
             # The app opens relative Markdown links from ~/.copilot/session-state/<id>/files/
             # (CP029 §2, DN049 §10).
             session_files=True,
+            # The app supports /mcp reload to restart the session's MCP server in place
+            # (CP030 §2, DN049 §11).
+            mcp_reload=True,
         )
 
     def render_instructions(self, home: Home) -> list[Path]:
@@ -300,7 +303,7 @@ class Copilot:
                 "prestart": {"enabled": False},
                 "spare": {"enabled": False, "count": 0},
             },
-            "update": {"auto_on_app_close": False},
+            "update": {"reload": "reload_mcp", "auto_on_app_close": False},
         }
 
     def skills_dir(self, home: Home) -> Path:

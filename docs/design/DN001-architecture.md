@@ -290,4 +290,5 @@ runs/Txxx/aN/
 | [CP013 Copilot app 会话适配器](copilot/CP013-session-adapter.md) | `copilot-app` 的能力声明、权限映射与 interactive 动作 |
 | [CP019 Copilot app 上的例行会话](copilot/CP019-routine.md) | 例行会话的启动、定时与关闭 |
 | [CP029 Copilot app 中给用户看的文件链接](copilot/CP029-outputs-in-work-dir.md) | 主会话与 worker 给每个文件本机路径与 Dashboard 地址两个链接，分别在 workdeck 门户与 App 中打开 |
+| [CP030 GitHub Copilot app 上的自我更新](copilot/CP030-self-update.md) | GHCP 1.7.0 / 1.0.124-3 的 `/mcp reload` 原地重载、hooks 生效实测与零中断更新流程 |
 | [CP041 Copilot CLI 评审器的模型列表](copilot/CP041-reviewer-models.md) | `copilot-cli` 评审器的模型列表 |

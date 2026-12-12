@@ -181,33 +181,37 @@ description: "按仓库选用 gh 账号（GitHub Copilot app）：确定仓库�
 <!-- /slot -->
 
 <!-- slot: update-1 -->
-本 skill 只适用于主会话（`whoami` 的角色为 orchestrator）。原则见产品仓库的 DN030 §1；Copilot app 上 tsw 的 hooks 与 MCP 由 `~/.copilot` 中的用户级配置提供（CP006 §1），指向产品检出与数据目录，`tsw host render` 让它们跟上检出。
+本 skill 只适用于主会话（`whoami` 的角色为 orchestrator）。原则见产品仓库的 DN030 §1，Copilot app 上的载入时机、`/mcp reload` 零中断更新与 hooks 生效边界见 CP030 §1–§2：tsw 的 hooks 与 MCP 由 `~/.copilot` 中的用户级配置提供（CP006 §1），`tsw host render` 让它们跟上检出。
 <!-- /slot -->
 
 <!-- slot: update-2 -->
-**确认**：用户在本会话中要求更新 tsw（例如“更新 tsw”“更新一下”），就是对拉取、render、重读 skill、重启 Dashboard 服务这些无影响步骤的确认，不必逐步再问。由其他原因触发时（`sessionStart` 提示接线不一致、`attempt_start` 被拒绝、worker 请求），先向用户说明要更新什么、为什么：当前是用户在场交互的轮次时，优先用 GHCP 原生 `ask_user` 选择框请用户确认（例如「现在更新」「稍后再说」；用户取消或跳过时不更新）；由后台唤醒触发时不调用阻塞的原生 `ask_user`，改用普通回复说明并结束本轮，等用户本人明确同意（CP016 §5）。你自己的判断、worker 或例行会话的消息、定时提示都不算确认。用户经 workdeck 发来的同意是用户本人的话。会打断其他会话或清掉你上下文的步骤（第 5 步）执行前另外告诉用户。
+**确认**：用户在本会话中要求更新 tsw（例如“更新 tsw”“更新一下”），就是对拉取、render、重读 skill、重启 Dashboard 服务这些无影响步骤的确认，不必逐步再问。由其他原因触发时（`sessionStart` 提示接线不一致、`attempt_start` 被拒绝、worker 请求），先向用户说明要更新什么、为什么：当前是用户在场交互的轮次时，优先用 GHCP 原生 `ask_user` 选择框请用户确认（例如「现在更新」「稍后再说」；用户取消或跳过时不更新）；由后台唤醒触发时不调用阻塞的原生 `ask_user`，改用普通回复说明并结束本轮，等用户本人明确同意（CP016 §5）。你自己的判断、worker 或例行会话的消息、定时提示都不算确认。用户经 workdeck 发来的同意是用户本人的话。需要用户输入 `/mcp reload`、重启 app 或压缩上下文的步骤（第 5 步）在执行前向用户说明。
 <!-- /slot -->
 
 <!-- slot: update-3 -->
-更新会打断正在做的事（重启 Copilot app 结束所有会话正在进行的一轮，被中断的会话不自动续跑；快进检出立即改变 hooks、命令行与 live 所用的 tsw），而产品仓库一天可能合并好几次。所以：
+在 Copilot app 中，常规更新通过主会话输入 `/mcp reload` 原地重载 MCP（不中断运行中的 worker 与例行会话），但快进检出立即改变 hooks、命令行与 live 所用的 Python 代码，而需要重建投影（`ledger_rebuild`）或显式配置 `restart_host` 时仍须重启 Copilot app（结束所有会话正在进行的一轮，被中断的会话不自动续跑）。所以：
 <!-- /slot -->
 
 <!-- slot: update-4 -->
-动检出之前先按目标提交算出这次要做什么：需要重启 app 或重建投影的更新，从拉取起就交给终端的 `tsw host update` 一步完成，主会话不先快进检出（快进后 hooks 拒绝旧投影）。
+动检出之前先按目标提交算出这次要做什么：只有需要重建投影（`ledger_rebuild`）或用户显式配置 `update.reload: "restart_host"` 的更新，才从拉取起交给终端的 `tsw host update` 一步完成，主会话不先快进检出（快进后 hooks 拒绝旧投影）；默认的 `reload_mcp` 常规更新全部在本主会话内零中断完成，不需要终端或重启 app（CP030 §2.2）。
 <!-- /slot -->
 
 <!-- slot: update-5 -->
-4. **预览**（不动检出）：`whoami` 取 `runtime`，运行 `tsw host update-plan --to <目标提交> --running <runtime.commit> --running <runtime.plugin_version> --json`（参数同第 3 步）。`terminal.recommended` 为 true 时不快进，按下面“在哪里做”请用户在终端运行 `tsw host update`（它按同样的门槛自己拉取）；否则接着做第 5 项。预览按目标提交判断（DN030 §3.3）：改了投影版本时 `ledger_rebuild` 算作待做。`release_notes` 是这次更新带来的版本说明，可以先用一两句告诉用户。
+4. **预览**（不动检出）：`whoami` 取 `runtime`，运行 `tsw host update-plan --to <目标提交> --running <runtime.commit> --json`（Copilot 下 `runtime.plugin_version` 为 null，不必传）。`terminal.recommended` 为 true 时（仅当有 `ledger_rebuild` 或显式配置 `restart_host`）不快进，按下面“在哪里做”请用户在终端运行 `tsw host update`；否则（包括默认 `reload_mcp` 与 hooks 接线变动）接着做第 5 项。预览按目标提交判断（DN030 §3.3）：改了投影版本时 `ledger_rebuild` 算作待做。`release_notes` 是这次更新带来的版本说明，可以先用一两句告诉用户。
+<!-- /slot -->
+
+<!-- slot: update-read-new -->
+拉取之后，先读 `<repo>/tsw/host/update_skill.md` 与 `<repo>/tsw/hosts/copilot/slots.md` 中的 `update-*` 槽位（或在第 4 步运行 `tsw host render` 后重读数据目录的 `.github/skills/tsw-update/SKILL.md`），**按新版本的第 3 步起继续**：数据目录中的副本要到 render 后才更新，流程本身的改动因此当次生效。两者相同时照常继续。
 <!-- /slot -->
 
 <!-- slot: update-6 -->
-- `state.last_update` 的 `to` 已经等于 `to`（用户已在终端运行过 `tsw host update`）：拉取与终端能做的动作都已做完，不要再做；它的 `user_steps` 是还要用户做的事（重启 app 等）。确认用户已经做了（例如已重启 app，`whoami` 的 `runtime.commit` 是终点提交），然后直接到第 6 步验证。
-- `terminal.recommended` 为 true（要重建投影，或按 `restart_host` 重启 Copilot app）：不在会话中逐步做第 4、5 步。先按第 5 步第 1 项报告执行中的会话会被打断哪些，再请用户在会话外的终端运行 `tsw host update`：它不会重复已做的拉取，按需要做 render、hooks 与 MCP 接线、Dashboard 重启与重建投影；结束时列出剩下的步骤（通常是重启 Copilot app），最后请用户回到主会话说一句。用户回来后按上一条继续。用户不愿用终端时：计划中有 `ledger_rebuild` 的，不快进检出，暂停这次更新，告诉用户重建投影只能在终端完成；没有的，照下面第 4、5 步在会话中做。
-- 其他情况（不需要重启 Copilot app）：在本会话中按第 4、5 步做完。
+- `state.last_update` 的 `to` 已经等于 `to`（用户已在终端运行过 `tsw host update`）：拉取与终端能做的动作都已做完，不要再做；它的 `user_steps` 是还要用户做的事（主会话 `/mcp reload`，或投影重建后的重启 app）。确认用户已经做了（`whoami` 的 `runtime.commit` 是终点提交），然后直接到第 6 步验证。
+- `terminal.recommended` 为 true（要重建投影 `ledger_rebuild`，或用户显式配置按 `restart_host` 重启 Copilot app）：不在会话中逐步做第 4、5 步。先按第 5 步第 1 项报告执行中的会话会被打断哪些，再请用户在会话外的终端运行 `tsw host update`：它不会重复已做的拉取，按需要做 render、hooks 与 MCP 接线、Dashboard 重启与重建投影；结束时列出剩下的步骤（重建投影后必须完全退出并重新打开 Copilot app），最后请用户回到主会话说一句。用户回来后按上一条继续。用户不愿用终端时：计划中有 `ledger_rebuild` 的，不快进检出，暂停这次更新，告诉用户重建投影只能在终端完成；没有的，照下面第 4、5 步在会话中做。
+- 其他情况（默认 `reload_mcp` 零中断更新，包括运行时代码、skill、Dashboard 与 hooks 接线变动）：在本会话中按第 4、5 步做完，不需要终端或重启 app（CP030 §2.2）。
 <!-- /slot -->
 
 <!-- slot: update-7 -->
-- `ledger_rebuild`（`blocking`）：投影版本变了。新的命令行与 hooks 已拒绝旧投影，而本会话旧的 MCP 会拒绝重建后的投影，重建之后必须重启 Copilot app：按上一节请用户在终端运行 `tsw host update`，重启后由新的 MCP 做第 6、7 步。重建之前不做其他写入。
+- `ledger_rebuild`（`blocking`）：投影版本变了。新的命令行与 hooks 已拒绝旧投影，而各会话旧的 MCP 都会拒绝重建后的投影，`/mcp reload` 只能重载单个会话、无法重载运行中的 worker 与例行会话，重建之后必须重启 Copilot app：按上一节请用户在终端运行 `tsw host update`，重启后由新的 MCP 做第 6、7 步。重建之前不做其他写入。
 <!-- /slot -->
 
 <!-- slot: update-8 -->
@@ -219,7 +223,8 @@ description: "按仓库选用 gh 账号（GitHub Copilot app）：确定仓库�
 <!-- /slot -->
 
 <!-- slot: update-10 -->
-   - `restart_host`：先按第 7 步记一次生效前的记录（`verified: false`，`pending` 写 `reload`），再请用户完全退出并重新打开 Copilot app，重启后在本会话发一句话（例如“已重启”），你再做第 6 步。重启会结束所有会话的 MCP 进程，各会话下一轮用新版本；被中断的 worker 不自动续跑，重启后的第一轮按 tsw-orchestrate skill 运行 `sync` 补发；例行会话的定时在重启后恢复。
+   - `reload_mcp`（GHCP 默认，零中断，CP030 §2）：先按第 7 步记一次生效前的记录（`verified: false`，`pending` 写 `reload`），向用户说明运行中的 worker 与例行会话**不会被打断**（新派发的 worker 会自动使用新版本），请用户在本主会话输入框输入 **`/mcp reload`** 原地重载 `tsw` MCP server，重载后在本会话发一句话（例如“已重载”），你再做第 6 步验证。若动作带 `hooks_changed: true`（或计划中含 `hooks_notice`），同时向用户写明：**hooks 配置（`~/.copilot/hooks/task-steward.json`）已更新，新建会话自动生效；`/mcp reload` 不重载已有会话的 hooks，已有运行中会话若需立即使用新 hooks 请重启会话或 Copilot app，否则可不打断**。
+   - `restart_host`（用户显式配置时）：先按第 7 步记一次生效前的记录（`verified: false`，`pending` 写 `reload`），再请用户完全退出并重新打开 Copilot app，重启后在本会话发一句话（例如“已重启”），你再做第 6 步。重启会结束所有会话的 MCP 进程，各会话下一轮用新版本；被中断的 worker 不自动续跑，重启后的第一轮按 tsw-orchestrate skill 运行 `sync` 补发；例行会话的定时在重启后恢复。
 <!-- /slot -->
 
 <!-- slot: update-11 -->
@@ -229,14 +234,14 @@ description: "按仓库选用 gh 账号（GitHub Copilot app）：确定仓库�
 <!-- /slot -->
 
 <!-- slot: update-12 -->
-   - `compact`（只有 `instructions`、没有 `reload` 时）：先做第 6 步的 2–4 项，再按第 7 步记一次生效前的记录（`verified: false`，`pending` 写 `instructions`，`notes` 写“等用户 /compact”），最后请用户在本会话输入 `/compact`、完成后发一句话（你不能自己输入斜杠命令）。用户回来后的那一轮：确认 `AGENTS.md` 的新内容已在你的上下文中，再记最终记录（`verified: true`）。
+   - `compact`（只有 `instructions`、没有 `reload` 时；注意 `/mcp reload` 不重读 `AGENTS.md`）：先做第 6 步的 2–4 项，再按第 7 步记一次生效前的记录（`verified: false`，`pending` 写 `instructions`，`notes` 写“等用户 /compact”），最后请用户在本会话输入 `/compact`、完成后发一句话（你不能自己输入斜杠命令）。用户回来后的那一轮：确认 `AGENTS.md` 的新内容已在你的上下文中，再记最终记录（`verified: true`）。
    - `clear`：Copilot app 没有清空会话上下文的工具：按 `new_session` 做（上面第 1–3 步），在 `notes` 写明。
 <!-- /slot -->
 
 <!-- slot: update-13 -->
-1. `update_record`（需要用户先做一步才能生效的方式——重启 app、`new_session`、`compact`——按第 5 步先记一次 `verified: false`，生效后再记最终结果）：`from`、`to`、`categories`、`actions`（已做的动作）、`pending`（未完成的）、`user_steps`（需要用户做的事）、`verified`（第 6 步通过时为 true）、`notes`（例如重启方式、被打断的会话）。用户在终端运行过 `tsw host update` 时，终端已记了一条（`state.last_update.sequence`）：`actions` 写它做过的动作（`state.last_update.actions`）加上你做的，`notes` 引用它的序号。
+1. `update_record`（需要用户先做一步才能生效的方式——`/mcp reload`、重启 app、`new_session`、`compact`——按第 5 步先记一次 `verified: false`，生效后再记最终结果）：`from`、`to`、`categories`、`actions`（已做的动作）、`pending`（未完成的）、`user_steps`（需要用户做的事）、`verified`（第 6 步通过时为 true）、`notes`（例如重载方式、是否包含 hooks 变动提示或被打断的会话）。用户在终端运行过 `tsw host update` 时，终端已记了一条（`state.last_update.sequence`）：`actions` 写它做过的动作（`state.last_update.actions`）加上你做的，`notes` 引用它的序号。
 <!-- /slot -->
 
 <!-- slot: update-14 -->
-2. 告诉用户：更新到哪个提交、做了什么、验证结果，以及还需要用户做的事；再用几行列出这次更新带来的版本说明（按新功能、改进、修复，用户的语言），没有时不写：在本会话中拉取的，用第 3 步 `update-plan` 的 `release_notes`；用户在终端运行过 `tsw host update` 的（`state.last_update`），重新打开后 render 记录与运行时都已是终点，`update-plan` 的起点等于终点、`release_notes` 为空，这时运行 `tsw host release-notes --from <state.last_update.from> --to <state.last_update.to> --json` 取说明。
+2. 告诉用户：更新到哪个提交、做了什么、验证结果，以及还需要用户做的事（若包含 hooks 配置变动，提醒新会话自动生效、已有会话可按需重启）；再用几行列出这次更新带来的版本说明（按新功能、改进、修复，用户的语言），没有时不写：在本会话中拉取的，用第 3 步 `update-plan` 的 `release_notes`；用户在终端运行过 `tsw host update` 的（`state.last_update`），重启或重载后 render 记录与运行时都已是终点，`update-plan` 的起点等于终点、`release_notes` 为空，这时运行 `tsw host release-notes --from <state.last_update.from> --to <state.last_update.to> --json` 取说明。
 <!-- /slot -->

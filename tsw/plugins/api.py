@@ -49,6 +49,9 @@ class HostCaps:
     # The host opens Markdown relative links from a session-scoped ``files/`` directory
     # (Copilot's ``~/.copilot/session-state/<session_id>/files/``, CP029 §2, DN049 §10).
     session_files: bool = False
+    # The host supports reloading the session's MCP server in place without restarting the app
+    # (Copilot's ``/mcp reload``, CP030 §2, DN049 §11).
+    mcp_reload: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {"name": self.name, "enforcement": self.enforcement, "covers": list(self.covers)}
