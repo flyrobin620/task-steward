@@ -85,27 +85,32 @@ class Step:
     transition: str | None
 
 
+def apply_timeline_event(out: dict[str, list[Step]], event: Event) -> None:
+    """Fold one ledger event into ``out``; a renumbered task keeps its earlier events."""
+    task_id = event.task_id
+    if task_id is None:
+        return
+    if event.type == "task.renumbered":
+        moved = out.pop(str(event.data["from"]), [])
+        out[str(event.data["to"])] = moved
+        task_id = str(event.data["to"])
+    transition = event.data.get("transition")
+    out.setdefault(task_id, []).append(
+        Step(
+            event.sequence,
+            event.time,
+            event.type,
+            event.attempt,
+            str(transition) if transition else None,
+        )
+    )
+
+
 def timeline(events: Iterable[Event]) -> dict[str, list[Step]]:
     """Every task's ledger events, oldest first; a renumbered task keeps its earlier events."""
     out: dict[str, list[Step]] = {}
     for event in events:
-        task_id = event.task_id
-        if task_id is None:
-            continue
-        if event.type == "task.renumbered":
-            moved = out.pop(str(event.data["from"]), [])
-            out[str(event.data["to"])] = moved
-            task_id = str(event.data["to"])
-        transition = event.data.get("transition")
-        out.setdefault(task_id, []).append(
-            Step(
-                event.sequence,
-                event.time,
-                event.type,
-                event.attempt,
-                str(transition) if transition else None,
-            )
-        )
+        apply_timeline_event(out, event)
     return out
 
 

@@ -941,6 +941,197 @@ def _e(value: Any) -> str:
     return html.escape("" if value is None else str(value))
 
 
+def _flow_chrome() -> str:
+    """The task flow toolbar, legend popover and empty notice, shared by inline and lazy modes."""
+    arrow = (
+        '<svg width="34" height="10" aria-hidden="true"><line x1="33" y1="5" x2="7" y2="5" '
+        'class="lg {}"/><path d="M7 1 L1 5 L7 9 Z" class="lg-h {}"/></svg>'
+    )
+    # Dependencies are always shown (T304); the follow-ups have their checkbox, ticked by
+    # default, and the references theirs, unticked by default.
+    legend = (
+        f'<span class="lg-item" title="依赖总是显示，并决定左右：依赖方在左">'
+        f"{arrow.format('dep', 'dep')}A 依赖 B（B 完成后做 A）</span>"
+        f'<label class="lg-rel" title="显示 follow-up 关系，并按它分列">'
+        f'<input type="checkbox" data-rel="fu" checked>{arrow.format("fu", "fu")}'
+        "A 由 B 的 follow-up 转来</label>"
+        f'<label class="lg-rel" title="显示全部引用线；不显示时悬停卡片显示它的引用。'
+        f'引用不移动卡片">'
+        f'<input type="checkbox" data-rel="ref">{arrow.format("ref", "ref")}'
+        "A 引用 B（显示引用）</label>"
+    )
+    legend = (
+        f'<span class="legend" id="flow-legend"><span class="lg-dir">B → A：</span>{legend}'
+        '<span class="lg-item"><i class="lg-ctx"></i>与筛选结果直接相连的上下文</span></span>'
+    )
+    shape = (
+        '<span class="shape seg" role="radiogroup" aria-label="连线形状">'
+        '<label><input type="radio" name="flow-shape" value="poly" checked>折线</label>'
+        '<label><input type="radio" name="flow-shape" value="curve">曲线</label></span>'
+    )
+    return (
+        # One row (T353): the legend and the relation choices open from 「图例与关系」.
+        '<div class="flow-bar" id="flow-bar">'
+        '<label class="toggle"><input type="checkbox" id="flow-archived">含已归档</label>'
+        f"{shape}"
+        '<span class="zoom-group" role="group" aria-label="缩放">'
+        '<button type="button" class="ghost" id="zoom-out" title="缩小" aria-label="缩小">'
+        "−</button>"
+        '<span class="zoom" id="zoom-level"></span>'
+        '<button type="button" class="ghost" id="zoom-in" title="放大" aria-label="放大">+</button>'
+        '<button type="button" class="ghost" id="zoom-reset">100%</button>'
+        '<button type="button" class="ghost" id="zoom-fit" title="缩放到区域宽度">适应宽度</button>'
+        "</span>"
+        '<button type="button" class="ghost" id="legend-open" aria-haspopup="dialog" '
+        'aria-expanded="false" aria-controls="legend-pop">图例与关系 ▾</button></div>'
+        '<div class="pop legend-pop" id="legend-pop" role="dialog" aria-label="图例与关系" hidden>'
+        f"{legend}</div>"
+        '<p class="empty" id="flow-empty" hidden>没有符合筛选条件的任务。</p>'
+    )
+
+
+def _render_lanes_and_nodes(
+    ordered: Sequence[FlowTask],
+    repos: Sequence[str],
+    deps: Mapping[str, list[str]],
+    sources: Mapping[str, list[str]],
+    refs: Mapping[str, list[str]],
+    *,
+    flags: Mapping[str, str],
+    app: bool,
+    on_board: frozenset[str],
+    repo_hue: Callable[[str], int],
+) -> tuple[str, str, str]:
+    """Render the lane labels, lane bands and task nodes for ``ordered`` and ``repos``."""
+    names: list[str] = []
+    bands: list[str] = []
+    for repo in repos:
+        style = f"--h:{repo_hue(repo)}"
+        bands.append(f'<div class="lane" data-repo="{_e(repo)}" style="{style}"></div>')
+        names.append(
+            f'<div class="lane-name" data-repo="{_e(repo)}" style="{style}" '
+            f'title="{_e(repo)}">{_e(repo)}</div>'
+        )
+    nodes: list[str] = []
+    for t in ordered:
+        status = STATUS_LABELS.get(t.status, t.status)
+        attrs = (
+            f'class="fnode st-{_e(t.status)}" '
+            f'data-id="{_e(t.task_id)}" data-repo="{_e(t.repo)}" data-kind="{_e(t.kind)}" '
+            f'data-status="{_e(t.status)}" data-seq="{t.seq}" data-when="{_e(t.when)}" '
+            f'data-flags="{_e(flags.get(t.task_id, ""))}" '
+            f'data-deps="{_e(" ".join(deps.get(t.task_id, [])))}" '
+            f'data-from="{_e(" ".join(sources.get(t.task_id, [])))}" '
+            f'data-refs="{_e(" ".join(refs.get(t.task_id, [])))}" '
+            f'title="{_e(t.task_id)} · {_e(t.title)} · {_e(status)} · '
+            f'{_e(KINDS.get(t.kind, t.kind))} · {_e(t.repo)} · 最近修改 {_e(t.when)}"'
+        )
+        inner = (
+            f'<b class="fid">{_e(t.task_id)}</b>'
+            '<span class="ftime"></span>'
+            f'<span class="fst">{_e(status)}</span>'
+            f'<span class="ftitle">{_e(t.title)}</span>'
+        )
+        if app:
+            href = "tasks/" + quote(t.task_id, safe="")
+        elif t.task_id in on_board:
+            href = "#task-" + quote(t.task_id, safe="")
+        else:
+            href = ""
+        nodes.append(
+            f'<a {attrs} href="{_e(href)}">{inner}</a>' if href else f"<span {attrs}>{inner}</span>"
+        )
+    return "".join(names), "".join(bands), "".join(nodes)
+
+
+def render_flow_shell() -> str:
+    """The lazy placeholder rendered on ``GET /`` in Dashboard app mode (DN022 §13.5).
+
+    Keeps the toolbar and slot structure ready so the script fetches ``/api/flow`` on demand
+    when the user opens the task flow view instead of embedding all 452 nodes and 4 layouts.
+    """
+    return (
+        '<section class="flow" id="flow" hidden aria-label="任务流" data-flow-lazy="1">'
+        f"{_flow_chrome()}"
+        '<div class="flow-slot" id="flow-slot">'
+        '<div class="flow-scroll" id="flow-scroll"><div class="flow-size" id="flow-size">'
+        '<div class="flow-grid" id="flow-grid">'
+        '<div class="flow-names" id="flow-names"></div>'
+        '<div class="flow-canvas" id="flow-canvas">'
+        '<svg class="flow-edges" id="flow-edges" aria-hidden="true"></svg>'
+        "</div></div></div></div></div>"
+        "</section>"
+    )
+
+
+def flow_payload(
+    tasks: Sequence[FlowTask],
+    depends_on: Mapping[str, Iterable[str]],
+    follow_up_of: Mapping[str, Iterable[str]],
+    *,
+    flags: Mapping[str, str],
+    app: bool,
+    on_board: frozenset[str],
+    repo_hue: Callable[[str], int],
+    references: Mapping[str, Iterable[str]] | None = None,
+    archived: bool = False,
+    fu: bool = True,
+    refs: bool = False,
+) -> dict[str, Any]:
+    """Compute a single requested task flow layout and its HTML fragments for ``/api/flow``
+    (DN022 §13.5). Only the selected tasks and the single requested combination are laid out."""
+    known = {t.task_id for t in tasks}
+    deps = {tid: sorted(d for d in ds if d in known) for tid, ds in depends_on.items()}
+    sources = {tid: sorted(s for s in ss if s in known) for tid, ss in follow_up_of.items()}
+    ref_map = (
+        {tid: sorted(r for r in rs if r in known) for tid, rs in (references or {}).items()}
+        if refs
+        else {}
+    )
+    if archived:
+        selected = list(tasks)
+    else:
+        near: dict[str, set[str]] = {t: set() for t in known}
+        pairs_list: list[Mapping[str, list[str]]] = [deps, sources] if fu else [deps]
+        for pairs in pairs_list:
+            for tid, others in pairs.items():
+                if tid not in known:
+                    continue
+                for other in others:
+                    if other in known and other != tid:
+                        near[tid].add(other)
+                        near[other].add(tid)
+        live = {t.task_id for t in tasks if t.status != "archived"}
+        context = live | {o for t in live for o in near[t]}
+        selected = [t for t in tasks if t.task_id in context]
+
+    chosen: tuple[str, ...] = tuple(r for r, on in (("dep", True), ("fu", fu), ("ref", refs)) if on)
+    key = layout_key(archived, chosen)
+    layout = lay_out(selected, deps, sources if fu else None, ref_map if refs else None)
+    ordered = sorted(selected, key=lambda t: -t.seq)
+    repos = lane_order(selected)
+    data = _layout_data({key: layout}, [t.task_id for t in ordered], repos)
+    names_html, lanes_html, nodes_html = _render_lanes_and_nodes(
+        ordered,
+        repos,
+        deps,
+        sources,
+        ref_map,
+        flags=flags,
+        app=app,
+        on_board=on_board,
+        repo_hue=repo_hue,
+    )
+    return {
+        "ok": True,
+        "key": key,
+        "names_html": names_html,
+        "lanes_html": lanes_html,
+        "nodes_html": nodes_html,
+        "layout": data,
+    }
+
+
 def render_flow(
     tasks: Sequence[FlowTask],
     depends_on: Mapping[str, Iterable[str]],
@@ -972,72 +1163,16 @@ def render_flow(
     ordered = sorted(tasks, key=lambda t: -t.seq)
     repos = lane_order(tasks)
     data = _layout_data(layouts, [t.task_id for t in ordered], repos)
-
-    names: list[str] = []
-    bands: list[str] = []
-    for repo in repos:
-        style = f"--h:{repo_hue(repo)}"
-        bands.append(f'<div class="lane" data-repo="{_e(repo)}" style="{style}"></div>')
-        names.append(
-            f'<div class="lane-name" data-repo="{_e(repo)}" style="{style}" '
-            f'title="{_e(repo)}">{_e(repo)}</div>'
-        )
-
-    nodes: list[str] = []
-    for t in ordered:
-        status = STATUS_LABELS.get(t.status, t.status)
-        attrs = (
-            f'class="fnode st-{_e(t.status)}" '
-            f'data-id="{_e(t.task_id)}" data-repo="{_e(t.repo)}" data-kind="{_e(t.kind)}" '
-            f'data-status="{_e(t.status)}" data-seq="{t.seq}" data-when="{_e(t.when)}" '
-            f'data-flags="{_e(flags.get(t.task_id, ""))}" '
-            f'data-deps="{_e(" ".join(deps.get(t.task_id, [])))}" '
-            f'data-from="{_e(" ".join(sources.get(t.task_id, [])))}" '
-            f'data-refs="{_e(" ".join(refs.get(t.task_id, [])))}" '
-            f'title="{_e(t.task_id)} · {_e(t.title)} · {_e(status)} · '
-            f'{_e(KINDS.get(t.kind, t.kind))} · {_e(t.repo)} · 最近修改 {_e(t.when)}"'
-        )
-        inner = (
-            f'<b class="fid">{_e(t.task_id)}</b>'
-            '<span class="ftime"></span>'
-            f'<span class="fst">{_e(status)}</span>'
-            f'<span class="ftitle">{_e(t.title)}</span>'
-        )
-        if app:
-            href = "tasks/" + quote(t.task_id, safe="")
-        elif t.task_id in on_board:
-            href = "#task-" + quote(t.task_id, safe="")
-        else:
-            href = ""
-        nodes.append(
-            f'<a {attrs} href="{_e(href)}">{inner}</a>' if href else f"<span {attrs}>{inner}</span>"
-        )
-
-    arrow = (
-        '<svg width="34" height="10" aria-hidden="true"><line x1="33" y1="5" x2="7" y2="5" '
-        'class="lg {}"/><path d="M7 1 L1 5 L7 9 Z" class="lg-h {}"/></svg>'
-    )
-    # Dependencies are always shown (T304); the follow-ups have their checkbox, ticked by
-    # default, and the references theirs, unticked by default.
-    legend = (
-        f'<span class="lg-item" title="依赖总是显示，并决定左右：依赖方在左">'
-        f"{arrow.format('dep', 'dep')}A 依赖 B（B 完成后做 A）</span>"
-        f'<label class="lg-rel" title="显示 follow-up 关系，并按它分列">'
-        f'<input type="checkbox" data-rel="fu" checked>{arrow.format("fu", "fu")}'
-        "A 由 B 的 follow-up 转来</label>"
-        f'<label class="lg-rel" title="显示全部引用线；不显示时悬停卡片显示它的引用。'
-        f'引用不移动卡片">'
-        f'<input type="checkbox" data-rel="ref">{arrow.format("ref", "ref")}'
-        "A 引用 B（显示引用）</label>"
-    )
-    legend = (
-        f'<span class="legend" id="flow-legend"><span class="lg-dir">B → A：</span>{legend}'
-        '<span class="lg-item"><i class="lg-ctx"></i>与筛选结果直接相连的上下文</span></span>'
-    )
-    shape = (
-        '<span class="shape seg" role="radiogroup" aria-label="连线形状">'
-        '<label><input type="radio" name="flow-shape" value="poly" checked>折线</label>'
-        '<label><input type="radio" name="flow-shape" value="curve">曲线</label></span>'
+    names_html, lanes_html, nodes_html = _render_lanes_and_nodes(
+        ordered,
+        repos,
+        deps,
+        sources,
+        refs,
+        flags=flags,
+        app=app,
+        on_board=on_board,
+        repo_hue=repo_hue,
     )
     # The data block is never run; "<", ">" and "&" are escaped so no text can end it.
     payload = (
@@ -1048,32 +1183,16 @@ def render_flow(
     )
     return (
         '<section class="flow" id="flow" hidden aria-label="任务流">'
-        # One row (T353): the legend and the relation choices open from 「图例与关系」.
-        '<div class="flow-bar" id="flow-bar">'
-        '<label class="toggle"><input type="checkbox" id="flow-archived">含已归档</label>'
-        f"{shape}"
-        '<span class="zoom-group" role="group" aria-label="缩放">'
-        '<button type="button" class="ghost" id="zoom-out" title="缩小" aria-label="缩小">'
-        "−</button>"
-        '<span class="zoom" id="zoom-level"></span>'
-        '<button type="button" class="ghost" id="zoom-in" title="放大" aria-label="放大">+</button>'
-        '<button type="button" class="ghost" id="zoom-reset">100%</button>'
-        '<button type="button" class="ghost" id="zoom-fit" title="缩放到区域宽度">适应宽度</button>'
-        "</span>"
-        '<button type="button" class="ghost" id="legend-open" aria-haspopup="dialog" '
-        'aria-expanded="false" aria-controls="legend-pop">图例与关系 ▾</button></div>'
-        '<div class="pop legend-pop" id="legend-pop" role="dialog" aria-label="图例与关系" hidden>'
-        f"{legend}</div>"
-        '<p class="empty" id="flow-empty" hidden>没有符合筛选条件的任务。</p>'
+        f"{_flow_chrome()}"
         f'<script type="application/json" id="flow-layouts">{payload}</script>'
         # The slot is a window tall; the area in it grows as the page scrolls (T353).
         '<div class="flow-slot" id="flow-slot">'
         '<div class="flow-scroll" id="flow-scroll"><div class="flow-size" id="flow-size">'
         '<div class="flow-grid" id="flow-grid">'
-        f'<div class="flow-names" id="flow-names">{"".join(names)}</div>'
+        f'<div class="flow-names" id="flow-names">{names_html}</div>'
         '<div class="flow-canvas" id="flow-canvas">'
-        f"{''.join(bands)}"
+        f"{lanes_html}"
         '<svg class="flow-edges" id="flow-edges" aria-hidden="true"></svg>'
-        f"{''.join(nodes)}</div></div></div></div></div>"
+        f"{nodes_html}</div></div></div></div></div>"
         "</section>"
     )

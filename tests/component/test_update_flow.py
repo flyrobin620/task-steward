@@ -427,8 +427,14 @@ def test_the_hosted_service_signs_in_each_browser_with_its_own_token(home: Home)
         conn = HTTPConnection("127.0.0.1", app.port, timeout=slack(5))
         conn.request("GET", "/", headers={"Cookie": cookie})
         page = conn.getresponse()
-        assert page.status == 200 and token in page.read().decode("utf-8")  # the buttons' token
+        body = page.read().decode("utf-8")
         conn.close()
+        import re  # noqa: PLC0415
+
+        from tsw.host.status_app import unmask_token  # noqa: PLC0415
+
+        meta_token = re.search(r'<meta name="tsw-token" content="([^"]+)"', body)
+        assert page.status == 200 and meta_token and unmask_token(meta_token.group(1)) == token
         conn = HTTPConnection("127.0.0.1", app.port, timeout=slack(5))
         origin = f"http://127.0.0.1:{app.port}"
         conn.request(

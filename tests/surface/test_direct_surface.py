@@ -18,7 +18,7 @@ from urllib.parse import urlsplit
 import pytest
 
 from tests.machine_harness import MACHINE, ORCH, Harness
-from tests.support import REPO_ROOT, child_env, flow_layouts, run_json, run_tsw, slack
+from tests.support import REPO_ROOT, child_env, run_json, run_tsw, slack
 from tsw import lease
 from tsw.home import Home
 from tsw.host.status_assets import APP_SCRIPT
@@ -264,7 +264,7 @@ def test_a_request_refused_before_its_body_is_read_still_gets_its_answer(app: Ap
             "Content-Length: 100000\r\n\r\n"
         )
         raw.sendall(head.encode("ascii"))
-        assert raw.recv(64).startswith(b"HTTP/1.0 403")
+        assert raw.recv(64).startswith(b"HTTP/1.1 403")
         start = time.monotonic()
         closed = False
         while time.monotonic() - start < 6:
@@ -300,7 +300,11 @@ def test_the_status_app_admits_only_its_token_and_accepts_with_one_click(
     status, _, page = app.request("GET", "/")
     text = page.decode("utf-8")
     assert status == 200
-    assert f'<meta name="tsw-token" content="{app.token}">' in text
+    from tsw.host.status_app import unmask_token  # noqa: PLC0415
+
+    meta_token = re.search(r'<meta name="tsw-token" content="([^"]+)"', text)
+    assert meta_token and meta_token.group(1).startswith("m1.")
+    assert unmask_token(meta_token.group(1)) == app.token
     assert "connect-src 'self'" in text.replace("&#x27;", "'")
     t1 = re.search(r'<div class="acts" data-task="T001" data-revision="1">.*?</div>', text)
     assert t1 and 'data-act="accept"' in t1.group(0) and 'data-act="reject"' in t1.group(0)
@@ -349,11 +353,15 @@ def test_the_status_app_rejects_and_cancels(h: Harness, app: App) -> None:
     status, out = app.act("T002", "cancel", revision=1)
     assert (status, out["event"]) == (200, "task.cancelled")
     assert (h.status("T001"), h.status("T002")) == ("intake", "cancelled")
-    # The rejected revision is now history on the card; the brief shows the current one.
+    # The rejected revision is now history (lazy shell on /; fetched via /api/tasks/T001/brief).
     page = app.request("GET", "/")[2].decode("utf-8")
     card = re.search(r'<article [^>]*id="task-T001".*?</article>', page, re.S)
     assert card and "任务书 · revision 2" in card.group(0)
-    assert "历史任务书（1）" in card.group(0) and "revision 1 · 登记" in card.group(0)
+    assert 'data-lazy-brief="T001"' in card.group(0)
+    sb, _, bb = app.request("GET", "/api/tasks/T001/brief")
+    brief_data = json.loads(bb)
+    assert sb == 200 and brief_data["history_count"] == 1
+    assert "revision 1 · 登记" in brief_data["history"]
 
 
 @mark.use_case("UC-DIRECT-002")
@@ -439,9 +447,13 @@ def test_the_status_app_serves_a_task_view_behind_the_same_admission(h: Harness,
     status, headers, body = app.request("GET", "/tasks/T001")
     page = body.decode("utf-8")
     assert status == 200 and headers["Content-Type"] == "text/html; charset=utf-8"
-    assert headers["X-Frame-Options"] == "DENY" and headers["Cache-Control"] == "no-store"
+    assert headers["X-Frame-Options"] == "DENY" and headers["Cache-Control"] == "private, no-cache"
+    assert headers.get("ETag")
     assert '<main class="task-view" data-tsw-task="T001">' in page
-    assert f'<meta name="tsw-token" content="{app.token}">' in page
+    from tsw.host.status_app import unmask_token  # noqa: PLC0415
+
+    meta_token = re.search(r'<meta name="tsw-token" content="([^"]+)"', page)
+    assert meta_token and unmask_token(meta_token.group(1)) == app.token
     assert "connect-src 'self'" in page.replace("&#x27;", "'")
     assert re.search(r'<a class="session" data-tsw-session="[^"]+" data-tsw-task="T001"', page)
     assert '<a class="back" href="../#task-T001">' in page
@@ -474,9 +486,16 @@ def test_tsw_dashboard_serves_the_dashboard_with_its_task_flow(h: Harness, dashb
     status, _, body = dashboard.request("GET", "/")
     page = body.decode("utf-8")
     assert status == 200 and "<title>TaskSteward Dashboard</title>" in page
-    assert f'<meta name="tsw-token" content="{dashboard.token}">' in page
-    # Every node opens its task view, relative to the board; the dependency is drawn.
-    node = re.search(r'<a class="fnode[^"]*" data-id="T002"[^>]*>', page)
+    from tsw.host.status_app import unmask_token  # noqa: PLC0415
+
+    meta_token = re.search(r'<meta name="tsw-token" content="([^"]+)"', page)
+    assert meta_token and unmask_token(meta_token.group(1)) == dashboard.token
+    # Task flow is fetched on demand via /api/flow; every node opens its task view relatively.
+    assert 'data-flow-lazy="1"' in page
+    sf, _, bf = dashboard.request("GET", "/api/flow?archived=0&fu=1&refs=0")
+    assert sf == 200
+    nodes_html = json.loads(bf)["nodes_html"]
+    node = re.search(r'<a class="fnode[^"]*" data-id="T002"[^>]*>', nodes_html)
     assert node and 'href="tasks/T002"' in node.group(0) and 'data-deps="T001"' in node.group(0)
     assert re.search(r'data-tile-st="done"[^>]*><b>1</b>', page)
     assert dashboard.request("GET", "/tasks/T002")[0] == 200
@@ -498,16 +517,19 @@ def test_the_dashboard_renders_markdown_shows_references_and_the_index_card(
     h.run("task_dispatch", task_id="T003", workdir="~/wt/T003", user_turn=True, read_set=["T001"])
     handed_back(h)
     dashboard.cookie = f"tsw_status_{dashboard.port}={dashboard.token}"
-    # The flow draws the references; the archived tasks referenced are not context (T304),
-    # only in the layout with every task.
-    page = dashboard.request("GET", "/")[2].decode("utf-8")
-    node = re.search(r'<a class="fnode[^"]*" data-id="T003"[^>]*>', page)
+    # The flow draws the references via /api/flow; archived tasks referenced are not context
+    # (T304), only in the layout with every task.
+    sf_live, _, bf_live = dashboard.request("GET", "/api/flow?archived=0&fu=1&refs=1")
+    sf_all, _, bf_all = dashboard.request("GET", "/api/flow?archived=1&fu=1&refs=1")
+    assert sf_live == 200 and sf_all == 200
+    live_flow = json.loads(bf_live)
+    all_flow = json.loads(bf_all)
+    node = re.search(r'<a class="fnode[^"]*" data-id="T003"[^>]*>', all_flow["nodes_html"])
     assert node and 'data-refs="T001 T002"' in node.group(0)
-    layouts = flow_layouts(page)
     for tid in ("T001", "T002"):
-        assert re.search(rf'<a class="fnode[^"]*" data-id="{tid}"', page), tid
-        assert tid in layouts["all:dep,fu,ref"]["cells"], tid
-        assert tid not in layouts["live:dep,fu,ref"]["cells"], tid
+        assert re.search(rf'<a class="fnode[^"]*" data-id="{tid}"', all_flow["nodes_html"]), tid
+        assert tid in all_flow["layout"]["ids"], tid
+        assert tid not in live_flow["layout"]["ids"], tid
     # The task view lists them, and its index card says the index is not built, without
     # building it.
     view = dashboard.request("GET", "/tasks/T003")[2].decode("utf-8")
@@ -738,16 +760,22 @@ def test_the_dashboard_serves_registered_work_outputs_only(h: Harness, dashboard
     # The task view and the board link it like a report.
     view = dashboard.request("GET", "/tasks/T001")[2].decode("utf-8")
     assert f'<a href="../{page}">O-T001-zh</a>' in view
-    # The board is at the app's root: its links stay under a proxy's prefix without rewriting.
-    board = dashboard.request("GET", "/")[2].decode("utf-8")
-    assert f'href="{page}"' in board and f'href="../{page}"' not in board
+    # The board is at the app's root: its links (loaded lazily via /api/tasks/T001/brief) stay
+    # under a proxy's prefix without rewriting.
+    sb, _, bb = dashboard.request("GET", "/api/tasks/T001/brief")
+    assert sb == 200
+    more_html = json.loads(bb)["more"]
+    assert f'href="{page}"' in more_html and f'href="../{page}"' not in more_html
     # The page, under the documents' policy: its scripts do not run, its styles load.
     status, headers, body = dashboard.request("GET", "/" + page)
     assert (status, headers["Content-Type"]) == (200, "text/html; charset=utf-8")
     assert body.decode("utf-8").endswith("<h1>DN015</h1>")
     policy = headers["Content-Security-Policy"]
     assert "script-src 'none'" in policy and "style-src 'self'" in policy
-    assert (headers["X-Content-Type-Options"], headers["Cache-Control"]) == ("nosniff", "no-store")
+    assert (headers["X-Content-Type-Options"], headers["Cache-Control"]) == (
+        "nosniff",
+        "private, no-cache",
+    )
     status, headers, _ = dashboard.request("GET", "/work/T001/a1/repo/docs/html/zh-CN/style.css")
     assert (status, headers["Content-Type"]) == (200, "text/css; charset=utf-8")
     # Markdown: plain text on request, rendered and escaped for the dialog.
@@ -836,7 +864,9 @@ def test_a_markdown_file_opened_directly_is_a_page_with_its_images(
     assert (status, headers["Content-Type"]) == (200, "text/html; charset=utf-8")
     assert "script-src 'none'" in headers["Content-Security-Policy"]
     assert "<title>result.md</title>" in page and '<a href="result.md?view=raw">原文</a>' in page
-    assert '<img class="md-img" src="img/flow.png" alt="流程">' in page
+    assert (
+        '<img class="md-img" src="img/flow.png" alt="流程" loading="lazy" decoding="async">' in page
+    )
     assert "<script>" not in page
     # The image resolves beside the file and is served as one of the output's resources.
     status, headers, body = dashboard.request("GET", "/work/T001/a1/img/flow.png")
@@ -869,8 +899,14 @@ def test_pages_directly_in_an_attempt_directory_need_no_registration(
     status, headers, body = dashboard.request("GET", "/work/T001/a1/result.md")
     assert (status, headers["Content-Type"]) == (200, "text/html; charset=utf-8")
     assert "script-src 'none'" in headers["Content-Security-Policy"]
-    assert (headers["X-Content-Type-Options"], headers["Cache-Control"]) == ("nosniff", "no-store")
-    assert '<img class="md-img" src="img/fig.png" alt="图">' in body.decode("utf-8")
+    assert (headers["X-Content-Type-Options"], headers["Cache-Control"]) == (
+        "nosniff",
+        "private, no-cache",
+    )
+    assert (
+        '<img class="md-img" src="img/fig.png" alt="图" loading="lazy" decoding="async">'
+        in body.decode("utf-8")
+    )
     status, headers, body = dashboard.request("GET", "/work/T001/a1/img/fig.png")
     assert (status, headers["Content-Type"]) == (200, "image/png")
     for path in ("/work/T001/a1/demo/docs/DN001.md", "/work/T001/a1/run.json"):

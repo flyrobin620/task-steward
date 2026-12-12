@@ -65,7 +65,7 @@
     const card = document.querySelector(".card.qa-card");
     click(card.querySelector(".qa-opt"));
     document.getElementById("view-flow").click();
-    await pause(100);
+    await until(() => document.querySelector('.fnode[data-flags~="asking"]'), 3000);
     const node = document.querySelector('.fnode[data-flags~="asking"]');
     check("flow: the waiting card is marked", node && getComputedStyle(node, "::after").content.includes("?"));
     click(node);

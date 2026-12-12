@@ -89,6 +89,7 @@
     const token = meta.content;
     staleTokenNotice();
     documents();
+    lazyDetails();
     preferenceForms(token);
     answers(token);
     newTask(token);
@@ -109,6 +110,95 @@
       else if (button.dataset.reject === "send") sendReason(box, token);
       else if (button.dataset.reject === "close") toggleReason(box, false);
     });
+  }
+
+  /* Lazy-load card briefs, revision history and details on first expand (DN022 §13.5). */
+  function lazyDetails() {
+    const loaded = new Set();
+    const inflight = new Map();
+    function emptyNote(text) {
+      const p = document.createElement("p");
+      p.className = "none";
+      p.textContent = text;
+      return p;
+    }
+    function formatTimes(root) {
+      const now = Date.now();
+      for (const t of root.querySelectorAll("time[datetime]")) {
+        if (t.nextElementSibling?.classList.contains("rel")) continue;
+        const at = Date.parse(t.getAttribute("datetime"));
+        if (!Number.isFinite(at)) continue;
+        const minutes = Math.round((now - at) / 60000);
+        const rel = document.createElement("span");
+        rel.className = "rel";
+        rel.textContent = minutes < 1 ? " · 刚刚" : minutes < 60 ? ` · ${minutes} 分钟前`
+          : minutes < 2880 ? ` · ${Math.round(minutes / 60)} 小时前` : ` · ${Math.round(minutes / 1440)} 天前`;
+        t.after(rel);
+      }
+    }
+    function load(taskId, card) {
+      if (loaded.has(taskId)) return;
+      let req = inflight.get(taskId);
+      if (!req) {
+        req = fetch(`./api/tasks/${encodeURIComponent(taskId)}/brief`, {credentials: "same-origin"})
+          .then(res => { if (!res.ok) throw new Error(`HTTP ${res.status}`); return res.json(); })
+          .finally(() => inflight.delete(taskId));
+        inflight.set(taskId, req);
+      }
+      req.then(data => {
+        if (!data || !data.ok) return;
+        const scope = card || document.getElementById(`task-${taskId}`);
+        if (!scope) return;
+        const brief = scope.querySelector("details.brief:not(.history)");
+        if (brief) {
+          const box = brief.querySelector(".body");
+          if (box) {
+            if (data.brief) box.innerHTML = data.brief;
+            else box.replaceChildren(emptyNote("无"));
+            formatTimes(box);
+          }
+          delete brief.dataset.lazyBrief;
+        }
+        const hist = scope.querySelector("details.brief.history");
+        if (hist) {
+          const sum = hist.querySelector("summary");
+          const box = hist.querySelector(".body");
+          if (data.history_count > 0 && sum) sum.textContent = `历史任务书（${data.history_count}）`;
+          if (box) {
+            if (data.history) box.innerHTML = data.history;
+            else box.replaceChildren(emptyNote("没有更早的 revision 记录。"));
+            formatTimes(box);
+          }
+          delete hist.dataset.lazyBrief;
+        }
+        const more = scope.querySelector("details.more");
+        if (more) {
+          const box = more.querySelector(".body");
+          if (box) {
+            if (data.more) box.innerHTML = data.more;
+            else box.replaceChildren(emptyNote("无"));
+            formatTimes(box);
+          }
+          delete more.dataset.lazyMore;
+        }
+        loaded.add(taskId);
+      }).catch(() => {
+        const scope = card || document.getElementById(`task-${taskId}`);
+        if (!scope) return;
+        for (const d of scope.querySelectorAll("details[data-lazy-brief], details[data-lazy-more]")) {
+          if (!d.open) continue;
+          const box = d.querySelector(".body");
+          if (box) box.replaceChildren(emptyNote("加载失败，请收起后重试。"));
+        }
+      });
+    }
+    document.addEventListener("toggle", event => {
+      const target = event.target;
+      if (!(target instanceof HTMLDetailsElement) || !target.open) return;
+      const taskId = target.dataset.lazyBrief || target.dataset.lazyMore;
+      if (!taskId) return;
+      load(taskId, target.closest("article.card"));
+    }, true);
   }
 
   /* Answering a worker's question on its card (DN025 "在 Dashboard 中回答问题", T357):

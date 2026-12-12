@@ -299,7 +299,10 @@ def inline(text: str, *, links: bool = True) -> str:
                     label = "图片" + (f"：{_e(alt)}" if alt else "")
                     shown = local_image(found[0]) if links and _IMAGES.get() else None
                     if shown is not None:
-                        out.append(f'<img class="md-img" src="{_e(shown)}" alt="{_e(alt)}">')
+                        out.append(
+                            f'<img class="md-img" src="{_e(shown)}" alt="{_e(alt)}" '
+                            'loading="lazy" decoding="async">'
+                        )
                     elif links:
                         out.append(_anchor(found[0], label, cls="img"))
                     else:
@@ -766,6 +769,7 @@ def render_page(source: str, name: str) -> str:
     return (
         '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        '<link rel="icon" href="data:,">'
         f"<title>{_e(name)}</title><style>{_PAGE_STYLE}</style></head><body>"
         f'<header class="bar"><span class="name">{_e(name)}</span>'
         f'<a href="{_e(raw)}">原文</a></header>{body}</body></html>'

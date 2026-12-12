@@ -22,6 +22,7 @@ full-bleed ones (``apple-touch-icon``, ``maskable``) with the background rectang
 
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import dataclass
 from pathlib import Path
@@ -102,6 +103,11 @@ def asset(path: str) -> tuple[bytes, str] | None:
         if path == "/" + icon.name:
             return (ICON_DIR / icon.name).read_bytes(), "image/png"
     return None
+
+
+def asset_etag(body: bytes) -> str:
+    """Strong ETag for a PWA static asset (DN022 §13.2)."""
+    return f'"{hashlib.sha256(body).hexdigest()[:16]}"'
 
 
 def head_links(base: str) -> str:
