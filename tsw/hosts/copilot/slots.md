@@ -234,7 +234,7 @@ description: "按仓库选用 gh 账号（GitHub Copilot app）：确定仓库�
 <!-- /slot -->
 
 <!-- slot: update-12 -->
-   - `compact`（只有 `instructions`、没有 `reload` 时；注意 `/mcp reload` 不重读 `AGENTS.md`）：先做第 6 步的 2–4 项，再按第 7 步记一次生效前的记录（`verified: false`，`pending` 写 `instructions`，`notes` 写“等用户 /compact”），最后请用户在本会话输入 `/compact`、完成后发一句话（你不能自己输入斜杠命令）。用户回来后的那一轮：确认 `AGENTS.md` 的新内容已在你的上下文中，再记最终记录（`verified: true`）。
+   - `compact`（`instructions` 单独出现，或与 `reload_mcp` 同时出现时；注意 `/mcp reload` 不重读 `AGENTS.md`）：在完成无影响动作（与必要时的 `/mcp reload`）后，先做第 6 步的 2–4 项，再按第 7 步记一次生效前的记录（`verified: false`，`pending` 写剩余项，`notes` 写“等用户 /compact”），最后请用户在本会话输入 `/compact`、完成后发一句话（你不能自己输入斜杠命令）。用户回来后的那一轮：确认 `AGENTS.md` 的新内容已在你的上下文中，再记最终记录（`verified: true`）。
    - `clear`：Copilot app 没有清空会话上下文的工具：按 `new_session` 做（上面第 1–3 步），在 `notes` 写明。
 <!-- /slot -->
 

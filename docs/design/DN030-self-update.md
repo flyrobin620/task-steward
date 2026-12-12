@@ -44,7 +44,7 @@
 | `compact`（`update.instructions` 默认） | 请用户在主会话中压缩上下文（宿主的压缩命令重新读说明文件） | 主会话的说明 | 用户手动一步；运行时不变 |
 | `clear` | 主会话在记账之后清空自己的上下文 | 主会话的说明 | 对话历史丢失（状态都在账本中） |
 
-`update.instructions` 只在不需要重新加载会话时使用：重新加载本身已重新读说明。
+`update.instructions` 在不需要重新加载会话时使用，以及采用 `reload_mcp` 时同样需要（`restart_host` 与 `new_session` 本身已重新读说明，而 `reload_mcp` 只重启 MCP 进程、不重读主会话说明，CP030 §1）。
 
 ## 2. 运行版本的记录
 

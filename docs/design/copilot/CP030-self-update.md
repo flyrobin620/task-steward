@@ -51,7 +51,7 @@ DN030 §1 的自我更新原则在 GitHub Copilot app（下称 GHCP app）中的
 | --- | --- | --- | --- |
 | 常规更新：运行时代码（MCP）、skill、worker 说明、Dashboard、`mcp-config.json`、hooks 逻辑 | `false` | **主会话一站式零中断完成**：预览 → `git merge --ff-only` → 读新版流程 → `tsw host render` → 重读 skill → `tsw dashboard restart` → 记生效前记录 → 请用户在主会话输入 `/mcp reload` → 下一轮 `whoami` + `update-plan` 验证并记账 | **零中断**：运行中的 worker 与例行会话继续执行；主会话上下文保留；新派发的 worker 自动使用新版运行时 |
 | 包含 `~/.copilot/hooks/task-steward.json` 接线变动（`tsw/hosts/copilot/install.py` 改动或已安装副本 `differs` 含 `hooks`） | `false`（不强制重启） | 同上，主会话完成 `render` + `/mcp reload`；同时明确提示用户：**新会话自动生效；`/mcp reload` 不重载已有会话的 hooks，已有运行中会话若需立即使用新 hooks 请重启会话或 GitHub Copilot app，否则可不打断** | **默认零中断**；需要旧会话立即用新 hooks 时由用户按需重启 |
-| 仅 `AGENTS.md`（`instructions`）改动、无 MCP 代码改动 | `false` | 主会话完成 `render`，按 `update.instructions` 请用户输入 `/compact`（若配置为 `reload` 且 `update.reload` 为 `reload_mcp`，因 `/mcp reload` 不重读 `AGENTS.md`，退回 `compact`） | 仅主会话按需 `/compact`，不中断其他会话 |
+| 包含 `AGENTS.md`（`instructions`）改动（单独改动，或与 MCP 运行时同改） | `false` | 主会话完成 `render` 后，按 `update.instructions` 请用户输入 `/compact`（若配置为 `reload` 且 `update.reload` 为 `reload_mcp`，因 `/mcp reload` 不重读 `AGENTS.md`，退回 `compact`）；若同时改了 MCP 运行时，则同时给出 `reload`（`/mcp reload`）与 `instructions`（`/compact`） | 仅主会话按需 `/mcp reload` 与 `/compact`，不中断其他会话 |
 | **投影版本变更（`ledger_rebuild`）** | **`true`**（`reasons: ["ledger_rebuild"]`） | 预览阶段即停下不快进，请用户在会话外终端运行 `tsw host update`，确认后重建投影并**完全退出再重新打开 GitHub Copilot app**，重启后回主会话验证 | 必须重启 app：重建后所有会话中的旧 MCP 进程都会拒绝新投影，单个会话的 `/mcp reload` 无法重载运行中的 worker 与例行会话 |
 | 用户显式将 `update.reload` 设为 `restart_host` | `true`（`reasons: ["reload"]`） | 走终端 `tsw host update` + 重启 app（沿用 DN031） | 重启 app |
 
@@ -64,7 +64,7 @@ DN030 §1 的自我更新原则在 GitHub Copilot app（下称 GHCP app）中的
      - `reload` 在 `mode == "reload_mcp"` 时：`who: "user"`、`impact: "session"`，`how` 说明在主会话输入框输入 `/mcp reload` 原地重载 MCP（零中断）；若同时检测到 hooks 接线变动（`tsw/hosts/copilot/install.py` 在变动文件中，或 `state.plugin.copies` 的 `differs` 含 `"hooks"`），附加可选字段 `hooks_changed: true` 并在 `how` 中给出分级提示。
      - 仅有 hooks 接线变动而无 `reload` 动作时，附加一条不阻塞的手动提示动作 `hooks_notice`（`impact: "none"`、`who: "user"`、`pending: false`、`manual: true`），给出同样的分级提示。
      - `reread_skills` 的 `how` 按宿主 `skills_dir` 显示 `.github/skills/<名>/SKILL.md`（Claude Code 保持 `.claude/skills/<名>/SKILL.md` 不变）。
-     - `instructions` 在 `update.instructions == "reload"` 且 `reload_mode == "reload_mcp"` 时退回 `compact`。
+     - `instructions` 在 `update.instructions == "reload"` 且 `reload_mode == "reload_mcp"` 时退回 `compact`；当 `reload_mode == "reload_mcp"` 且同时含 `instructions` 改动时，同时输出 `reload` 与 `instructions`（因 `/mcp reload` 不重读 `AGENTS.md`）。
    - `needs_app_restart` 与 `terminal_advice` 保持以 `ledger_rebuild`、`mode == "restart_host"` 与用户侧 `host_rules` 为准：`reload_mcp` 天然不推荐终端、不要求重启 app。
 2. **`tsw/host/self_update.py`**：
    - `_session_steps` 支持 `mode == "reload_mcp"`：未发生 `ledger_rebuild` 时，剩余步骤输出“在主会话输入框输入 `/mcp reload` 原地重载 tsw MCP server（不中断运行中的 worker 与例行会话）”并在 `hooks_changed` 或存在 `hooks_notice` 时追加 hooks 分级提示；发生 `ledger_rebuild` 时照旧输出完全退出并重新打开 GitHub Copilot app。

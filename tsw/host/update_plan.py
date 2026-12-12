@@ -707,7 +707,7 @@ def actions(
                     "pending": not running or any(c != to for c in running),
                 }
             )
-    elif "instructions" in categories:
+    if "instructions" in categories and (not reload_files or reload_mode == "reload_mcp"):
         mode = reload_mode if instructions_mode == "reload" else instructions_mode
         if mode == "reload_mcp":
             # /mcp reload only restarts MCP servers and does not re-read AGENTS.md (CP030 §2.2).

@@ -194,6 +194,38 @@ def test_instructions_reload_falls_back_to_compact_under_reload_mcp() -> None:
     assert inst["mode"] == "compact" and inst["manual"] is True and not inst["pending"]
 
 
+def test_runtime_and_instructions_together_emit_both_under_reload_mcp() -> None:
+    cfg = {**DEFAULTS, "update": {"reload": "reload_mcp", "instructions": "compact"}}
+    planned = up.actions(
+        {
+            "runtime": ["tsw/ledger.py"],
+            "instructions": ["tsw/hosts/copilot/integration.py"],
+        },
+        config=cfg,
+        state=_state(),
+        to="new",
+        host=Copilot(),
+        skills_dir=".github/skills",
+    )
+    by_name = {a["action"]: a for a in planned}
+    assert by_name["reload"]["mode"] == "reload_mcp" and by_name["reload"]["pending"] is True
+    assert (
+        by_name["instructions"]["mode"] == "compact" and by_name["instructions"]["manual"] is True
+    )
+    assert up.terminal_advice(planned)["recommended"] is False
+
+    # Under restart_host (Claude Code), instructions stay covered by reload alone.
+    planned_claude = up.actions(
+        {"runtime": ["tsw/ledger.py"], "instructions": ["tsw/host/claude_code.py"]},
+        config=DEFAULTS,
+        state=_state(),
+        to="new",
+        host=ClaudeCode(),
+    )
+    assert "reload" in {a["action"] for a in planned_claude}
+    assert "instructions" not in {a["action"] for a in planned_claude}
+
+
 @pytest.mark.use_case("UC-HOST-010")
 def test_self_update_session_steps_for_reload_mcp_and_rebuild() -> None:
     steps = su._session_steps(
@@ -201,6 +233,16 @@ def test_self_update_session_steps_for_reload_mcp_and_rebuild() -> None:
         rebuilt=False,
     )
     assert len(steps) == 1 and "/mcp reload" in steps[0] and "完全退出" not in steps[0]
+
+    steps_both = su._session_steps(
+        {
+            "reload": {"action": "reload", "mode": "reload_mcp", "pending": True},
+            "instructions": {"action": "instructions", "mode": "compact", "manual": True},
+        },
+        rebuilt=False,
+    )
+    assert len(steps_both) == 2
+    assert "/mcp reload" in steps_both[0] and "/compact" in steps_both[1]
 
     steps_hooks = su._session_steps(
         {

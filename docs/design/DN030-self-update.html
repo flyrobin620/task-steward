@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="tsw-source-sha256" content="4c3bfd627d864ac211bb509bad45c9dab708eb27b8f9b1b0718740578960e968">
+<meta name="tsw-source-sha256" content="7c869be59ea77b22f25b3d0451a818b734f842a4d207310bd270b28f9a0f7d0b">
 <title>DN030 自我更新</title>
 <style>
 :root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
@@ -55,7 +55,7 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 <p>一个文件可以属于多个类别（例如运行时代码中生成说明的部分同属 <code>runtime</code> 与 <code>rendered</code>）。版本说明文件（§3.1）属于 <code>docs</code>：读它的地方总是按提交读取，运行中的代码不载入它。<code>update-plan</code> 还列出本次包含的提交中提到的任务（提交标题中的任务编号）及其报告，主会话从中读取“合并后用户需要做的操作”，以及起点到终点之间的版本说明（<code>release_notes</code>，§3.1）。</p>
 <p><strong>有影响的更新的方式</strong>（配置 <code>update</code>，DN003 §3.6）：</p>
 <table><thead><tr><th>方式</th><th>做法</th><th>生效范围</th><th>代价</th></tr></thead><tbody><tr><td><code>restart_host</code>（<code>update.reload</code> 默认）</td><td>请用户重启宿主应用</td><td>所有会话重新加载</td><td>打断所有会话正在进行的一轮；主会话不能自己做</td></tr><tr><td><code>reload_mcp</code>（支持 <code>mcp_reload</code> 能力的宿主默认，如 GHCP app，CP030 §2）</td><td>请用户在主会话原地重载 MCP server（如 <code>/mcp reload</code>）</td><td>本会话的 MCP 运行时与配置；新会话自动加载新版 hooks 与运行时</td><td>零中断：不打断运行中的 worker 与例行会话，不丢失主会话上下文；已有会话的 hooks 配置与主会话说明不随此重载，投影重建（<code>ledger_rebuild</code>）仍须重启宿主应用</td></tr><tr><td><code>new_session</code></td><td>主会话创建接班主会话（在数据目录中），让出调度租约给它（DN010 §4），用户之后在新会话中继续</td><td>只有新会话；已有 worker 保持旧运行时直到结束</td><td>主会话的对话不延续；旧会话变为只读</td></tr><tr><td><code>compact</code>（<code>update.instructions</code> 默认）</td><td>请用户在主会话中压缩上下文（宿主的压缩命令重新读说明文件）</td><td>主会话的说明</td><td>用户手动一步；运行时不变</td></tr><tr><td><code>clear</code></td><td>主会话在记账之后清空自己的上下文</td><td>主会话的说明</td><td>对话历史丢失（状态都在账本中）</td></tr></tbody></table>
-<p><code>update.instructions</code> 只在不需要重新加载会话时使用：重新加载本身已重新读说明。</p>
+<p><code>update.instructions</code> 在不需要重新加载会话时使用，以及采用 <code>reload_mcp</code> 时同样需要（<code>restart_host</code> 与 <code>new_session</code> 本身已重新读说明，而 <code>reload_mcp</code> 只重启 MCP 进程、不重读主会话说明，CP030 §1）。</p>
 <h2 id="2-运行版本的记录">2. 运行版本的记录</h2>
 <ul><li><code>tsw host render</code> 在写完文件后，把产品仓库当时的提交记入 <code>tsw-home.json</code> 的 <code>rendered</code>（提交、时间、是否有未提交的改动）。这是可选字段，旧数据目录没有它时 <code>update-plan</code> 改用插件副本的版本或要求给出起点。</li><li>MCP server 启动时记下产品仓库当时的提交，<code>whoami</code> 在 <code>runtime</code> 中返回（提交、启动时间、插件副本的版本）。命令行与 hooks 每次新起进程，不需要记录。</li></ul>
 <h2 id="3-版本说明与新版本检查t400">3. 版本说明与新版本检查（T400）</h2>

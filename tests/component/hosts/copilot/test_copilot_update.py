@@ -73,10 +73,18 @@ def test_copilot_update_plan_uses_reload_mcp_and_detects_hooks_and_rebuild(
             "tsw/ledger.py": "x = 1\n",
             "tsw/projection.py": "REDUCER_VERSION = 5\n",
             "tsw/hosts/copilot/install.py": "HOOK_EVENTS = ('sessionStart',)\n",
+            "tsw/hosts/copilot/integration.py": 'AGENTS_MD = """# old\n"""\n',
         },
         "first",
     )
-    c2 = _commit(repo, {"tsw/ledger.py": "x = 2\n"}, "runtime change")
+    c2 = _commit(
+        repo,
+        {
+            "tsw/ledger.py": "x = 2\n",
+            "tsw/hosts/copilot/integration.py": 'AGENTS_MD = """# new\n"""\n',
+        },
+        "runtime and instructions change",
+    )
     c3 = _commit(
         repo,
         {"tsw/hosts/copilot/install.py": "HOOK_EVENTS = ('sessionStart', 'preToolUse')\n"},
@@ -88,14 +96,16 @@ def test_copilot_update_plan_uses_reload_mcp_and_detects_hooks_and_rebuild(
     cfg = load_config(home)
     assert cfg.valid, cfg.problems
 
-    # 1. Runtime-only change -> reload_mcp, no terminal recommended.
+    # 1. Runtime + AGENTS.md change -> both reload_mcp and instructions(compact), no terminal.
     with h.ledger.view() as conn:
         plan_runtime = up.build(
             home, env=os.environ, config=cfg.values, conn=conn, to=c2, running=[c1], repo=repo
         )
     assert plan_runtime["terminal"]["recommended"] is False
-    reload_rt = next(a for a in plan_runtime["actions"] if a["action"] == "reload")
+    by_name_rt = {a["action"]: a for a in plan_runtime["actions"]}
+    reload_rt = by_name_rt["reload"]
     assert reload_rt["mode"] == "reload_mcp" and "hooks_changed" not in reload_rt
+    assert by_name_rt["instructions"]["mode"] == "compact"
 
     # 2. Runtime + hooks wiring change -> hooks_changed=True, still no terminal recommended.
     with h.ledger.view() as conn:
