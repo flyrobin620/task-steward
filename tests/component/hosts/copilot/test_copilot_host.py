@@ -744,16 +744,74 @@ def test_stage_file_syncs_work_and_worktree_files_with_assets_and_blocks_escapes
     assert (work_dir / "spec.md").read_text(encoding="utf-8") == "# v2\n"
     assert (files_dir / "spec.md").read_text(encoding="utf-8") == "# v2\n"
 
-    # 3. Orchestrator staging runs/T001/a1/result.md gets task-attempt prefix by default.
-    run_dir = home.root / "runs" / "T001" / "a1"
-    run_dir.mkdir(parents=True, exist_ok=True)
-    (run_dir / "result.md").write_text("# Final\n", encoding="utf-8")
+    # 3. Orchestrator staging isolates documents and identically named relative assets in per-task
+    # subdirectories under files/ (CP029 §2, F-T439-1): runs/T001/a1, runs/T002/a1, and
+    # work/T001/a1 never overwrite each other's img/chart.png, including with explicit name.
+    run1 = home.root / "runs" / "T001" / "a1"
+    (run1 / "img").mkdir(parents=True, exist_ok=True)
+    (run1 / "img" / "chart.png").write_bytes(b"\x89PNG-RED")
+    (run1 / "result.md").write_text("# T001 Final\n![red](img/chart.png)\n", encoding="utf-8")
+
+    run2 = home.root / "runs" / "T002" / "a1"
+    (run2 / "img").mkdir(parents=True, exist_ok=True)
+    (run2 / "img" / "chart.png").write_bytes(b"\x89PNG-BLUE")
+    (run2 / "result.md").write_text("# T002 Final\n![blue](img/chart.png)\n", encoding="utf-8")
+
+    work1 = home.root / "work" / "T001" / "a1"
+    (work1 / "img").mkdir(parents=True, exist_ok=True)
+    (work1 / "img" / "chart.png").write_bytes(b"\x89PNG-GREEN")
+    (work1 / "draft.md").write_text("# T001 Draft\n![green](img/chart.png)\n", encoding="utf-8")
+
     orch_env = {"COPILOT_HOME": str(copilot_env), "COPILOT_AGENT_SESSION_ID": "orch-1"}
     orch_srv = Server(home, orch_env, home.root)
-    orch_staged = orch_srv.call("stage_file", {"path": "runs/T001/a1/result.md"})
-    assert orch_staged["relative_link"] == "T001-a1-result.md"
-    assert (copilot_env / "session-state" / "orch-1" / "files" / "T001-a1-result.md").is_file()
-    assert "/runs/T001/a1/result.md" in orch_staged["markdown"]
+    orch_files = copilot_env / "session-state" / "orch-1" / "files"
+
+    orch_t1 = orch_srv.call("stage_file", {"path": "runs/T001/a1/result.md"})
+    orch_t2 = orch_srv.call("stage_file", {"path": "runs/T002/a1/result.md"})
+    orch_w1 = orch_srv.call("stage_file", {"path": "work/T001/a1/draft.md"})
+    orch_custom = orch_srv.call(
+        "stage_file", {"path": "runs/T001/a1/result.md", "name": "summary.md"}
+    )
+
+    assert orch_t1["namespace"] == "T001-a1"
+    assert orch_t1["relative_link"] == "T001-a1/result.md"
+    assert orch_t1["markdown"].startswith("[T001-a1/result.md](T001-a1/result.md)（[workdeck](")
+    assert "/runs/T001/a1/result.md" in orch_t1["markdown"]
+    assert orch_t2["namespace"] == "T002-a1"
+    assert orch_t2["relative_link"] == "T002-a1/result.md"
+    assert orch_w1["namespace"] == "work-T001-a1"
+    assert orch_w1["relative_link"] == "work-T001-a1/draft.md"
+    assert orch_custom["relative_link"] == "T001-a1/summary.md"
+
+    # All three identically named relative images coexist under their own namespace folders.
+    assert (orch_files / "T001-a1" / "result.md").is_file()
+    assert (orch_files / "T001-a1" / "summary.md").is_file()
+    assert (orch_files / "T002-a1" / "result.md").is_file()
+    assert (orch_files / "work-T001-a1" / "draft.md").is_file()
+    assert (orch_files / "T001-a1" / "img" / "chart.png").read_bytes() == b"\x89PNG-RED"
+    assert (orch_files / "T002-a1" / "img" / "chart.png").read_bytes() == b"\x89PNG-BLUE"
+    assert (orch_files / "work-T001-a1" / "img" / "chart.png").read_bytes() == b"\x89PNG-GREEN"
+    assert not (orch_files / "img" / "chart.png").exists()
+    assert staged["namespace"] == ""
+
+    # Pre-planted symlink for an orchestrator namespace subdir is rejected (no escape).
+    escape_dir = tmp_path / "escape-target"
+    escape_dir.mkdir()
+    run3 = home.root / "runs" / "T003" / "a1"
+    run3.mkdir(parents=True, exist_ok=True)
+    (run3 / "result.md").write_text("# Escape\n", encoding="utf-8")
+    ns_link = orch_files / "T003-a1"
+    try:
+        ns_link.symlink_to(escape_dir, target_is_directory=True)
+    except OSError:
+        pass
+    else:
+        try:
+            with pytest.raises(TswError):
+                orch_srv.call("stage_file", {"path": "runs/T003/a1/result.md"})
+            assert not (escape_dir / "result.md").exists()
+        finally:
+            ns_link.unlink()
 
     # 4. Security boundaries: outside scope, .git, secret dir, traversal name all rejected.
     outside = tmp_path / "outside.md"

@@ -353,8 +353,9 @@ HOST_TOOLS: dict[str, tuple[tuple[str, ...], str, dict[str, Any]]] = {
         ("orchestrator", "worker"),
         "把要给用户看的文件（及 Markdown/HTML 引用的相对图片与样式）安全同步到本会话的 files/ "
         "目录并返回双链接（CP029 §2，仅声明 session_files 的宿主可用）：第一个相对链接供本机 "
-        "App 左键直开，第二个本机路径链接供 workdeck 门户自动改写打开；worker 传入 worktree "
-        "中的文件时自动镜像到 work/<任务>/<attempt>/ 顶层",
+        "App 左键直开，第二个本机路径链接供 workdeck 门户自动改写打开；主会话自动按来源目录落入"
+        "隔离命名空间子目录（如 runs/<任务>/<attempt>/ 落入 <任务>-<attempt>/）避免多任务同名"
+        "相对资源覆盖；worker 传入 worktree 中的文件时自动镜像到 work/<任务>/<attempt>/ 顶层",
         {
             "type": "object",
             "properties": {
@@ -364,8 +365,8 @@ HOST_TOOLS: dict[str, tuple[tuple[str, ...], str, dict[str, Any]]] = {
                 },
                 "name": {
                     "type": "string",
-                    "description": "可选：目标单段文件名（不含路径分隔符；主会话对 runs/、work/ "
-                    "文件缺省加 <任务>-<attempt>- 前缀）",
+                    "description": "可选：目标单段文件名（不含路径分隔符；主会话仍放入对应的"
+                    "隔离命名空间子目录中）",
                 },
             },
             "required": ["path"],

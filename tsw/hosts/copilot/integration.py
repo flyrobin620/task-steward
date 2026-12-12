@@ -124,16 +124,19 @@ orchestrator 时，忽略二者：worker 按任务书工作，例行会话按会
   `answer_session_input`（护栏 CC-B13 拒绝）；主会话代答（`handoff_resolve`）或转达回复
   （`input_resolve`）后，用 `send_session_message`（带 `interrupt: true`）通知 worker。
 - 给用户看数据目录中的文件（报告 `runs/<任务>/<attempt>/result.md`、`work/` 下的文档与图片）时，
-  先调用确定性 MCP 工具 `stage_file`（`path` 为文件路径，主会话缺省为副本加 `<任务>-<attempt>-`
-  前缀以避免多任务同名冲突，同时一并复制 Markdown/HTML 引用的相对图片与样式到本会话 `files/`），
-  再把返回的 `markdown` 原样写进回复（每个文件一行、两个均可左键直开的链接，产品仓库 CP029 §2）：
-  第一个相对链接在本机 Copilot app 中左键直接在右侧面板打开；第二个本机绝对路径供 workdeck 门户
-  靠 `manifest.files` 自动改写到 `/plugins/tsw/...` 打开（无需 Dashboard 令牌）。例如：
+  先调用确定性 MCP 工具 `stage_file`（`path` 为文件路径，主会话自动按来源目录落入隔离命名空间
+  子目录，如 `runs/<任务>/<attempt>/` 落入 `files/<任务>-<attempt>/`、`work/<任务>/<attempt>/`
+  落入 `files/work-<任务>-<attempt>/`，文档及 Markdown/HTML 引用的相对图片与样式一并放入该子目录，
+  彻底避免多任务同名相对资源互相覆盖），再把返回的 `markdown` 原样写进回复（每个文件一行、两个均可
+  左键直开的链接，产品仓库 CP029 §2）：第一个相对链接在本机 Copilot app 中左键直接在右侧面板打开；
+  第二个本机绝对路径供 workdeck 门户靠 `manifest.files` 自动改写到 `/plugins/tsw/...` 打开
+  （无需 Dashboard 令牌）。例如：
 
-  `[T001-a1-result.md](T001-a1-result.md)（[workdeck](D:/tsw-home/runs/T001/a1/result.md)）`
+  `[T001-a1/result.md](T001-a1/result.md)（[workdeck](D:/tsw-home/runs/T001/a1/result.md)）`
 
-  不再贴会报“需要令牌”的 `http://127.0.0.1:...` Dashboard 链接，也不使用 App 的
-  `publish_chat_update` 或 `open_canvas` 发布文件。
+  不再直接发主会话工作区相对链接（新建报告在 App 中可能降级为纯文本或打开空白面板），也不再贴会报
+  “需要令牌”的 `http://127.0.0.1:...` Dashboard 链接，亦不使用 App 的 `publish_chat_update` 或
+  `open_canvas` 发布文件。
 - 回复用户使用{language}。
 """
 

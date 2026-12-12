@@ -432,10 +432,48 @@ def test_the_main_sessions_agents_md_uses_stage_file_links(tmp_path: Path) -> No
 
     text = integration.agents_md_text(Home(tmp_path))
     assert "stage_file" in text and "CP029 §2" in text
-    assert "[T001-a1-result.md](T001-a1-result.md)" in text
+    assert "[T001-a1/result.md](T001-a1/result.md)" in text
+    assert "files/<任务>-<attempt>/" in text and "files/work-<任务>-<attempt>/" in text
     assert "runs/T001/a1/result.md" in text and "publish_chat_update" in text
     assert "http://127.0.0.1:47800" not in text
     assert "右键选 Open link" not in text
+
+
+def test_orchestrator_namespace_maps_runs_work_and_legacy_paths(tmp_path: Path) -> None:
+    from tsw.errors import TswError  # noqa: PLC0415
+    from tsw.host.stage_file import orchestrator_namespace  # noqa: PLC0415
+
+    home = Home(tmp_path)
+    cases = [
+        (tmp_path / "runs" / "T001" / "a1" / "result.md", Path("T001-a1")),
+        (tmp_path / "runs" / "T001" / "a1" / "sub" / "note.md", Path("T001-a1") / "sub"),
+        (tmp_path / "runs" / "index.md", Path("runs")),
+        (tmp_path / "work" / "T001" / "a1" / "doc.md", Path("work-T001-a1")),
+        (tmp_path / "work" / "T001" / "a1" / "nested" / "doc.md", Path("work-T001-a1") / "nested"),
+        (tmp_path / "work" / "scratch.md", Path("work")),
+        (
+            tmp_path / "legacy" / "orchestrator-agent" / "runs" / "T009" / "result.md",
+            Path("legacy") / "orchestrator-agent" / "runs" / "T009",
+        ),
+    ]
+    for src, expected in cases:
+        src.parent.mkdir(parents=True, exist_ok=True)
+        src.write_text("ok", encoding="utf-8")
+        assert orchestrator_namespace(home, src) == expected
+
+    outside = tmp_path / "other" / "note.md"
+    outside.parent.mkdir(parents=True, exist_ok=True)
+    outside.write_text("no", encoding="utf-8")
+    with pytest.raises(TswError):
+        orchestrator_namespace(home, outside)
+
+    # Leading/trailing whitespace in source directory segments must be rejected rather than
+    # silently merged with the trimmed sibling directory name.
+    padded = tmp_path / "work" / "T001" / "a1" / " Draft" / "result.md"
+    padded.parent.mkdir(parents=True, exist_ok=True)
+    padded.write_text("padded", encoding="utf-8")
+    with pytest.raises(TswError):
+        orchestrator_namespace(home, padded)
 
 
 def test_session_files_dir_and_create_pr_tool_mapping(tmp_path: Path) -> None:
