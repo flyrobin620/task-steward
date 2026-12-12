@@ -272,7 +272,18 @@ def test_surface_cc_b14_session_files_guard_and_mcp_stage_file(home: Home, tmp_p
     )
     assert cross_denied["permissionDecision"] == "deny"
 
-    # 2. Surface MCP stdio process invokes stage_file and writes into session files/.
+    # 2. Surface MCP stdio process invokes stage_file for worker and orchestrator (multi-task
+    # asset isolation under files/<task>-<attempt>/, CP029 §2).
+    run1 = home.root / "runs" / "T001" / "a1"
+    (run1 / "img").mkdir(parents=True, exist_ok=True)
+    (run1 / "img" / "chart.png").write_bytes(b"\x89PNG-T1")
+    (run1 / "result.md").write_text("# T1\n![c](img/chart.png)\n", encoding="utf-8")
+    run2 = home.root / "runs" / "T002" / "a1"
+    (run2 / "img").mkdir(parents=True, exist_ok=True)
+    (run2 / "img" / "chart.png").write_bytes(b"\x89PNG-T2")
+    (run2 / "result.md").write_text("# T2\n![c](img/chart.png)\n", encoding="utf-8")
+
+    orch_sid = "orch-surface-1"
     requests = [
         {
             "jsonrpc": "2.0",
@@ -288,6 +299,26 @@ def test_surface_cc_b14_session_files_guard_and_mcp_stage_file(home: Home, tmp_p
                 "name": "stage_file",
                 "arguments": {"path": str(work_dir / "result.md")},
                 "_meta": {"tsw/sessionId": sid, "tsw/cwd": str(wt)},
+            },
+        },
+        {
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {
+                "name": "stage_file",
+                "arguments": {"path": "runs/T001/a1/result.md"},
+                "_meta": {"tsw/sessionId": orch_sid, "tsw/cwd": str(home.root)},
+            },
+        },
+        {
+            "jsonrpc": "2.0",
+            "id": 4,
+            "method": "tools/call",
+            "params": {
+                "name": "stage_file",
+                "arguments": {"path": "runs/T002/a1/result.md"},
+                "_meta": {"tsw/sessionId": orch_sid, "tsw/cwd": str(home.root)},
             },
         },
     ]
@@ -317,3 +348,15 @@ def test_surface_cc_b14_session_files_guard_and_mcp_stage_file(home: Home, tmp_p
     assert (copilot_dir / "session-state" / sid / "files" / "result.md").read_text(
         encoding="utf-8"
     ) == "# Surface\n"
+
+    orch_r1 = json.loads(
+        next(item for item in lines if item.get("id") == 3)["result"]["content"][0]["text"]
+    )
+    orch_r2 = json.loads(
+        next(item for item in lines if item.get("id") == 4)["result"]["content"][0]["text"]
+    )
+    assert orch_r1["relative_link"] == "T001-a1/result.md"
+    assert orch_r2["relative_link"] == "T002-a1/result.md"
+    orch_files = copilot_dir / "session-state" / orch_sid / "files"
+    assert (orch_files / "T001-a1" / "img" / "chart.png").read_bytes() == b"\x89PNG-T1"
+    assert (orch_files / "T002-a1" / "img" / "chart.png").read_bytes() == b"\x89PNG-T2"

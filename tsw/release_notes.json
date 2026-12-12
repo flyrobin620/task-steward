@@ -132,6 +132,13 @@
       "kind": "feature",
       "zh": "GitHub Copilot app 自我更新默认在主会话经 /mcp reload 零中断完成，并提示 hooks 变动影响，Claude Code 不变",
       "en": "In GitHub Copilot app, self-updates default to zero-interruption /mcp reload in the main session with hooks notices, leaving Claude Code unchanged"
+    },
+    {
+      "n": 20,
+      "date": "2026-12-12",
+      "kind": "fix",
+      "zh": "Copilot app 主会话展示不同任务的报告与文档时改按任务子目录隔离副本与相对图片，避免同名截图互相覆盖",
+      "en": "In Copilot app, main-session staged reports now isolate copies and relative images per task subdirectory so same-named images never overwrite each other"
     }
   ]
 }

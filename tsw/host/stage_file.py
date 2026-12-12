@@ -277,18 +277,45 @@ def _resolve_source(raw_path: str, home: Home, who: Identity, cwd: Path) -> tupl
     return abs_src, matched_root
 
 
-def _default_dest_name(home: Home, who: Identity, src: Path) -> str:
-    """Default filename in ``files/``: workers use the canonical basename; the main session
-    prefixes ``<task>-<attempt>-`` for files under ``runs/<T>/<A>/`` or ``work/<T>/<A>/`` to
-    avoid collisions across tasks."""
-    canonical_name = src.resolve().name
-    if who.role == "orchestrator":
-        for top in ("runs", "work"):
-            base = _lexical_abs(home.root / top)
-            rel_parts = _relative_parts(src, base)
-            if rel_parts is not None and len(rel_parts) >= 3:
-                return f"{rel_parts[0]}-{rel_parts[1]}-{canonical_name}"
-    return canonical_name
+def orchestrator_namespace(home: Home, src: Path) -> Path:
+    """Compute the isolated subdirectory inside ``files/`` for an orchestrator-staged file
+    (CP029 §2, F-T439-1) so documents and relative assets from different tasks never collide:
+
+    - ``runs/<task>/<attempt>/[sub...]/<file>`` -> ``<task>-<attempt>/[sub...]``
+    - ``work/<task>/<attempt>/[sub...]/<file>`` -> ``work-<task>-<attempt>/[sub...]``
+    - ``legacy/[sub...]/<file>`` -> ``legacy/[sub...]``
+    - shallower paths under ``runs/`` or ``work/`` -> ``runs/[sub...]`` or ``work/[sub...]``
+    """
+    canonical_src = src.resolve()
+    for top in ("runs", "work", "legacy"):
+        raw_base = _lexical_abs(home.root / top)
+        base = raw_base.resolve() if raw_base.exists() else raw_base
+        rel_parts = _relative_parts(canonical_src, base)
+        if rel_parts is None or not rel_parts:
+            continue
+        if top == "runs":
+            if len(rel_parts) >= 3:
+                segments = (f"{rel_parts[0]}-{rel_parts[1]}", *rel_parts[2:-1])
+            else:
+                segments = ("runs", *rel_parts[:-1])
+        elif top == "work":
+            if len(rel_parts) >= 3:
+                segments = (f"work-{rel_parts[0]}-{rel_parts[1]}", *rel_parts[2:-1])
+            else:
+                segments = ("work", *rel_parts[:-1])
+        else:
+            segments = ("legacy", *rel_parts[:-1])
+        return Path(*(validate_dest_name(seg) for seg in segments))
+    raise rejected(
+        "无法为主会话文件计算隔离命名空间目录（源文件不在 work/、runs/ 或 legacy/ 内）",
+        reason="source_out_of_scope",
+        path=str(canonical_src),
+    )
+
+
+def _default_dest_name(src: Path) -> str:
+    """Default single-segment filename in the target staging directory."""
+    return src.resolve().name
 
 
 def extract_relative_assets(text: str) -> list[str]:
@@ -485,8 +512,11 @@ def stage_file(
         )
 
     abs_src, src_root = _resolve_source(raw_path, home, who, cwd)
-    chosen = name if name is not None else _default_dest_name(home, who, abs_src)
+    chosen = name if name is not None else _default_dest_name(abs_src)
     dest_name = validate_dest_name(chosen)
+    namespace: Path | None = (
+        orchestrator_namespace(home, abs_src) if who.role == "orchestrator" else None
+    )
     data = abs_src.read_bytes()
 
     # Determine workdeck local path and whether to mirror into work/<task>/<attempt>/ top-level.
@@ -509,11 +539,12 @@ def stage_file(
     else:
         local_target = abs_src.resolve()
 
-    # Write main file into session files/.
-    files_target = abs_files_dir / dest_name
+    # Write main file into session files/ (under namespace subdir for orchestrator, CP029 §2).
+    files_stage_dir = abs_files_dir / namespace if namespace is not None else abs_files_dir
+    files_target = files_stage_dir / dest_name
     _safe_write_bytes(files_target, abs_files_dir, data, check_root_ancestors=2)
 
-    # Copy relative assets referenced by Markdown / HTML documents.
+    # Copy relative assets referenced by Markdown / HTML documents into the same staging directory.
     copied_assets: list[str] = []
     skipped_assets: list[dict[str, str]] = []
     if abs_src.suffix.lower() in DOCUMENT_EXTS:
@@ -539,20 +570,23 @@ def stage_file(
                 continue
             asset_bytes = asset_src.read_bytes()
             _safe_write_bytes(
-                abs_files_dir / rel, abs_files_dir, asset_bytes, check_root_ancestors=2
+                files_stage_dir / rel, abs_files_dir, asset_bytes, check_root_ancestors=2
             )
             if mirrored_to_work and work_dir is not None:
                 _safe_write_bytes(work_dir / rel, work_dir, asset_bytes)
             copied_assets.append(rel.as_posix())
 
-    relative_link = quote(dest_name, safe="/-_.~")
+    rel_target = namespace / dest_name if namespace is not None else Path(dest_name)
+    rel_display = rel_target.as_posix()
+    relative_link = "/".join(quote(seg, safe="-_.~") for seg in rel_target.parts)
     local_link = _format_local_url(local_target)
-    markdown = f"[{dest_name}]({relative_link})（[workdeck]({local_link})）"
+    markdown = f"[{rel_display}]({relative_link})（[workdeck]({local_link})）"
     return {
         "files_path": str(files_target),
         "relative_link": relative_link,
         "local_path": local_target.as_posix(),
         "markdown": markdown,
+        "namespace": namespace.as_posix() if namespace is not None else "",
         "mirrored_to_work": mirrored_to_work,
         "copied_assets": copied_assets,
         "skipped_assets": skipped_assets,
