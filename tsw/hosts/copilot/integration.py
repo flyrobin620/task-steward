@@ -57,8 +57,8 @@ RENDER_SOURCES = frozenset(
     }
 )
 RENDER_RESTART = (
-    "Copilot app 中新开始的一轮读到新的 AGENTS.md 与 skill；MCP 与 hooks 的改动在会话下次启动"
-    "（或重启 app）后生效"
+    "Copilot app 中重读已用过的 skill 即可生效；MCP 改动在主会话输入 /mcp reload 原地生效；"
+    "hooks 配置改动对新建会话自动生效，已有运行中会话若需立即使用请重启会话或 app（CP030 §1）"
 )
 # Sentences outside the slots that name Claude Code's tools or wrappers: (source, old, new).
 REWRITES: tuple[tuple[str, str, str], ...] = (

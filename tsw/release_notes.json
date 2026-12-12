@@ -125,6 +125,13 @@
       "kind": "change",
       "zh": "Copilot app 下文档与报告同步副本到会话文件目录以便左键直开，同时保留 workdeck 链接，并拦截内置开 PR 工具",
       "en": "In Copilot app, reports and documents stage into session files for left-click opening alongside workdeck links, and the built-in PR tool is blocked"
+    },
+    {
+      "n": 19,
+      "date": "2026-12-11",
+      "kind": "feature",
+      "zh": "GitHub Copilot app 自我更新默认在主会话经 /mcp reload 零中断完成，并提示 hooks 变动影响，Claude Code 不变",
+      "en": "In GitHub Copilot app, self-updates default to zero-interruption /mcp reload in the main session with hooks notices, leaving Claude Code unchanged"
     }
   ]
 }

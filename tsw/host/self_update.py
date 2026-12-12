@@ -360,6 +360,22 @@ def restart_step() -> str:
     return f"完全退出并重新打开 {w('app')}（新的 tsw 运行时与插件在重新打开后才生效）"
 
 
+def hooks_notice_step() -> str:
+    return (
+        "hooks 配置（~/.copilot/hooks/task-steward.json）已更新：新建会话自动生效；"
+        "/mcp reload 不重载已有会话的 hooks，已有运行中会话若需立即使用新 hooks "
+        f"请重启会话或 {w('app')}，否则可不打断"
+    )
+
+
+def reload_mcp_step(*, hooks_changed: bool = False) -> str:
+    base = (
+        "在主会话输入框输入 /mcp reload 原地重载 tsw MCP server"
+        "（不中断运行中的 worker 与例行会话，也不丢失主会话上下文）"
+    )
+    return f"{base}；{hooks_notice_step()}" if hooks_changed else base
+
+
 def rebuilt_step() -> str:
     return (
         f"完全退出并重新打开 {w('app')}（账本投影已重建：旧的 tsw MCP 读不了新投影，重新打开后各"
@@ -369,7 +385,7 @@ def rebuilt_step() -> str:
 
 
 def _session_steps(actions: Mapping[str, Mapping[str, Any]], *, rebuilt: bool) -> list[str]:
-    """What only the app or the main session can do, in the plan's terms (CC031). After a
+    """What only the app or the main session can do, in the plan's terms (CC031, CP030). After a
     rebuild the app restarts whatever ``update.reload`` says (T367 r1 F3)."""
     steps: list[str] = [rebuilt_step()] if rebuilt else []
     reload = actions.get("reload")
@@ -378,17 +394,21 @@ def _session_steps(actions: Mapping[str, Mapping[str, Any]], *, rebuilt: bool) -
         if action is None or not (action.get("pending") or action.get("manual")):
             continue
         mode = action.get("mode")
-        if rebuilt and mode in ("restart_host", "new_session"):
-            continue  # the restart above reloads every session
+        if rebuilt and mode in ("restart_host", "new_session", "reload_mcp", "compact", "clear"):
+            continue  # the restart above reloads every session and its instructions
         if mode == "restart_host":
             if restart_step() not in steps:
                 steps.append(restart_step())
+        elif mode == "reload_mcp":
+            steps.append(reload_mcp_step(hooks_changed=bool(action.get("hooks_changed"))))
         elif mode == "new_session":
             steps.append("在主会话中说“已在终端更新 tsw”，主会话创建接班主会话并让出调度租约")
         elif mode == "compact":
             steps.append("在主会话输入 /compact，重新载入新的主会话说明")
         elif mode == "clear":
             steps.append("主会话记账后清空自己的上下文（在主会话中说一句即可）")
+    if not rebuilt and "hooks_notice" in actions:
+        steps.append(hooks_notice_step())
     skills = actions.get("reread_skills")
     if skills is not None:
         names = "、".join(str(s) for s in cast("list[Any]", skills.get("skills") or []))

@@ -381,3 +381,11 @@ Copilot 宿主启用内置 `ask_user` 选择框（[CP016](copilot/CP016-native-a
 | --- | --- | --- | --- | --- |
 | 本会话展示文件目录与确定性同步工具（`stage_file`） | `HostCaps.session_files: bool = False` 与 `HostIntegration.session_files_dir(session_id, env) -> Path | None`；MCP 工具 `stage_file` 仅在配置宿主 `session_files=True` 时于 `tools/list` 列出，负责安全复制（含 worktree 镜像到 `work/<任务>/<attempt>/` 与相对图片资源复制）并格式化双链接；护栏 `Rules` 对 worker 放行本会话 `session_files_dir` 内的写入（逐级防符号链接逃逸与跨会话写入） | `session_files=False`、`session_files_dir` 返回 `None`；`tools/list` 不含 `stage_file`，护栏与 golden 不变 | `session_files=True`、`session_files_dir` 返回 `<COPILOT_HOME>/session-state/<会话 ID>/files` | CP029 §2、CP008 §3 |
 | 拒绝内置开 PR 工具覆盖会话标题（CC-B14） | `ToolCall.kind` 增加 `create_pr`（纳入 `ToolCall.writes`）；`Rules.on_pre_tool` 对 worker 拒绝 `create_pr`，引导改用命令行 `gh pr create`（受 CC-B5 与 `gh-account` 约束且不触发宿主改名） | `ClaudeCodeHookCodec` 永不产出 `create_pr`，行为完全不变 | `preToolUse` 映射 `create_pull_request` 为 `create_pr` 并拒绝 | CP008 §3、CP013 |
+
+## 11. 原地 MCP 重载能力（T451）
+
+状态：已确认（M-T451-1）。为支持 GitHub Copilot app 下经 `/mcp reload` 零中断自我更新（[CP030](copilot/CP030-self-update.md)），核心按宿主能力扩展一项可选能力，Claude Code 的默认配置、更新计划与 golden 快照均保持不变：
+
+| 项 | 核心改动 | 缺省（Claude Code） | Copilot | 详见 |
+| --- | --- | --- | --- | --- |
+| 原地重载 MCP server（`reload_mcp`） | `HostCaps.mcp_reload: bool = False`；`update.reload` 增加取值 `reload_mcp`（宿主 `mcp_reload=False` 时配置校验拒绝；`mcp_reload=True` 且用户未显式配置时自动派生为 `reload_mcp`）；`update-plan` 与 `tsw host update` 按该模式产出主会话 `/mcp reload` 步骤与 hooks 变更分级提示，仅 `ledger_rebuild` 或显式 `restart_host` 时推荐终端与重启 app | `mcp_reload=False`，默认 `restart_host`，行为与 golden 快照不变 | `mcp_reload=True`，默认 `reload_mcp` | CP030 §1–§4、DN003 §3.6 |

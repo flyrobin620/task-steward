@@ -332,7 +332,7 @@ SCHEMA: dict[str, Any] = _obj(
     worktrees=_obj(root=S, branch_pattern=S, work_dir=S),
     reports=_obj(formats=STRS, html_from_md=B, print_styles=B),
     update=_obj(
-        reload=_choice("restart_host", "new_session"),
+        reload=_choice("restart_host", "new_session", "reload_mcp"),
         instructions=_choice("compact", "clear", "reload"),
         auto_on_app_close=B,
         check=_choice("daily", "weekly", "off"),
@@ -653,7 +653,7 @@ def _validate(config: EffectiveConfig, home: Home) -> None:
         problems.append("routine.interval_minutes: 须能整除 60，或为 60 的整数倍且能整除 1440")
 
     _validate_plugins(values, problems, config.warnings)
-    _validate_host(values, problems)
+    _validate_host(values, problems, config.sources)
     _validate_input(values, problems, config.sources)
     _validate_paths(values, problems, home)
     _validate_repositories(values, problems, home)
@@ -791,8 +791,8 @@ def _validate_worker_caps(values: dict[str, Any], problems: list[str], worker: s
                 )
 
 
-def _validate_host(values: dict[str, Any], problems: list[str]) -> None:
-    """Checks by the host integration's capabilities (DN049 §3.7, §3.9)."""
+def _validate_host(values: dict[str, Any], problems: list[str], sources: dict[str, str]) -> None:
+    """Checks by the host integration's capabilities (DN049 §3.7, §3.9, §11)."""
     name = get(values, "plugins.host_integration")
     if not isinstance(name, str) or name not in HOST_INTEGRATIONS:
         return
@@ -803,6 +803,15 @@ def _validate_host(values: dict[str, Any], problems: list[str]) -> None:
         problems.append(
             f"update.auto_on_app_close: 宿主 {name} 没有可守候的应用（update_on_app_close），"
             "须为 false"
+        )
+    if sources.get("update.reload") == "default" and caps.mcp_reload:
+        # Hosts that reload MCP in place (CP030 §2) default to ``reload_mcp`` even on data
+        # directories initialized before this mode existed; explicit settings are kept.
+        values["update"]["reload"] = "reload_mcp"
+        sources["update.reload"] = "derived"
+    elif get(values, "update.reload") == "reload_mcp" and not caps.mcp_reload:
+        problems.append(
+            f"update.reload: 宿主 {name} 不支持原地重载 MCP（mcp_reload），不能设为 reload_mcp"
         )
 
 

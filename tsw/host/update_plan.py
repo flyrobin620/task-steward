@@ -57,6 +57,7 @@ NOT_IN_MCP = frozenset(
         "tsw/host/guard.py",
         "tsw/guard/rules.py",
         "tsw/hosts/claude_code/hooks.py",
+        "tsw/hosts/copilot/hooks.py",
         "tsw/host/status_app.py",
         "tsw/host/update_plan.py",
         "tsw/host/dashboard_service.py",
@@ -88,6 +89,9 @@ def render_sources() -> frozenset[str]:
 # module (a preview of an older target reads it there, DN030 §3.3).
 CLAUDE_CODE_RULES = "tsw/hosts/claude_code/integration.py"
 CLAUDE_CODE = frozenset({"tsw/host/claude_code.py", CLAUDE_CODE_RULES})
+# Where Copilot's AGENTS_MD template and personal hooks wiring live (CP030 §3).
+COPILOT_INTEGRATION = "tsw/hosts/copilot/integration.py"
+COPILOT_HOOKS_WIRING = "tsw/hosts/copilot/install.py"
 # The install script and its entries (DN009 §10): a change reruns ``tsw setup install``. The
 # MCP server never imports ``tsw/setup/`` (checked with NOT_IN_MCP's test), so no reload.
 INSTALL_FILES = frozenset({"pyproject.toml", "setup.ps1"})
@@ -176,6 +180,21 @@ def without_template(text: str | None) -> str | None:
     return re.sub(r'^CLAUDE_MD = """.*?"""', "", text, count=1, flags=re.MULTILINE | re.DOTALL)
 
 
+def agents_md_template(text: str | None) -> str | None:
+    """The ``AGENTS_MD`` template in the Copilot integration module, or None (CP030 §3)."""
+    if text is None:
+        return None
+    match = re.search(r'^AGENTS_MD = """(.*?)"""', text, re.MULTILINE | re.DOTALL)
+    return match.group(1) if match else None
+
+
+def without_agents_template(text: str | None) -> str | None:
+    """The Copilot integration module without its ``AGENTS_MD`` template."""
+    if text is None:
+        return None
+    return re.sub(r'^AGENTS_MD = """.*?"""', "", text, count=1, flags=re.MULTILINE | re.DOTALL)
+
+
 def without_comments(text: str) -> list[str]:
     """The lines of a TOML text with its comments removed: a ``#`` outside a string starts one.
 
@@ -239,7 +258,10 @@ def package_metadata(text: str | None) -> list[str] | None:
 
 
 def categorize(
-    paths: Iterable[str], show: Callable[[str, str], str | None]
+    paths: Iterable[str],
+    show: Callable[[str, str], str | None],
+    *,
+    host: HostIntegration | None = None,
 ) -> dict[str, list[str]]:
     """Changed files by category; ``show(side, path)`` is a file's text at ``from`` / ``to``."""
     result: dict[str, list[str]] = {}
@@ -264,13 +286,20 @@ def categorize(
             show("to", path), "SCHEMA_VERSION"
         ):
             add("index", path)
-        if path in CLAUDE_CODE:
+        if (host is None or host.name == "claude-code") and path in CLAUDE_CODE:
             before, after = show("from", path), show("to", path)
             if claude_md_template(before) != claude_md_template(after):
                 add("instructions", path)
                 if without_template(before) == without_template(after):
                     # Only the main session's instructions changed: render and reload them
                     # (update.instructions); no running code changed (DN003 §3.6).
+                    for category in ("runtime", "dashboard"):
+                        result[category].remove(path)
+        if host is not None and host.name == "copilot" and path == COPILOT_INTEGRATION:
+            before, after = show("from", path), show("to", path)
+            if agents_md_template(before) != agents_md_template(after):
+                add("instructions", path)
+                if without_agents_template(before) == without_agents_template(after):
                     for category in ("runtime", "dashboard"):
                         result[category].remove(path)
     result = {category: paths for category, paths in result.items() if paths}
@@ -392,12 +421,35 @@ def workdeck_stale(record: Any, home_root: Path, *, connect: bool) -> bool:
     return entry.get("digest") != workdeck.digest(value)
 
 
+def _hooks_wiring_changed(
+    categories: Mapping[str, Sequence[str]],
+    state: Mapping[str, Any],
+    *,
+    enabled: bool,
+) -> bool:
+    """Whether Copilot's personal hooks file (``~/.copilot/hooks/task-steward.json``) changed
+    or differs from the rendered reference copy (CP030 §1, §3)."""
+    if not enabled:
+        return False
+    if any(COPILOT_HOOKS_WIRING in paths for paths in categories.values()):
+        return True
+    plugin = cast("Mapping[str, Any]", state.get("plugin") or {})
+    copies = cast("Sequence[Any]", plugin.get("copies") or ())
+    return any(
+        isinstance(copy, Mapping)
+        and "hooks" in cast("Sequence[Any]", cast("Mapping[str, Any]", copy).get("differs") or ())
+        for copy in copies
+    )
+
+
 def actions(
     categories: Mapping[str, Sequence[str]],
     *,
     config: Mapping[str, Any],
     state: Mapping[str, Any],
     to: str,
+    host: HostIntegration | None = None,
+    skills_dir: str = ".claude/skills",
 ) -> list[dict[str, Any]]:
     """The ordered actions for these categories and this state (DN030 §1, CC030 §1.2).
 
@@ -523,13 +575,19 @@ def actions(
         )
     skills = [SKILLS[path] for path in categories.get("rendered", []) if path in SKILLS]
     if skills:
+        skill_how = (
+            "render 后用 Read 重读本会话已调用过的这些 skill（.claude/skills/<名>/"
+            "SKILL.md）；没调用过的不用读"
+            if skills_dir == ".claude/skills"
+            else f"render 后重读本会话已调用过的这些 skill（{skills_dir}/<名>/SKILL.md）；"
+            "没调用过的不用读"
+        )
         out.append(
             {
                 "action": "reread_skills",
                 "impact": "none",
                 "who": "orchestrator",
-                "how": "render 后用 Read 重读本会话已调用过的这些 skill（.claude/skills/<名>/"
-                "SKILL.md）；没调用过的不用读",
+                "how": skill_how,
                 "skills": skills,
                 "pending": False,
                 "manual": True,
@@ -603,24 +661,57 @@ def actions(
             }
         )
     running = [str(c) for c in cast("list[Any]", state.get("running") or [])]
+    mcp_reload_host = bool(host and host.capabilities().mcp_reload)
+    hooks_changed = _hooks_wiring_changed(
+        categories, state, enabled=mcp_reload_host or reload_mode == "reload_mcp"
+    )
+    hooks_notice_text = (
+        "hooks 配置（~/.copilot/hooks/task-steward.json）已更新：新建会话自动生效；"
+        "/mcp reload 不重载已有会话的 hooks，已有运行中会话若需立即使用新 hooks "
+        f"请重启会话或 {w('app')}，否则可不打断（CP030 §1）"
+    )
     if reload_files:
-        out.append(
-            {
+        if reload_mode == "reload_mcp":
+            how = (
+                "请用户在主会话输入框输入 /mcp reload 原地重载 tsw MCP server"
+                "（不中断运行中的 worker 与例行会话，也不丢失主会话上下文）；"
+                "重载后发一句话验证（CP030 §2）"
+            )
+            if hooks_changed:
+                how = f"{how}；{hooks_notice_text}"
+            entry: dict[str, Any] = {
                 "action": "reload",
-                "mode": reload_mode,
+                "mode": "reload_mcp",
                 "impact": "session",
-                "who": "user" if reload_mode == "restart_host" else "orchestrator",
-                "how": (
-                    f"请用户重启 {w('app')}（会打断各会话正在进行的一轮；先报告执行中的会话）"
-                    if reload_mode == "restart_host"
-                    else "创建接班主会话并让出调度租约（CC030 §1.4）"
-                ),
+                "who": "user",
+                "how": how,
                 "files": reload_files,
                 "pending": not running or any(c != to for c in running),
             }
-        )
-    elif "instructions" in categories:
+            if hooks_changed:
+                entry["hooks_changed"] = True
+            out.append(entry)
+        else:
+            out.append(
+                {
+                    "action": "reload",
+                    "mode": reload_mode,
+                    "impact": "session",
+                    "who": "user" if reload_mode == "restart_host" else "orchestrator",
+                    "how": (
+                        f"请用户重启 {w('app')}（会打断各会话正在进行的一轮；先报告执行中的会话）"
+                        if reload_mode == "restart_host"
+                        else "创建接班主会话并让出调度租约（CC030 §1.4）"
+                    ),
+                    "files": reload_files,
+                    "pending": not running or any(c != to for c in running),
+                }
+            )
+    if "instructions" in categories and (not reload_files or reload_mode == "reload_mcp"):
         mode = reload_mode if instructions_mode == "reload" else instructions_mode
+        if mode == "reload_mcp":
+            # /mcp reload only restarts MCP servers and does not re-read AGENTS.md (CP030 §2.2).
+            mode = "compact"
         how = {
             "compact": "更新的最后一步，请用户在主会话输入 /compact",
             "clear": "记账后调用 clear_session(self)，本轮结束后清空",
@@ -636,6 +727,17 @@ def actions(
                 "how": how,
                 "pending": mode in ("restart_host", "new_session") and running != [to],
                 "manual": mode in ("compact", "clear"),
+            }
+        )
+    if hooks_changed and not reload_files:
+        out.append(
+            {
+                "action": "hooks_notice",
+                "impact": "none",
+                "who": "user",
+                "how": hooks_notice_text,
+                "pending": False,
+                "manual": True,
             }
         )
     return out
@@ -759,7 +861,7 @@ def build(
     def show(side: str, path: str) -> str | None:
         return git(repo, "show", f"{base if side == 'from' else target}:{path}")
 
-    categories = categorize(changed, show)
+    categories = categorize(changed, show, host=host)
     subjects = (git(repo, "log", "--format=%s", f"{base}..{target}") or "").splitlines()
     tasks = [
         {
@@ -817,7 +919,10 @@ def build(
         # session continues from it.
         "last_update": marker.get("updated") if isinstance(marker.get("updated"), dict) else None,
     }
-    planned = actions(categories, config=config, state=state, to=target)
+    skills_rel = host.skills_dir(home).relative_to(home.root).as_posix()
+    planned = actions(
+        categories, config=config, state=state, to=target, host=host, skills_dir=skills_rel
+    )
     return {
         "from": base,
         "to": target,

@@ -43,7 +43,9 @@ description: "TaskSteward 自我更新：拉取产品仓库、按改动决定步
 
 ## 2. 读新版本的流程
 
+<!-- slot: update-read-new -->
 拉取之后，用 Read 读 `<repo>/tsw/host/update_skill.md`（产品仓库中新版本的本 skill），**按它的第 3 步起继续**：数据目录中的副本要到 render 后才更新，流程本身的改动因此当次生效。两者相同时照常继续。
+<!-- /slot -->
 
 ## 3. 计算改动与动作
 
