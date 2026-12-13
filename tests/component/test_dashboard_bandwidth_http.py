@@ -168,7 +168,8 @@ def test_external_assets_immutable_cache_and_pwa_304(served: StatusApp) -> None:
         assert headers.get("etag") == item.etag
         assert gzip.decompress(body) == item.body
 
-        # Matching If-None-Match returns 304 with empty body.
+        # Matching If-None-Match returns 304 with empty body and omits Content-Length
+        # (RFC 9110 §8.6).
         s304, h304, b304, _ = _request(
             served,
             "GET",
@@ -177,16 +178,35 @@ def test_external_assets_immutable_cache_and_pwa_304(served: StatusApp) -> None:
             headers={"Accept-Encoding": "gzip", "If-None-Match": item.etag},
         )
         assert s304 == 304 and b304 == b"" and h304.get("etag") == item.etag
+        assert "content-length" not in h304
 
     # PWA assets have max-age=86400 + ETag -> 304.
     for path in ("/icon.svg", "/manifest.webmanifest", "/icon-192.png"):
         status, headers, _, _ = _request(served, "GET", path, cookie=False)
         assert status == 200 and headers.get("cache-control") == "public, max-age=86400"
         etag = headers["etag"]
-        s304, _, b304, _ = _request(
+        s304, h304, b304, _ = _request(
             served, "GET", path, cookie=False, headers={"If-None-Match": etag}
         )
         assert s304 == 304 and b304 == b""
+        assert "content-length" not in h304
+
+    # A 304 on a persistent HTTP/1.1 socket keeps the connection usable for the next request.
+    conn = http.client.HTTPConnection("127.0.0.1", served.port, timeout=5)
+    try:
+        conn.request("GET", CSS_ASSET.path, headers={"If-None-Match": CSS_ASSET.etag})
+        r1 = conn.getresponse()
+        assert r1.status == 304 and r1.read() == b""
+        assert r1.getheader("Content-Length") is None
+        conn.request(
+            "GET",
+            "/api/version",
+            headers={"Cookie": f"{COOKIE}_{served.port}={served.token}"},
+        )
+        r2 = conn.getresponse()
+        assert r2.status == 200 and json.loads(r2.read())["ok"] is True
+    finally:
+        conn.close()
 
 
 @mark.use_case("UC-DIRECT-002")
