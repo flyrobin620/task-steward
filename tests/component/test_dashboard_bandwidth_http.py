@@ -191,13 +191,16 @@ def test_external_assets_immutable_cache_and_pwa_304(served: StatusApp) -> None:
         assert s304 == 304 and b304 == b""
         assert "content-length" not in h304
 
-    # A 304 on a persistent HTTP/1.1 socket keeps the connection usable for the next request.
+    # A 304 on a persistent HTTP/1.1 socket keeps the same TCP socket usable for the next request.
     conn = http.client.HTTPConnection("127.0.0.1", served.port, timeout=5)
     try:
         conn.request("GET", CSS_ASSET.path, headers={"If-None-Match": CSS_ASSET.etag})
         r1 = conn.getresponse()
         assert r1.status == 304 and r1.read() == b""
         assert r1.getheader("Content-Length") is None
+        assert (r1.getheader("Connection") or "").lower() != "close"
+        sock1 = conn.sock
+        assert sock1 is not None
         conn.request(
             "GET",
             "/api/version",
@@ -205,6 +208,7 @@ def test_external_assets_immutable_cache_and_pwa_304(served: StatusApp) -> None:
         )
         r2 = conn.getresponse()
         assert r2.status == 200 and json.loads(r2.read())["ok"] is True
+        assert conn.sock is sock1
     finally:
         conn.close()
 
