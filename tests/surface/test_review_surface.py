@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import time
@@ -11,6 +12,7 @@ from typing import Any
 
 import pytest
 
+from tests.fixtures import stubborn_server
 from tests.machine_harness import ORCH, Harness
 from tests.support import REPO_ROOT, child_env, run_tsw, slack
 from tsw import lease
@@ -107,6 +109,92 @@ def alive(pid: int) -> bool:
     return str(pid) in listing.stdout
 
 
+def wait_for_pid(pid_file: Path, *, timeout: float | None = None, poll: float = 0.05) -> int:
+    """Wait until ``pid_file`` is readable and contains a positive integer PID."""
+    limit = slack(30) if timeout is None else timeout
+    deadline = time.monotonic() + limit
+    last_state = "file not created"
+    while True:
+        try:
+            raw = pid_file.read_text(encoding="utf-8").strip()
+        except FileNotFoundError:
+            last_state = "file not created"
+        except PermissionError as exc:
+            last_state = f"unreadable ({exc})"
+        else:
+            if not raw:
+                last_state = "empty file"
+            else:
+                try:
+                    pid = int(raw)
+                except ValueError:
+                    last_state = f"non-integer content {raw!r}"
+                else:
+                    if pid > 0:
+                        return pid
+                    last_state = f"non-positive pid {pid}"
+        if time.monotonic() >= deadline:
+            raise AssertionError(
+                f"timed out after {limit:.2f}s waiting for a valid PID in {pid_file}: {last_state}"
+            )
+        time.sleep(poll)
+
+
+def test_wait_for_pid_waits_past_empty_file_and_transient_read_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """F-T458-1: a newly created 0-byte pid file or a Windows sharing error is retried."""
+    pid_file = tmp_path / "child.pid"
+    real_read_text = Path.read_text
+    calls = 0
+
+    def staged_read_text(self: Path, *args: Any, **kwargs: Any) -> str:
+        nonlocal calls
+        if self == pid_file:
+            calls += 1
+            if calls == 1:
+                return real_read_text(self, *args, **kwargs)  # FileNotFoundError
+            if calls == 2:
+                self.write_text("", encoding="utf-8")
+                return real_read_text(self, *args, **kwargs)  # empty file
+            if calls == 3:
+                raise PermissionError("sharing violation")
+            if calls == 4:
+                self.write_text("4242\n", encoding="utf-8")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", staged_read_text)
+    assert wait_for_pid(pid_file, timeout=slack(5), poll=0.01) == 4242
+    assert calls == 4
+
+    empty = tmp_path / "empty.pid"
+    empty.write_text("", encoding="utf-8")
+    with pytest.raises(AssertionError, match="empty file"):
+        wait_for_pid(empty, timeout=0.02, poll=0.005)
+
+
+def test_stubborn_server_writes_pid_atomically_and_cleans_temp_on_failure(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``stubborn_server.write_pid`` never exposes a 0-byte target and removes temp leftovers."""
+    out = tmp_path / "pids"
+    pid_file = out / "child.pid"
+    stubborn_server.write_pid(pid_file)
+    assert int(pid_file.read_text(encoding="utf-8")) == os.getpid()
+    assert list(out.iterdir()) == [pid_file]
+
+    failed = out / "failed.pid"
+
+    def boom(self: Path, target: Path) -> Path:
+        raise OSError("simulated replace failure")
+
+    monkeypatch.setattr(Path, "replace", boom)
+    with pytest.raises(OSError, match="simulated replace failure"):
+        stubborn_server.write_pid(failed)
+    assert not failed.exists()
+    assert list(out.iterdir()) == [pid_file]
+
+
 def test_closing_the_server_ends_the_wrapper_and_its_child(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -116,12 +204,11 @@ def test_closing_the_server_ends_the_wrapper_and_its_child(
     wrapper.write_text(f'@"{sys.executable}" "{stubborn}" "{pid_file}"\r\n', encoding="utf-8")
     monkeypatch.setattr(AppServer, "close_wait", 0.5)
     server = AppServer(str(wrapper))
-    deadline = time.monotonic() + slack(30)
-    while not pid_file.exists() and time.monotonic() < deadline:
-        time.sleep(0.1)
-    child = int(pid_file.read_text(encoding="utf-8"))
-    assert alive(child)
-    server.close()
+    try:
+        child = wait_for_pid(pid_file)
+        assert alive(child)
+    finally:
+        server.close()
     assert server.proc.poll() is not None
     assert not alive(child)
 
@@ -139,12 +226,13 @@ def test_a_child_left_holding_the_pipe_is_ended_without_waiting_for_it(
     )
     monkeypatch.setattr(AppServer, "close_wait", 5.0)
     server = AppServer(str(wrapper))
-    deadline = time.monotonic() + slack(30)
-    while not pid_file.exists() and time.monotonic() < deadline:
-        time.sleep(0.1)
-    child = int(pid_file.read_text(encoding="utf-8"))
-    started = time.monotonic()
-    server.close()  # the wrapper exits at end of input; its grandchild does not
+    try:
+        child = wait_for_pid(pid_file)
+        started = time.monotonic()
+        server.close()  # the wrapper exits at end of input; its grandchild does not
+    except BaseException:
+        server.close()
+        raise
     assert time.monotonic() - started < 20
     assert server.proc.poll() is not None
     assert not alive(child)
