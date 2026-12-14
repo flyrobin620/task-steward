@@ -3,8 +3,7 @@
   "title": "GitHub Copilot app 中的主会话与 worker 全流程（CP001 §4、DN049 §5.4）",
   "host": "copilot",
   "useCases": [
-    "UC-HOST-015",
-    "UC-HOST-009"
+    "UC-HOST-015"
   ],
   "modelCalls": {
     "sessions": "Copilot app 中主会话 1 个、worker 2 个，另有槽位启动器（每次唤醒按一次请求计费，CP001 §3.3）；隔离 SDK 探针不调用模型",
