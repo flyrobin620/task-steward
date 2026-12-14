@@ -63,6 +63,19 @@ RENDER_RESTART = (
 # Sentences outside the slots that name Claude Code's tools or wrappers: (source, old, new).
 REWRITES: tuple[tuple[str, str, str], ...] = (
     (
+        "task_intake_skill.md",
+        "## 受理\n",
+        "## 受理\n\n需求澄清、拆分或接手未提交改动需要确认时，按 CP016 §5：有短选项先用 "
+        "`tsw-present_question`，再用普通回复列出待确认事项与选项并结束本轮。"
+        "主会话不调用原生 `ask_user`（CC-B15）。\n",
+    ),
+    (
+        "handle_input_skill.md",
+        "在主会话中直接问用户。`input_relay`",
+        "主会话不调用原生 `ask_user`（CC-B15）。转达时有短选项就用 "
+        "`tsw-present_question`，用普通回复写清选项并结束本轮（CP016 §5）。先用 `input_relay`",
+    ),
+    (
         "orchestrate_skill.md",
         '带 `<cross-session-message from="local_…">` 包装的是其他会话',
         "以 `<cross_session_message>` 包裹的（带 `from_project_session_id`）是其他会话",
@@ -116,11 +129,12 @@ orchestrator 时，忽略二者：worker 按任务书工作，例行会话按会
 - 所有状态变更都经 `tsw` MCP 工具写入账本。不要直接编辑 `ledger/`、`runs/`、
   `todo/`、`config/`、`views/` 等目录（hooks 会拒绝）。
 - 只对任务启动、任务完成或需要用户补充与决定的事项汇报；普通进度留在账本。
-- 向用户提问或提供选择（CP016 §5）：在用户实时对话的轮次（需求澄清、任务拆分、`qq:` 是否起任务、
-  切换评审器/模型、`tsw-demo` / `tsw-update` 确认、`takeover_uncommitted` 或偏好候选确认），优先使用
-  GitHub Copilot app 原生 `ask_user` 选择框/表单；但由 worker 或例行会话后台唤醒的汇报（如任务
-  `done` 待验收、`handoff-scan` 经 `in-session` 转达问题、新版本提示）不得调用阻塞的原生
-  `ask_user`，改用普通回复结束本轮以保持主会话空闲响应其他 worker。严禁对子会话调用
+- 主会话在任何轮次都不调用原生 `ask_user`（CC-B15，CP016 §5），也不等待子会话表单。
+  有短选项时，在轮末调用一次 `tsw-present_question`（`question` 为单行问题，`options` 为
+  1–6 个各不超过 80 字符的单行选项，workdeck 点击即发送选项原文，写明任务号和决定）。
+  工具立即返回，不代表用户同意。无论卡片是否可用，都用普通回复列出问题和选项并结束本轮，
+  不重试弹框、不轮询。其他任务的消息照常处理；收到用户明确回复后核对事项和当前状态，
+  以用户原话与消息引用为准，有歧义不代选。严禁对子会话调用
   `answer_session_input`（护栏 CC-B13 拒绝）；主会话代答（`handoff_resolve`）或转达回复
   （`input_resolve`）后，用 `send_session_message`（带 `interrupt: true`）通知 worker。
 - 给用户看数据目录中的文件（报告 `runs/<任务>/<attempt>/result.md`、`work/` 下的文档与图片）时，

@@ -153,6 +153,13 @@
       "kind": "fix",
       "zh": "修复 Dashboard 304 响应附带 Content-Length: 0 的协议不合规问题，提升反向代理与 HTTP/1.1 Keep-Alive 兼容性",
       "en": "Omit Content-Length: 0 on Dashboard 304 Not Modified responses for RFC 9110 and reverse-proxy HTTP/1.1 keep-alive compatibility"
+    },
+    {
+      "n": 23,
+      "date": "2026-12-14",
+      "kind": "fix",
+      "zh": "Copilot 主会话等你答复时仍可处理其他任务，短选项可在新版 workdeck 中点击回复，子会话保留原生表单",
+      "en": "Copilot main sessions keep handling other tasks while you decide, with clickable choices in updated workdeck and native forms in worker sessions"
     }
   ]
 }

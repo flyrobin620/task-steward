@@ -52,6 +52,8 @@ class HostCaps:
     # The host supports reloading the session's MCP server in place without restarting the app
     # (Copilot's ``/mcp reload``, CP030 §2, DN049 §11).
     mcp_reload: bool = False
+    # The main session can offer options without waiting for a native form (CP016 §6.1).
+    message_questions: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {"name": self.name, "enforcement": self.enforcement, "covers": list(self.covers)}

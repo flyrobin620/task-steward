@@ -140,6 +140,12 @@ def test_render_writes_the_apps_instructions_in_its_words(home: Home) -> None:
     # File links (CP029 §2, T439): both the worker and the main session use stage_file.
     worker = worker_copy(root).read_text(encoding="utf-8")
     agents = (root / "AGENTS.md").read_text(encoding="utf-8")
+    for name in ("tsw-orchestrate", "task-intake", "handle-input", "tsw-update", "tsw-demo"):
+        skill = (root / ".github" / "skills" / name / "SKILL.md").read_text("utf-8")
+        assert "tsw-present_question" in skill and "结束本轮" in skill, name
+        assert "CC-B15" in skill and "优先用 GHCP 原生" not in skill, name
+    assert "tsw-present_question" in agents and "CC-B15" in agents
+    assert "tsw-present_question" not in worker and "tsw-ask_user" in worker
     for text in (worker, agents):
         assert "stage_file" in text and "CP029 §2" in text
         assert "http://127.0.0.1:47800" not in text
@@ -607,6 +613,33 @@ def test_native_ask_user_records_worker_accept_and_rejects_decline_or_cancel(
     ]
 
 
+def test_present_question_only_offers_choices_and_does_not_open_a_request(
+    home: Home, tmp_path: Path
+) -> None:
+    repo = checkout(tmp_path)
+    h = harness(home, repo)
+    _, made = dispatched(h, repo, tmp_path)
+    main = Server(home, {"TSW_HOST": "copilot", "COPILOT_AGENT_SESSION_ID": "orch-1"}, home.root)
+    worker = Server(home, {"TSW_HOST": "copilot", "COPILOT_AGENT_SESSION_ID": WORKER}, made)
+    args = {"question": "开始？", "options": ["开始示例任务", "暂不开始"]}
+    assert main.call("present_question", args) == args
+    with pytest.raises(TswError, match="当前角色"):
+        worker.call("present_question", args)
+    for invalid in (
+        {"question": "a\nb"},
+        {"question": "x" * 501},
+        {"options": []},
+        {"options": ["a", " a "]},
+        {"options": ["yes\nno"]},
+        {"options": ["x" * 81]},
+        {"options": list("1234567")},
+    ):
+        with pytest.raises(TswError):
+            main.call("present_question", {**args, **invalid})
+    assert h.query("SELECT * FROM input_requests") == []
+    assert h.query("SELECT * FROM session_messages") == []
+
+
 def test_native_ask_user_orchestrator_guidance_and_cc_b13_cc_b11_guards(
     home: Home, tmp_path: Path
 ) -> None:
@@ -614,7 +647,22 @@ def test_native_ask_user_orchestrator_guidance_and_cc_b13_cc_b11_guards(
     h = harness(home, repo)
     _, made = dispatched(h, repo, tmp_path)
 
-    # Orchestrator postToolUse returns source guidance on accept and warning on cancel.
+    native = {"sessionId": WORKER, "cwd": str(made), "toolName": "ask_user", "toolArgs": {}}
+    assert hook(home, "preToolUse", native) == {}
+    batch = {
+        "sessionId": "orch-1",
+        "cwd": str(home.root),
+        "toolCalls": [
+            {"id": "safe", "name": "tsw-present_question", "args": {"question": "ask_user?"}},
+            {"id": "blocked", "name": "ask_user", "args": {}},
+        ],
+    }
+    denied = hook(home, "preToolUse", batch)
+    assert denied["permissionDecision"] == "deny"
+    assert "CC-B15" in denied["permissionDecisionReason"]
+    assert "blocked" in denied["permissionDecisionReason"]
+
+    # A form opened before an upgrade can still complete.
     orch_accept = hook(
         home,
         "postToolUse",

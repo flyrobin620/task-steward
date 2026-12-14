@@ -157,6 +157,12 @@ def test_post_tool_use_line_captures_ask_user_and_pre_tool_use_denies_cc_b13(hom
     assert "取消或跳过" in json.loads(res_cancel.stdout)["additionalContext"]
 
     pre = install.powershell_line("preToolUse", home.root, sys.executable)
+    ask = {k: v for k, v in ask_ok.items() if k != "toolResult"}
+    result = run_line(pre, ask)
+    assert result.returncode == 0, result.stderr
+    denial = json.loads(result.stdout)
+    assert denial["permissionDecision"] == "deny" and "CC-B15" in denial["permissionDecisionReason"]
+    assert json.loads(run_line(pre, {**ask, "toolName": "tsw-present_question"}).stdout) == {}
     peer = {
         "sessionId": "orch-1",
         "cwd": str(home.root),
@@ -321,6 +327,16 @@ def test_surface_cc_b14_session_files_guard_and_mcp_stage_file(home: Home, tmp_p
                 "_meta": {"tsw/sessionId": orch_sid, "tsw/cwd": str(home.root)},
             },
         },
+        {
+            "jsonrpc": "2.0",
+            "id": 5,
+            "method": "tools/call",
+            "params": {
+                "name": "present_question",
+                "arguments": {"question": "开始？", "options": ["开始", "暂不开始"]},
+                "_meta": {"tsw/sessionId": orch_sid, "tsw/cwd": str(home.root)},
+            },
+        },
     ]
     mcp_env = {
         **os.environ,
@@ -341,6 +357,11 @@ def test_surface_cc_b14_session_files_guard_and_mcp_stage_file(home: Home, tmp_p
     )
     assert proc.returncode == 0, proc.stderr
     lines = [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
+    card = next(item for item in lines if item.get("id") == 5)["result"]
+    assert json.loads(card["content"][0]["text"]) == {
+        "question": "开始？",
+        "options": ["开始", "暂不开始"],
+    }
     call_resp = next(item for item in lines if item.get("id") == 2)
     payload_out = json.loads(call_resp["result"]["content"][0]["text"])
     assert payload_out["relative_link"] == "result.md"

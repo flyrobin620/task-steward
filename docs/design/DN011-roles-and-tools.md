@@ -34,6 +34,7 @@ cwd 只作一致性校验：会话 ID 对应的执行目录与会话目录不一
 | `pr_link` / `output_link` | ✓ | 登记草稿，主控核验 | PR 与产出登记 |
 | `progress_note` | ✓ | ✓ | 不唤醒主会话 |
 | `question` | — | ✓ | 跨任务事项交主会话判断（DN016 §1） |
+| `present_question` | ✓ | — | 仅 `message_questions` 宿主：校验并返回供界面展示的问题与选项，不等待、不写账本（DN049 §9） |
 | `ask_user` / `user_answer` / `input_handoff` | — | ✓ | 在本会话直接问用户（T11）、登记 hook 记录的用户答复（T12）、超时转交（DN016 §2–§3） |
 | `requirement_change` | — | ✓ | 凭 hook 记录的、用户在本会话输入的消息登记需求变更（E07、T17、T28，必要时 T23；DN034 §2） |
 | `handoff_resolve` / `input_relay` | ✓ | — | 对转交的会话内问题代为决定（T12）或转达给用户（DN016 §3） |
