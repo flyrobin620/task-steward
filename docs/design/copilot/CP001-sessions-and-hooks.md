@@ -216,4 +216,4 @@ GitHub Copilot app 1.6.2，2026-12-07：
 - **隔离探针**：`python tools/live.py copilot-e2e prepare` 后运行 `python tools/live.py copilot-e2e probe <运行>`，无需接线或调用模型。需要 Node.js 和本机 Copilot 随附的运行时与 SDK（可用 `TSW_LIVE_COPILOT_RUNTIME` 指定 `copilot-runtime.exe`）。探针在运行目录内使用独立数据目录、账本和 `COPILOT_HOME`，不污染 A4；`run --yes` 在接线前自动运行。`probe.json` 只对本次运行的构建有效，`rebuild` 后重跑，缺少证据不能通过 `verify`。
   - **P1（CP008、CP016）**：向分支构建生成的 PowerShell `preToolUse` 注入模拟请求，核对 CC-B13 拒绝代答、CC-B14 拒绝 worker 内置建 PR、CC-B15 拒绝主会话原生表单且允许 worker 表单。不会实际执行被拒动作。主会话通过真实 MCP 调用 `present_question`，核对立即返回原选项、不产生待答请求。
   - **P2（CP029）**：真实 `stage_file` 同步 worker 平铺文件、主会话两个任务及同任务 `work` / `runs` 的同名文档和相对图片，全部写完再比对路径、双链接与内容。不代替 App 或门户点击观察。
-  - **P3（CP030）**：用隔离 SDK 会话执行 `/mcp reload` 对应的 `session.mcp.reload`，核对主会话身份与构建不变、`whoami.runtime.started_at` 更新，同时已绑定 worker 的会话、任务与 MCP 启动时间不变，仍能调用工具。验证运行时而非输入框，不要求已有会话重载 hooks。
+  - **P3（CP030）**：在隔离 worker 已用 `tsw-ask_user` 落账时，对主会话执行 `/mcp reload` 对应的 `session.mcp.reload`，核对主会话身份与构建不变、`whoami.runtime.started_at` 更新，同时 worker 的会话、任务与 MCP 启动时间不变。向隔离 `postToolUse` 注入表单结果，worker 用返回的消息号登记答复，P1 复核账本中只有 worker 的问题且引用正确。这不是 A4 的真实 App 表单证据。验证运行时而非输入框，不要求已有会话重载 hooks。

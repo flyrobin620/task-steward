@@ -25,7 +25,15 @@ const sessions = [];
 async function open(sessionId, workingDirectory) {
   const session = await client.createSession({
     sessionId, workingDirectory, configDirectory: app, enableConfigDiscovery: true,
-    extensions: { enabled: false }, onPermissionRequest: async () => ({ kind: "denied-by-rules" }),
+    extensions: { enabled: false },
+    onPermissionRequest: async ({ kind, serverName, toolName }) => {
+      if (kind === "mcp" && serverName === "tsw" &&
+          /^(tsw-)?(whoami|present_question|stage_file|ask_user|user_answer)$/.test(toolName)) {
+        return { kind: "approve-once" };
+      }
+      console.error("Unexpected SDK permission request:", kind, serverName, toolName);
+      return { kind: "reject" };
+    },
   });
   sessions.push(session);
   if (session.sessionId !== sessionId) throw new Error("Unexpected SDK session identity");
@@ -47,15 +55,19 @@ async function call(sessionId, toolName, args = {}) {
   return JSON.parse(reply.content[0].text);
 }
 
-// Feed preToolUse only. Even on a regression, never execute a PR or answer a peer.
-function guard(sessionId, toolName, rule) {
+// Replay hook inputs only. Even on a regression, never execute a PR or answer a peer.
+function hook(sessionId, toolName, toolResult) {
   const config = JSON.parse(readFileSync(path.join(app, "hooks", "task-steward.json")));
-  const line = config.hooks.preToolUse[0].powershell;
+  const line = config.hooks[toolResult ? "postToolUse" : "preToolUse"][0].powershell;
   const cwd = sessionId === main ? home : work;
-  const result = JSON.parse(execFileSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", line], {
+  return JSON.parse(execFileSync("powershell", ["-NoProfile", "-NonInteractive", "-Command", line], {
     cwd, timeout: 30000, encoding: "utf8",
-    input: JSON.stringify({ sessionId, cwd, toolName, toolCallId: "probe", toolArgs: {} }),
+    input: JSON.stringify({ sessionId, cwd, toolName, toolCallId: "probe", toolArgs: {}, toolResult }),
   }));
+}
+
+function guard(sessionId, toolName, rule) {
+  const result = hook(sessionId, toolName);
   return rule ? result.permissionDecision === "deny" && result.permissionDecisionReason.includes(rule)
               : Object.keys(result).length === 0;
 }
@@ -77,11 +89,11 @@ async function stageFiles() {
     writeFileSync(path.join(dir, "img", "chart.svg"), image);
     const result = await call(id, "stage_file", { path: doc });
     const link = path.posix.join(namespace, "result.md");
-    const local = encodeURI(doc.replaceAll("\\", "/"));
+    const local = doc.replaceAll("\\", "/");
     const dest = path.join(app, "session-state", id, "files", namespace);
     if (result.namespace !== namespace || result.relative_link !== link ||
         result.files_path !== path.join(dest, "result.md") ||
-        result.markdown !== `[${link}](${link})（[workdeck](${local})）`) return false;
+        decodeURIComponent(result.markdown) !== `[${link}](${link})（[workdeck](${local})）`) return false;
     staged.push({ dest, text, image });
   }
   // Read only after the last write: an earlier file could have been overwritten.
@@ -95,7 +107,9 @@ async function identity(id) {
   const roleOK = id === main ? who.role === "orchestrator" :
     who.role === "worker" && who.phase === "live" && who.task_id === "T001" && who.attempt === "a1";
   if (!roleOK || who.session_id !== id || who.runtime.commit !== head ||
-      who.runtime.dirty || !who.runtime.started_at) throw new Error("Wrong identity or build");
+      who.runtime.dirty || !who.runtime.started_at) {
+    throw new Error(`Wrong identity or build: ${who.role}, ${who.phase}, ${who.runtime?.commit}`);
+  }
   return who.runtime.started_at;
 }
 
@@ -110,20 +124,34 @@ try {
   checks.P1 = card.question === "选择" && JSON.stringify(card.options) === '["甲","乙"]' &&
     guard(main, "answer_session_input", "CC-B13") && guard(worker, "create_pull_request", "CC-B14") &&
     guard(main, "ask_user", "CC-B15") && guard(worker, "ask_user") && guard(main, "tsw-present_question");
+  const scenario = JSON.parse(readFileSync(new URL("../scenarios/copilot-e2e.json", import.meta.url)));
+  const rule = scenario.drive.find(r => r.id === "answer-T001");
+  const { question, options } = rule.after[0].data;
+  const asked = await call(worker, "ask_user", { task_id: "T001", question, options });
+  const request_id = asked.events[0].data.request_id;
   await client.connection.sendRequest("session.mcp.reload", { sessionId: main });
   const after = await identity(main);
   const continued = await identity(worker);
   checks.P3 = Date.parse(after) > Date.parse(before) && peer === continued;
   checks.startedAt = { main: [before, after], worker: [peer, continued] };
+  const { additionalContext } = hook(worker, "ask_user", {
+    resultType: "success", textResultForLlm: `User responded: ${rule.text}`,
+  });
+  const message_id = additionalContext?.match(/\bM-T001-\d+/)?.[0];
+  if (!message_id || !additionalContext.includes(request_id)) throw new Error("No bound form answer");
+  await call(worker, "user_answer", { task_id: "T001", request_id, message_id, answer: rule.text });
   checks.P2 = await stageFiles();
 } finally {
   try {
-    for (const session of sessions) {
+    const cleanup = await Promise.allSettled(sessions.map(async session => {
       await session.disconnect();
       await client.deleteSession(session.sessionId);
-    }
+    }));
+    const failed = cleanup.find(r => r.status === "rejected");
+    if (failed) throw failed.reason;
     const left = await client.listSessions();
     if (left.some(s => [main, worker].includes(s.sessionId))) throw new Error("Probe not cleaned up");
+    writeFileSync("cleaned.json", JSON.stringify({ main, worker }));
   } finally {
     await client.stop();
   }

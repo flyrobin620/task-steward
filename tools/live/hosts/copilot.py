@@ -11,7 +11,7 @@ With the two reusable folder slots (CP001 §7) a run needs no user once the slot
 
     python tools/live.py copilot-e2e slots setup             once: add and trust home and repo
     python tools/live.py copilot-e2e slots status            the slots, their projects, leftovers
-    python tools/live.py copilot-e2e run                     a whole unattended run, end to end
+    python tools/live.py copilot-e2e run --yes               a whole unattended run, end to end
     python tools/live.py copilot-e2e prepare --slots         or step by step: reset and prepare,
     python tools/live.py copilot-e2e start RUN_ID            the main session (by the launcher),
     python tools/live.py copilot-e2e drive RUN_ID            the user's messages,
@@ -865,6 +865,8 @@ def probe(args: argparse.Namespace) -> int:
     live = _live()
     run = open_run(args.run_id, _slot_root(args))
     _own(run)
+    if run.manifest()["scenario"] != SCENARIO:
+        raise SystemExit("live: 只对 copilot-e2e 运行执行隔离探针")
     path = run.dir / "probe.json"
     path.unlink(missing_ok=True)
     head = _head(run)
@@ -903,12 +905,17 @@ def probe(args: argparse.Namespace) -> int:
         timeout=180,
         check=False,
     )
-    if proc.returncode:
+    cleaned = live.read_json(root / "cleaned.json") == {"main": main, "worker": worker}
+    if cleaned:
+        run.record("copilot-probe", root.name, state="removed")
+    if proc.returncode or not cleaned:
         raise SystemExit("live: 隔离探针失败，未确认清理时请核对本次清单")
     evidence = live.read_json(root / "checks.json")
-    run.record("copilot-probe", root.name, state="removed")
     checks = {k: evidence.get(k) is True for k in ("P1", "P2", "P3")}
-    checks["P1"] &= not any(e["type"] == "input.escalated" for e in live.events(fixture))
+    events = live.events(fixture)
+    checks["P1"] &= sum(e["type"] == "input.escalated" for e in events) == 1 and native_answer(
+        live, events, None
+    )
     result = {
         "runId": run.id,
         "head": head,
@@ -1058,7 +1065,7 @@ def verify(args: argparse.Namespace) -> int:
         "unattended": unattended,
         "probe": evidence if current else "NOT VERIFIED: missing or stale probe.json",
         "evidence": "App: A1-A9; isolated SDK/MCP: present_question, stage_file, /mcp reload; "
-        "injected: preToolUse; simulated: GitHub (bare origin, push only)",
+        "injected: probe preToolUse/postToolUse; simulated: GitHub (bare origin, push only)",
     }
     (run.dir / "result.json").write_text(
         json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
