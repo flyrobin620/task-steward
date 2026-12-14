@@ -199,6 +199,7 @@ class Copilot:
             # The app supports /mcp reload to restart the session's MCP server in place
             # (CP030 §2, DN049 §11).
             mcp_reload=True,
+            message_questions=True,
         )
 
     def render_instructions(self, home: Home) -> list[Path]:

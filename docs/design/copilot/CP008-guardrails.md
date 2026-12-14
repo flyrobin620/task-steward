@@ -31,7 +31,7 @@
 | `view`、`grep`、`glob` | `ReadFile` | 路径（只用于 CC-B12：Dashboard 令牌目录） |
 | `create_session` | `StartSession` | `project_id`、`name`、`workspace_type`（CC-B9 的 Copilot 版本：会话名必须是已落账、代次有效的 attempt 或例行会话代次） |
 | `save_session_automation` | `ScheduleTimer` | 提示正文（CC-B8 的 Copilot 版本：见下） |
-| `ask_user`（内置提问工具） | `AskUser` | 工具名与 `postToolUse` 返回的 `toolResult`（`accept` / `decline` / `cancel` 区分见 [CP016 §3](CP016-native-ask-user.md)；例行会话在 `preToolUse` 中拒绝，纳入 CC-B11） |
+| `ask_user`（内置提问工具） | `AskUser` | `preToolUse` 对主会话所有轮次拒绝（**CC-B15**，阻塞跨会话消息，改用普通回复结束本轮，见 [CP016 §5](CP016-native-ask-user.md)），例行会话仍按 CC-B11 拒绝；worker 放行，`postToolUse` 解析 `toolResult`（CP016 §3）。不匹配 `tsw-ask_user` 或 `tsw-present_question` |
 | `answer_session_input` | `AnswerPeerInput` | 所有已识别角色在 `preToolUse` 中一律拒绝（**CC-B13**，防止代答结果经子会话 `postToolUse` 伪造用户本人来源，见 [CP016 §3.3](CP016-native-ask-user.md)） |
 | `create_pull_request`（内置开 PR 工具） | `CreatePullRequest` | worker、例行、已撤销与待绑定会话在 `preToolUse` 中一律拒绝（**CC-B14**，T439）：内置工具会绑定 `created_pr_number` 并把会话标题覆盖为 PR 标题（丢失任务编号前缀、破坏 DN037 标题维护），且绕过 `gh-account` 与 `delivery.create_pr` 按仓校验；worker 开 PR 改用 PowerShell 中的 `gh pr create`（受 CC-B5 校验且不改会话标题） |
 | `<server>-<tool>`（MCP 工具） | `McpCall` | 服务器与工具名（tsw 自己的工具由 `mcp-gate` 把关，护栏不重复） |

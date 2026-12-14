@@ -52,14 +52,14 @@ from tsw.machine import chat_watch as watch_mod
 from tsw.machine import issue_scan as issue_scan_mod
 from tsw.machine import routine as routine_mod
 from tsw.machine import spares as spares_mod
-from tsw.machine.ask_user import user_channels
-from tsw.machine.base import REGISTRY, Caller
+from tsw.machine.ask_user import MAX_OPTION_CHARS, MAX_OPTIONS, options, user_channels
+from tsw.machine.base import REGISTRY, Caller, text
 from tsw.machine.config_tools import CONFIG_TOOLS
 from tsw.machine.model import loads, row_dict, task
 from tsw.machine.runner import run_tool
 from tsw.machine.schemas import SCHEMAS, SOURCE
 from tsw.plugins import registry, words
-from tsw.plugins.api import CallIdentity
+from tsw.plugins.api import CallIdentity, HostCaps
 from tsw.plugins.words import w
 from tsw.review import models as reviewer_models
 from tsw.review import threads as review_threads
@@ -76,6 +76,7 @@ ListKey = tuple[str, bool, str | None, str | None]
 INVALID_REQUEST = -32600
 POLL_ENV = "TSW_MCP_POLL_SECONDS"
 POLL_SECONDS = 2.0  # how often an idle session checks whether its role changed
+MAX_QUESTION_CHARS = 500
 METHOD_NOT_FOUND = -32601
 INVALID_PARAMS = -32602
 INTERNAL_ERROR = -32603
@@ -349,6 +350,25 @@ HOST_TOOLS: dict[str, tuple[tuple[str, ...], str, dict[str, Any]]] = {
             },
         },
     ),
+    "present_question": (
+        ("orchestrator",),
+        "主会话展示非阻塞选项卡片，不等待或记录答复。问题和选项均为单行，点击发送选项原文。"
+        "随后用普通回复写出问题与选项并结束本轮。",
+        {
+            "type": "object",
+            "properties": {
+                "question": {"type": "string", "minLength": 1, "maxLength": MAX_QUESTION_CHARS},
+                "options": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": MAX_OPTIONS,
+                    "uniqueItems": True,
+                    "items": {"type": "string", "minLength": 1, "maxLength": MAX_OPTION_CHARS},
+                },
+            },
+            "required": ["question", "options"],
+        },
+    ),
     "stage_file": (
         ("orchestrator", "worker"),
         "把要给用户看的文件（及 Markdown/HTML 引用的相对图片与样式）安全同步到本会话的 files/ "
@@ -403,6 +423,25 @@ RESTORED = {
         "task_id",
     ),
 }
+
+
+def _present_question(args: Mapping[str, Any]) -> dict[str, Any]:
+    question = text(args, "question")
+    choices = options(args)
+    if len(question) > MAX_QUESTION_CHARS or question.splitlines() != [question]:
+        raise rejected(
+            f"问题须为单行，至多 {MAX_QUESTION_CHARS} 个字符",
+            reason="invalid_input",
+            field="question",
+        )
+    labels = [choice.strip() for choice in choices]
+    if (
+        not labels
+        or len(set(labels)) != len(labels)
+        or any(choice.splitlines() != [choice] for choice in choices)
+    ):
+        raise rejected("请给出互不重复的单行选项", reason="invalid_input", field="options")
+    return {"question": question.strip(), "options": labels}
 
 
 def _restore_output(name: str, out: dict[str, Any]) -> None:
@@ -509,20 +548,16 @@ class Server:
         # its first listing (hosts may never ask again); calls still wait for the binding.
         role = (who.pending_role or "worker") if who.pending else who.role
         config = self._config()
-        include_session_files = False
-        try:
-            host_name = str(config.get("plugins.host_integration"))
-            include_session_files = bool(registry.host(host_name).capabilities().session_files)
-        except Exception:
-            include_session_files = False
         with words.using_config(config):
-            listed = words.fill_all(self._listed(role, include_session_files=include_session_files))
+            listed = words.fill_all(self._listed(role, words.current().capabilities()))
         return _with_host_fields(listed, config)
 
-    def _listed(self, role: str, *, include_session_files: bool = False) -> list[dict[str, Any]]:
+    def _listed(self, role: str, caps: HostCaps) -> list[dict[str, Any]]:
         listed: list[dict[str, Any]] = []
         for name, (roles, description, schema) in HOST_TOOLS.items():
-            if name == "stage_file" and not include_session_files:
+            if name == "stage_file" and not caps.session_files:
+                continue
+            if name == "present_question" and not caps.message_questions:
                 continue
             if role in roles:
                 listed.append({"name": name, "description": description, "inputSchema": schema})
@@ -1343,6 +1378,8 @@ class Server:
     ) -> Any:
         if name == "routine_board":
             return self._routine_board(who, config.require_valid(), ledger)
+        if name == "present_question":
+            return _present_question(args)
         if name == "stage_file":
             host_name = str(config.get("plugins.host_integration"))
             return stage_file_mod.stage_file(
@@ -1434,11 +1471,15 @@ class Server:
                 )
             except TswError as exc:  # the old command line is the machine-local override's
                 example = {"problem": exc.message}
+            how = (
+                "用普通回复列出编号和选项并结束本轮，短选项可先用 present_question 展示"
+                if registry.configured_host(config).capabilities().message_questions
+                else f"{w('app')} 中用 {w('ask_box')} 的按钮，多时列出编号"
+            )
             return {
                 **offered,
                 "file_sha256": confedit.text_sha(text),
-                "how": f"把 models 交给用户选（{w('app')} 中用 {w('ask_box')} 的按钮，"
-                "多时列出编号），"
+                "how": f"把 models 交给用户选（{how}），"
                 "不替用户选；推理强度只能是所选模型的 efforts 之一。再调用 config_change："
                 "ops 用 example_ops 的形式换成用户选的值，roles.reviewer 是权限类键，"
                 "user_source 为用户选择时的原话，target 为 "

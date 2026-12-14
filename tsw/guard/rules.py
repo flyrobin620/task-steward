@@ -1049,6 +1049,13 @@ class Rules:
             return None
         if touches_secret(call):
             return deny("PreToolUse", SECRET_REASON)
+        if who.role == "orchestrator" and call.kind == "ask_user":
+            return deny(
+                "PreToolUse",
+                "CC-B15 主会话的原生 ask_user 会阻塞跨会话消息处理，不要重试。"
+                "短选项可用 tsw-present_question 展示，再用普通回复写出问题与选项并结束本轮。"
+                "等用户明确回复后再执行需要确认的操作。",
+            )
         if call.kind == "answer_peer_input" and who.role in (
             "orchestrator",
             "worker",

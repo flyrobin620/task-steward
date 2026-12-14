@@ -280,6 +280,24 @@ def test_the_apps_blocks_around_a_typed_message_are_not_the_users_words() -> Non
     assert hooks.user_prompt(dated) == "验收 T001"
 
 
+def test_native_questions_block_only_the_main_session_not_the_worker(home: Home) -> None:
+    from tsw.guard.rules import Rules  # noqa: PLC0415
+    from tsw.host.identity import Identity  # noqa: PLC0415
+
+    rules = Rules(home, {}, registry.host("copilot"))
+    main = Identity("orchestrator", "main", home.root)
+    worker = Identity("worker", "worker", home.root, phase="live")
+    rules.hook = hooks.CODEC.decode("preToolUse", {"toolName": "ask_user", "cwd": str(home.root)})
+    refusal = rules.on_pre_tool(main)
+    assert refusal and refusal.kind == "deny" and "CC-B15" in refusal.text
+    assert "普通回复" in refusal.text and "结束本轮" in refusal.text
+    assert rules.on_pre_tool(worker) is None
+    rules.hook = hooks.CODEC.decode(
+        "preToolUse", {"toolName": "tsw-ask_user", "cwd": str(home.root)}
+    )
+    assert rules.on_pre_tool(main) is None
+
+
 def test_ask_user_post_tool_result_distinguishes_accept_decline_cancel() -> None:
     assert hooks.parse_ask_user_result(
         {"resultType": "success", "textResultForLlm": "User responded: Option A"}

@@ -1,12 +1,12 @@
 # CP016 Copilot app 原生交互式选择框（`ask_user`）
 
-- 状态：已确认（T436，M-T436-1）
+- 状态：已确认（T436，M-T436-1；T474 主会话非阻塞提问与门户卡片，M-T474-1、M-T474-2）
 - 实现：[DN016 用户输入与主会话判断](../DN016-user-input-and-judgment.md)
-- 相关：[CP008 护栏](CP008-guardrails.md) · [CP012 宿主集成与 hooks](CP012-host-integration-and-hooks.md) · [CP013 会话适配器](CP013-session-adapter.md) · [DN049 宿主无关的核心](../DN049-host-neutral-core.md) · 配套设计：`workdeck DN015 §7、§8.6` 与 `workdeck DN010 §13` · Claude Code 对应文档：[CC016](../claude-code/CC016-question-flow-skill.md)
+- 相关：[CP008 护栏](CP008-guardrails.md) · [CP012 宿主集成与 hooks](CP012-host-integration-and-hooks.md) · [CP013 会话适配器](CP013-session-adapter.md) · [DN049 宿主无关的核心](../DN049-host-neutral-core.md) · 配套设计：`workdeck DN015 §7、§8.6、§21` 与 `workdeck DN010 §13` · Claude Code 对应文档：[CC016](../claude-code/CC016-question-flow-skill.md)
 
 ## 1. 目标与隔离边界
 
-在 GitHub Copilot app（GHCP）宿主下，让 orchestrator 与 worker 尽量使用 GHCP 原生的交互式 `ask_user` 表单选择框（单选、多选、布尔、自由文本、多字段），同时保留 TaskSteward 的账本状态机、G-USER 来源可信边界、10 分钟超时转交（`handoff-scan` / Teams）以及 workdeck 门户的配套点选能力。
+在 GitHub Copilot app（GHCP）中，主会话用普通回复列出待确认事项并结束本轮，让其他任务的消息能在用户答复前得到处理。worker 在自己的会话中继续使用原生 `ask_user` 表单（单选、多选、布尔、自由文本、多字段）。账本状态机、G-USER 来源边界、10 分钟超时转交（`handoff-scan` / Teams）与 workdeck 的 worker 表单交互不变。
 
 **不改变 Claude Code 既有做法的硬边界**：
 
@@ -43,7 +43,7 @@
 - **worker（`phase == "live"`）**：
   - `accept` 且 `ask_text` 非空：调用既有的 `_record_answer(who, ask_text)` 写入 `input.session_message`（`M-…`，`actor.via = "postToolUse"`），沿用现有投影、`collecting()` 与 `request_id` 绑定逻辑；通过 `additionalContext` 立即告知 worker 消息编号（及关联的问题编号 `Q-…`），指示其在本轮调用 `user_answer` 登记答复（或按需引用作 `requirement_change` / `follow_up_record`）。
   - `decline` / `cancel` / `other`：**不写 `input.session_message`**；通过 `additionalContext` 明确告知 worker 用户未提交答复、不得假装获得确认或自行决定，若有待答问题 `Q-…` 应在普通回复中写出问题与选项并结束本轮等待。
-- **orchestrator**：
+- **orchestrator**：新调用由 §5 在 `preToolUse` 拒绝。保留以下兼容处理，只处理升级前已经打开的表单或护栏未生效时实际返回的结果，不写 worker 的 `M-…`：
   - `accept` 且 `ask_text` 非空：通过 `additionalContext` 提示用户已通过原生选择框提交答复；后续需要填写 `user_source` 时，`channel` 填 `"main-session"`，`text` 用本次返回的实际答复内容，`message_ref` 可使用本次 `toolCallId`。
   - `decline` / `cancel` / `other`：通过 `additionalContext` 提示用户未同意或取消了选择框，不得据此登记任务、验收、配置变更或偏好，直接结束本轮。
 - **routine**：在 `preToolUse` 中拒绝 `ask_user`（纳入 `CC-B11`，例行会话不得向用户弹提问框）。
@@ -73,18 +73,20 @@ worker 遇到任务内需要用户决定的事，按以下四步协同：
      - 若因主会话已交接（不再是该 worker 的直接创建者）导致 `interrupt: true` 被宿主拒绝：降级为普通 `send_session_message`，并在回复/Teams 中提示用户到 worker 会话（或 workdeck）取消该提问框。
    - 若主会话已代答后用户才在 worker 的 `ask_user` 表单提交，`postToolUse` 照常记录 `M-…`，worker 调用 `tsw-user_answer` 记为 `input.late_response` 并以用户本人原话为准（DN016 §4）。
 
-## 5. orchestrator 的使用规范
+## 5. 主会话不等待表单（CC-B15）
 
-由于原生 `ask_user` 会同步阻塞当前 turn（阻塞期间 worker 的回传消息与例行会话通知只能排队等待），主会话（`tsw-orchestrate`、`handle-input`、`tsw-update`、`tsw-demo`）在 Copilot 宿主下遵循**“实时交互用原生选择框，后台异步不阻塞”**原则：
+2026-12-14 主会话复现：用户发起的对话中打开原生表单后，直到用户提交，主会话才集中收到 worker 提交、需求变更和例行会话的 `handoff-scan`、`session-scan` 通知。排队的是发给主会话的消息，不是其他会话写账本的操作。普通投递不会中断当前轮；即使用户刚发过消息，也无法预测何时会答复。
 
-| 场景 | 触发来源 | 做法 |
-| --- | --- | --- |
-| 快速提问 `qq:` 需要征得同意起任务（`orchestrate-2`） | 用户 turn | 优先用原生 `ask_user`（提供「新建任务」「暂不新建」等选项） |
-| 更换评审器、评审模型或推理强度（`orchestrate-19`） | 用户 turn | 调用 `reviewer_models` 后优先用原生 `ask_user`（单选/双字段选模型与推理强度） |
-| 示例任务启动确认（`demo-2`） | 用户 turn | 优先用原生 `ask_user`（「开始示例任务」「先不做」） |
-| 非用户主动发起的 tsw 更新确认（`update-2`） | 用户 turn（如 `sessionStart` 提示后用户互动） | 用户在场交互时优先用原生 `ask_user`；若为后台唤醒触发则不阻塞、普通回复等待 |
-| `task-intake` 需求澄清、任务拆分、未提交改动接手方式（`takeover_uncommitted`）、偏好候选（`PC-…`）确认 | 用户 turn | 用户当场可拍板时优先用原生 `ask_user`（支持多选/多字段一次收集） |
-| 任务 `done` 汇报待验收、`handoff-scan` 经 `in-session` 转达问题、新版本提示 `attention.update` | 后台唤醒（worker / 例行会话）或需离线看报告 | **不调用阻塞的原生 `ask_user`**，在普通回复中写清结论、文件双链接与选项后结束本轮，保持主会话空闲以响应其他 worker 与例行会话 |
+**CC-B15**：`Rules.on_pre_tool` 对 `role == "orchestrator"` 且 `ToolCall.kind == "ask_user"` 的调用一律拒绝，不区分用户轮次与后台唤醒。拒绝理由写明表单会阻塞跨会话消息处理，要求改用普通回复列出选项并结束本轮，不重试。沿用 CP008 §3 的单次与批量解析；不匹配参数里的文字或 MCP `tsw-ask_user`。worker 仍按 §4 提问，例行会话仍由 CC-B11 拒绝，CC-B13 不变。此规则阻止打开新表单，不关闭已打开的表单，也不改变宿主的消息调度。
+
+主会话在普通回复中写清待决定的事项、短选项或编号，必要时附任务号、问题号与文件双链接，然后**结束本轮**。不轮询、不等待子会话表单。只暂停依赖该答复的操作；收到其他唤醒照常处理。用户稍后回复时核对所指事项和当前状态，有歧义时列出待澄清的事项，不猜测。未回复、其他会话的通知和超时都不是用户同意。需要 `user_source` 时引用用户实际回复的原话和消息引用，不用被拒调用的 `toolCallId`。
+
+| 场景 | 主会话的做法 |
+| --- | --- |
+| `qq:` 转任务、`task-intake` 澄清、任务拆分或接手未提交改动 | 列出范围与选项；需同意的操作在明确答复后才执行。 |
+| 更换评审器、模型或推理强度 | `reviewer_models` 的 `how` 与 `tsw-orchestrate` 都要求列出可选项，用户选择后才改配置。 |
+| `tsw-demo` 启动、非用户主动要求的 `tsw-update` | 说明影响和选项，未确认不启动。用户直接要求更新时仍按原授权范围执行。 |
+| 偏好候选、验收、`handle-input` 转达 | 按编号区分事项；保留既有来源校验、渠道与转交规则。新版本提示只告知，不自动更新。 |
 
 ## 6. 与 workdeck 的配合
 
@@ -94,9 +96,19 @@ worker 遇到任务内需要用户决定的事，按以下四步协同：
 - bridge 升级至 v5（只增字段，向下兼容 v4 单选）；
 - 从 `tool.execution_complete` 持久记录已完成提问的结果，并在实时流中同步更新，解决刷新后不回显答案的问题（`F-T348-1`），同时覆盖用户在 Copilot app 内回答的场景。
 
+### 6.1 主会话的消息式选项卡片
+
+主会话有短选项时，在结束本轮前调用一次 `tsw-present_question`（MCP `present_question`），然后仍按 §5 在普通回复中写出问题和选项。工具只在声明支持非阻塞提问的宿主向主会话开放。它校验 `question`（非空单行，至多 500 字符）与 `options`（1–6 项互异的单行短语，每项 1–80 字符），立即返回问题与选项，不等答复、不写账本、不创建 `Q-…` 或定时器。选项本身应能表达决定，例如「新建周报任务」「暂不新建」，涉及多个任务时写明编号。没有合适选项、工具不可用或失败时只用普通回复，不回退到原生表单。
+
+workdeck 从该工具成功完成的事件生成轮末卡片（`answer: "message"`，`workdeck DN015 §21`）。点击只发送可见选项原文，不调用原生表单答复接口，也不代表自动批准。沿用 Claude Code 下一步卡片的有效期：会话能收消息、卡片仍在对话末尾时可以点；有后续正文时旧卡片只读，仍可在输入框写明事项答复。用户可以随时直接在 Copilot app 或门户中打字。worker 的 `tsw-ask_user` 不产生此卡片。
+
 ## 附录 A：备选方案存档（P-5）
 
 1. **方案 B1（worker 只调用原生 `ask_user`，不调用 `tsw-ask_user`）**：未采用。原因：账本无法进入 `waiting_user`，Dashboard 看不到待答问题，10 分钟超时 `handoff-scan` 与 Teams 转交机制全部失效，也无法标注 `reserved: true` 或关联评审升级 `items`。
 2. **方案 B2（超时转交后，主会话用 `answer_session_input` 把代答结果填进 worker 的 `ask_user`）**：未采用且明令禁止（`CC-B13`）。原因：`answer_session_input` 会令 worker 侧 `postToolUse` 收到与人类用户提交无法区分的 `"User responded: ..."`，导致主会话代答被误记为用户本人的 `input.session_message`，破坏 G-USER 边界。
 3. **方案 B3（主会话在所有需要用户回复的场合一律调用原生 `ask_user`，含后台唤醒与验收汇报）**：未采用。原因：原生 `ask_user` 阻塞当前 turn，主会话在用户离开期间会被长时间锁死，导致并发运行的 worker 的 `submit` / `question` 与例行会话通知全部积压无法处理。
-4. **方案 B4（仅靠 `userPromptSubmitted`，继续禁用原生 `ask_user`）**：未采用。原因：违背用户在 GHCP 下使用原生选择框的明确诉求，用户每次都需手工复制或输入长选项文字。
+4. **方案 B4（连 worker 也禁用原生表单）**：未采用。worker 等待不占用主会话，且已有 §4 的超时转交机制。
+5. **T436 原方案（只在用户实时对话时允许主会话弹框）**：§5 的复现说明，按唤醒来源区分无法限制等待时间。只修改提示也无法阻止旧指令继续要求弹框。
+6. **非阻塞选择卡片**：本次在 Copilot app 1.7.0 调用 `discover_widgets` 只发现 `inbox` 和 `sessions`。前者的勾选状态可以由工具写入，不能当作用户原话；后者用于 PR / issue 会话。当前工具契约未提供能异步回传可信答复的通用表单。用普通回复的代价是主会话不再提供一键点选，用户可回复短编号。
+7. **让来信打断表单**：`send_session_message(interrupt: true)` 仅供协调者中断其子会话，不能由 worker 或例行会话反向中断主会话；中断也不是挂起后恢复。`relay_session_input` 等待子会话问题解决，不是异步表单；`answer_session_input` 受 CC-B13 限制。
+8. **从回复正文猜测按钮**：引用的示例或普通列表也可能变成可点选项；用专门工具明确标记，正文保留给不支持卡片的客户端。

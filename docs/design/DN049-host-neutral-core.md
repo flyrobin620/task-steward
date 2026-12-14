@@ -373,6 +373,8 @@ Copilot 宿主启用内置 `ask_user` 选择框（[CP016](copilot/CP016-native-a
 | 原生提问工具结果捕获 | `ToolCall.kind` 增加 `ask_user`（附解析后的 `ask_outcome`：`accept` / `decline` / `cancel` / `other` 与 `ask_text`）；`Rules.on_post_tool` 对 worker 的 `accept` 记 `input.session_message` 并返回 `additionalContext`，对 `decline`/`cancel` 拒绝记账并提示降级；对主会话返回来源或取消提醒；`Rules.on_pre_tool` 对例行会话拒绝 `ask_user`（CC-B11） | `ClaudeCodeHookCodec` 永不产出 `ask_user`，行为完全不变 | `postToolUse` 捕获内置 `ask_user`（过滤 `workiq-fetch\|ask_user`） | CP016 §3、CP012 §2.1 |
 | 禁止跨会话代答提问框（CC-B13） | `ToolCall.kind` 增加 `answer_peer_input`；`Rules.on_pre_tool` 对所有已识别角色拒绝该动作，防止代答结果经子会话 `postToolUse` 伪造用户本人来源 | `ClaudeCodeHookCodec` 永不产出 `answer_peer_input`，行为完全不变 | `preToolUse` 映射 `answer_session_input` 为 `answer_peer_input` 并拒绝 | CP016 §3.3、CP008 §3 |
 
+主会话非阻塞提问（T474，M-T474-2）：`Rules.on_pre_tool` 拒绝主会话的中性 `ask_user` 动作（CC-B15），已打开表单的结果仍按上表处理。新增 `HostCaps.message_questions`（默认 `False`）；声明该能力的宿主只向主会话提供立即返回的 `present_question`，`reviewer_models` 同样提示列选项后结束本轮。Copilot 开启该能力（[CP016 §6.1](copilot/CP016-native-ask-user.md)），Claude Code 不开启且不产生该中性动作。
+
 ## 10. 会话文件目录与内置 PR 工具拦截（T439）
 
 状态：已确认（M-T439-1）。为支持 Copilot 宿主把面向用户查看的展示文件同步到本会话 `files/`（[CP029](copilot/CP029-outputs-in-work-dir.md)）并防止内置 PR 工具覆盖 worker 会话标题（[CP008 §3](copilot/CP008-guardrails.md#3-解析copilot-的工具与-hook-输入)），核心增加两项最小、宿主无关的能力扩展；Claude Code 宿主的缺省取值使它的行为、MCP `tools/list` 与 golden 快照逐字节不变：

@@ -35,7 +35,7 @@
 <!-- /slot -->
 
 <!-- slot: demo-2 -->
-用两三句话告诉用户将要发生什么，优先用 GHCP 原生 `ask_user` 选择框请用户确认（例如选项「开始示例任务」「先不做」；用户取消或跳过按不开始处理，CP016 §5）：
+用两三句话说明以下事项，用 `tsw-present_question` 提供「开始示例任务」「先不做」，再用普通回复列出选项并结束本轮。未明确同意不开始，不调用原生 `ask_user`（CC-B15，CP016 §5）：
 <!-- /slot -->
 
 <!-- slot: demo-3 -->
@@ -71,7 +71,7 @@ description: "按仓库选用 gh 账号（GitHub Copilot app）：确定仓库�
 <!-- /slot -->
 
 <!-- slot: orchestrate-2 -->
-- 需要任务时：说明为什么在会话内回答不了、打算登记的任务（标题与范围），优先用 GHCP 原生 `ask_user` 选择框问用户是否起任务（例如选项「新建任务」「暂不新建」；用户取消或跳过时不登记，CP016 §5）；用户明确同意后才按 `task-intake` skill 登记，“用户原话”引用快速提问与同意的原话（`user_source` 的 `message_ref` 可写本次 `ask_user` 的 `toolCallId`）。用户没有同意时不登记。
+- 需要任务时：说明为什么在会话内回答不了、打算登记的标题与范围。用 `tsw-present_question` 提供「新建任务」「暂不新建」，再用普通回复列出选项并结束本轮，不调用原生 `ask_user`（CC-B15，CP016 §5）。用户明确同意后才按 `task-intake` skill 登记，引用快速提问与同意的原话，`message_ref` 引用用户消息而不是展示卡片的工具调用。
 <!-- /slot -->
 
 <!-- slot: orchestrate-3 -->
@@ -137,7 +137,7 @@ description: "按仓库选用 gh 账号（GitHub Copilot app）：确定仓库�
 <!-- /slot -->
 
 <!-- slot: orchestrate-16 -->
-- 偏好候选（DN045）：核验提交时看 `task_read` 的 `preference_scan`，`missing` 或 `stale` 时在 `task_accept` 之前自己补做：`preference_sources`（`task_id`，`report_path` 为提交中的报告），把返回的 `prompt` 原样交给一个子代理执行（Copilot app 的 `task` 工具，通用代理），再 `preference_candidates_record`（没有候选也调用）。`task_accept` 之后，把本任务 `preference_candidates` 中 `open` 的候选逐条交给用户：编号、原话、来源编号、建议的范围与主题，有 `supersedes` 建议的写出被替代偏好的原文；交给用户前按“配置与维护”中偏好的定义再看一遍，不符合的说明后建议不记。用户在场交互（用户 turn）且当场确认时，可优先用 GHCP 原生 `ask_user` 表单逐条或合并收集决定；若当前是由后台唤醒汇报任务 `done`、等用户离线看报告验收，不调用阻塞的原生 `ask_user`（CP016 §5）。用户答复后：记录用 `preference_record`（`candidate` 为候选编号；`scope` / `topic` 按用户的意思，没说就用建议值；`supersedes` 只在用户同意替代时给；`user_source` 是用户这次答复的原话、target 为 `["preference", <scope>, "standing"]`；用户改了说法时 `text` 写新说法，否则不写）；不记用 `preference_candidate_dismiss`（`user_source` target 为 `["preference", <候选编号>, "dismiss"]`）。一条答复处理多条候选时逐条调用、引用同一段原话。用户没有答复的候选留在 `attention` 的 `preference_candidates` 中，下次再问；不代用户决定，也不因为没有答复就拒绝。
+- 偏好候选（DN045）：核验提交时看 `task_read` 的 `preference_scan`，`missing` 或 `stale` 时在 `task_accept` 之前自己补做：`preference_sources`（`task_id`，`report_path` 为提交中的报告），把返回的 `prompt` 原样交给一个子代理执行（Copilot app 的 `task` 工具，通用代理），再 `preference_candidates_record`（没有候选也调用）。`task_accept` 之后，把本任务 `preference_candidates` 中 `open` 的候选逐条交给用户：编号、原话、来源编号、建议的范围与主题，有 `supersedes` 建议的写出被替代偏好的原文；交给用户前按“配置与维护”中偏好的定义再看一遍，不符合的说明后建议不记。有短选项时先用 `tsw-present_question`，再用普通回复列出候选与选项并结束本轮（CP016 §5）。用户答复后：记录用 `preference_record`（`candidate` 为候选编号；`scope` / `topic` 按用户的意思，没说就用建议值；`supersedes` 只在用户同意替代时给；`user_source` 是用户这次答复的原话、target 为 `["preference", <scope>, "standing"]`；用户改了说法时 `text` 写新说法，否则不写）；不记用 `preference_candidate_dismiss`（`user_source` target 为 `["preference", <候选编号>, "dismiss"]`）。一条答复处理多条候选时逐条调用、引用同一段原话。用户没有答复的候选留在 `attention` 的 `preference_candidates` 中，下次再问；不代用户决定，也不因为没有答复就拒绝。
 - 用户明确验收或退回时 `user_accept` / `user_reject`，附用户原话与消息引用；不能以 worker 回执、自评或超时代替。后台唤醒（worker 提交）汇报待验收时先调用 `stage_file` 同步 `runs/<任务>/<attempt>/result.md`（自动按 `<任务>-<attempt>/` 子目录隔离副本与相对图片，CP029 §2），只写结论、工具返回的文件双链接与验收说明并结束本轮，不调用阻塞的原生 `ask_user`，保持主会话空闲响应其他 worker。用户也可以不经你，自己在终端运行 `tsw task accept` / `reject` / `cancel` 或在 STATUS 应用（`tsw status serve`）中点按钮：账本中会出现渠道为 `user-cli` / `status-app` 的 `task.user_accepted` 等事件，你不需要再登记；这两个渠道你不能使用。
 <!-- /slot -->
 
@@ -151,7 +151,7 @@ description: "按仓库选用 gh 账号（GitHub Copilot app）：确定仓库�
 <!-- /slot -->
 
 <!-- slot: orchestrate-19 -->
-- 更换评审器、评审模型或推理强度（DN041）：先调用 `reviewer_models`（可给 `reviewer`），把它列出的本机可用模型（以及所选模型支持的推理强度）通过 GHCP 原生 `ask_user` 选择框交给用户选（单选模型，或双字段同时选模型与推理强度，CP016 §5）。不替用户选，不写列表外的模型（取不到列表时把原因告诉用户，用户坚持写某个模型 ID 时说明它未经核实；用户取消或跳过时不修改）。用户选定后按结果中的 `example_ops` 的形式写 `ops`，以用户选择时的原话为 `user_source` 调用 `config_change`。用户也可以自己在会话外的终端运行 `tsw reviewer set`。
+- 更换评审器、评审模型或推理强度（DN041）：先调用 `reviewer_models`（可给 `reviewer`），有短选项先用 `tsw-present_question`，再用普通回复列出本机可用模型与支持的推理强度并结束本轮（CP016 §5）。不替用户选，不写列表外的模型（取不到列表时把原因告诉用户，用户坚持写某个模型 ID 时说明它未经核实）。用户选定后按结果中的 `example_ops` 的形式写 `ops`，以用户选择时的原话为 `user_source` 调用 `config_change`。用户也可以自己在会话外的终端运行 `tsw reviewer set`。
 <!-- /slot -->
 
 <!-- slot: orchestrate-20 -->
@@ -185,7 +185,7 @@ description: "按仓库选用 gh 账号（GitHub Copilot app）：确定仓库�
 <!-- /slot -->
 
 <!-- slot: update-2 -->
-**确认**：用户在本会话中要求更新 tsw（例如“更新 tsw”“更新一下”），就是对拉取、render、重读 skill、重启 Dashboard 服务这些无影响步骤的确认，不必逐步再问。由其他原因触发时（`sessionStart` 提示接线不一致、`attempt_start` 被拒绝、worker 请求），先向用户说明要更新什么、为什么：当前是用户在场交互的轮次时，优先用 GHCP 原生 `ask_user` 选择框请用户确认（例如「现在更新」「稍后再说」；用户取消或跳过时不更新）；由后台唤醒触发时不调用阻塞的原生 `ask_user`，改用普通回复说明并结束本轮，等用户本人明确同意（CP016 §5）。你自己的判断、worker 或例行会话的消息、定时提示都不算确认。用户经 workdeck 发来的同意是用户本人的话。需要用户输入 `/mcp reload`、重启 app 或压缩上下文的步骤（第 5 步）在执行前向用户说明。
+**确认**：用户在本会话中要求更新 tsw（例如“更新 tsw”“更新一下”），就是对拉取、render、重读 skill、重启 Dashboard 服务这些无影响步骤的确认，不必逐步再问。由其他原因触发时（`sessionStart` 提示接线不一致、`attempt_start` 被拒绝、worker 请求），用 `tsw-present_question` 提供「现在更新」「稍后再说」，再用普通回复说明要更新什么、为什么及选项并结束本轮。未明确同意不更新，不调用原生 `ask_user`（CC-B15，CP016 §5）。你自己的判断、worker 或例行会话的消息、定时提示都不算确认。用户经 workdeck 发来的同意是用户本人的话。需要用户输入 `/mcp reload`、重启 app 或压缩上下文的步骤（第 5 步）在执行前向用户说明。
 <!-- /slot -->
 
 <!-- slot: update-3 -->

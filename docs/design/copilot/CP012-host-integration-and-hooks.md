@@ -33,7 +33,7 @@ Copilot 的 hook 事件与 Claude 的对应（输入字段多为驼峰；`agentS
 | `userPromptSubmitted` | UserPromptSubmit | worker、主会话 | 与 CC012 §2 相同；按 CP013 的消息来源识别，只记录用户的 turn 中的消息（`input.session_message`）；`qq:` 提醒 |
 | `preToolUse` | PreToolUse | 已登记会话 | 护栏（CP008） |
 | `preMcpToolCall` | —（Claude 没有） | 全部 | 返回 `metaToUse`：`tsw/sessionId`（输入的 `sessionId`）与 `tsw/cwd`，只对 tsw 自己的 MCP server（`serverName` 为插件注册的名字）注入（§2.2） |
-| `postToolUse` | PostToolUse | 例行会话、worker、主会话 | 例行会话与 CC019 §2 相同的取数缓存（`workiq-fetch`）；worker 与主会话捕获内置 `ask_user` 的用户提交结果（只记录 `accept`，拒绝 `decline`/`cancel`，并经 `additionalContext` 返回编号或降级提示，见 [CP016 §3](CP016-native-ask-user.md)） |
+| `postToolUse` | PostToolUse | 例行会话、worker、主会话 | 例行会话与 CC019 §2 相同的取数缓存（`workiq-fetch`）；worker 捕获内置 `ask_user` 的结果（只记录 `accept`，经 `additionalContext` 返回编号或降级提示）；主会话新调用由 CC-B15 拒绝，已有表单仅给兼容提示，见 [CP016 §3](CP016-native-ask-user.md) |
 | `agentStop` | Stop | 主会话、worker | 与 CC012 §2 相同（`stop_hook_active` 防循环）；一轮来源按 CP013 的识别 |
 | `sessionEnd` | — | — | 不依赖：App 退出时不可靠（实测） |
 | `permissionRequest`、`userPromptTransformed`、`postToolUseFailure` | — | — | 不注册 |
