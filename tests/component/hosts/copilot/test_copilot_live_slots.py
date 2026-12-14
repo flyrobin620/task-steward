@@ -299,6 +299,19 @@ def ev(
     return {"type": type_, "task_id": task, "actor": {"session_id": actor}, "data": data}
 
 
+def question(worker: str) -> dict[str, Any]:
+    return ev(
+        "input.escalated",
+        "T001",
+        worker,
+        kind="in_session",
+        session_ref=worker,
+        request_id="Q-T001-1",
+        question="multiply 的参数要不要支持 float？",
+        options=["只要 int", "支持 float"],
+    )
+
+
 def test_drive_sends_the_scenarios_messages_in_order_as_the_ledger_moves(tmp_path: Path) -> None:
     """The whole copilot-e2e round: dispatch, answer in the worker, accept, the second task and
     archiving; a busy session gets its message at its next turn boundary."""
@@ -316,11 +329,12 @@ def test_drive_sends_the_scenarios_messages_in_order_as_the_ledger_moves(tmp_pat
         said = [t for _s, t in app.sent]
         if texts["dispatch-T001"] in said and "W1" not in app.items:
             bind("T001", "W1")
-            events.append(ev("input.escalated", "T001", "W1", kind="in_session"))
+            events.append(question("W1"))
             app.items["M"]["activity"] = {"status": "busy"}  # the main session still at work
         elif "W1" in app.items and app.items["M"]["activity"]["status"] == "busy":
             app.items["M"]["activity"] = {"status": "idle"}
-        if texts["answer-T001"] in said and not any(e["type"] == "task.accepted" for e in events):
+            app.items["W1"]["awaiting_user_input"] = True
+        if app.answered and not any(e["type"] == "task.accepted" for e in events):
             events.append(ev("task.accepted", "T001", "M"))
         if texts["accept-T001"] in said and not any(
             e["type"] == "task.user_accepted" for e in events
@@ -351,7 +365,8 @@ def test_drive_sends_the_scenarios_messages_in_order_as_the_ledger_moves(tmp_pat
         "accept-T002",
         "archive-on-accept",
     ]
-    assert app.sent[1] == ("W1", "只要 int")  # the answer goes to the worker, not the main session
+    assert app.answered == [("W1", "只要 int")]
+    assert all(session == "M" for session, _ in app.sent)
     assert log[-1]["state"] == "finished"
     assert not [r for r in log if r.get("state") == "needs-user"]
 
@@ -472,9 +487,20 @@ def test_a_slot_run_resets_both_slots_and_uses_the_registered_repository_project
     monkeypatch.setattr(drv, "_build_in_slot", lambda _live, _run: None)  # tested below
     monkeypatch.delenv("TSW_REPO", raising=False)
     monkeypatch.setenv("TSW_HOME", str(tmp_path / "real"))
+    monkeypatch.setenv("COPILOT_AGENT_SESSION_ID", "outer-worker")
+    monkeypatch.setenv("COPILOT_SESSION_CWD", str(tmp_path / "outer"))
+    monkeypatch.setenv("COPILOT_HOME", str(tmp_path / "outer-app"))
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "invalid")
+    monkeypatch.setenv("GIT_CONFIG_PARAMETERS", "invalid")
     monkeypatch.setenv("TSW_LIVE_RUNS", str(tmp_path / "runs"))
     args = argparse.Namespace(slots_dir=str(slots.root), archive_leftovers=False)
     first = drv._prepare_slots(args)
+    monkeypatch.delenv("GIT_CONFIG_COUNT")
+    monkeypatch.delenv("GIT_CONFIG_PARAMETERS")
+    assert not (tmp_path / "outer-app").exists()
+    child = live.clean_env(first, COPILOT_HOME="probe", CLAUDE_CODE_HOST_SESSION_ID="explicit")
+    assert child["COPILOT_HOME"] == "probe" and child["CLAUDE_CODE_HOST_SESSION_ID"] == "explicit"
+    assert "COPILOT_AGENT_SESSION_ID" not in child and "COPILOT_SESSION_CWD" not in child
     assert first.dir.parent == slots.runs and first.home == slots.home
     manifest = first.manifest()
     assert manifest["slots"] == str(slots.root) and manifest["launcher"] == "L"
@@ -667,6 +693,7 @@ def test_run_keeps_a_failed_run_when_asked_even_if_a_step_raised(
     finished: list[str] = []
     fake = argparse.Namespace(id="R1", dir=tmp_path)
     monkeypatch.setattr(drv, "_prepare_slots", lambda _a: fake)
+    monkeypatch.setattr(drv, "probe", lambda _a: 0)
     monkeypatch.setattr(drv, "wire", lambda _a: 0)
     monkeypatch.setattr(drv, "start", lambda _a: 0)
 
@@ -696,7 +723,7 @@ def test_drive_loop_answers_native_form_when_worker_is_busy_awaiting_input(
     )
     events: list[dict[str, Any]] = [
         {"type": "attempt.bound", "task_id": "T001", "data": {"session_ref": "worker-1"}},
-        {"type": "input.escalated", "task_id": "T001", "data": {"request_id": "Q-T001-1"}},
+        question("worker-1"),
     ]
 
     def resolve_form(text: str) -> None:
@@ -711,7 +738,7 @@ def test_drive_loop_answers_native_form_when_worker_is_busy_awaiting_input(
                 "id": "answer-T001",
                 "to": "T001",
                 "text": "只要 int",
-                "after": [{"event": "input.escalated", "task_id": "T001"}],
+                "after": [{"event": "input.escalated", "task": "T001"}],
             },
             {},
         )
@@ -732,3 +759,97 @@ def test_drive_loop_answers_native_form_when_worker_is_busy_awaiting_input(
     assert code == 0
     assert app.answered == [("worker-1", "只要 int")]
     assert app.sent == []
+
+
+def test_drive_never_fills_an_unexpected_form(tmp_path: Path) -> None:
+    app = FakeApp()
+    app.add("M", project_id="P-home", awaiting_user_input=True)
+    code, log = drive(app, [], tmp_path, lambda _n: None)
+    assert code == 2 and log[-1]["state"] == "needs-user"
+    assert not app.answered and not app.sent
+
+
+def test_native_answer_needs_the_same_form_worker_and_hook(monkeypatch: pytest.MonkeyPatch) -> None:
+    drv = driver(monkeypatch)
+    request, message = "Q-T001-1", "M-T001-2"
+    recorded = ev(
+        "input.session_message",
+        "T001",
+        "W",
+        session_ref="W",
+        request_id=request,
+        message_id=message,
+        text="只要 int",
+    )
+    recorded["actor"]["via"] = "postToolUse"
+    source = {"channel": "in-session", "message_ref": message}
+    resolved = ev(
+        "input.resolved", "T001", "W", request_id=request, source_kind="user", source=source
+    )
+    events = [ev("attempt.bound", "T001", "M", session_ref="W"), question("W"), recorded, resolved]
+    for seq, event in enumerate(events):
+        event["sequence"] = seq
+    log = [
+        {
+            "rule": "answer-T001",
+            "via": "answer",
+            "session": "W",
+            "request": request,
+            "state": "delivered",
+        }
+    ]
+    assert drv.native_answer(live, events, log)
+    assert not drv.native_answer(live, events, [])
+    for obj, key, value in [
+        (recorded["actor"], "via", "userPromptSubmitted"),
+        (recorded["data"], "session_ref", "other"),
+        (recorded["data"], "request_id", "Q-T001-2"),
+        (source, "message_ref", "M-T001-3"),
+        (log[0], "via", "send"),
+        (resolved, "sequence", 1),
+    ]:
+        with monkeypatch.context() as patch:
+            patch.setitem(obj, key, value)
+            assert not drv.native_answer(live, events, log)
+
+
+def test_discard_keeps_probe_manifest_until_deletion_is_confirmed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TSW_LIVE_RUNS", str(tmp_path))
+    run = live.Run.create("copilot-e2e")
+    args = argparse.Namespace(run_id=run.id)
+    run.record("copilot-probe", "probe-1", main="M", worker="W")
+    run.record("copilot-probe", "probe-2", state="removed")
+    with pytest.raises(SystemExit, match=r"probe-1/app.*main=M worker=W.*removed"):
+        live.discard(args)
+    assert live.unresolved(run)[0]["worker"] == "W"
+    run.record("copilot-probe", "probe-1", state="removed")
+    assert live.discard(args) == 0
+    assert not run.dir.exists()
+
+
+def test_verify_requires_probe_for_this_run_and_head(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    drv = driver(monkeypatch)
+    monkeypatch.setenv("TSW_LIVE_RUNS", str(tmp_path))
+    run = live.Run.create("copilot-e2e")
+    args = argparse.Namespace(run_id=run.id)
+
+    def verified() -> dict[str, Any]:
+        drv.verify(args)
+        return live.read_json(run.dir / "result.json")["checks"]
+
+    assert not verified()["P1"]
+    evidence = {
+        "runId": run.id,
+        "head": run.manifest()["productHead"],
+        "checks": {"P1": True, "P2": False, "P3": True},
+    }
+    path = run.dir / "probe.json"
+    path.write_text(json.dumps(evidence), encoding="utf-8")
+    checks = verified()
+    assert checks["P1"] and not checks["P2"] and checks["P3"]
+    run.record("build", "rebuild", state="created", ref="new")
+    assert not verified()["P3"]

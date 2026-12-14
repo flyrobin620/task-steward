@@ -1473,7 +1473,7 @@
       ],
       "omittedTiers": {
         "conformance": "不经过插件接口",
-        "live": "按改动分类与动作由 unit / component / surface 覆盖；真实 app 中按新流程完成一次更新（重启 app 或接班主会话、auto 分类器是否放行接班会话）在合并后由主会话下一次更新时核对，作为任务证据"
+        "live": "按改动分类与动作由 unit / component / surface 覆盖；copilot-e2e 的 P3 只验证隔离运行时原地重载与 worker 连续性，不代替真实 app 中的完整更新（重启 app 或接班主会话、auto 分类器是否放行接班会话），后者在合并后由主会话下一次更新时核对，作为任务证据"
       }
     },
     {
@@ -1606,12 +1606,12 @@
       "status": "active",
       "requiredTiers": [
         "component",
-        "conformance"
+        "conformance",
+        "live"
       ],
       "omittedTiers": {
         "unit": "槽位渲染与能力分支在 component 中经真实文件、git 与账本走通",
-        "surface": "Claude 的 CLI、MCP 与 hooks 表面不变（surface 照旧覆盖）；假宿主的 hook 子进程入口在 component 中经启动器验证",
-        "live": "假宿主没有真实平台；Copilot 的 live 场景由 T406 新增（DN049 §5.4）"
+        "surface": "假宿主的 hook 子进程入口在 component 中经启动器验证；Copilot 的表单、护栏与文件命名空间另见 CP001 §7.8"
       }
     },
     {

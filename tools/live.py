@@ -73,7 +73,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from tools import live_drive  # noqa: E402
-from tools.checks.repo import utf8_stdio  # noqa: E402
+from tools.checks import repo  # noqa: E402
+from tools.checks.repo import child_env, utf8_stdio  # noqa: E402
 from tsw.home import Home  # noqa: E402
 from tsw.machine.ask_user import user_words  # noqa: E402
 from tsw.storage.fs import FsStorage  # noqa: E402
@@ -81,7 +82,7 @@ from tsw.storage.fs import FsStorage  # noqa: E402
 LIVE = ROOT / "tools" / "live"
 SCENARIOS = LIVE / "scenarios"
 RUNS = ROOT / ".local" / "live"  # --runs-dir or TSW_LIVE_RUNS put runs elsewhere
-STRIP_PREFIXES = ("CLAUDE", "ANTHROPIC")
+STRIP_PREFIXES = repo.STRIP_PREFIXES
 WORKER_SESSION = "live-worker-1"
 ORCH_SESSION = "live-setup"
 # The auto mode rule a developer adds to their own user settings so the session running a live
@@ -200,6 +201,7 @@ def installed_state(env: Mapping[str, str] | None = None) -> dict[str, Any]:
     if isinstance(repo, str) and repo and Path(repo).is_dir():
         proc = subprocess.run(
             ["git", "-C", repo, "rev-parse", "HEAD"],
+            env=child_env(),
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -417,7 +419,7 @@ def clean_env(run: Run, **extra: str) -> dict[str, str]:
     run's own tsw calls write no byte code into the build: what is there afterwards was written
     by the sessions' hooks and MCP servers (check B2).
     """
-    env = {k: v for k, v in os.environ.items() if not k.upper().startswith(STRIP_PREFIXES)}
+    env = child_env()
     env.pop("TSW_REPO", None)
     env["TSW_HOME"] = str(run.home)
     env["PYTHONUTF8"] = "1"
@@ -432,6 +434,7 @@ def git_out(cwd: Path, *args: str) -> str:
     proc = subprocess.run(
         ["git", *GIT_ID, *args],
         cwd=cwd,
+        env=child_env(),
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -3470,6 +3473,7 @@ def git_lines(repo: Path, *args: str) -> list[str] | None:
     proc = subprocess.run(
         ["git", *GIT_ID, *args],
         cwd=repo,
+        env=child_env(),
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -3755,12 +3759,15 @@ def reconcile_sessions(run: Run, evs: list[dict[str, Any]]) -> None:
 
 
 def unresolved(run: Run) -> list[dict[str, Any]]:
-    """Sessions and threads not confirmed archived (or confirmed never created)."""
+    """Sessions and threads without confirmed cleanup."""
     return [
         e
         for e in run.manifest()["entries"]
-        if e["kind"] in ("claude-session", "codex-thread")
-        and e["state"] not in ("archived", "not_created")
+        if (e["kind"] == "copilot-probe" and e["state"] != "removed")
+        or (
+            e["kind"] in ("claude-session", "codex-thread")
+            and e["state"] not in ("archived", "not_created")
+        )
     ]
 
 
@@ -3968,6 +3975,17 @@ def merged(
 # ---------------------------------------------------------------------------- cleanup / list
 
 
+def cleanup_hint(entry: dict[str, Any]) -> str:
+    if entry["kind"] == "copilot-probe":
+        return (
+            f"{entry['name']}/app：main={entry['main']} worker={entry['worker']}；"
+            "须在该隔离配置中确认两个 SDK 会话均已删除后，才能把对应清单项标为 removed；"
+            "不适用 --archived"
+        )
+    ref = entry.get("ref") or "会话 ID 未知，先运行 verify 或按名称对账"
+    return f"{entry['kind']} {entry['name']} {ref}（{entry['state']}）"
+
+
 def cleanup(args: argparse.Namespace) -> int:
     run = Run.open(args.run_id)
     threads = cleanup_threads(run)
@@ -3985,8 +4003,7 @@ def cleanup(args: argparse.Namespace) -> int:
         run.save(manifest)
     left = unresolved(run)
     for e in left:
-        ref = e.get("ref") or "会话 ID 未知，先运行 verify 或按名称对账"
-        print(f"未清理：{e['kind']} {e['name']} {ref}（{e['state']}）")
+        print(f"未清理：{cleanup_hint(e)}")
     done = not left and threads["status"] == "passed"
     print("清理完成" if done else f"清理未完成：剩余 {len(left)} 项会话或线程")
     return 0 if done else 1
@@ -3997,8 +4014,8 @@ def discard(args: argparse.Namespace) -> int:
     run = Run.open(args.run_id)
     left = unresolved(run)
     if left:
-        names = ", ".join(f"{e['name']}={e.get('ref')}" for e in left)
-        raise SystemExit(f"live: 还有未确认归档的对象（{names}），先完成 cleanup")
+        names = "；".join(cleanup_hint(e) for e in left)
+        raise SystemExit(f"live: 还有未确认清理的对象（{names}），保留运行目录")
 
     def writable(func: Any, path: str, _exc: Any) -> None:
         Path(path).chmod(0o700)  # git marks its objects read-only on Windows

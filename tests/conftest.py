@@ -1,7 +1,7 @@
 """Shared fixtures and the result recorder used by ``tools/gate.py``.
 
 Every test runs with its own data directory and a scrubbed environment: no inherited
-``CLAUDE*`` / ``ANTHROPIC*`` / ``CODEX*`` variables nor git settings passed in ``GIT_CONFIG_*``,
+``CLAUDE*`` / ``ANTHROPIC*`` / ``CODEX*`` / ``COPILOT*`` variables nor ``GIT_CONFIG_*`` settings,
 and ``HOME`` / ``USERPROFILE`` /
 ``CLAUDE_CONFIG_DIR`` / ``CODEX_HOME`` / ``TSW_STATE_DIR`` / ``LOCALAPPDATA`` / ``ProgramFiles``
 point into the test's temporary directory; ``schtasks`` is the stand-in
@@ -27,10 +27,10 @@ from typing import Any
 
 import pytest
 
+from tools.checks.repo import STRIP_PREFIXES
 from tsw.home import Home, claiming_home, init_home
 from tsw.ledger import Ledger
 
-SCRUBBED_PREFIXES = ("CLAUDE", "ANTHROPIC", "CODEX", "COPILOT")
 RESULTS_ENV = "TSW_RESULTS_FILE"
 TIERS = ("unit", "component", "surface", "conformance")
 FAKE_SCHTASKS = Path(__file__).resolve().parent / "fixtures" / "fake_schtasks.py"
@@ -77,12 +77,7 @@ def reviewer_bin(tmp_path_factory: pytest.TempPathFactory) -> Path:
 @pytest.fixture(autouse=True)
 def isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reviewer_bin: Path) -> Path:
     for key in list(os.environ):
-        if key.upper().startswith(SCRUBBED_PREFIXES) or key in ("TSW_TEST_FAULTS", "TSW_REPO"):
-            monkeypatch.delenv(key, raising=False)
-        # Git settings a host passes in the environment (Claude Code sets safe.bareRepository,
-        # credential helpers and core.fsmonitor this way, T398): the tests' git repositories, bare
-        # origins included, behave as on a machine without them, as in CI.
-        if key.upper().startswith("GIT_CONFIG_"):
+        if key.upper().startswith(STRIP_PREFIXES) or key in ("TSW_TEST_FAULTS", "TSW_REPO"):
             monkeypatch.delenv(key, raising=False)
     user = tmp_path / "user"
     user.mkdir()

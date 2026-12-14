@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -16,6 +17,13 @@ SKIP_DIRS = {
     ".ruff_cache",
 }
 
+STRIP_PREFIXES = ("CLAUDE", "ANTHROPIC", "CODEX", "COPILOT", "GIT_CONFIG_")
+
+
+def child_env() -> dict[str, str]:
+    """Do not let host identity or injected git settings reach an isolated child."""
+    return {k: v for k, v in os.environ.items() if not k.upper().startswith(STRIP_PREFIXES)}
+
 
 def tracked_files(root: Path) -> list[Path]:
     """Files git tracks or would track (untracked but not ignored), else a filtered walk."""
@@ -23,6 +31,7 @@ def tracked_files(root: Path) -> list[Path]:
         proc = subprocess.run(
             ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
             cwd=root,
+            env=child_env(),
             capture_output=True,
             check=True,
         )

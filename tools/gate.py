@@ -38,7 +38,7 @@ sys.path.insert(0, str(ROOT))
 
 from tools.checks import catalog as catalog_check  # noqa: E402
 from tools.checks import stdlib_only  # noqa: E402
-from tools.checks.repo import utf8_stdio  # noqa: E402
+from tools.checks.repo import child_env, utf8_stdio  # noqa: E402
 from tools.scope import STAGES as SCOPE_STAGES  # noqa: E402
 from tsw.cli import iter_commands  # noqa: E402
 from tsw.host.mcp import tool_names as mcp_tool_names  # noqa: E402
@@ -139,11 +139,11 @@ def _shards(tier_dir: Path, jobs: int) -> list[list[Path]]:
     return [sorted(shard) for shard in shards]
 
 
-def _run(cmd: list[str], env: dict[str, str] | None = None) -> tuple[int, str]:
+def _run(cmd: list[str]) -> tuple[int, str]:
     proc = subprocess.run(
         cmd,
         cwd=ROOT,
-        env=env,
+        env=child_env(),
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -218,7 +218,7 @@ class Gate:
                 stale.unlink()
         parallel = _shards(ROOT / "tests" / tier, jobs)
         shards = parallel + [[path] for path in _alone(ROOT / "tests" / tier)]
-        env = dict(os.environ)
+        env = child_env()
         env["PYTHONPATH"] = str(ROOT)
         env["PYTHONUTF8"] = "1"
         started = time.time()
