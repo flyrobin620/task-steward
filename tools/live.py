@@ -3759,12 +3759,15 @@ def reconcile_sessions(run: Run, evs: list[dict[str, Any]]) -> None:
 
 
 def unresolved(run: Run) -> list[dict[str, Any]]:
-    """Sessions and threads not confirmed archived (or confirmed never created)."""
+    """Sessions and threads without confirmed cleanup."""
     return [
         e
         for e in run.manifest()["entries"]
-        if e["kind"] in ("claude-session", "codex-thread")
-        and e["state"] not in ("archived", "not_created")
+        if (e["kind"] == "copilot-probe" and e["state"] != "removed")
+        or (
+            e["kind"] in ("claude-session", "codex-thread")
+            and e["state"] not in ("archived", "not_created")
+        )
     ]
 
 

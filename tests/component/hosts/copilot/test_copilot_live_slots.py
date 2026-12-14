@@ -813,6 +813,22 @@ def test_native_answer_needs_the_same_form_worker_and_hook(monkeypatch: pytest.M
             assert not drv.native_answer(live, events, log)
 
 
+def test_discard_keeps_probe_manifest_until_deletion_is_confirmed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TSW_LIVE_RUNS", str(tmp_path))
+    run = live.Run.create("copilot-e2e")
+    args = argparse.Namespace(run_id=run.id)
+    run.record("copilot-probe", "probe-1", main="M", worker="W")
+    run.record("copilot-probe", "probe-2", state="removed")
+    with pytest.raises(SystemExit, match="probe-1"):
+        live.discard(args)
+    assert live.unresolved(run)[0]["worker"] == "W"
+    run.record("copilot-probe", "probe-1", state="removed")
+    assert live.discard(args) == 0
+    assert not run.dir.exists()
+
+
 def test_verify_requires_probe_for_this_run_and_head(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
