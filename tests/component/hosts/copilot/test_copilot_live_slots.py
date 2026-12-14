@@ -821,7 +821,7 @@ def test_discard_keeps_probe_manifest_until_deletion_is_confirmed(
     args = argparse.Namespace(run_id=run.id)
     run.record("copilot-probe", "probe-1", main="M", worker="W")
     run.record("copilot-probe", "probe-2", state="removed")
-    with pytest.raises(SystemExit, match="probe-1"):
+    with pytest.raises(SystemExit, match="probe-1/app.*main=M worker=W.*removed"):
         live.discard(args)
     assert live.unresolved(run)[0]["worker"] == "W"
     run.record("copilot-probe", "probe-1", state="removed")

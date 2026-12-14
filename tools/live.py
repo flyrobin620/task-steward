@@ -3975,6 +3975,17 @@ def merged(
 # ---------------------------------------------------------------------------- cleanup / list
 
 
+def cleanup_hint(entry: dict[str, Any]) -> str:
+    if entry["kind"] == "copilot-probe":
+        return (
+            f"{entry['name']}/app：main={entry['main']} worker={entry['worker']}；"
+            "须在该隔离配置中确认两个 SDK 会话均已删除后，才能把对应清单项标为 removed；"
+            "不适用 --archived"
+        )
+    ref = entry.get("ref") or "会话 ID 未知，先运行 verify 或按名称对账"
+    return f"{entry['kind']} {entry['name']} {ref}（{entry['state']}）"
+
+
 def cleanup(args: argparse.Namespace) -> int:
     run = Run.open(args.run_id)
     threads = cleanup_threads(run)
@@ -3992,8 +4003,7 @@ def cleanup(args: argparse.Namespace) -> int:
         run.save(manifest)
     left = unresolved(run)
     for e in left:
-        ref = e.get("ref") or "会话 ID 未知，先运行 verify 或按名称对账"
-        print(f"未清理：{e['kind']} {e['name']} {ref}（{e['state']}）")
+        print(f"未清理：{cleanup_hint(e)}")
     done = not left and threads["status"] == "passed"
     print("清理完成" if done else f"清理未完成：剩余 {len(left)} 项会话或线程")
     return 0 if done else 1
@@ -4004,8 +4014,8 @@ def discard(args: argparse.Namespace) -> int:
     run = Run.open(args.run_id)
     left = unresolved(run)
     if left:
-        names = ", ".join(f"{e['name']}={e.get('ref')}" for e in left)
-        raise SystemExit(f"live: 还有未确认归档的对象（{names}），先完成 cleanup")
+        names = "；".join(cleanup_hint(e) for e in left)
+        raise SystemExit(f"live: 还有未确认清理的对象（{names}），保留运行目录")
 
     def writable(func: Any, path: str, _exc: Any) -> None:
         Path(path).chmod(0o700)  # git marks its objects read-only on Windows
