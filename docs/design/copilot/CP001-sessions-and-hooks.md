@@ -108,17 +108,17 @@
    - 以 `tsw init --claim-sessions --host copilot` 建数据目录 `home/`，并 render；
    - 建测试仓库 `repo/` 与裸仓库 `origin.git`，测试仓库带 `.gitignore`，另有只在本地的 `v2-probe` 分支供 V2 使用；
    - 登记场景中的任务，写出 `OPERATOR.md`。
-2. **接线**（先征得用户同意）：`… copilot-e2e wire <运行> --yes` 把这次运行的 hooks 写进 `~/.copilot/hooks/task-steward.json`，把 MCP 服务器 `tsw` 写进 `~/.copilot/mcp-config.json`。第一次接线时先把用户原有的 hooks 文件与 `mcpServers.tsw` 条目存到运行目录（之后重接不覆盖），两个文件都读过、备份后才写入。接线期间本机所有 Copilot 会话都会经过这些 hooks，不属于 tsw 的会话一律放行，每次工具调用多出约 1 秒。接好后完全退出并重新打开 App。
+2. **接线**：先运行 §7.8 的 `… copilot-e2e probe <运行>`。确认没有真实会话冲突并征得用户同意后，`… copilot-e2e wire <运行> --yes` 把这次运行的 hooks 写进 `~/.copilot/hooks/task-steward.json`，把 MCP 服务器 `tsw` 写进 `~/.copilot/mcp-config.json`。第一次接线时先把用户原有的 hooks 文件与 `mcpServers.tsw` 条目存到运行目录（之后重接不覆盖），两个文件都读过、备份后才写入。新会话自动加载新接线，已有会话的加载边界见 CP030 §1。
 3. **只能由用户做的**：
    - 在 App 中把 `home/` 添加为文件夹项目并信任，在其中新建主会话，发出第一条消息；
    - 第一个 worker 会话出现仓库信任卡片时确认。同一仓库之后的会话不再出现（V5）；
    - V2、V3 的探针在不属于本运行的会话中做（`OPERATOR.md` 第 9 步）：本运行的主会话建未登记的会话会被护栏 CC-B9 拒绝。
-4. **其余消息可以由运行 live 的会话代发**：App 1.6 起自带 `%LOCALAPPDATA%\Programs\GitHub Copilot\github.exe`，`github session send <会话 ID> <消息>` 把消息像用户一样送进会话，`github session list` 与 `github session status <会话 ID>` 读会话的列表与状态（包括会话名）。派发、验收、归档都发给主会话；worker 的提问在 worker 会话中直接回复，不要用 App 的提问表单（hook 记不下表单的答复）。
+4. **其余消息可以由运行 live 的会话代发**：派发、验收、归档用 `github session send` 发给主会话。T001 的 worker 先用 `tsw-ask_user` 落账，再弹原生 `ask_user` 单选框；在表单中选“只要 int”，不能用普通消息代替（CP016 §4）。
 5. **运行中修复**：提交修复后运行 `… copilot-e2e rebuild <运行>`。它把运行的分支构建移到 HEAD，为测试数据目录重新 render，并给早先准备的测试仓库补上 `.gitignore`。之后请主会话重读 `tsw-orchestrate` skill；新建的 worker 会话就拿到新的说明。
 6. **证据**：
    - 运行数据目录的账本（`tools/live.py` 的 `events`）；
-   - App 的会话记录 `~/.copilot/session-state/<会话 ID>/events.jsonl`，只读，含 hook 的输入、工具调用与结果、App 的警告。不要外传：其中有本机路径，也可能有凭据（§3.3 第 6 条）；
-   - `… copilot-e2e verify <运行> --v1 … --v5 …` 写出 `result.json`：A1–A9 的检查（`passed`）、可选的 A10、V1–V5 的观察（没给出的列在 `unobserved`，不算通过也不算失败）与账本中 V1 的证据 `V1_ledger`。A6 要求提交之后有主会话的技术验收（`task.accepted`）；A8 只核对没有会话丢失，越界写入被拒由 component 层覆盖（模拟）。
+   - 本运行的 `probe.json` 与槽位的 `drive.jsonl`，不读取 App 数据库或会话记录；
+   - `… copilot-e2e verify <运行> --v1 … --v5 …` 写出 `result.json`：A1–A9 与 §7.8 的隔离检查共同决定 `passed`；另列可选的 A10、V1–V5 的观察（没给出的列在 `unobserved`，不算通过也不算失败）与账本中 V1 的证据 `V1_ledger`。A6 要求提交之后有主会话的技术验收（`task.accepted`）；A8 只核对没有会话丢失，越界写入被拒由 component 层覆盖（模拟）。
 7. **清理**：
    - `… copilot-e2e unwire <运行>` 只删除仍指向本运行数据目录的 hooks 文件与 `mcpServers.tsw`，再放回接线前用户原有的 hooks 文件与 `tsw` 条目（`mcp-config.json` 中的其他服务器不动）；没有接线过的运行拒绝；
    - 用户在 App 中归档剩余会话、删除运行的项目；
@@ -177,13 +177,13 @@ App 的命令行不能在本地项目中建会话（§7.1 第 3 条），也不�
 3. 请启动器在两个项目中各建一个信任会话（`repo/` 用 `workspace_type: "worktree"`，与 worker 相同），kickoff 只回复 ok。
 4. **用户**：在出现信任卡片的会话中确认信任（只此一次；实测只有 `repo/` 的会话出现卡片，文件夹项目 `home/` 的会话直接运行）。`setup` 轮询 `session status`（卡片待确认时有 `repository_trust`，`requires_user_consent: true`），两个会话都已运行完 kickoff 时记下登记完成，请启动器归档它们并读回。
 
-每次运行（`python tools/live.py copilot-e2e run`，可在后台运行；也可以逐步运行下面的子命令）：
+每次运行（确认没有真实会话冲突、用户同意临时接线后 `python tools/live.py copilot-e2e run --yes`；也可以逐步运行下面的子命令）：
 
 1. **检查**：没有别的运行持有槽位（`slots.lock`；上一次运行没有 `finish` 时停下）；`slots.json` 中的两个项目仍按原路径登记（`project list`）；两个项目中没有未归档的会话（上一次运行没有收尾时列出它们并停下，`--archive-leftovers` 请启动器归档后继续）；启动器存在。旧会话不归档就重置是危险的：它们的 hooks 与 MCP 仍指向同一个数据目录路径，被唤醒时会在新的账本中行动。
 2. **重置与准备**：按 §7.2 重置；配置中 `repositories.copilot-repo.host_project` 直接写 `repo/` 的项目 ID（主会话不必再 `add_repository`）；登记场景任务。
-3. **接线**：与 §6 第 2 步相同（备份、写入）；路径固定，内容与上一次相同。
+3. **隔离检查与接线**：先运行 §7.8 的探针，通过后才按 §6 第 2 步接线（备份、写入）。
 4. **建主会话**：请启动器在 `home/` 项目中 `create_session`（`name` 为 `<runId>-main`，`kickoff.mode: "interactive"`，`coordinate_with_creator: false`，kickoff 为“qq: 调用 whoami 与 lease_status”）；按名称从 `session list` 读回会话 ID，记入清单。
-5. **drive**：按场景的 `drive` 规则（与 `tools/live_drive.py` 相同：规则等待的账本事件都出现后发一次），用 `github session send` 把场景写好的话发给主会话或任务当前的 worker（派发、答复、验收、开启归档）。发送前用 `session status` 核对目标会话属于本槽位的两个项目、没有归档；输出不是 `Message sent to <ID>.` 时记为结果未知并停下。drive 还记录 worker 会话的 `repository_trust`：出现即说明需要用户（第一次之后不应出现，作为“无需用户操作”的证据），停下报告。
+5. **drive**：按场景的 `drive` 规则等账本事件，发送前核对目标属于槽位项目、没有归档。派发、验收、开启归档用 `github session send` 发给空闲主会话；只有 T001 约定的问题已落账且绑定的 worker 正等表单时才用 `github session answer`，不把普通消息当表单答复。信任卡片或意外表单需要用户处理；投递结果未知时不重发。
 6. **核对与收尾**：`verify`（A1–A10，与 §6 相同）；请启动器归档本运行仍未归档的会话（主会话与 worker），读回 `archived: true`；无论归档是否成功都拆线、复制账本、释放 `slots.lock`。改动槽位的步骤（`wire`、`rebuild`、`start`、`drive`、`finish`）只在本运行持有槽位时进行：结束了的运行只能 `verify`，不会归档后一个运行的会话或移动它的构建。查询会话状态时只有 App 回答“Session … not found”才算会话已不存在，其他失败停下报告。
 
 ### 7.5 主会话的第一条消息
@@ -208,3 +208,12 @@ GitHub Copilot app 1.6.2，2026-12-07：
 - App 在仓库项目中预热 worktree（`copilot-prewarm-*`，游离 HEAD），第一次重置把它当成上一次运行的遗留而拒绝；改为保留它们（§7.2）。
 - 第一次无人值守运行（live-20261207T110014Z-193a87，构建 6e5c938）：`verify` 的 A1–A9 与 A10 全部通过；drive 代发的 6 条消息（派发 T001、在 worker 中答复、验收 T001、派发 T002、验收 T002、开启验收后归档）都有 App 的投递回执，没有会话出现信任卡片（`unattended.needsUser` 为空，V5 自动记为成立）；收尾时启动器归档了主会话，worker 会话由 tsw 按 `sessions.archive_on_accept` 归档，接线已拆。从派发到全部归档约 40 分钟，用户没有操作。
 - 第二次运行在 PR 的最终 head 上进行，结果见 T420 的报告与 PR。
+
+### 7.8 原生表单与隔离运行时回归
+
+- `gate` 的检查与分片、`live` 的 tsw 与 git 子进程不继承 `CLAUDE*`、`ANTHROPIC*`、`CODEX*`、`COPILOT*` 或 `GIT_CONFIG_*`。运行显式给出的测试环境最后生效。不要从父进程删除 `COPILOT_HOME`：真正接线与拆线必须用同一个用户配置目录。
+- **A4（App）**：T001 的 `input.escalated`（会话内提问）、`input.session_message`（`actor.via=postToolUse`、原文“只要 int”）、`input.resolved` 依次发生；核对同一绑定会话、问题号及答复引用的 `M-…`。槽位还要求同一 worker 的表单投递回执。脚本代选只验证测试任务，不代表真实用户授权。
+- **隔离探针**：`python tools/live.py copilot-e2e prepare` 后运行 `python tools/live.py copilot-e2e probe <运行>`，无需接线或调用模型。需要 Node.js 和本机 Copilot 随附的运行时与 SDK（可用 `TSW_LIVE_COPILOT_RUNTIME` 指定 `copilot-runtime.exe`）。探针在运行目录内使用独立数据目录、账本和 `COPILOT_HOME`，不污染 A4；`run --yes` 在接线前自动运行。`probe.json` 只对本次运行的构建有效，`rebuild` 后重跑，缺少证据不能通过 `verify`。
+  - **P1（CP008、CP016）**：向分支构建生成的 PowerShell `preToolUse` 注入模拟请求，核对 CC-B13 拒绝代答、CC-B14 拒绝 worker 内置建 PR、CC-B15 拒绝主会话原生表单且允许 worker 表单。不会实际执行被拒动作。主会话通过真实 MCP 调用 `present_question`，核对立即返回原选项、不产生待答请求。
+  - **P2（CP029）**：真实 `stage_file` 同步 worker 平铺文件、主会话两个任务及同任务 `work` / `runs` 的同名文档和相对图片，全部写完再比对路径、双链接与内容。不代替 App 或门户点击观察。
+  - **P3（CP030）**：用隔离 SDK 会话执行 `/mcp reload` 对应的 `session.mcp.reload`，核对主会话身份与构建不变、`whoami.runtime.started_at` 更新，同时已绑定 worker 的会话、任务与 MCP 启动时间不变，仍能调用工具。验证运行时而非输入框，不要求已有会话重载 hooks。

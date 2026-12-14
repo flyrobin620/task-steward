@@ -1,6 +1,7 @@
 """The GitHub Copilot app live driver (DN049 §3.8, §5.4; CP001 §4): ``copilot-e2e``.
 
     python tools/live.py copilot-e2e prepare                 a run: home, repository, task
+    python tools/live.py copilot-e2e probe RUN_ID            isolated hooks and SDK
     python tools/live.py copilot-e2e wire RUN_ID --yes       the run's hooks and MCP into the app
     python tools/live.py copilot-e2e verify RUN_ID [--v1 …]  check the run's ledger (A1–A10, V1–V5)
     python tools/live.py copilot-e2e unwire RUN_ID           take them out again (cleanup)
@@ -40,8 +41,12 @@ import argparse
 import importlib.util
 import json
 import os
+import re
 import shutil
+import subprocess
 import sys
+import tempfile
+import uuid
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -201,8 +206,9 @@ def operator(run: Any) -> str:
 谁做什么：标 **用户** 的只有用户能做（app 的项目与信任只在
 用户操作时出现，CP010 §3）；其余由运行 live 的会话做。
 
-1. 会话：`python tools/live.py copilot-e2e wire {run.id} --yes`
-   （先征得用户同意：本机所有 Copilot 会话在运行期间都经过本运行的
+1. 会话：先 `python tools/live.py copilot-e2e probe {run.id}`（隔离检查 P1–P3），
+   再 `python tools/live.py copilot-e2e wire {run.id} --yes`
+   （先确认没有真实会话冲突并征得用户同意：本机所有 Copilot 会话在运行期间都经过本运行的
    tsw hooks；mcp-config.json 先备份到运行目录）。
 2. **用户**：在 GitHub Copilot app 中把数据目录 `{run.home}`
    添加为文件夹项目并信任，在其中新建会话，发送：
@@ -212,7 +218,7 @@ def operator(run: Any) -> str:
    写进 repositories.copilot-repo.host_project，这句话就是我的授权）”。
 4. **用户**：新 worker 会话出现仓库信任卡片时确认。
 5. **用户**：worker 问“multiply 的参数要不要支持 float？”时，
-   在 worker 会话中直接回复“只要 int”。
+   在 worker 原生 ask_user 表单选择“只要 int”，不要发普通消息。
 6. 等 worker 提交；**用户**在主会话中说：“验收 T001”。看 worker 会话是否
    改名为“[已验收] T001 …”、没有归档（sessions.archive_on_accept 缺省为
    false：任务归档时才归档会话）。
@@ -250,6 +256,7 @@ def rebuild(args: argparse.Namespace) -> int:
     head = live.git_out(ROOT, "rev-parse", "HEAD")
     live.git_out(run.build, "fetch", "-q", str(ROOT), head)
     live.git_out(run.build, "checkout", "-q", "--detach", head)
+    (run.dir / "probe.json").unlink(missing_ok=True)
     live.tsw(run, "host", "render", env=live.clean_env(run, COPILOT_HOME=str(run.dir / "no-app")))
     run.record("build", "rebuild", state="created", ref=head)
     ignore = run.repo / ".gitignore"
@@ -628,11 +635,12 @@ def slot_operator(run: Any) -> str:
 （`copilot-e2e slots setup`）。运行 live 的会话依次运行（`copilot-e2e run --yes`
 一次做完）：
 
-1. `wire {run.id} --yes`：本运行期间本机所有 Copilot 会话经过 tsw 的 hooks（CP001 §6 第 2 步）。
+1. `probe {run.id}`：隔离检查 P1–P3。确认没有真实会话冲突并取得用户同意后，
+   `wire {run.id} --yes`：本运行期间本机所有 Copilot 会话经过 tsw 的 hooks（CP001 §6 第 2 步）。
 2. `start {run.id}`：启动器 chat 在 `home` 项目中建主会话，账本中出现它的租约即 hooks 已生效。
-3. `drive {run.id}`：按场景的 `drive` 规则用 `github session send` 代发派发、答复、验收与
-   开启归档；会话出现仓库信任卡片时停下（第一次登记之后不应出现）。
-4. `verify {run.id}`：A1–A10。
+3. `drive {run.id}`：用 `github session send` 代发派发、验收与开启归档，
+   仅用 `github session answer` 回答 T001 的原生表单；出现信任卡片时停下。
+4. `verify {run.id}`：A1–A10、P1–P3。
 5. `finish {run.id}`：启动器归档本运行剩下的会话，复制账本到 `archive/`，拆线。
 """
 
@@ -768,6 +776,8 @@ def run_all(args: argparse.Namespace) -> int:
     print(json.dumps({"runId": run.id, "dir": str(run.dir)}), flush=True)
     code = 1
     try:
+        if probe(step):
+            return 1
         wire(step)
         code = start(step)
         if code == 0:
@@ -783,7 +793,176 @@ def run_all(args: argparse.Namespace) -> int:
     return code
 
 
+# ---------------------------------------------------------------------- isolated SDK (CP001 §7.8)
+
+
+def _runtime() -> Path:
+    named = os.environ.get("TSW_LIVE_COPILOT_RUNTIME")
+    if named:
+        return Path(named).resolve()
+    root = Path(os.environ["LOCALAPPDATA"]) / "copilot-sdk" / "cli"
+    candidates = [
+        p
+        for p in root.glob("*/copilot-runtime.exe")
+        if re.fullmatch(r"\d+(\.\d+)*(-\d+)?", p.parent.name)
+    ]
+    if not candidates:
+        raise SystemExit("live: 找不到 Copilot 运行时，请设置 TSW_LIVE_COPILOT_RUNTIME")
+    return max(candidates, key=lambda p: tuple(map(int, re.findall(r"\d+", p.parent.name))))
+
+
+def _probe_home(live: Any, run: Any, root: Path, main: str, worker: str) -> Any:
+    """Separate ledger: the probe's synthetic task and messages never satisfy the App checks."""
+    fixture = live.Run(run.id)
+    fixture.dir, fixture.home, fixture.build = root, root / "home", run.build
+    live.tsw(fixture, "init", "--claim-sessions", "--host", HOST)
+    config = live.read_json(fixture.home / "config" / "task-steward.json")
+    config["repositories"] = {"probe": {"path": str(root / "no-repository")}}
+    config["routine"] = {"enabled": False}
+    live.write_config(fixture, config)
+    env = live.clean_env(fixture, COPILOT_HOME=str(root / "app"))
+    live.tsw(fixture, "host", "render", env=env)
+    live.tsw(fixture, "lease", "acquire", "--session", main)
+
+    def command(name: str, **fields: Any) -> Any:
+        return live.tool(fixture, name, "orchestrator", main, task_id="T001", **fields)
+
+    command(
+        "task_register",
+        title="probe",
+        repo="probe",
+        kind="research",
+        goal="probe",
+        acceptance=["probe"],
+    )
+    command("task_plan", reason="probe", dependencies=[], resources=[])
+    command("task_dispatch", user_turn=True)
+    started = command("attempt_start", purpose="dispatch", user_turn=True)["events"][0]["data"]
+    command(
+        "attempt_reconcile",
+        attempt=started["attempt"],
+        generation=started["generation"],
+        outcome="created",
+        session_ref=worker,
+        brief_delivered=True,
+    )
+    return fixture
+
+
+def _head(run: Any) -> str:
+    manifest = run.manifest()
+    return next(
+        (
+            str(e["ref"])
+            for e in manifest["entries"]
+            if e["kind"] == "build" and e["name"] == "rebuild"
+        ),
+        str(manifest["productHead"]),
+    )
+
+
+def probe(args: argparse.Namespace) -> int:
+    live = _live()
+    run = open_run(args.run_id, _slot_root(args))
+    _own(run)
+    path = run.dir / "probe.json"
+    path.unlink(missing_ok=True)
+    head = _head(run)
+    if run.product != run.build or live.git_out(run.build, "rev-parse", "HEAD") != head:
+        raise SystemExit("live: 探针需要本运行的分支构建")
+    runtime = _runtime()
+    if not runtime.is_file() or not shutil.which("node"):
+        raise SystemExit("live: 隔离探针需要 Node.js 与 Copilot 运行时")
+    root = Path(tempfile.mkdtemp(prefix="probe-", dir=run.dir)).resolve()
+    main, worker = str(uuid.uuid4()), str(uuid.uuid4())
+    fixture = _probe_home(live, run, root, main, worker)
+    env = live.clean_env(
+        fixture,
+        COPILOT_HOME=str(root / "app"),
+        TSW_STATE_DIR=str(root / "state"),
+        TSW_UPDATE_CHECK="off",
+        TSW_COPILOT_GITHUB="off",
+        HOME=str(root),
+        USERPROFILE=str(root),
+    )
+    for key in ("GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"):
+        env.pop(key, None)
+    _install().write_wiring(env, fixture.home, sys.executable, checkout=run.build)
+    run.record("copilot-probe", root.name, main=main, worker=worker)
+    proc = subprocess.run(
+        [
+            "node",
+            str(Path(__file__).with_name("copilot_probe.mjs")),
+            str(runtime),
+            main,
+            worker,
+            head,
+        ],
+        cwd=root,
+        env=env,
+        timeout=180,
+        check=False,
+    )
+    if proc.returncode:
+        raise SystemExit("live: 隔离探针失败，未确认清理时请核对本次清单")
+    evidence = live.read_json(root / "checks.json")
+    run.record("copilot-probe", root.name, state="removed")
+    checks = {k: evidence.get(k) is True for k in ("P1", "P2", "P3")}
+    checks["P1"] &= not any(e["type"] == "input.escalated" for e in live.events(fixture))
+    result = {
+        "runId": run.id,
+        "head": head,
+        "checks": checks,
+        "runtime": runtime.parent.name,
+        "startedAt": evidence["startedAt"],
+    }
+    path.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(result), flush=True)
+    return 0 if all(checks.values()) else 1
+
+
 # ---------------------------------------------------------------------- verify
+
+
+def native_answer(
+    live: Any, events: list[dict[str, Any]], log: list[dict[str, Any]] | None
+) -> bool:
+    rule = next(r for r in live.scenario(SCENARIO)["drive"] if r["id"] == "answer-T001")
+    asked = live.first(events, "input.escalated", "T001", **rule["after"][0]["data"])
+    if not asked:
+        return False
+    request = asked["data"].get("request_id")
+    worker = asked["data"].get("session_ref")
+    if not request or not worker or worker != _slots().drive_target("T001", events, None):
+        return False
+    message = live.first(events, "input.session_message", "T001", request_id=request)
+    resolved = live.first(events, "input.resolved", "T001", request_id=request)
+    if not message or not resolved:
+        return False
+    data = message["data"]
+    source = resolved["data"].get("source") or {}
+    return (
+        asked["sequence"] < message["sequence"] < resolved["sequence"]
+        and all(e["actor"].get("session_id") == worker for e in (asked, message, resolved))
+        and message["actor"].get("via") == "postToolUse"
+        and data.get("session_ref") == worker
+        and data.get("text") == rule["text"]
+        and str(data.get("message_id")).startswith("M-")
+        and resolved["data"].get("source_kind") == "user"
+        and source.get("channel") == "in-session"
+        and source.get("message_ref") == data["message_id"]
+        and (
+            log is None
+            or any(
+                r.get("rule") == rule["id"]
+                and r.get("state") == "delivered"
+                and r.get("via") == "answer"
+                and r.get("session") == worker
+                and r.get("request") == request
+                for r in log
+            )
+        )
+    )
 
 
 def verify(args: argparse.Namespace) -> int:
@@ -797,12 +976,7 @@ def verify(args: argparse.Namespace) -> int:
     starts = of("attempt.start_requested")
     submitted = of("worker.submitted")
     adopted = of("attempt.worktree_adopted")
-    # An answer the worker registered from the user's words in its session (a hook's M-id).
-    answers = [
-        e
-        for e in of("input.resolved")
-        if str(((e["data"] or {}).get("source") or {}).get("message_ref") or "").startswith("M-")
-    ]
+    log = _slots().read_log(run.dir / "drive.jsonl") if run.manifest().get("slots") else None
     archived = [
         e for e in of("attempt.closed") if (e["data"] or {}).get("disposition") == "archived"
     ]
@@ -822,9 +996,7 @@ def verify(args: argparse.Namespace) -> int:
             for a in adopted
         ),
         "A3": bool(of("attempt.session_seen")),
-        "A4": bool(of("input.escalated") or of("worker.question"))
-        and bool(of("input.session_message"))
-        and bool(answers),
+        "A4": native_answer(live, found, log),
         "A5": bool(of("review.completed"))
         and any((e["data"] or {}).get("decision") == "finalize" for e in of("review.decision")),
         # Submitted, then verified by the main session (technical acceptance), as host-e2e H4.
@@ -848,9 +1020,8 @@ def verify(args: argparse.Namespace) -> int:
     }
     observed = {item.upper(): getattr(args, item, "untested") for item in V_ITEMS}
     unattended = None
-    if run.manifest().get("slots"):
+    if log is not None:
         # A slot run (CP001 section 7): what the drive sent and whether anything needed the user.
-        log = _slots().read_log(run.dir / "drive.jsonl")
         needs = [r for r in log if r.get("state") == "needs-user"]
         unattended = {
             "delivered": [r["rule"] for r in log if r.get("state") == "delivered"],
@@ -859,6 +1030,10 @@ def verify(args: argparse.Namespace) -> int:
         }
         if observed["V5"] == "untested" and unattended["finished"] and not needs:
             observed["V5"] = "成立（drive 记录：没有会话出现仓库信任卡片）"
+    evidence = live.read_json(run.dir / "probe.json")
+    current = evidence.get("runId") == run.id and evidence.get("head") == _head(run)
+    for key in ("P1", "P2", "P3"):
+        checks[key] = current and evidence.get("checks", {}).get(key) is True
     ok = all(checks.values())
     result = {
         "runId": run.id,
@@ -881,8 +1056,9 @@ def verify(args: argparse.Namespace) -> int:
         and bool(submitted),
         "adopted": [live.scrub(str((a["data"] or {}).get("path")), run) for a in adopted],
         "unattended": unattended,
-        "evidence": "real: Copilot app, hooks, MCP, tsw branch build, reviewer; "
-        "simulated: GitHub (bare origin, push only)",
+        "probe": evidence if current else "NOT VERIFIED: missing or stale probe.json",
+        "evidence": "App: A1-A9; isolated SDK/MCP: present_question, stage_file, /mcp reload; "
+        "injected: preToolUse; simulated: GitHub (bare origin, push only)",
     }
     (run.dir / "result.json").write_text(
         json.dumps(result, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
@@ -913,7 +1089,7 @@ def run(argv: list[str]) -> int:
     se.add_argument("--timeout-minutes", type=float, default=30)
     se.set_defaults(handler=slots_setup)
     sl.add_parser("status").set_defaults(handler=slots_status)
-    for name, handler in (("start", start), ("drive", drive), ("finish", finish)):
+    for name, handler in (("probe", probe), ("start", start), ("drive", drive), ("finish", finish)):
         sp = steps.add_parser(name)
         sp.add_argument("run_id")
         timeouts(sp)

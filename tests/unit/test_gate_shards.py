@@ -2,12 +2,38 @@
 
 from __future__ import annotations
 
+import os
+import sys
 from pathlib import Path
 
 import pytest
 
 from tools import gate
 from tools.gate import _alone, _shards
+
+
+def test_gate_child_does_not_inherit_host_or_git_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    keys = [
+        "COPILOT_AGENT_SESSION_ID",
+        "copilot_session_cwd",
+        "CODEX_HOME",
+        "GIT_CONFIG_COUNT",
+        "GIT_CONFIG_KEY_0",
+        "GIT_CONFIG_VALUE_0",
+        "GIT_CONFIG_PARAMETERS",
+    ]
+    for key in keys:
+        monkeypatch.setenv(key, "outer")
+    code, output = gate._run(
+        [
+            sys.executable,
+            "-c",
+            "import os, sys; print([k for k in sys.argv[1:] if k in os.environ])",
+            *keys,
+        ]
+    )
+    assert (code, output) == (0, "[]")
+    assert all(os.environ[key] == "outer" for key in keys)
 
 
 def _write(path: Path, size: int) -> Path:

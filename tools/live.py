@@ -73,7 +73,8 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from tools import live_drive  # noqa: E402
-from tools.checks.repo import utf8_stdio  # noqa: E402
+from tools.checks import repo  # noqa: E402
+from tools.checks.repo import child_env, utf8_stdio  # noqa: E402
 from tsw.home import Home  # noqa: E402
 from tsw.machine.ask_user import user_words  # noqa: E402
 from tsw.storage.fs import FsStorage  # noqa: E402
@@ -81,7 +82,7 @@ from tsw.storage.fs import FsStorage  # noqa: E402
 LIVE = ROOT / "tools" / "live"
 SCENARIOS = LIVE / "scenarios"
 RUNS = ROOT / ".local" / "live"  # --runs-dir or TSW_LIVE_RUNS put runs elsewhere
-STRIP_PREFIXES = ("CLAUDE", "ANTHROPIC")
+STRIP_PREFIXES = repo.STRIP_PREFIXES
 WORKER_SESSION = "live-worker-1"
 ORCH_SESSION = "live-setup"
 # The auto mode rule a developer adds to their own user settings so the session running a live
@@ -200,6 +201,7 @@ def installed_state(env: Mapping[str, str] | None = None) -> dict[str, Any]:
     if isinstance(repo, str) and repo and Path(repo).is_dir():
         proc = subprocess.run(
             ["git", "-C", repo, "rev-parse", "HEAD"],
+            env=child_env(),
             capture_output=True,
             text=True,
             encoding="utf-8",
@@ -417,7 +419,7 @@ def clean_env(run: Run, **extra: str) -> dict[str, str]:
     run's own tsw calls write no byte code into the build: what is there afterwards was written
     by the sessions' hooks and MCP servers (check B2).
     """
-    env = {k: v for k, v in os.environ.items() if not k.upper().startswith(STRIP_PREFIXES)}
+    env = child_env()
     env.pop("TSW_REPO", None)
     env["TSW_HOME"] = str(run.home)
     env["PYTHONUTF8"] = "1"
@@ -432,6 +434,7 @@ def git_out(cwd: Path, *args: str) -> str:
     proc = subprocess.run(
         ["git", *GIT_ID, *args],
         cwd=cwd,
+        env=child_env(),
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -3470,6 +3473,7 @@ def git_lines(repo: Path, *args: str) -> list[str] | None:
     proc = subprocess.run(
         ["git", *GIT_ID, *args],
         cwd=repo,
+        env=child_env(),
         capture_output=True,
         text=True,
         encoding="utf-8",

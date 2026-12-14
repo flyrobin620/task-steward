@@ -38,6 +38,8 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from tools.checks.repo import child_env
+
 GITHUB_ENV = "TSW_LIVE_GITHUB"  # another app command line (tests use a stand-in)
 SLOTS_ENV = "TSW_LIVE_SLOTS"
 STATE = "slots.json"
@@ -312,7 +314,7 @@ def _git(cwd: Path, *args: str, stdin: bytes | None = None, env: Mapping[str, st
         cwd=cwd,
         input=stdin,
         capture_output=True,
-        env={**os.environ, **(env or {})},
+        env={**child_env(), **(env or {})},
         check=False,
     )
     if proc.returncode != 0:
@@ -612,6 +614,25 @@ def read_log(path: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line]
 
 
+def native_question(rule: Any, events: list[dict[str, Any]], session: str) -> str | None:
+    """Only answer the scenario's open question in its original worker, never a later form."""
+    from tools import live_drive  # noqa: PLC0415
+
+    for event in reversed(events):
+        if event.get("task_id") != rule.to:
+            continue
+        if event["type"] in ("input.resolved", "input.handed_off"):
+            return None
+        if event["type"] == "input.escalated":
+            data = event["data"]
+            if data.get("session_ref") == session and any(
+                live_drive.matches(condition, event) for condition in rule.after
+            ):
+                return data.get("request_id")
+            return None
+    return None
+
+
 def drive_loop(
     app: App,
     rules: Sequence[Any],
@@ -683,17 +704,32 @@ def drive_loop(
             if refused is not None:
                 note(rule=rule.id, state="failed", to=rule.to, session=session, detail=refused)
                 continue
+            native = rule.id == "answer-T001"
+            if native and not awaiting_input(status):
+                continue  # the ledger precedes the form; never fall back to a chat message
             if awaiting_input(status):
+                request = native_question(rule, events, session) if native else None
+                if not request:
+                    note(rule="-", state="needs-user", session=session, detail="非预期的提问框")
+                    return 2
                 note(
                     rule=rule.id,
                     state="sending",
                     to=rule.to,
                     session=session,
                     via="answer",
+                    request=request,
                     text=rule.text,
                 )
                 result = app.answer(session, rule.text)
-                note(rule=rule.id, to=rule.to, session=session, via="answer", **result)
+                note(
+                    rule=rule.id,
+                    to=rule.to,
+                    session=session,
+                    via="answer",
+                    request=request,
+                    **result,
+                )
                 if result.get("state") != "delivered":
                     break
                 continue
