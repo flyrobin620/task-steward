@@ -53,6 +53,8 @@ class SessionCaps:
     # The session can clear its own context; without it the routine session is replaced by a
     # new generation when its context is due for clearing (DN019 §7, DN049 §8).
     clear_context: bool = True
+    # Host-specific options recorded with a delegated session start, without the prompt (CP013).
+    launch_options: Callable[[str, str], dict[str, str]] | None = None
 
 
 @dataclass(frozen=True)

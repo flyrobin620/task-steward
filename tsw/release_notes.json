@@ -160,6 +160,13 @@
       "kind": "fix",
       "zh": "Copilot 主会话等你答复时仍可处理其他任务，短选项可在新版 workdeck 中点击回复，子会话保留原生表单",
       "en": "Copilot main sessions keep handling other tasks while you decide, with clickable choices in updated workdeck and native forms in worker sessions"
+    },
+    {
+      "n": 24,
+      "date": "2026-12-16",
+      "kind": "fix",
+      "zh": "Copilot 新建的任务会话和例行会话分别请求各自配置的模型与推理强度，工具批准由 App 决定",
+      "en": "New Copilot worker and routine sessions request their configured model and reasoning effort and leave tool approvals to the app"
     }
   ]
 }
