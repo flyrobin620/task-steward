@@ -280,7 +280,7 @@ class Jobs:
                 elif (
                     previous["status"] in PENDING
                     or row["substate"] == "triaging"
-                    or (retry and (retry_of or previous.get("result", {}).get("outcome")))
+                    or (retry and previous.get("result", {}).get("outcome"))
                 ):
                     if retry_of and retry_of != previous["retry_of"]:
                         raise rejected("重试指向旧作业", reason="stale_job")
@@ -288,10 +288,14 @@ class Jobs:
                         raise rejected("已有其他评审范围，请先续查", reason="review_scope_mismatch")
                     return receipt(previous)
                 elif retry:
+                    # A launch/preflight failure didn't consume the original failed job.
+                    if retry_of and retry_of != previous["retry_of"]:
+                        raise rejected("重试指向旧作业", reason="stale_job")
+                    retry_of = previous["retry_of"]
                     notes = notes or previous.get("notes")
-            if retry_of and (
-                not previous or previous["status"] == "superseded" or retry_of != previous["job_id"]
-            ):
+                elif retry_of:
+                    raise rejected("重试指向旧作业", reason="stale_job")
+            elif retry_of:
                 raise rejected("重试指向旧作业", reason="stale_job")
             require_substate(row, "executing", "revising", "reviewing")
             if not retry:
