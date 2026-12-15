@@ -248,7 +248,7 @@ def test_folder_worker_and_routine_use_their_own_launch_options(home: Home) -> N
     roles = h.config.values["roles"]
     roles["worker"].update(model="gpt-6.2-sol", effort="xhigh", permission_mode="ask")
     roles["routine"].update(model="gpt-6.1-sol", effort="medium")
-    h.register("T001", repo="unconfigured", kind="research")
+    h.register("T001", kind="research")  # Registered demo project without a git checkout.
     h.plan("T001")
     h.run("task_dispatch", task_id="T001", user_turn=False)
     started = h.run("attempt_start", task_id="T001", purpose="dispatch", user_turn=False)
