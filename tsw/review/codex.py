@@ -21,7 +21,7 @@ import shutil
 import subprocess
 import threading
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -58,6 +58,7 @@ class AppServer:
         args: tuple[str, ...] = ("app-server",),
         cwd: str | None = None,
         env: Mapping[str, str] | None = None,
+        cancelled: Callable[[], bool] | None = None,
     ) -> None:
         """A JSON-RPC peer over stdio: ``codex app-server`` by default; ``copilot --acp`` speaks
         the same framing (one JSON message per line) and is listed with it (CP041). ``env``
@@ -65,6 +66,7 @@ class AppServer:
         self.name = f"{Path(executable).stem} {args[0]}" if args else Path(executable).stem
         self.tree = ProcessTree(
             [executable, *args],
+            cancelled=cancelled,
             cwd=cwd,
             env=dict(env) if env is not None else None,
             stdin=subprocess.PIPE,
@@ -193,10 +195,11 @@ def run_review(
     resume_thread: str | None = None,
     keep_thread: bool = True,
     context_window: int | None = None,
+    cancelled: Callable[[], bool] | None = None,
     **_: Any,  # options other reviewers take (add_dirs): the sandbox already reads anywhere
 ) -> ReviewRun:
     """One review turn on a read-only thread; ``resume_thread`` continues an earlier round."""
-    server = AppServer(resolve_executable(executable))
+    server = AppServer(resolve_executable(executable), cancelled=cancelled)
     thread_id: str | None = None
     try:
         _hello(server)

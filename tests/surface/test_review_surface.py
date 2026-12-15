@@ -13,17 +13,20 @@ from typing import Any
 
 import pytest
 
+from tests.component.test_review_run import live_worker
 from tests.fixtures import stubborn_server
 from tests.machine_harness import ORCH, Harness
 from tests.support import REPO_ROOT, child_env, run_tsw, slack
 from tsw import lease
 from tsw.errors import TswError
+from tsw.faults import CRASH_EXIT_CODE
 from tsw.home import Home
 from tsw.ledger import Ledger
 from tsw.machine.base import Caller
 from tsw.review import process
 from tsw.review.codex import AppServer
 from tsw.review.jobs import Jobs
+from tsw.review.run import review_lock as process_lock
 
 pytestmark = pytest.mark.use_case("UC-REVIEW-002")
 
@@ -108,6 +111,9 @@ def test_a_failed_round_over_mcp_is_retried_from_the_command_line(
     review = home.root / "runs" / "T001" / "a1" / "review"
     assert json.loads((review / "r1.json").read_text(encoding="utf-8"))["verdict"] == "pass"
     assert (review / "r1-raw.txt").read_text(encoding="utf-8") == "我觉得可以"
+    assert "## worker 的说明（已执行的验证等）\n\nn\n" in (review / "r1-request.md").read_text(
+        "utf-8"
+    )
 
 
 def alive(pid: int) -> bool:
@@ -249,6 +255,22 @@ def test_a_child_left_holding_the_pipe_is_ended_without_waiting_for_it(
 def test_without_a_job_the_reviewer_never_runs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    if sys.platform != "win32":
+        # EOF on the bootstrap's gate must close stdout without ever exec'ing the reviewer.
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import sys; from tsw.review.process import ProcessTree; "
+                "ProcessTree([sys.executable, '-c', 'print(123)'])",
+            ],
+            env=child_env(TSW_TEST_FAULTS="review.before_watchdog:exit"),
+            capture_output=True,
+            timeout=slack(10),
+            check=False,
+        )
+        assert proc.returncode == CRASH_EXIT_CODE and not proc.stdout
+        return
     pid_file = tmp_path / "child.pid"
     stubborn = REPO_ROOT / "tests" / "fixtures" / "stubborn_server.py"
     monkeypatch.setattr(process._kernel32, "AssignProcessToJobObject", lambda *_: 0)  # pyright: ignore[reportUnknownLambdaType]
@@ -330,6 +352,53 @@ def test_disconnect_then_poll_and_replay_the_same_job(home: Home, tmp_path: Path
         "review.started",
         "review.completed",
     ]
+
+
+def test_new_cycle_reaps_the_running_reviewer_and_releases_the_lock(
+    home: Home, tmp_path: Path
+) -> None:
+    codex, fake = fake_codex(tmp_path, [])
+    h = Harness(home, {"roles": {"reviewer": {"executable": str(codex)}}})
+    cwd = live_worker(h, tmp_path)
+    marker = tmp_path / "old.pid"
+    env = child_env(
+        CLAUDE_CODE_HOST_SESSION_ID="w-1",
+        FAKE_CODEX_BARRIER=str(marker),
+        FAKE_CODEX_LIMIT=str(slack(90)),
+        **fake,
+    )
+    jobs = Jobs(home, env, cwd, "m1")
+    first = jobs.start(head="draft")
+    try:
+        child = wait_for_pid(marker)
+        h.run(
+            "task_update",
+            task_id="T001",
+            goal="新目标",
+            acceptance=["新验收"],
+            user_source=h.source("T001", 1, "change"),
+        )
+        assert jobs.status(first["job_id"])["status"] == "superseded"
+        with process_lock(home, jobs.who, timeout=slack(30)):
+            assert not alive(child)
+    finally:
+        marker.with_suffix(".release").touch()
+    second = jobs.start(head="draft")
+    assert second["cycle"] == 2
+    assert jobs.status(second["job_id"], wait=True)["verdict"] == "pass"
+    assert [e.data["cycle"] for e in h.ledger.storage.read() if e.type == "review.completed"] == [2]
+
+
+def test_preflight_keeps_the_structured_failure_without_opening_a_round(
+    home: Home, tmp_path: Path
+) -> None:
+    codex, fake = fake_codex(tmp_path, [])
+    cwd = bound_worker(home, codex)
+    env = child_env(CLAUDE_CODE_HOST_SESSION_ID="w-1", **fake)
+    failed = wait_job(mcp_call({}, env, cwd), env, cwd)
+    assert failed["code"] == "REJECTED" and failed["details"]["reason"] == "head_missing"
+    assert failed["error"] and "round" not in failed
+    assert not any(e.type == "review.started" for e in Ledger(home).storage.read())
 
 
 def test_retry_that_cannot_spawn_never_consumes_another_attempt(
@@ -584,8 +653,15 @@ def test_extra_repositories_are_reviewed_over_mcp_and_the_command_line(
         "worktree": str(root / "deck"),
     }
     h.run("self_check_failed", Caller("worker", "w-1", "m1"), task_id="T001", reason="new evidence")
-    (tmp_path / "answers.json").write_text(json.dumps([answer]), encoding="utf-8")
+    (tmp_path / "answers.json").write_text(json.dumps(["invalid", answer]), encoding="utf-8")
     args = {"repos": {"deck": {"head": heads["deck"], "base": deck_base}}}
     launched = mcp_call(args, env, root / "demo")
-    done = wait_job(launched, env, root / "demo")
+    failed = wait_job(launched, env, root / "demo")
+    assert failed["outcome"] == "review.failed"
+    retry = {
+        "retry_of": failed["job_id"],
+        "head": failed["head"],
+        "repos": {"deck": {"head": "HEAD"}},
+    }
+    done = wait_job(mcp_call(retry, env, root / "demo"), env, root / "demo")
     assert done["round"] == 2 and done["reviewed_repos"] == {"deck": heads["deck"]}

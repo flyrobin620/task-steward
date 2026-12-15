@@ -84,6 +84,29 @@ def review(h: Harness, workdir: Path, **options: Any) -> dict[str, Any]:
     return review_run.run_round(h.home, {SESSION_ENV: "w-1"}, workdir, machine="m1", **options)
 
 
+def test_review_status_does_not_wait_for_a_pending_tool_list_notification(
+    h: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cwd = live_worker(h, tmp_path)
+    server = Server(h.home, {SESSION_ENV: "w-1"}, cwd)
+    server.machine = "m1"
+    server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+
+    def blocked() -> list[dict[str, Any]]:
+        pytest.fail("review response waited for list_changes")
+
+    monkeypatch.setattr(server, "list_changes", blocked)
+    replies = server.handle(
+        {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {"name": "review_status", "arguments": {}},
+        }
+    )
+    assert json.loads(replies[0]["result"]["content"][0]["text"])["status"] == "idle"
+
+
 def test_abandoned_start_does_not_open_a_round_or_allow_a_late_launch(
     h: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

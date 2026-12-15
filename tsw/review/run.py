@@ -45,7 +45,7 @@ from tsw.ledger import Ledger
 from tsw.locks import FileLock
 from tsw.machine import guards
 from tsw.machine.base import Caller
-from tsw.machine.model import last_round_number, loads, row_dict
+from tsw.machine.model import last_round_number, loads, review_cycle, row_dict
 from tsw.machine.runner import run_tool
 from tsw.machine.worker import CATEGORIES, VERDICTS, validate_result
 from tsw.plugins.catalog import SESSIONS
@@ -128,6 +128,7 @@ class Context:
     session: str
     model: str
     job_id: str | None = None
+    cancelled: Callable[[], bool] | None = None
 
     def command(self, stage: str) -> dict[str, str]:
         return {"command_id": f"review:{self.job_id}:{stage}"} if self.job_id else {}
@@ -323,6 +324,23 @@ def run_locked(
             number = last_round_number(conn, task_id, attempt_id) + int(retry is None)
             if expected != (row["cycle"], number, retry is not None):
                 raise rejected("评审周期或轮次已改变", reason="stale_round")
+        if retry and row and notes is None and ctx.job_id is None:
+            job = read_job(ctx.home, ctx.who)
+            cycle = review_cycle(conn, task_id, attempt_id, row["cycle"])
+            if (
+                job
+                and job["status"] == "failed"
+                and job["cycle"] == row["cycle"]
+                and job["number"] == retry["round"]
+                and job["result"].get("outcome") == "review.failed"
+                and cycle["retries"] == job["retries"] + 1
+                and not conn.execute(
+                    "SELECT 1 FROM judgments WHERE task_id=? AND trigger='review.unavailable' "
+                    "AND status='open'",
+                    (task_id,),
+                ).fetchone()
+            ):
+                notes = job.get("notes")
         # The base each extra repository was last reviewed from in this cycle (DN039 §2).
         earlier_bases: dict[str, str] = {}
         if row is not None:
@@ -1002,6 +1020,7 @@ def _call(
             resume_thread=resume,
             context_window=ctx.config.get("roles.reviewer.context_window"),
             add_dirs=add_dirs,
+            **({"cancelled": ctx.cancelled} if ctx.cancelled else {}),
         )
     except TswError as exc:
         return None, f"{exc.message} {json.dumps(exc.details, ensure_ascii=False)}", None

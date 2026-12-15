@@ -1665,6 +1665,9 @@ class Server:
                 result = self._tool_result(
                     params["name"], params.get("arguments") or {}, params.get("_meta")
                 )
+                if params["name"] in ("review_run", "review_status"):
+                    # The idle watcher sends list changes; don't wait on its ledger lock here.
+                    return [{"jsonrpc": "2.0", "id": mid, "result": result}]
             else:
                 return [_error(mid, METHOD_NOT_FOUND, f"method not found: {method}")]
         except Exception as exc:  # protocol-level failure; tool errors are reported as results

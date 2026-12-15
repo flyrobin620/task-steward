@@ -149,7 +149,7 @@ class Jobs:
             "verdict": current["verdict"] if current else None,
         }
 
-    def recover(self, job: dict[str, Any], error: str) -> None:
+    def recover(self, job: dict[str, Any], error: str, *, failure: TswError | None = None) -> None:
         """Called with the execution lock held. A retry shares a round, not a finish command."""
         key = f"review:{job['job_id']}"
         with self.ledger.view() as conn:
@@ -211,7 +211,8 @@ class Jobs:
             )
             outcome = failed["events"][0]["type"]
         else:
-            self.finish(job, {"ok": False, "error": error})
+            detail = failure.to_dict() if failure else {"ok": False}
+            self.finish(job, {**detail, "error": error})
             return
         self.finish(job, {"ok": False, "outcome": outcome, "error": error, "round": job["number"]})
 
@@ -275,9 +276,6 @@ class Jobs:
                 if retry_of and retry_of == previous["job_id"]:
                     if not retry or previous.get("result", {}).get("outcome") != "review.failed":
                         raise rejected("只能重试本轮已落账的失败", reason="invalid_retry")
-                    if any(scope.values()) and scope != previous["scope"]:
-                        raise rejected("重试必须沿用本轮范围", reason="retry_scope_mismatch")
-                    scope = previous["scope"]
                     notes = notes or previous.get("notes")
                 elif (
                     previous["status"] in PENDING
@@ -343,7 +341,19 @@ def execute() -> None:
         try:
             ctx = run.prepare(jobs.home, os.environ, jobs.cwd, machine=machine)
             ctx.job_id = job_id
-            scope: Mapping[str, Any] = {} if job["retry_of"] else job["scope"]
+            scope: Mapping[str, Any] = job["scope"]
+
+            def superseded() -> bool:
+                try:
+                    with jobs.ledger.view() as conn:
+                        row, _ = task_and_attempt(
+                            conn, ToolEnv(jobs.config, jobs.caller), jobs.task_id
+                        )
+                        return row["cycle"] != job["cycle"] or row["substate"] != "reviewing"
+                except TswError as exc:
+                    return exc.code is not ErrorCode.UNAVAILABLE
+
+            ctx.cancelled = superseded
             result = run.run_locked(
                 ctx,
                 head=scope.get("head"),
@@ -354,7 +364,7 @@ def execute() -> None:
                 on_retry=entering_retry,
             )
         except TswError as exc:
-            jobs.recover(job, f"{exc.code.value}: {exc.message} {exc.details}")
+            jobs.recover(job, exc.message, failure=exc)
             return
         except (OSError, ValueError) as exc:
             jobs.recover(job, f"{type(exc).__name__}: {exc}")

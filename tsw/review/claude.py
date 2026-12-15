@@ -24,7 +24,7 @@ import re
 import subprocess
 import threading
 import uuid
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -92,6 +92,7 @@ def run_review(
     executable: str | None = None,
     resume_thread: str | None = None,
     add_dirs: Iterable[Path] = (),
+    cancelled: Callable[[], bool] | None = None,
     **_: Any,
 ) -> ReviewRun:
     """One read-only round; ``resume_thread`` continues the session of an earlier round."""
@@ -107,6 +108,7 @@ def run_review(
     )
     tree = ProcessTree(
         argv,
+        cancelled=cancelled,
         cwd=str(cwd),
         env=child_env(),
         stdin=subprocess.DEVNULL,
