@@ -19,6 +19,7 @@ from tsw.locks import FileLock
 from tsw.machine.base import Caller
 from tsw.review import run as review_run
 from tsw.review.codex import ReviewRun
+from tsw.review.jobs import Jobs
 
 pytestmark = pytest.mark.use_case("UC-REVIEW-002")
 
@@ -81,6 +82,91 @@ def live_worker(h: Harness, tmp_path: Path, workdir: Path | None = None) -> Path
 
 def review(h: Harness, workdir: Path, **options: Any) -> dict[str, Any]:
     return review_run.run_round(h.home, {SESSION_ENV: "w-1"}, workdir, machine="m1", **options)
+
+
+def test_review_status_does_not_wait_for_a_pending_tool_list_notification(
+    h: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cwd = live_worker(h, tmp_path)
+    server = Server(h.home, {SESSION_ENV: "w-1"}, cwd)
+    server.machine = "m1"
+    server.handle({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+
+    def blocked() -> list[dict[str, Any]]:
+        pytest.fail("review response waited for list_changes")
+
+    monkeypatch.setattr(server, "list_changes", blocked)
+    replies = server.handle(
+        {
+            "jsonrpc": "2.0",
+            "id": 2,
+            "method": "tools/call",
+            "params": {"name": "review_status", "arguments": {}},
+        }
+    )
+    assert json.loads(replies[0]["result"]["content"][0]["text"])["status"] == "idle"
+
+
+def test_abandoned_start_does_not_open_a_round_or_allow_a_late_launch(
+    h: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workdir = live_worker(h, tmp_path)
+    jobs = Jobs(h.home, {SESSION_ENV: "w-1"}, workdir, "m1")
+
+    def lost_launch(*args: object) -> None:
+        pass
+
+    monkeypatch.setattr("tsw.review.jobs._spawn", lost_launch)
+    assert jobs.status()["status"] == "idle"
+    first = jobs.start(head="draft")
+    assert jobs.start(head="draft", notes="more") == first
+    with pytest.raises(TswError, match="续查"):
+        review(h, workdir, head="draft")
+    with pytest.raises(TswError, match="其他评审范围"):
+        jobs.start(head="another")
+    with pytest.raises(TswError, match="过期"):
+        jobs.status("other")
+    monkeypatch.setattr("tsw.review.jobs.time.time", lambda: 10**12)
+    failed = jobs.status()
+    assert failed["status"] == "failed" and "outcome" not in failed
+    second = jobs.start(head="draft")
+    assert second["job_id"] != first["job_id"]
+    h.run(
+        "task_update",
+        task_id="T001",
+        goal="新目标",
+        acceptance=["新验收"],
+        user_source=h.source("T001", 1, "change"),
+    )
+    assert jobs.status(second["job_id"])["status"] == "superseded"
+    assert jobs.start(head="draft")["cycle"] == 2
+    assert not any(e.type == "review.started" for e in h.ledger.storage.read())
+
+
+def test_failed_launch_and_cli_retries_do_not_share_a_stale_receipt(
+    h: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cwd = live_worker(h, tmp_path)
+    jobs = Jobs(h.home, {SESSION_ENV: "w-1"}, cwd, "m1")
+
+    def refused(*args: object) -> None:
+        raise OSError("launch failed")
+
+    monkeypatch.setattr("tsw.review.jobs._spawn", refused)
+    monkeypatch.setitem(review_run.REVIEWERS, "codex-app-server", FakeReviewer("bad", "bad", "bad"))
+    launch = jobs.start(head="draft")
+    assert launch["status"] == "failed" and "outcome" not in launch
+    assert review(h, cwd, head="draft")["outcome"] == "review.failed"
+    assert jobs.status()["status"] == "idle"
+    failed_retry = jobs.start()
+    assert "launch failed" in jobs.status(failed_retry["job_id"])["error"]
+    assert events(h).count("review.failed") == 1
+    assert review(h, cwd)["outcome"] == "review.failed"
+    assert jobs.status()["status"] == "idle"
+    assert review(h, cwd)["outcome"] == "review.unavailable"
+    with pytest.raises(TswError) as unavailable:
+        jobs.start()
+    assert unavailable.value.details["reason"] == "review.unavailable"
 
 
 def test_a_round_is_recorded_with_its_request_and_result(
@@ -273,6 +359,9 @@ def test_one_round_at_a_time_and_a_missing_reviewer_opens_none(
     with lock, pytest.raises(TswError) as busy:
         review(h, workdir, head="d1")
     assert busy.value.details["reason"] == "review_in_progress"
+    with lock, pytest.raises(TswError) as async_busy:
+        Jobs(h.home, {SESSION_ENV: "w-1"}, workdir, "m1").start(head="d1")
+    assert async_busy.value.details["reason"] == "review_in_progress"
     Harness(h.home, {"roles": {"reviewer": {"executable": str(tmp_path / "nope.exe")}}})
     with pytest.raises(TswError) as missing:
         review(h, workdir, head="d1")

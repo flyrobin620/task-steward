@@ -156,6 +156,13 @@ def main() -> None:
                 )
             if not early:
                 send({"id": mid, "result": {"turn": {"id": turn}}})
+            if barrier := os.environ.get("FAKE_CODEX_BARRIER"):
+                marker = Path(barrier)
+                marker.with_suffix(".tmp").write_text(str(os.getpid()), encoding="utf-8")
+                marker.with_suffix(".tmp").replace(marker)
+                deadline = time.monotonic() + float(os.environ["FAKE_CODEX_LIMIT"])
+                while not marker.with_suffix(".release").exists() and time.monotonic() < deadline:
+                    time.sleep(0.05)
             text = next_answer(params["input"][0]["text"])
             thread = params["threadId"]
             item = {"type": "agentMessage", "phase": "final", "text": text}

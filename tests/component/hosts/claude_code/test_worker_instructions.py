@@ -23,6 +23,8 @@ pytestmark = pytest.mark.use_case("UC-HOST-007")
 # What a worker is told to do with tsw: the rules live in the worker instructions only.
 RULE_WORDS = (
     "review_run",
+    "review_status",
+    "只换工具，不改评审内容",
     "review_triage",
     "review_decide",
     "self_check_failed",

@@ -4,7 +4,7 @@
 
 - 主会话（orchestrator）是 app 中的一个会话。
 - 每个任务由主会话启动的关联子会话（worker）执行。
-- worker 完成后自己调用评审器（默认 Codex gpt-6-astra · medium）评审成果，并决定是否迭代；评审预算用完或遇到问题时，先由主会话判断，确需人类时再经渠道请求。
+- worker 用 `review_run` 启动后台自评审，断线后可用 `review_status` 续查，再按结果决定是否迭代。开发任务保留仓库的评审要求，用 tsw 替代重复的代码评审工具，不替代人工审批或专项检查。
 - worker 定稿后由主会话技术验收，最后交用户人工验收。
 - 状态由事件账本驱动，可导入 orchestrator-agent 的全部历史。
 - 运行数据（配置、任务书、账本、报告）放在与本 repo 分离的数据目录 `TSW_HOME`，不提交到本 repo；备份该目录即可。
@@ -160,7 +160,7 @@ claude plugin install task-steward@task-steward
 
 - **运行时**（tsw 的代码）在产品检出中：安装后 PATH 中的 `tsw` 垫片运行检出中的启动器，在任何目录都找得到它。Claude Code 的会话通过插件里的启动器运行 tsw。
 - **数据目录**（账本、任务书、报告）按顺序定位：当前目录所在的、声明了 `claim_sessions` 的数据目录（只用于 live 测试隔离）→ 环境变量 `TSW_HOME` → 本仓库的 `.local/tsw-home` → `~/.tsw`。`tsw home` 显示找到的目录和依据。
-- **当前目录**只影响两件事：上面的 `claim_sessions`，以及 `tsw review run`（在 worker 的 worktree 中评审当前 HEAD）。其他命令在哪个目录运行都一样；`backup`、`restore` 的相对路径按当前目录解析。
+- **当前目录**影响上面的 `claim_sessions` 和 worker 自评审。在 worker 的执行目录中，`tsw review status --wait --json` 等待 MCP 已启动的评审，`tsw review run` 则同步运行一轮，不要用它查询进度。`backup`、`restore` 的相对路径按当前目录解析。
 - 这些命令由你在**会话外的终端**中运行。Claude 会话中只能运行只读命令，写操作经 tsw MCP 工具；验收、退回、取消和 Dashboard 应用在任何会话中都会被拒绝，以免会话替你做决定（[DN021](docs/design/DN021-user-direct-operations.md)）。例外是自我更新：你在主会话中说“更新 tsw”，主会话按 `tsw-update` skill 拉取、运行 `tsw host update-plan` 与 `tsw host render`、重启 Dashboard 常驻服务（`tsw dashboard restart`），再按配置 `update` 请你重启 Claude app（或换到接班主会话、输入 `/compact`）；其他会话运行这些命令会被拒绝（[DN030 §1](docs/design/DN030-self-update.md)）。需要重启 Claude app 或要改用户设置中的 auto 模式规则时，主会话请你在终端运行 `tsw host update`：它一条命令做完终端能做的部分，只在改规则与需要重启时问你，结束后你重启 app、回主会话说一句即可（[DN031](docs/design/DN031-host-update-command.md)）。安装脚本 `tsw setup install` / `uninstall` 也可以在还没有绑定数据目录的会话（第一次安装）与主会话中运行，worker 与例行会话会被拒绝（[DN009 §8](docs/design/DN009-distribution-and-install.md)）。
 
 ### 需要你运行的命令

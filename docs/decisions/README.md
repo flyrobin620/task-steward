@@ -10,6 +10,7 @@
 | [0004](0004-remove-claude-subagent-reviewer.md) | 删除子代理评审器 `claude-subagent` 与 `review_run` 的结果交回参数 | 已接受 |
 | [0005](0005-shelve-codex-host.md) | 搁置 Codex 宿主：撤回 T371 的 Codex 支持并归档 | 已接受 |
 | [0006](0006-merge-without-syncing-main.md) | 合并前不要求与 main 同步 | 已接受 |
+| [0007](0007-async-review.md) | 自评审改为异步 MCP，替代仓库的重复代码评审工具链 | 已接受 |
 
 ## 规则
 

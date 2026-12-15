@@ -21,10 +21,11 @@ opened is recorded as a failed round.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import subprocess
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
@@ -44,7 +45,7 @@ from tsw.ledger import Ledger
 from tsw.locks import FileLock
 from tsw.machine import guards
 from tsw.machine.base import Caller
-from tsw.machine.model import loads, row_dict
+from tsw.machine.model import last_round_number, loads, review_cycle, row_dict
 from tsw.machine.runner import run_tool
 from tsw.machine.worker import CATEGORIES, VERDICTS, validate_result
 from tsw.plugins.catalog import SESSIONS
@@ -82,8 +83,10 @@ def implemented() -> tuple[str, ...]:
 BASE_CANDIDATES = ("origin/HEAD", "origin/main", "main", "origin/master", "master")
 
 
-def ledger_for(home: Home, config: EffectiveConfig, machine: str) -> Ledger:
-    storage = FsStorage(home, segment_max_bytes=int(config.get("ledger.segment_max_mb")) << 20)
+def ledger_for(home: Home, config: EffectiveConfig, machine: str, *, timeout: float = 30) -> Ledger:
+    storage = FsStorage(
+        home, segment_max_bytes=int(config.get("ledger.segment_max_mb")) << 20, lock_timeout=timeout
+    )
     return Ledger(
         home, storage, checkpoint_every=int(config.get("ledger.checkpoint_every")), machine=machine
     )
@@ -124,6 +127,11 @@ class Context:
     executable: str | None
     session: str
     model: str
+    job_id: str | None = None
+    cancelled: Callable[[], bool] | None = None
+
+    def command(self, stage: str) -> dict[str, str]:
+        return {"command_id": f"review:{self.job_id}:{stage}"} if self.job_id else {}
 
 
 @dataclass
@@ -136,28 +144,19 @@ class RepoScope:
     base: str | None
 
 
-def run_round(
+def prepare(
     home: Home,
     env: Mapping[str, str],
     cwd: Path,
     *,
-    head: str | None = None,
-    base: str | None = None,
-    notes: str | None = None,
     machine: str | None = None,
-    repos: Mapping[str, Any] | None = None,
-) -> dict[str, Any]:
-    """One round: a new one, or the open one again (E02).
-
-    ``repos`` gives the head and base of the task's extra repositories (DN039 §2): ``{<id>:
-    {"head": ..., "base": ...}}``; the ones it leaves out are reviewed from their worktree's HEAD.
-    """
+) -> Context:
     config = load_config(home).require_valid()
     machine = machine or lease.this_machine()
     ledger = ledger_for(home, config, machine)
     with ledger.view() as conn:
         who = resolve(conn, home, env, cwd)
-        _require_worker(who)
+        require_worker(who)
         row = row_dict(
             conn.execute("SELECT * FROM tasks WHERE task_id = ?", (who.task_id,)).fetchone()
         )
@@ -209,7 +208,7 @@ def run_round(
         )
     resolver = EXECUTABLES.get(session, resolve_executable)
     executable = resolver(executable_setting)
-    ctx = Context(
+    return Context(
         home=home,
         config=config,
         ledger=ledger,
@@ -220,26 +219,88 @@ def run_round(
         session=session,
         model=model,
     )
-    lock = FileLock(home.locks_dir / f"review-{who.task_id}-{who.attempt}.lock", timeout=0)
+
+
+def review_lock(home: Home, who: Identity, *, timeout: float = 0) -> FileLock:
+    return FileLock(home.locks_dir / f"review-{who.task_id}-{who.attempt}.lock", timeout=timeout)
+
+
+def in_progress() -> TswError:
+    return rejected("本 attempt 已有一轮评审在进行，请稍后续查", reason="review_in_progress")
+
+
+@contextlib.contextmanager
+def review_guard(
+    home: Home, who: Identity, *, observe: bool = False
+) -> Generator[bool, None, None]:
+    """Only the holder may launch or reconcile. Others may observe an atomic receipt."""
+    lock = review_lock(home, who)
     try:
         lock.acquire()
     except TswError as exc:
-        raise rejected(
-            "本 attempt 已有一轮评审在进行，等它结束后再调用", reason="review_in_progress"
-        ) from exc
+        if not observe:
+            raise in_progress() from exc
+        yield False
+        return
     try:
-        return _run_locked(ctx, head=head, base=base, notes=notes, repos=repos)
+        yield True
     finally:
         lock.release()
 
 
-def _run_locked(
+def job_path(home: Home, who: Identity) -> Path:
+    return home.path("runs", str(who.task_id), str(who.attempt), "review", "job.json")
+
+
+def read_job(home: Home, who: Identity) -> dict[str, Any] | None:
+    try:
+        job = json.loads(job_path(home, who).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (ValueError, OSError) as exc:
+        raise TswError(ErrorCode.UNKNOWN, "无法读取评审作业，请检查 job.json") from exc
+    if not isinstance(job, dict) or job.get("protocol") != 2 or not job.get("job_id"):
+        raise TswError(ErrorCode.UNKNOWN, "无法识别评审作业，请检查 job.json")
+    return job
+
+
+def require_no_job(ledger: Ledger, who: Identity) -> None:
+    job = read_job(ledger.home, who)
+    if job and job["status"] in ("starting", "running"):
+        with ledger.view() as conn:
+            row = conn.execute("SELECT cycle FROM tasks WHERE task_id=?", (who.task_id,)).fetchone()
+        if row and row["cycle"] != job["cycle"]:
+            return
+        raise rejected("请用 review_status 续查本次评审", reason="review_in_progress")
+
+
+def run_round(
+    home: Home,
+    env: Mapping[str, str],
+    cwd: Path,
+    *,
+    head: str | None = None,
+    base: str | None = None,
+    notes: str | None = None,
+    machine: str | None = None,
+    repos: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Synchronous CLI: one new round or the open one again (E02)."""
+    ctx = prepare(home, env, cwd, machine=machine)
+    with review_guard(home, ctx.who):
+        require_no_job(ctx.ledger, ctx.who)
+        return run_locked(ctx, head=head, base=base, notes=notes, repos=repos)
+
+
+def run_locked(
     ctx: Context,
     *,
     head: str | None,
     base: str | None,
     notes: str | None,
     repos: Mapping[str, Any] | None,
+    expected: tuple[int, int, bool] | None = None,
+    on_retry: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     task_id, attempt_id = str(ctx.who.task_id), str(ctx.who.attempt)
     with ctx.ledger.view() as conn:  # read again under the lock
@@ -255,10 +316,31 @@ def _run_locked(
             retry = row_dict(
                 conn.execute(
                     "SELECT round, head FROM review_rounds WHERE task_id = ? AND attempt = ? "
-                    "AND verdict IS NULL ORDER BY round DESC LIMIT 1",
-                    (task_id, attempt_id),
+                    "AND cycle = ? AND verdict IS NULL ORDER BY round DESC LIMIT 1",
+                    (task_id, attempt_id, row["cycle"]),
                 ).fetchone()
             )
+        if expected is not None and row is not None:
+            number = last_round_number(conn, task_id, attempt_id) + int(retry is None)
+            if expected != (row["cycle"], number, retry is not None):
+                raise rejected("评审周期或轮次已改变", reason="stale_round")
+        if retry and row and notes is None and ctx.job_id is None:
+            job = read_job(ctx.home, ctx.who)
+            cycle = review_cycle(conn, task_id, attempt_id, row["cycle"])
+            if (
+                job
+                and job["status"] == "failed"
+                and job["cycle"] == row["cycle"]
+                and job["number"] == retry["round"]
+                and job["result"].get("outcome") == "review.failed"
+                and cycle["retries"] == job["retries"] + 1
+                and not conn.execute(
+                    "SELECT 1 FROM judgments WHERE task_id=? AND trigger='review.unavailable' "
+                    "AND status='open'",
+                    (task_id,),
+                ).fetchone()
+            ):
+                notes = job.get("notes")
         # The base each extra repository was last reviewed from in this cycle (DN039 §2).
         earlier_bases: dict[str, str] = {}
         if row is not None:
@@ -360,10 +442,14 @@ def _run_locked(
                 "head": head,
                 **({"base": base} if base else {}),
                 "reviewer": {"session": ctx.session, "model": ctx.model},
+                **ctx.command("start"),
+                **({"expected_version": row["version"]} if expected is not None else {}),
                 **recorded,
             },
         )
         round_no = int(opened["events"][0]["data"]["round"])
+    if retry is not None and on_retry is not None:
+        on_retry()
     # The round is open: from here on every failure is recorded as a failed round.
     try:
         return _review(
@@ -778,11 +864,17 @@ def _finish(
             "round": round_no,
             "result": result,
             "result_path": f"{rel}/r{round_no}.json",
+            **ctx.command("finish"),
         },
     )
-    data = completed["events"][0]["data"]
+    return completed_result(completed["events"][0]["data"], result, meta)
+
+
+def completed_result(
+    data: Mapping[str, Any], result: Mapping[str, Any], meta: Mapping[str, Any]
+) -> dict[str, Any]:
     return {
-        "round": round_no,
+        "round": data["round"],
         "verdict": data["verdict"],
         "reviewed_head": data["reviewed_head"],
         "findings": result["findings"],
@@ -860,7 +952,7 @@ def _fail(ctx: Context, round_no: int, error: str) -> dict[str, Any]:
         ctx.config,
         ctx.caller,
         "review_fail",
-        {"task_id": ctx.who.task_id, "round": round_no, "error": error},
+        {"task_id": ctx.who.task_id, "round": round_no, "error": error, **ctx.command("finish")},
     )
     return {
         "ok": False,
@@ -871,7 +963,7 @@ def _fail(ctx: Context, round_no: int, error: str) -> dict[str, Any]:
     }
 
 
-def _require_worker(who: Identity) -> None:
+def require_worker(who: Identity) -> None:
     if who.role != "worker":
         raise rejected(
             "只有绑定到任务的 worker 会话能运行自评审", reason="role_denied", role=who.role
@@ -928,6 +1020,7 @@ def _call(
             resume_thread=resume,
             context_window=ctx.config.get("roles.reviewer.context_window"),
             add_dirs=add_dirs,
+            **({"cancelled": ctx.cancelled} if ctx.cancelled else {}),
         )
     except TswError as exc:
         return None, f"{exc.message} {json.dumps(exc.details, ensure_ascii=False)}", None

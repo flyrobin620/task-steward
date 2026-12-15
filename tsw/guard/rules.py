@@ -21,6 +21,7 @@ import os
 import re
 import sqlite3
 import sys
+import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, cast
@@ -68,6 +69,7 @@ from tsw.plugins.api import HostIntegration, HostVocabulary
 from tsw.plugins.catalog import SESSIONS
 from tsw.plugins.words import current as current_host
 from tsw.plugins.words import using, w
+from tsw.review.run import read_job
 from tsw.roles import RENDERED_DIR, WORKER, reread_notice
 from tsw.storage.fs import atomic_write
 
@@ -1665,7 +1667,7 @@ class Rules:
         with self.ledger.view() as conn:
             row = row_dict(
                 conn.execute(
-                    "SELECT status, substate FROM tasks WHERE task_id = ?", (who.task_id,)
+                    "SELECT status, substate, cycle FROM tasks WHERE task_id = ?", (who.task_id,)
                 ).fetchone()
             )
         if self.config.valid and who.phase == "live":
@@ -1674,10 +1676,20 @@ class Rules:
             except Exception as exc:  # observation only; never block on it
                 print(f"tsw guard: turn_ended not recorded: {exc}", file=sys.stderr)
             self._record_via(who)
-        if row is not None and row["substate"] == "reviewing" and not again:
+        if again or who.phase != "live" or not row or row["status"] != "in_progress":
+            return None
+        job = read_job(self.home, who)
+        if row["substate"] == "reviewing" or (
+            job
+            and job["cycle"] == row["cycle"]
+            and (
+                job["status"] == "running"
+                or (job["status"] == "starting" and time.time() < job["expires"])
+            )
+        ):
             return block(
-                "评审进行中：再次调用 review_run 完成这一轮"
-                "（或用 review_complete / review_fail 记录结果）后再结束。"
+                "评审进行中：先用 review_status 续查，仍在运行就等待；"
+                "仅 review.failed 用 review_run 的 retry_of 重试，idle 时按账本续跑。"
             )
         return None
 

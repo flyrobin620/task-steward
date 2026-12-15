@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="tsw-source-sha256" content="57ee2e3396e1ec297a54bf1f312aeff1bcdc19fafc6ecd1d953458cd8bf0750f">
+<meta name="tsw-source-sha256" content="765aa43aacf51e28e3d1c9ffbc93e2b65fb3b73bb2d2fcea9b4bb48abfb7b906">
 <title>DN013 会话适配器（P2）</title>
 <style>
 :root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
@@ -93,7 +93,7 @@ class SessionCaps:
 <h2 id="4-三个角色各自选用会话适配器">4. 三个角色各自选用会话适配器</h2>
 <p>主会话、worker、评审器分别在配置中指定会话适配器，三者可以不同：</p>
 <table><thead><tr><th>角色</th><th>配置</th><th>要求的能力</th></tr></thead><tbody><tr><td>主会话</td><td><code>roles.orchestrator.session</code></td><td>主会话所在宿主；用户在该宿主中打开主会话</td></tr><tr><td>worker</td><td><code>roles.worker.session</code></td><td><code>interactive</code>；若 <code>execution=delegated</code>，必须与主会话是同一宿主（委托操作只能由同宿主的主会话执行）</td></tr><tr><td>评审器</td><td><code>roles.reviewer.session</code>（可选 <code>fallback_session</code>）</td><td><code>oneshot</code>、<code>direct</code>、<code>read_only_enforced</code>；<code>incremental</code> 可选，没有时每轮全量评审并附上轮意见</td></tr></tbody></table>
-<p>评审为什么必须 <code>direct</code>：worker 调用 <code>review_run</code> 后需要同步拿到结构化意见再决定迭代，而 delegated 实现只能由模型执行，既无法同步返回，也要由某个模型把结果交回 tsw。交回的结果不能证明出自评审器：由 worker 的模型启动宿主子代理、再交回结果的方式（T325 的 <code>claude-subagent</code>）因此在 T331 删除（DN004 §3，CC004 附录 A）。<code>claude-app</code>、<code>copilot-app</code> 不能做评审器，同一宿主的 direct 形态（<code>claude-headless</code>）可以。</p>
+<p>评审为什么必须 <code>direct</code>：worker 经 <code>review_run</code> 异步启动、<code>review_status</code> 续查（DN004 §3.4），但 tsw 必须直接调用评审器并自行读回结构化意见。delegated 实现只能由模型执行，要由某个模型把结果交回 tsw。交回的结果不能证明出自评审器：由 worker 的模型启动宿主子代理、再交回结果的方式（T325 的 <code>claude-subagent</code>）因此在 T331 删除（DN004 §3，CC004 附录 A）。<code>claude-app</code>、<code>copilot-app</code> 不能做评审器，同一宿主的 direct 形态（<code>claude-headless</code>）可以。</p>
 <p>评审协议（评审包渲染、输出 schema 校验、轮次与周期计数、增量范围）属于核心，与选用哪个会话适配器无关（DN004）。配置校验在评审器与 worker 使用同一模型时给出警告（不阻止），提醒评审视角的独立性下降。</p>
 <p>**为什么 Codex 原生子代理（<code>spawn_agent</code>）不作为默认实现**：它只受创建它的主会话控制，用户不能直接对话，也不能交接。只有在主会话就是 Codex 线程、并且用户接受这些限制时才启用 <code>codex-native</code>，能力声明中 <code>user_direct_chat=false</code>、<code>reuse_session</code> 仅限同一主会话。</p>
 <h2 id="5-宿主没有父子会话时的分组t369">5. 宿主没有父子会话时的分组（T369）</h2>

@@ -213,7 +213,7 @@
     "name": "preference_sources"
   },
   {
-    "description": "运行一轮自评审（DN004）：记录 review_start，调用配置的评审器，按输出契约记录 review_complete 或 review_fail；可能需要数分钟到半小时。评审器由 tsw 启动，结果由 tsw 读回并记账",
+    "description": "异步启动自评审（DN004）：返回 job_id，用 review_status 续查；评审器由 tsw 启动，结果由 tsw 读回并记账。仅 review.failed 用 retry_of 重试",
     "inputSchema": {
       "properties": {
         "base": {
@@ -242,11 +242,28 @@
           },
           "description": "附加仓库的评审范围（DN039 §2）：{仓库 id: {head, base}}；缺省时每个有 worktree 的附加仓库取它的 HEAD 与分叉点",
           "type": "object"
+        },
+        "retry_of": {
+          "description": "本轮失败的 job_id，沿用落账范围",
+          "type": "string"
         }
       },
       "type": "object"
     },
     "name": "review_run"
+  },
+  {
+    "description": "立即续查本 attempt 最新异步自评审。starting/running 按 poll_after_seconds 再查，completed 读回结论，failed 核对 outcome；不启动、不重试",
+    "inputSchema": {
+      "properties": {
+        "job_id": {
+          "description": "可省略，指定时核对作业",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "name": "review_status"
   },
   {
     "description": "在本会话中直接问用户（T11）；超时无回复时转交主会话（DN016 §5）",

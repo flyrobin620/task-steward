@@ -50,6 +50,7 @@ HOST_CLI_COMMANDS = frozenset(
         "mcp",
         "guard",
         "review run",
+        "review status",
         "home",
         "config show",
         "config validate",

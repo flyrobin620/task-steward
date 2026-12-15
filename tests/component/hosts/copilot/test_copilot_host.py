@@ -144,6 +144,8 @@ def test_render_writes_the_apps_instructions_in_its_words(home: Home) -> None:
     assert "host_permission_mode" not in orchestrate
     # File links (CP029 §2, T439): both the worker and the main session use stage_file.
     worker = worker_copy(root).read_text(encoding="utf-8")
+    assert "只换工具，不改评审内容" in worker and "review_status" in worker
+    assert "不再启动原工具" in worker and "专项安全和静态检查照旧" in worker
     agents = (root / "AGENTS.md").read_text(encoding="utf-8")
     for name in ("tsw-orchestrate", "task-intake", "handle-input", "tsw-update", "tsw-demo"):
         skill = (root / ".github" / "skills" / name / "SKILL.md").read_text("utf-8")

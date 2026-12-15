@@ -18,10 +18,12 @@ import os
 import signal
 import subprocess
 import sys
-from collections.abc import Sequence
+import threading
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from tsw.errors import ErrorCode, TswError
+from tsw.faults import fault
 from tsw.winproc import CREATE_NO_WINDOW
 
 # CREATE_NO_WINDOW: a console program started from a process without a console (an MCP server
@@ -96,8 +98,13 @@ if sys.platform == "win32":
 
 
 class ProcessTree:
-    def __init__(self, argv: Sequence[str], **popen: Any) -> None:
+    def __init__(
+        self, argv: Sequence[str], *, cancelled: Callable[[], bool] | None = None, **popen: Any
+    ) -> None:
         self._job: Any = None
+        self._watch: subprocess.Popen[bytes] | None = None
+        self._ended = threading.Event()
+        self._lock = threading.Lock()
         if sys.platform == "win32":
             flags = int(popen.pop("creationflags", 0)) | _CREATE_SUSPENDED
             self.proc = subprocess.Popen(list(argv), creationflags=flags, **popen)
@@ -120,10 +127,70 @@ class ProcessTree:
                 )
             _ntdll.NtResumeProcess(handle)
         else:
-            self.proc = subprocess.Popen(list(argv), start_new_session=True, **popen)
+            self._start_group(argv, **popen)
+        if cancelled is not None:
+            threading.Thread(target=self._monitor, args=(cancelled,), daemon=True).start()
+
+    def _monitor(self, cancelled: Callable[[], bool]) -> None:
+        while not self._ended.wait(1):
+            if cancelled():
+                self.end()
+                return
+
+    def _start_group(self, argv: Sequence[str], **popen: Any) -> None:
+        # The bootstrap can only exec the reviewer after its watchdog is armed. If the
+        # executor dies earlier, the bootstrap sees EOF instead and exits without exec.
+        reader, writer = os.pipe()
+        try:
+            self.proc = subprocess.Popen(
+                [
+                    sys.executable,
+                    "-I",
+                    "-c",
+                    "import os,sys; fd=int(sys.argv[1]); go=os.read(fd,1); os.close(fd); "
+                    "sys.exit(1) if not go else os.execvp(sys.argv[2],sys.argv[2:])",
+                    str(reader),
+                    *argv,
+                ],
+                start_new_session=True,
+                pass_fds=(reader,),
+                **popen,
+            )
+            try:
+                fault("review.before_watchdog")
+                self._watch = subprocess.Popen(
+                    [
+                        sys.executable,
+                        "-I",
+                        "-c",
+                        "import os,signal,sys,contextlib\n"
+                        "if not sys.stdin.buffer.read(1):\n"
+                        " with contextlib.suppress(ProcessLookupError):\n"
+                        "  os.killpg(int(sys.argv[1]), signal.SIGKILL)",
+                        str(self.proc.pid),
+                    ],
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                    creationflags=NO_WINDOW,
+                )
+                os.write(writer, b"1")
+            except BaseException:
+                self.end()
+                raise
+        finally:
+            os.close(reader)
+            os.close(writer)
 
     def end(self) -> None:
         """End every process still in the tree, then reap the direct child."""
+        with self._lock:
+            if not self._ended.is_set():
+                self._ended.set()
+                self._end()
+
+    def _end(self) -> None:
         if sys.platform == "win32":
             if self._job:
                 _kernel32.TerminateJobObject(self._job, 1)
@@ -132,10 +199,23 @@ class ProcessTree:
         else:
             with contextlib.suppress(OSError):
                 os.killpg(self.proc.pid, signal.SIGKILL)
+            if self._watch is not None:
+                _stop_watch(self._watch)
+                self._watch = None
         with contextlib.suppress(OSError):
             self.proc.kill()
         with contextlib.suppress(subprocess.TimeoutExpired):
             self.proc.wait(timeout=10)
+
+
+def _stop_watch(watch: subprocess.Popen[bytes]) -> None:
+    try:
+        watch.communicate(b"1", timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        with contextlib.suppress(OSError):
+            watch.kill()
+        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+            watch.wait(timeout=5)
 
 
 def _job_for(process: int) -> Any:

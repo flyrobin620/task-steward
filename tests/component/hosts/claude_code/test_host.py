@@ -257,6 +257,27 @@ def test_session_start_context_and_lease(h: Harness, tmp_path: Path) -> None:
 
 
 @mark.use_case("UC-HOST-002")
+def test_stop_also_covers_the_window_before_review_start(h: Harness, tmp_path: Path) -> None:
+    session, workdir = worker_task(h, tmp_path)
+    path = h.home.path("runs/T001/a1/review/job.json")
+    path.parent.mkdir(exist_ok=True)
+    job = {
+        "protocol": 2,
+        "job_id": "a",
+        "cycle": 1,
+        "status": "starting",
+        "expires": time.time() + 60,
+    }
+    path.write_text(json.dumps(job), encoding="utf-8")
+    stop = guard(h, session, workdir).run("Stop")
+    assert stop and "review_status" in stop["reason"]
+    assert guard(h, session, workdir, stop_hook_active=True).run("Stop") is None
+    for change in ({"cycle": 0}, {"expires": 0}):
+        path.write_text(json.dumps({**job, **change}), encoding="utf-8")
+        assert guard(h, session, workdir).run("Stop") is None
+
+
+@mark.use_case("UC-HOST-002")
 def test_stop_blocks_on_unhandled_reports_and_unfinished_reviews(
     h: Harness, tmp_path: Path
 ) -> None:

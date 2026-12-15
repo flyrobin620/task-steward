@@ -63,7 +63,8 @@ from tsw.plugins.api import CallIdentity, HostCaps
 from tsw.plugins.words import w
 from tsw.review import models as reviewer_models
 from tsw.review import threads as review_threads
-from tsw.review.run import run_round
+from tsw.review.jobs import Jobs
+from tsw.review.run import require_no_job, review_guard
 from tsw.storage.fs import FsStorage, atomic_write
 from tsw.tasks import task_row
 
@@ -329,15 +330,15 @@ HOST_TOOLS: dict[str, tuple[tuple[str, ...], str, dict[str, Any]]] = {
     ),
     "review_run": (
         ("worker",),
-        "运行一轮自评审（DN004）：记录 review_start，调用配置的评审器，"
-        "按输出契约记录 review_complete 或 review_fail；可能需要数分钟到半小时。"
-        "评审器由 tsw 启动，结果由 tsw 读回并记账",
+        "异步启动自评审（DN004）：返回 job_id，用 review_status 续查；"
+        "评审器由 tsw 启动，结果由 tsw 读回并记账。仅 review.failed 用 retry_of 重试",
         {
             "type": "object",
             "properties": {
                 "head": {"type": "string", "description": "评审的 HEAD；git 执行目录默认取 HEAD"},
                 "base": {"type": "string", "description": "评审范围的起点（base..HEAD）"},
                 "notes": {"type": "string", "description": "已执行的验证命令与结果摘要等说明"},
+                "retry_of": {"type": "string", "description": "本轮失败的 job_id，沿用落账范围"},
                 "repos": {
                     "type": "object",
                     "description": "附加仓库的评审范围（DN039 §2）：{仓库 id: {head, base}}；"
@@ -348,6 +349,15 @@ HOST_TOOLS: dict[str, tuple[tuple[str, ...], str, dict[str, Any]]] = {
                     },
                 },
             },
+        },
+    ),
+    "review_status": (
+        ("worker",),
+        "立即续查本 attempt 最新异步自评审。starting/running 按 poll_after_seconds 再查，"
+        "completed 读回结论，failed 核对 outcome；不启动、不重试",
+        {
+            "type": "object",
+            "properties": {"job_id": {"type": "string", "description": "可省略，指定时核对作业"}},
         },
     ),
     "present_question": (
@@ -531,8 +541,9 @@ class Server:
             and self._env_identity() is None
         )
 
-    def identity(self) -> Identity:
-        with Ledger(self.home, machine=self.machine).view() as conn:
+    def identity(self, *, timeout: float = 30) -> Identity:
+        storage = FsStorage(self.home, lock_timeout=timeout)
+        with Ledger(self.home, storage, machine=self.machine).view() as conn:
             return resolve(conn, self.home, self.caller_env(), self.caller_cwd())
 
     def listed_identity(self) -> Identity:
@@ -604,13 +615,13 @@ class Server:
         binding_mod.name(Ledger(self.home, machine=self.machine), session, binding, "whoami")
         return self.identity()
 
-    def _confirm_deliveries(self, who: Identity) -> None:
+    def _confirm_deliveries(self, who: Identity, *, timeout: float = 30) -> None:
         """A worker's call confirms what was delivered to its session (DN049 §3.9): only for
         hosts that may lose an accepted message, which keep their deliveries until then."""
         if who.role != "worker" or not who.task_id or not who.attempt:
             return
         task_id, attempt_id = who.task_id, who.attempt
-        ledger = Ledger(self.home, machine=self.machine)
+        ledger = Ledger(self.home, FsStorage(self.home, lock_timeout=timeout), machine=self.machine)
         try:
             with ledger.view() as conn:
                 open_ops = [
@@ -647,7 +658,8 @@ class Server:
             )
 
     def call(self, name: str, args: Mapping[str, Any]) -> Any:
-        who = self.identity()
+        timeout = 1 if name in ("review_run", "review_status") else 30
+        who = self.identity(timeout=timeout)
         names = {tool["name"] for tool in self.tools(who)}
         if name not in names:
             raise rejected("当前角色不能使用该工具", reason="role_denied", role=who.role, tool=name)
@@ -660,7 +672,7 @@ class Server:
                 # Where a worker or the routine session sends its wake-up message (DN010 §3).
                 target = lease.orchestrator_session(conn)
             return {**who.to_dict(), "orchestrator_session": target, "runtime": self.runtime}
-        self._confirm_deliveries(who)
+        self._confirm_deliveries(who, timeout=timeout)
         if who.pending and who.pending_role == "spare":
             raise rejected(
                 "备用会话还没有对账：等主会话 spare_reconcile 后再调用",
@@ -682,7 +694,7 @@ class Server:
             )
         config = self._config()
         ledger = self._ledger(config)
-        if name == "review_run":
+        if name in ("review_run", "review_status"):
             handed = sorted(k for k in ("round", "result", "error", "agent_id") if k in args)
             if handed:
                 # T325's subagent reviewer handed its answer back; that path is gone (DN004 §3.2):
@@ -692,15 +704,17 @@ class Server:
                     reason="handback_removed",
                     fields=handed,
                 )
-            return run_round(
-                self.home,
-                self.caller_env(),
-                self.caller_cwd(),
+            jobs = Jobs(
+                self.home, self.caller_env(), self.caller_cwd(), self.machine, timeout=timeout
+            )
+            if name == "review_status":
+                return jobs.status(_opt_str(args, "job_id"))
+            return jobs.start(
                 head=_opt_str(args, "head"),
                 base=_opt_str(args, "base"),
                 notes=_opt_str(args, "notes"),
-                machine=self.machine,
                 repos=_repos_arg(args),
+                retry_of=_opt_str(args, "retry_of"),
             )
         if name in HOST_TOOLS:
             return self._host_tool(name, args, who, config, ledger)
@@ -755,6 +769,10 @@ class Server:
                             ledger, usable, caller, args, self.env
                         ),
                     }
+                    out = run_tool(ledger, usable, caller, name, dict(args))
+            elif name in ("review_start", "review_complete", "review_fail"):
+                with review_guard(self.home, who):
+                    require_no_job(ledger, who)
                     out = run_tool(ledger, usable, caller, name, dict(args))
             else:
                 out = run_tool(ledger, usable, caller, name, dict(args))
@@ -1647,6 +1665,9 @@ class Server:
                 result = self._tool_result(
                     params["name"], params.get("arguments") or {}, params.get("_meta")
                 )
+                if params["name"] in ("review_run", "review_status"):
+                    # The idle watcher sends list changes; don't wait on its ledger lock here.
+                    return [{"jsonrpc": "2.0", "id": mid, "result": result}]
             else:
                 return [_error(mid, METHOD_NOT_FOUND, f"method not found: {method}")]
         except Exception as exc:  # protocol-level failure; tool errors are reported as results
@@ -1692,6 +1713,8 @@ class Server:
         try:
             payload = self.call(name, args)
         except TswError as exc:
+            if name in ("review_run", "review_status") and "lock" in exc.details:
+                exc = TswError(exc.code, "评审状态暂忙，请稍后用 review_status 续查", **exc.details)
             return {
                 "content": [
                     {"type": "text", "text": json.dumps(exc.to_dict(), ensure_ascii=False)}
