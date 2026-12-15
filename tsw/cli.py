@@ -78,6 +78,7 @@ from tsw.plugins.words import w
 from tsw.review import change as reviewer_change
 from tsw.review import models as reviewer_models
 from tsw.review import threads as review_threads
+from tsw.review.jobs import Jobs
 from tsw.review.run import run_round
 from tsw.setup import interactive as setup_interactive
 from tsw.setup import questions as setup_questions
@@ -1088,6 +1089,15 @@ def _cmd_review_run(args: argparse.Namespace) -> dict[str, Any]:
     )
 
 
+def _cmd_review_status(args: argparse.Namespace) -> dict[str, Any]:
+    env = _session_env()
+    if env is None:
+        raise TswError(
+            ErrorCode.REJECTED, "需要在绑定任务的 worker 会话中运行", reason="role_denied"
+        )
+    return Jobs(_home(args), env, Path.cwd()).status(args.job_id, wait=args.wait)
+
+
 def _cmd_review_threads(args: argparse.Namespace) -> dict[str, Any]:
     """List the reviewer's unarchived Codex threads; ``--archive`` archives them (DN042)."""
     if args.archive:
@@ -1454,7 +1464,10 @@ def build_parser() -> argparse.ArgumentParser:
     review = sub.add_parser("review", help="worker 自评审").add_subparsers(
         dest="review_command", required=True, metavar="<review command>"
     )
-    review_run = add(review, "run", _cmd_review_run, "运行一轮自评审（与 MCP 的 review_run 相同）")
+    status = add(review, "status", _cmd_review_status, "续查 MCP 启动的异步自评审")
+    status.add_argument("--job-id", help="核对最新作业的 ID")
+    status.add_argument("--wait", action="store_true", help="等待终态；中断等待不取消评审")
+    review_run = add(review, "run", _cmd_review_run, "同步运行一轮自评审")
     review_run.add_argument("--head", help="评审的 HEAD；git 执行目录默认取 HEAD")
     review_run.add_argument("--base", help="评审范围的起点（base..HEAD）")
     review_run.add_argument("--notes", help="已执行的验证与结果摘要")

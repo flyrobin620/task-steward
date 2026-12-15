@@ -20,6 +20,8 @@ import pytest
 
 from tests.fixtures.copilot import payload
 from tests.machine_harness import Harness
+from tests.support import child_env
+from tests.surface.test_review_surface import bound_worker, fake_codex, mcp_call, wait_job
 from tsw.home import Home
 from tsw.hosts.copilot import install
 from tsw.plugins import registry
@@ -43,6 +45,22 @@ def copilot_home(home: Home) -> Home:
     Harness(home, dict(registry.host("copilot").default_config()))
     registry.host("copilot").render_instructions(home)
     return home
+
+
+@pytest.mark.use_case("UC-REVIEW-002")
+def test_review_survives_copilot_mcp_exit_and_cli_resolves_the_worker(
+    home: Home, tmp_path: Path
+) -> None:
+    codex, fake = fake_codex(tmp_path, ["echo-pass"])
+    cwd = bound_worker(home, codex)
+    env = child_env(
+        TSW_HOST="copilot", COPILOT_AGENT_SESSION_ID="w-1", COPILOT_SESSION_CWD=str(cwd), **fake
+    )
+    started = mcp_call({"head": "draft"}, env, cwd)
+    assert started["status"] == "starting"
+    done = wait_job(started, env, cwd)
+    assert done["reviewed_head"] == "draft"
+    assert mcp_call({}, env, cwd, "review_status")["job_id"] == started["job_id"]
 
 
 def run_line(line: str, body: object) -> subprocess.CompletedProcess[str]:

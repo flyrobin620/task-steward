@@ -98,6 +98,7 @@ if sys.platform == "win32":
 class ProcessTree:
     def __init__(self, argv: Sequence[str], **popen: Any) -> None:
         self._job: Any = None
+        self._watch: subprocess.Popen[bytes] | None = None
         if sys.platform == "win32":
             flags = int(popen.pop("creationflags", 0)) | _CREATE_SUSPENDED
             self.proc = subprocess.Popen(list(argv), creationflags=flags, **popen)
@@ -121,6 +122,29 @@ class ProcessTree:
             _ntdll.NtResumeProcess(handle)
         else:
             self.proc = subprocess.Popen(list(argv), start_new_session=True, **popen)
+            # Only this owner holds the write end. EOF without a clean shutdown means the
+            # owner died; a process group alone would leave the reviewer and its children alive.
+            try:
+                self._watch = subprocess.Popen(
+                    [
+                        sys.executable,
+                        "-I",
+                        "-c",
+                        "import os,signal,sys,contextlib\n"
+                        "if not sys.stdin.buffer.read(1):\n"
+                        " with contextlib.suppress(ProcessLookupError):\n"
+                        "  os.killpg(int(sys.argv[1]), signal.SIGKILL)",
+                        str(self.proc.pid),
+                    ],
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                    creationflags=NO_WINDOW,
+                )
+            except OSError:
+                self.end()
+                raise
 
     def end(self) -> None:
         """End every process still in the tree, then reap the direct child."""
@@ -132,6 +156,9 @@ class ProcessTree:
         else:
             with contextlib.suppress(OSError):
                 os.killpg(self.proc.pid, signal.SIGKILL)
+            if self._watch is not None:
+                self._watch.communicate(b"1")
+                self._watch = None
         with contextlib.suppress(OSError):
             self.proc.kill()
         with contextlib.suppress(subprocess.TimeoutExpired):

@@ -160,6 +160,13 @@
       "kind": "fix",
       "zh": "Copilot 主会话等你答复时仍可处理其他任务，短选项可在新版 workdeck 中点击回复，子会话保留原生表单",
       "en": "Copilot main sessions keep handling other tasks while you decide, with clickable choices in updated workdeck and native forms in worker sessions"
+    },
+    {
+      "n": 24,
+      "date": "2026-12-15",
+      "kind": "change",
+      "zh": "自评审可在后台运行并在断线后续查，开发任务沿用仓库的评审内容，不再用两套工具重复评审同一提交",
+      "en": "Self-reviews run in the background and can be checked after reconnecting, preserving repository review criteria without reviewing the same commit twice"
     }
   ]
 }

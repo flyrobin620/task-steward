@@ -1676,8 +1676,8 @@ class Rules:
             self._record_via(who)
         if row is not None and row["substate"] == "reviewing" and not again:
             return block(
-                "评审进行中：再次调用 review_run 完成这一轮"
-                "（或用 review_complete / review_fail 记录结果）后再结束。"
+                "评审进行中：先用 review_status 续查，仍在运行就等待；"
+                "仅 review.failed 用 review_run 的 retry_of 重试，idle 时按账本续跑。"
             )
         return None
 

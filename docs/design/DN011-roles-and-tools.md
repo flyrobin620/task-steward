@@ -14,7 +14,7 @@
 
 cwd 只作一致性校验：会话 ID 对应的执行目录与会话目录不一致时拒绝写工具。worker 绑定后 MCP server 通知客户端刷新工具列表。
 
-角色只按会话解析：在已绑定数据目录的会话里（主会话、worker、已撤销），`tsw` 命令行只开放不需要声明角色的入口（`mcp`、`guard`、`review run` 与只读命令；`restore`、`quiesce` 等维护命令由用户在会话外运行；`host render` 只开放给主会话，由它在用户明确确认后运行（主会话可以自我更新，DN015 §7，T282）；备份、审计、重建投影与导入经 MCP 工具开放给主会话，见 DN015 §7），`tsw tool run --role` 等写入口由 CLI 自己拒绝，提示改用 MCP。用户本人的入口（`task accept` / `reject` / `cancel`、`status serve`、`reviewer set`（DN041），以及不带 `--user-source` 的 `lease takeover`）在任何宿主会话中都拒绝运行，不看会话角色（DN021）。不在 prompt 中放 token 或 capability 文件路径：会话 ID 已足够区分角色。
+角色只按会话解析：在已绑定数据目录的会话里（主会话、worker、已撤销），`tsw` 命令行只开放不需要声明角色的入口（`mcp`、`guard`、`review run`、`review status` 与只读命令；`restore`、`quiesce` 等维护命令由用户在会话外运行；`host render` 只开放给主会话，由它在用户明确确认后运行（主会话可以自我更新，DN015 §7，T282）；备份、审计、重建投影与导入经 MCP 工具开放给主会话，见 DN015 §7），`tsw tool run --role` 等写入口由 CLI 自己拒绝，提示改用 MCP。用户本人的入口（`task accept` / `reject` / `cancel`、`status serve`、`reviewer set`（DN041），以及不带 `--user-source` 的 `lease takeover`）在任何宿主会话中都拒绝运行，不看会话角色（DN021）。不在 prompt 中放 token 或 capability 文件路径：会话 ID 已足够区分角色。
 
 ## 2. 按角色的 MCP 工具
 
@@ -46,7 +46,7 @@ cwd 只作一致性校验：会话 ID 对应的执行目录与会话目录不一
 | `issue_claim` / `issue_handle` | ✓ | — | 以乐观锁在 GitHub issue 上发表认领评论、记录对新 issue 的处置（`task` / `ignored` / `waiting_user`）（DN050 §7–§8） |
 | `chat_watch_add` / `chat_watch_remove` | — | 仅本任务 | 在例行表中为本任务挂上或撤下 Teams chat 监视项：有他人的新消息时例行会话通知本 worker 会话自己去读（DN020） |
 | `routine_board` / `routine_run` / `routine_armed` / `routine_disarmed` | — | — | 只给例行会话：读取到期的例行项、运行例行项的脚本、登记定时任务的设定与删除（DN019） |
-| `review_run` / `review_triage` / `review_decide` | — | ✓ | DN004 |
+| `review_run` / `review_status` / `review_triage` / `review_decide` | — | ✓ | 异步启动、续查与处置（DN004 §3.4、§5） |
 | `submit` | — | ✓ | T13，执行 G-SUBMIT 检查；worker 已合并时带合并记录（DN002 §3.6） |
 | `report_back` | — | ✓ | `[report]` 回传 |
 | `attention` | ✓ | — | 只读自检：缺证、过期问题、已停未收口、待预启动（`needs_prestart`，DN035）、会话的标题与归档待处置（`sessions`，DN037）、因仓库的 code 任务上限不能派发的任务（`code_cap`，DN040）、已转发尚未最终处置的 GitHub issue（`issues`，DN050 §8） |

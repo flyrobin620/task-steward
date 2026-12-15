@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -18,6 +19,8 @@ from tests.support import REPO_ROOT, child_env, run_tsw, slack
 from tsw import lease
 from tsw.errors import TswError
 from tsw.home import Home
+from tsw.ledger import Ledger
+from tsw.machine.base import Caller
 from tsw.review import process
 from tsw.review.codex import AppServer
 
@@ -36,8 +39,10 @@ def fake_codex(tmp_path: Path, answers: list[Any]) -> tuple[Path, dict[str, str]
     }
 
 
-def bound_worker(home: Home, codex: Path) -> Path:
-    h = Harness(home, {"roles": {"reviewer": {"executable": str(codex)}}})
+def bound_worker(home: Home, codex: Path, timeout: int = 1800) -> Path:
+    h = Harness(
+        home, {"roles": {"reviewer": {"executable": str(codex), "timeout_seconds": timeout}}}
+    )
     h.register("T001", kind="research")
     h.plan("T001")
     workdir = home.root / "work" / "T001" / "a1"
@@ -82,7 +87,9 @@ def test_a_failed_round_over_mcp_is_retried_from_the_command_line(
         check=False,
     )
     assert proc.returncode == 0, proc.stderr
-    failed = json.loads(json.loads(proc.stdout)["result"]["content"][0]["text"])
+    started = json.loads(json.loads(proc.stdout)["result"]["content"][0]["text"])
+    assert started["status"] == "starting"
+    failed = wait_job(started, env, workdir)
     assert (failed["ok"], failed["outcome"], failed["round"]) == (False, "review.failed", 1)
 
     retried = run_tsw("review", "run", "--json", env=env, cwd=workdir)
@@ -251,12 +258,25 @@ def test_without_a_job_the_reviewer_never_runs(
     assert not pid_file.exists()  # ended while still suspended
 
 
-def mcp_call(arguments: dict[str, Any], env: dict[str, str], cwd: Path) -> dict[str, Any]:
+def wait_job(started: dict[str, Any], env: dict[str, str], cwd: Path) -> dict[str, Any]:
+    proc = run_tsw(
+        "review", "status", "--job-id", started["job_id"], "--wait", "--json", env=env, cwd=cwd
+    )
+    assert proc.returncode in (0, 3), proc.stderr
+    result = json.loads(proc.stdout)
+    assert result["job_id"] == started["job_id"]
+    assert result["status"] in ("completed", "failed")
+    return result
+
+
+def mcp_call(
+    arguments: dict[str, Any], env: dict[str, str], cwd: Path, name: str = "review_run"
+) -> dict[str, Any]:
     request = {
         "jsonrpc": "2.0",
         "id": 1,
         "method": "tools/call",
-        "params": {"name": "review_run", "arguments": arguments},
+        "params": {"name": name, "arguments": arguments},
     }
     proc = subprocess.run(
         [sys.executable, "-X", "utf8", str(REPO_ROOT / "plugin" / "bin" / "tsw_launch.py"), "mcp"],
@@ -271,6 +291,105 @@ def mcp_call(arguments: dict[str, Any], env: dict[str, str], cwd: Path) -> dict[
     )
     assert proc.returncode == 0, proc.stderr
     return json.loads(json.loads(proc.stdout)["result"]["content"][0]["text"])
+
+
+def test_disconnect_then_poll_and_replay_the_same_job(home: Home, tmp_path: Path) -> None:
+    codex, fake = fake_codex(tmp_path, [])
+    cwd = bound_worker(home, codex)
+    marker = tmp_path / "waiting.pid"
+    env = child_env(
+        CLAUDE_CODE_HOST_SESSION_ID="w-1",
+        FAKE_CODEX_BARRIER=str(marker),
+        FAKE_CODEX_LIMIT=str(slack(90)),
+        **fake,
+    )
+    args = {"head": "draft-1", "notes": "review compatibility and rollback"}
+    try:
+        before = time.monotonic()
+        started = mcp_call(args, env, cwd)  # each call exits its stdio server
+        assert time.monotonic() - before < 10
+        assert started["status"] == "starting" and "verdict" not in started
+        wait_for_pid(marker)
+        before = time.monotonic()
+        pending = mcp_call({}, env, cwd, "review_status")
+        assert time.monotonic() - before < 10
+        assert pending["status"] == "running" and pending["job_id"] == started["job_id"]
+        assert pending["round"] == 1 and pending["head"] == "draft-1"
+        assert mcp_call(args, env, cwd)["job_id"] == started["job_id"]
+        assert "review_scope_mismatch" in mcp_error({"head": "draft-2"}, env, cwd)
+        refused = run_tsw("review", "run", "--json", env=env, cwd=cwd)
+        assert "review_in_progress" in refused.stderr
+    finally:
+        marker.with_suffix(".release").touch()
+    done = wait_job(started, env, cwd)
+    assert done["verdict"] == "pass"
+    assert mcp_call(args, env, cwd)["job_id"] == done["job_id"]
+    assert mcp_call({"job_id": done["job_id"]}, env, cwd, "review_status")["verdict"] == "pass"
+    assert [e.type for e in Ledger(home).storage.read() if e.type.startswith("review.")] == [
+        "review.started",
+        "review.completed",
+    ]
+
+
+@pytest.mark.parametrize("crash", [True, False])
+def test_backend_death_or_timeout_fails_once_and_retry_reuses_round(
+    home: Home, tmp_path: Path, crash: bool
+) -> None:
+    codex, fake = fake_codex(tmp_path, [])
+    cwd = bound_worker(home, codex, timeout=60 if crash else 2)
+    marker = tmp_path / "waiting.pid"
+    env = child_env(
+        CLAUDE_CODE_HOST_SESSION_ID="w-1",
+        FAKE_CODEX_BARRIER=str(marker),
+        FAKE_CODEX_LIMIT=str(slack(90)),
+        **fake,
+    )
+    started = mcp_call({"head": "draft"}, env, cwd)
+    try:
+        child = wait_for_pid(marker)
+        if crash:
+            job = json.loads(
+                home.path("runs", "T001", "a1", "review", "job.json").read_text("utf-8")
+            )
+            assert job["job_id"] == started["job_id"] and job["status"] == "running"
+            os.kill(job["pid"], signal.SIGTERM)
+        failed = wait_job(started, env, cwd)
+        assert failed["outcome"] == "review.failed"
+        assert ("异常退出" if crash else "timedOut") in failed["error"]
+        assert not alive(child)
+    finally:
+        marker.with_suffix(".release").touch()
+    assert mcp_call({"head": "draft"}, env, cwd)["status"] == "failed"
+    retry = {"retry_of": started["job_id"]}
+    second = mcp_call(retry, env, cwd)
+    assert second["job_id"] != started["job_id"]
+    assert mcp_call(retry, env, cwd)["job_id"] == second["job_id"]
+    done = wait_job(second, env, cwd)
+    assert (done["round"], done["reviewed_head"]) == (1, "draft")
+    assert [e.type for e in Ledger(home).storage.read() if e.type.startswith("review.")] == [
+        "review.started",
+        "review.failed",
+        "review.completed",
+    ]
+
+
+@pytest.mark.parametrize("answer", ["echo-pass", "invalid"])
+def test_crash_after_ledger_commit_recovers_the_exact_outcome(
+    home: Home, tmp_path: Path, answer: str
+) -> None:
+    codex, fake = fake_codex(tmp_path, [answer])
+    cwd = bound_worker(home, codex)
+    env = child_env(
+        CLAUDE_CODE_HOST_SESSION_ID="w-1", TSW_TEST_FAULTS="review.after_finish:exit", **fake
+    )
+    started = mcp_call({"head": "draft"}, env, cwd)
+    done = wait_job(started, env, cwd)
+    if answer == "echo-pass":
+        assert done["verdict"] == "pass" and done["reviewed_head"] == "draft"
+    else:
+        assert done["outcome"] == "review.failed" and "JSON" in done["error"]
+    assert mcp_call({}, env, cwd, "review_status")["status"] == done["status"]
+    assert len([e for e in Ledger(home).storage.read() if e.type.startswith("review.")]) == 2
 
 
 def test_claude_reviews_over_mcp_without_the_hosts_variables(home: Home, tmp_path: Path) -> None:
@@ -307,7 +426,7 @@ def test_claude_reviews_over_mcp_without_the_hosts_variables(home: Home, tmp_pat
     # The hand-back of T325's subagent reviewer is gone: said so, no round is opened.
     refused = mcp_error({"round": 1, "result": "{}"}, env, workdir)
     assert "不再接受交回的评审结果" in refused
-    done = mcp_call({"head": "draft-1"}, env, workdir)
+    done = wait_job(mcp_call({"head": "draft-1"}, env, workdir), env, workdir)
     assert (done["round"], done["verdict"], done["reviewed_head"]) == (1, "pass", "draft-1")
     call = json.loads((tmp_path / "claude.log").read_text(encoding="utf-8").splitlines()[0])
     assert call["inherited"] == []
@@ -433,3 +552,9 @@ def test_extra_repositories_are_reviewed_over_mcp_and_the_command_line(
         "base": deck_base,
         "worktree": str(root / "deck"),
     }
+    h.run("self_check_failed", Caller("worker", "w-1", "m1"), task_id="T001", reason="new evidence")
+    (tmp_path / "answers.json").write_text(json.dumps([answer]), encoding="utf-8")
+    args = {"repos": {"deck": {"head": heads["deck"], "base": deck_base}}}
+    launched = mcp_call(args, env, root / "demo")
+    done = wait_job(launched, env, root / "demo")
+    assert done["round"] == 2 and done["reviewed_repos"] == {"deck": heads["deck"]}

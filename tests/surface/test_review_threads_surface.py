@@ -17,6 +17,7 @@ import pytest
 
 from tests.machine_harness import ORCH, Harness
 from tests.support import REPO_ROOT, child_env, run_tsw, slack
+from tests.surface.test_review_surface import wait_job
 from tsw import lease
 from tsw.home import Home
 from tsw.machine.base import Caller
@@ -86,7 +87,8 @@ def test_submit_over_mcp_archives_the_review_thread_in_codex(home: Home, tmp_pat
     h.ledger.commit(lease.release("orch-1", machine="m1", actor=ORCH.actor()))
     env = child_env(CLAUDE_CODE_HOST_SESSION_ID="w-1", **fake_env)
 
-    reviewed = mcp_call("review_run", {"head": "draft-1", "notes": "n"}, env, workdir)
+    started = mcp_call("review_run", {"head": "draft-1", "notes": "n"}, env, workdir)
+    reviewed = wait_job(started, env, workdir)
     assert reviewed["verdict"] == "pass"
     thread = reviewed["thread_id"]
     kept = json.loads(store.read_text(encoding="utf-8"))[thread]

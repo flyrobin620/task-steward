@@ -19,6 +19,7 @@ from tsw.locks import FileLock
 from tsw.machine.base import Caller
 from tsw.review import run as review_run
 from tsw.review.codex import ReviewRun
+from tsw.review.jobs import Jobs
 
 pytestmark = pytest.mark.use_case("UC-REVIEW-002")
 
@@ -81,6 +82,42 @@ def live_worker(h: Harness, tmp_path: Path, workdir: Path | None = None) -> Path
 
 def review(h: Harness, workdir: Path, **options: Any) -> dict[str, Any]:
     return review_run.run_round(h.home, {SESSION_ENV: "w-1"}, workdir, machine="m1", **options)
+
+
+def test_abandoned_start_does_not_open_a_round_or_allow_a_late_launch(
+    h: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    workdir = live_worker(h, tmp_path)
+    jobs = Jobs(h.home, {SESSION_ENV: "w-1"}, workdir, "m1")
+
+    def lost_launch(*args: object) -> None:
+        pass
+
+    monkeypatch.setattr("tsw.review.jobs._spawn", lost_launch)
+    assert jobs.status()["status"] == "idle"
+    first = jobs.start(head="draft")
+    assert jobs.start(head="draft", notes="more") == first
+    with pytest.raises(TswError, match="续查"):
+        review(h, workdir, head="draft")
+    with pytest.raises(TswError, match="其他评审范围"):
+        jobs.start(head="another")
+    with pytest.raises(TswError, match="过期"):
+        jobs.status("other")
+    monkeypatch.setattr("tsw.review.jobs.time.time", lambda: 10**12)
+    failed = jobs.status()
+    assert failed["status"] == "failed" and "outcome" not in failed
+    second = jobs.start(head="draft")
+    assert second["job_id"] != first["job_id"]
+    h.run(
+        "task_update",
+        task_id="T001",
+        goal="新目标",
+        acceptance=["新验收"],
+        user_source=h.source("T001", 1, "change"),
+    )
+    assert jobs.status(second["job_id"])["status"] == "superseded"
+    assert jobs.start(head="draft")["cycle"] == 2
+    assert not any(e.type == "review.started" for e in h.ledger.storage.read())
 
 
 def test_a_round_is_recorded_with_its_request_and_result(
