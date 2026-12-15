@@ -261,11 +261,22 @@ def test_an_autopilot_continuation_is_not_the_users_words() -> None:
     assert is_automated(event.prompt or "")
 
 
-def test_sessions_are_created_interactive_so_answers_reach_them() -> None:
-    texts = slots.texts()
-    assert 'kickoff.mode: "interactive"' in texts["orchestrate-11"]
-    assert 'kickoff.mode: "interactive"' in texts["orchestrate-13"]
-    assert '"autopilot"' not in texts["orchestrate-11"].replace("不用 `autopilot`", "")
+@pytest.mark.parametrize("slot", ["orchestrate-11", "orchestrate-13"])
+def test_sessions_use_the_recorded_interactive_launch_options(slot: str) -> None:
+    text = slots.texts()[slot]
+    assert 'kickoff.mode: "interactive"' in text
+    assert "data.launch_options" in text and "kickoff.reasoning_effort" in text
+    assert "permission_mode" not in text and '"autopilot"' not in text
+
+
+def test_launch_options_request_effort_without_overriding_permissions_or_context() -> None:
+    launch = copilot.COPILOT_APP.launch_options
+    assert launch is not None
+    assert launch("gpt-6.1-sol", "xhigh") == {
+        "mode": "interactive",
+        "model": "gpt-6.1-sol",
+        "reasoning_effort": "xhigh",
+    }
 
 
 def test_the_apps_blocks_around_a_typed_message_are_not_the_users_words() -> None:

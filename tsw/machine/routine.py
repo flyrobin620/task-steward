@@ -1825,6 +1825,13 @@ def routine_start(inp: Mapping[str, Any], env: ToolEnv) -> Command:
             raise rejected(
                 "无法创建例行会话的目录", reason="workdir_unavailable", error=str(exc)
             ) from exc
+        model = env.config.get("roles.routine.model")
+        effort = env.config.get("roles.routine.effort")
+        options = (
+            caps.launch_options(model, effort)
+            if caps is not None and caps.launch_options is not None
+            else None
+        )
         return [
             EventDraft(
                 type="routine.start_requested",
@@ -1834,10 +1841,11 @@ def routine_start(inp: Mapping[str, Any], env: ToolEnv) -> Command:
                     "workdir": WORKDIR,
                     "adapter": adapter,
                     "controller": env.caller.session_id,
-                    "model": env.config.get("roles.routine.model"),
-                    "effort": env.config.get("roles.routine.effort"),
+                    "model": model,
+                    "effort": effort,
+                    **({"launch_options": options} if options is not None else {}),
                     "permission_mode": env.config.get("roles.routine.permission_mode"),
-                    # What the host's session tool takes (start_session's permission_mode).
+                    # Used by start_session; retained for compatibility on hosts with options.
                     "host_permission_mode": PERMISSION_NAMES.get(
                         caps.host if caps is not None else "", {}
                     ).get(str(env.config.get("roles.routine.permission_mode"))),

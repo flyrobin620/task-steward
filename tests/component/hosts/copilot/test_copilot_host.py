@@ -137,6 +137,11 @@ def test_render_writes_the_apps_instructions_in_its_words(home: Home) -> None:
     orchestrate = (root / ".github" / "skills" / "tsw-orchestrate" / "SKILL.md").read_text("utf-8")
     assert orchestrate.startswith("---\nname: tsw-orchestrate\ndescription: ")
     assert "create_session" in orchestrate and "list_sessions_and_chats" in orchestrate
+    for event in ("attempt.start_requested", "routine.start_requested"):
+        assert f"`{event}` 事件的 `data.launch_options`" in orchestrate
+    assert "kickoff.reasoning_effort" in orchestrate
+    assert "kickoff.permission_mode" not in orchestrate
+    assert "host_permission_mode" not in orchestrate
     # File links (CP029 §2, T439): both the worker and the main session use stage_file.
     worker = worker_copy(root).read_text(encoding="utf-8")
     agents = (root / "AGENTS.md").read_text(encoding="utf-8")
@@ -238,12 +243,44 @@ def test_render_removes_legacy_orchestrate_skill_and_keeps_unknown_files(
 # ---------------------------------------------------------------- a worker (CP010 §2)
 
 
+def test_folder_worker_and_routine_use_their_own_launch_options(home: Home) -> None:
+    h = harness(home, None)
+    roles = h.config.values["roles"]
+    roles["worker"].update(model="gpt-6.2-sol", effort="xhigh", permission_mode="ask")
+    roles["routine"].update(model="gpt-6.1-sol", effort="medium")
+    h.register("T001", kind="research")  # Registered demo project without a git checkout.
+    h.plan("T001")
+    h.run("task_dispatch", task_id="T001", user_turn=False)
+    started = h.run("attempt_start", task_id="T001", purpose="dispatch", user_turn=False)
+    assert "create" not in started
+    assert started["events"][0]["data"]["launch_options"] == {
+        "mode": "interactive",
+        "model": "gpt-6.2-sol",
+        "reasoning_effort": "xhigh",
+    }
+    routine = h.run("routine_start", user_turn=False, command_id="routine-1")["events"][0]["data"]
+    assert routine["launch_options"] == {
+        "mode": "interactive",
+        "model": "gpt-6.1-sol",
+        "reasoning_effort": "medium",
+    }
+    assert routine["effort"] == "medium" and routine["host_permission_mode"] == "auto"
+    roles["routine"]["effort"] = "low"
+    replay = h.run("routine_start", user_turn=False, command_id="routine-1")
+    assert replay["duplicate"] and replay["events"][0]["data"] == routine
+
+
 def test_dispatch_registers_the_worktree_the_app_made(home: Home, tmp_path: Path) -> None:
     repo = checkout(tmp_path)
     h = harness(home, repo)
     started, made = dispatched(h, repo, tmp_path)
     create = started["create"]
     assert create["host_project"] == "proj-demo" and create["base"] == "origin/main"
+    assert started["events"][0]["data"]["launch_options"] == {
+        "mode": "interactive",
+        "model": h.config.get("roles.worker.model"),
+        "reasoning_effort": h.config.get("roles.worker.effort"),
+    }
     assert not (home.root / "work" / "T001" / "a1" / "demo").exists()
     assert started["events"][0]["data"]["binding"] in started["prompt"]
     with h.ledger.view() as conn:

@@ -1339,6 +1339,10 @@ def attempt_start(inp: Mapping[str, Any], env: ToolEnv) -> Command:
             **({"binding": binding} if binding else {}),
             **({"create": create} if create is not None else {}),
         }
+        if caps is not None and caps.launch_options is not None:
+            data["launch_options"] = caps.launch_options(
+                env.config.get("roles.worker.model"), env.config.get("roles.worker.effort")
+            )
         # What the main session passes to start_session unchanged, and which version of the
         # instructions this session gets (the worker's hooks tell it of a newer one).
         output["prompt"] = worker_prompt(instructions, task_id, attempt_id, purpose, binding)

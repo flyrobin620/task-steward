@@ -79,11 +79,15 @@ WORDS: dict[str, str] = {
     ),
 }
 SESSION_MARKERS = (SESSION_ENV,)
-# Neutral permission modes (DN003 §3.1) as the app's ``kickoff`` takes them (CP013): ``ask`` is
-# an interactive session without a permission mode; the others run in autopilot with ``auto``
-# (the app has nothing above it).
+# Legacy host_permission_mode values for routine.start_requested only. App 1.7.0 has no
+# permission override in kickoff; mode controls turn continuation, not tool approval (CP013).
 PERMISSION_NAMES = {"ask": "interactive", "edits": "auto", "auto": "auto", "full": "auto"}
 SESSION_URL = "ghapp://sessions/{ref}"
+
+
+def _launch_options(model: str, effort: str) -> dict[str, str]:
+    return {"mode": "interactive", "model": model, "reasoning_effort": effort}
+
 
 COPILOT_APP = SessionCaps(
     host=NAME,
@@ -107,6 +111,7 @@ COPILOT_APP = SessionCaps(
     durable_delivery=False,  # a restart drops accepted messages (item 6)
     rename_peer=False,  # rename_session renames only the calling session (CP013)
     clear_context=False,  # no tool clears a session: the routine session is replaced (CP019)
+    launch_options=_launch_options,
 )
 
 
