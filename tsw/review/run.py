@@ -21,10 +21,11 @@ opened is recorded as a failed round.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import subprocess
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
@@ -223,6 +224,29 @@ def review_lock(home: Home, who: Identity, *, timeout: float = 0) -> FileLock:
     return FileLock(home.locks_dir / f"review-{who.task_id}-{who.attempt}.lock", timeout=timeout)
 
 
+def in_progress() -> TswError:
+    return rejected("本 attempt 已有一轮评审在进行，请稍后续查", reason="review_in_progress")
+
+
+@contextlib.contextmanager
+def review_guard(
+    home: Home, who: Identity, *, observe: bool = False
+) -> Generator[bool, None, None]:
+    """Only the holder may launch or reconcile. Others may observe an atomic receipt."""
+    lock = review_lock(home, who)
+    try:
+        lock.acquire()
+    except TswError as exc:
+        if not observe:
+            raise in_progress() from exc
+        yield False
+        return
+    try:
+        yield True
+    finally:
+        lock.release()
+
+
 def job_path(home: Home, who: Identity) -> Path:
     return home.path("runs", str(who.task_id), str(who.attempt), "review", "job.json")
 
@@ -262,18 +286,9 @@ def run_round(
 ) -> dict[str, Any]:
     """Synchronous CLI: one new round or the open one again (E02)."""
     ctx = prepare(home, env, cwd, machine=machine)
-    lock = review_lock(home, ctx.who)
-    try:
-        lock.acquire()
-    except TswError as exc:
-        raise rejected(
-            "本 attempt 已有一轮评审在进行，等它结束后再调用", reason="review_in_progress"
-        ) from exc
-    try:
+    with review_guard(home, ctx.who):
         require_no_job(ctx.ledger, ctx.who)
         return run_locked(ctx, head=head, base=base, notes=notes, repos=repos)
-    finally:
-        lock.release()
 
 
 def run_locked(
@@ -284,6 +299,7 @@ def run_locked(
     notes: str | None,
     repos: Mapping[str, Any] | None,
     expected: tuple[int, int, bool] | None = None,
+    on_retry: Callable[[], None] | None = None,
 ) -> dict[str, Any]:
     task_id, attempt_id = str(ctx.who.task_id), str(ctx.who.attempt)
     with ctx.ledger.view() as conn:  # read again under the lock
@@ -414,6 +430,8 @@ def run_locked(
             },
         )
         round_no = int(opened["events"][0]["data"]["round"])
+    if retry is not None and on_retry is not None:
+        on_retry()
     # The round is open: from here on every failure is recorded as a failed round.
     try:
         return _review(

@@ -64,7 +64,7 @@ from tsw.plugins.words import w
 from tsw.review import models as reviewer_models
 from tsw.review import threads as review_threads
 from tsw.review.jobs import Jobs
-from tsw.review.run import require_no_job, review_lock
+from tsw.review.run import require_no_job, review_guard
 from tsw.storage.fs import FsStorage, atomic_write
 from tsw.tasks import task_row
 
@@ -658,7 +658,7 @@ class Server:
             )
 
     def call(self, name: str, args: Mapping[str, Any]) -> Any:
-        timeout = 0.25 if name in ("review_run", "review_status") else 30
+        timeout = 1 if name in ("review_run", "review_status") else 30
         who = self.identity(timeout=timeout)
         names = {tool["name"] for tool in self.tools(who)}
         if name not in names:
@@ -704,7 +704,9 @@ class Server:
                     reason="handback_removed",
                     fields=handed,
                 )
-            jobs = Jobs(self.home, self.caller_env(), self.caller_cwd(), self.machine)
+            jobs = Jobs(
+                self.home, self.caller_env(), self.caller_cwd(), self.machine, timeout=timeout
+            )
             if name == "review_status":
                 return jobs.status(_opt_str(args, "job_id"))
             return jobs.start(
@@ -769,7 +771,7 @@ class Server:
                     }
                     out = run_tool(ledger, usable, caller, name, dict(args))
             elif name in ("review_start", "review_complete", "review_fail"):
-                with review_lock(self.home, who):
+                with review_guard(self.home, who):
                     require_no_job(ledger, who)
                     out = run_tool(ledger, usable, caller, name, dict(args))
             else:
@@ -1708,6 +1710,8 @@ class Server:
         try:
             payload = self.call(name, args)
         except TswError as exc:
+            if name in ("review_run", "review_status") and "lock" in exc.details:
+                exc = TswError(exc.code, "评审状态暂忙，请稍后用 review_status 续查", **exc.details)
             return {
                 "content": [
                     {"type": "text", "text": json.dumps(exc.to_dict(), ensure_ascii=False)}

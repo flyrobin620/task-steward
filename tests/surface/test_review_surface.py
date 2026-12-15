@@ -23,6 +23,7 @@ from tsw.ledger import Ledger
 from tsw.machine.base import Caller
 from tsw.review import process
 from tsw.review.codex import AppServer
+from tsw.review.jobs import Jobs
 
 pytestmark = pytest.mark.use_case("UC-REVIEW-002")
 
@@ -327,6 +328,36 @@ def test_disconnect_then_poll_and_replay_the_same_job(home: Home, tmp_path: Path
     assert mcp_call({"job_id": done["job_id"]}, env, cwd, "review_status")["verdict"] == "pass"
     assert [e.type for e in Ledger(home).storage.read() if e.type.startswith("review.")] == [
         "review.started",
+        "review.completed",
+    ]
+
+
+def test_retry_that_cannot_spawn_never_consumes_another_attempt(
+    home: Home, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    codex, fake = fake_codex(tmp_path, ["invalid", "echo-pass"])
+    cwd = bound_worker(home, codex)
+    # Only the explicit caller environment knows the fake reviewer's paths.
+    env = child_env(CLAUDE_CODE_HOST_SESSION_ID="w-1", **fake)
+    jobs = Jobs(home, env, cwd)
+    first = jobs.start(head="draft", notes="check rollback")
+    failed = wait_job(first, env, cwd)
+    assert failed["outcome"] == "review.failed"
+
+    def refused(*args: object) -> None:
+        raise OSError("cannot spawn")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("tsw.review.jobs._spawn", refused)
+        bad = jobs.start(retry_of=first["job_id"])
+    assert bad["status"] == "failed" and "outcome" not in bad
+    assert "cannot spawn" in jobs.status(bad["job_id"])["error"]
+    done = wait_job(mcp_call({}, env, cwd), env, cwd)
+    assert done["verdict"] == "pass" and done["round"] == 1
+    assert "check rollback" in home.path("runs/T001/a1/review/r1-request.md").read_text("utf-8")
+    assert [e.type for e in Ledger(home).storage.read() if e.type.startswith("review.")] == [
+        "review.started",
+        "review.failed",
         "review.completed",
     ]
 

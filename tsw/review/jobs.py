@@ -22,7 +22,7 @@ from tsw.host.identity import SESSION_ENV, resolve
 from tsw.locks import FileLock
 from tsw.machine.base import Caller, ToolEnv, task_and_attempt
 from tsw.machine.guards import require_self_review
-from tsw.machine.model import last_round_number, require_substate, task
+from tsw.machine.model import last_round_number, loads, require_substate, review_cycle
 from tsw.machine.runner import run_tool
 from tsw.review import run
 from tsw.review.process import NO_WINDOW
@@ -41,7 +41,7 @@ def receipt(job: Mapping[str, Any]) -> dict[str, Any]:
     return {**public, **job.get("result", {})}
 
 
-def _spawn(home: Home, cwd: Path, machine: str, job_id: str, session: str) -> None:
+def _spawn(home: Home, cwd: Path, machine: str, job_id: str, env: Mapping[str, str]) -> None:
     # Import from this product checkout, not from the worker's repository. No inherited stdio:
     # in particular, holding the MCP response pipe open would delay EOF after a disconnect.
     argv = [
@@ -61,7 +61,7 @@ def _spawn(home: Home, cwd: Path, machine: str, job_id: str, session: str) -> No
     def launch(extra: int) -> subprocess.Popen[bytes]:
         return subprocess.Popen(
             argv,
-            env={**os.environ, SESSION_ENV: session},
+            env=env,
             start_new_session=os.name != "nt",
             creationflags=flags | extra,
             close_fds=True,
@@ -82,22 +82,29 @@ def _spawn(home: Home, cwd: Path, machine: str, job_id: str, session: str) -> No
 
 class Jobs:
     def __init__(
-        self, home: Home, env: Mapping[str, str], cwd: Path, machine: str | None = None
+        self,
+        home: Home,
+        env: Mapping[str, str],
+        cwd: Path,
+        machine: str | None = None,
+        *,
+        timeout: float = 30,
     ) -> None:
         self.home = home
         self.cwd = cwd
         self.machine = machine or lease.this_machine()
         self.config = load_config(home).require_valid()
-        self.ledger = run.ledger_for(home, self.config, self.machine, timeout=0.25)
+        self.ledger = run.ledger_for(home, self.config, self.machine, timeout=timeout)
         with self.ledger.view() as conn:
             self.who = resolve(conn, home, env, cwd)
             run.require_worker(self.who)
         self.task_id = str(self.who.task_id)
         self.attempt = str(self.who.attempt)
+        self.env = {**env, SESSION_ENV: str(self.who.session_id)}
         self.caller = Caller("worker", self.who.session_id, self.machine)
         self.path = run.job_path(home, self.who)
         self.gate = FileLock(
-            home.locks_dir / f"review-job-{self.task_id}-{self.attempt}.lock", timeout=0.5
+            home.locks_dir / f"review-job-{self.task_id}-{self.attempt}.lock", timeout=timeout
         )
 
     def save(self, job: dict[str, Any]) -> None:
@@ -108,10 +115,39 @@ class Jobs:
         job.update(status="failed" if result.get("ok") is False else "completed", result=result)
         if "reviewed_head" in result:
             job["head"] = result["reviewed_head"]
-        if result.get("outcome") != "review.failed":
+        if result.get("outcome") != "review.failed" and not (job["retry"] and "error" in result):
             job.pop("notes", None)
         self.save(job)
         return receipt(job)
+
+    def _state(self) -> dict[str, Any]:
+        with self.ledger.view() as conn:
+            row, bound = task_and_attempt(conn, ToolEnv(self.config, self.caller), self.task_id)
+            if bound["attempt"] != self.attempt:
+                raise rejected("当前 attempt 已改变", reason="attempt_not_live")
+            cycle = review_cycle(conn, self.task_id, self.attempt, row["cycle"])
+            last = last_round_number(conn, self.task_id, self.attempt)
+            current = conn.execute(
+                "SELECT head, verdict FROM review_rounds WHERE task_id=? AND attempt=? AND round=?",
+                (self.task_id, self.attempt, last),
+            ).fetchone()
+            unavailable = any(
+                data["attempt"] == self.attempt and data["round"] == last
+                for (raw,) in conn.execute(
+                    "SELECT data FROM judgments WHERE task_id=? AND trigger='review.unavailable' "
+                    "AND status='open'",
+                    (self.task_id,),
+                )
+                for data in (loads(raw, {}),)
+            )
+        return {
+            **row,
+            "last": last,
+            "retries": cycle["retries"],
+            "unavailable": unavailable,
+            "head": current["head"] if current else None,
+            "verdict": current["verdict"] if current else None,
+        }
 
     def recover(self, job: dict[str, Any], error: str) -> None:
         """Called with the execution lock held. A retry shares a round, not a finish command."""
@@ -121,13 +157,23 @@ class Jobs:
                 "SELECT first_sequence FROM commands WHERE command_id = ?", (key + ":finish",)
             ).fetchone()
             opened = (
-                job["retry"]
+                job.get("entered")
                 or conn.execute(
                     "SELECT 1 FROM commands WHERE command_id = ?", (key + ":start",)
                 ).fetchone()
             )
-            row = task(conn, self.task_id)
-        if row["cycle"] != job["cycle"]:
+        row = self._state()
+        if row["cycle"] != job["cycle"] or (
+            not finished
+            and opened
+            and (
+                row["substate"] != "reviewing"
+                or row["last"] != job["number"]
+                or row["verdict"]
+                or row["unavailable"]
+                or row["retries"] != job["retries"]
+            )
+        ):
             job.update(status="superseded")
             self.save(job)
             return
@@ -169,47 +215,40 @@ class Jobs:
             return
         self.finish(job, {"ok": False, "outcome": outcome, "error": error, "round": job["number"]})
 
-    def _current(self) -> tuple[dict[str, Any] | None, dict[str, Any], int]:
+    def _current(self, owned: bool) -> tuple[dict[str, Any] | None, dict[str, Any]]:
         job = run.read_job(self.home, self.who)
-        with self.ledger.view() as conn:
-            row, bound = task_and_attempt(conn, ToolEnv(self.config, self.caller), self.task_id)
-            number = last_round_number(conn, self.task_id, self.attempt)
-            if bound["attempt"] != self.attempt:
-                raise rejected("当前 attempt 已改变", reason="attempt_not_live")
-            if job and job["cycle"] == row["cycle"] and number == job["number"]:
-                current = conn.execute(
-                    "SELECT head, verdict FROM review_rounds "
-                    "WHERE task_id=? AND attempt=? AND round=?",
-                    (self.task_id, self.attempt, number),
-                ).fetchone()
-                job.update(head=current["head"], round=number)
-                if current["verdict"] and job["status"] == "failed":
-                    return None, row, number  # a synchronous CLI retry completed it
-        if job and (job["cycle"] != row["cycle"] or number > job["number"]):
+        if (
+            owned
+            and job
+            and (
+                job["status"] == "running"
+                or (job["status"] == "starting" and time.time() >= job["expires"])
+            )
+        ):
+            self.recover(job, "评审后台进程异常退出或启动超时")
+        row = self._state()
+        if not job:
+            return None, row
+        if job["cycle"] != row["cycle"] or row["last"] > job["number"]:
             job.update(status="superseded")
             job.pop("result", None)
-        if job and job["status"] in PENDING:
-            if job["status"] == "starting" and time.time() < job["expires"]:
-                return job, row, number
-            lock = run.review_lock(self.home, self.who)
-            try:
-                lock.acquire()
-            except TswError:  # the backend is still executing
-                return job, row, number
-            try:
-                # The backend could have committed between our first read and lock acquisition.
-                latest = run.read_job(self.home, self.who)
-                if latest and latest["status"] not in PENDING:
-                    return latest, row, number
-                self.recover(job, "评审后台进程异常退出或启动超时")
-            finally:
-                lock.release()
-        return job, row, number
+        elif row["last"] == job["number"]:
+            outcome = job.get("result", {}).get("outcome")
+            if job["status"] == "failed" and (
+                (not outcome and not job["retry"])
+                or row["verdict"]
+                or row["retries"] != job["retries"] + int(outcome == "review.failed")
+                or row["unavailable"] != (outcome == "review.unavailable")
+            ):
+                # A synchronous CLI or a low-level tool advanced the round independently.
+                return None, row
+            job.update(head=row["head"], round=row["last"])
+        return job, row
 
     def status(self, job_id: str | None = None, *, wait: bool = False) -> dict[str, Any]:
         while True:
-            with self.gate:
-                job, _, _ = self._current()
+            with self.gate, run.review_guard(self.home, self.who, observe=True) as owned:
+                job, _ = self._current(owned)
             if job_id and (not job or job["job_id"] != job_id):
                 raise rejected("评审作业已过期或不存在", reason="stale_job")
             if not job:
@@ -229,8 +268,8 @@ class Jobs:
         retry_of: str | None = None,
     ) -> dict[str, Any]:
         scope = {"head": head, "base": base, "repos": repos}
-        with self.gate:
-            previous, row, last = self._current()
+        with self.gate, run.review_guard(self.home, self.who, observe=True) as owned:
+            previous, row = self._current(owned)
             retry = row["substate"] == "reviewing"
             if previous and previous["status"] != "superseded":
                 if retry_of and retry_of == previous["job_id"]:
@@ -240,12 +279,18 @@ class Jobs:
                         raise rejected("重试必须沿用本轮范围", reason="retry_scope_mismatch")
                     scope = previous["scope"]
                     notes = notes or previous.get("notes")
-                elif previous["status"] in PENDING or retry or row["substate"] == "triaging":
+                elif (
+                    previous["status"] in PENDING
+                    or row["substate"] == "triaging"
+                    or (retry and (retry_of or previous.get("result", {}).get("outcome")))
+                ):
                     if retry_of and retry_of != previous["retry_of"]:
                         raise rejected("重试指向旧作业", reason="stale_job")
                     if any(scope.values()) and scope != previous["scope"]:
                         raise rejected("已有其他评审范围，请先续查", reason="review_scope_mismatch")
                     return receipt(previous)
+                elif retry:
+                    notes = notes or previous.get("notes")
             if retry_of and (
                 not previous or previous["status"] == "superseded" or retry_of != previous["job_id"]
             ):
@@ -253,27 +298,29 @@ class Jobs:
             require_substate(row, "executing", "revising", "reviewing")
             if not retry:
                 require_self_review(self.config, row)
-            with run.review_lock(self.home, self.who):
-                job: dict[str, Any] = {
-                    "protocol": 2,
-                    "job_id": uuid.uuid4().hex,
-                    "status": "starting",
-                    "cycle": row["cycle"],
-                    "number": last if retry else last + 1,
-                    "retry": retry,
-                    "retry_of": retry_of,
-                    "scope": scope,
-                    "notes": notes,
-                    "expires": time.time() + START_TIMEOUT,
-                }
-                self.save(job)
-                try:
-                    _spawn(
-                        self.home, self.cwd, self.machine, job["job_id"], str(self.who.session_id)
-                    )
-                except OSError as exc:
-                    self.recover(job, f"无法启动后台评审：{exc}")
-                return receipt(job)
+            if not owned:
+                raise run.in_progress()
+            if retry and row["unavailable"]:
+                raise rejected("本轮评审器不可用，请先上交", reason="review.unavailable")
+            job: dict[str, Any] = {
+                "protocol": 2,
+                "job_id": uuid.uuid4().hex,
+                "status": "starting",
+                "cycle": row["cycle"],
+                "number": row["last"] + int(not retry),
+                "retries": row["retries"] if retry else 0,
+                "retry": retry,
+                "retry_of": retry_of,
+                "scope": scope,
+                "notes": notes,
+                "expires": time.time() + START_TIMEOUT,
+            }
+            self.save(job)
+            try:
+                _spawn(self.home, self.cwd, self.machine, job["job_id"], self.env)
+            except OSError as exc:
+                self.recover(job, f"无法启动后台评审：{exc}")
+            return receipt(job)
 
 
 def execute() -> None:
@@ -288,6 +335,11 @@ def execute() -> None:
             return
         job.update(status="running", pid=os.getpid())
         jobs.save(job)
+
+        def entering_retry() -> None:
+            job["entered"] = True
+            jobs.save(job)
+
         try:
             ctx = run.prepare(jobs.home, os.environ, jobs.cwd, machine=machine)
             ctx.job_id = job_id
@@ -299,6 +351,7 @@ def execute() -> None:
                 repos=scope.get("repos"),
                 notes=job["notes"],
                 expected=(job["cycle"], job["number"], job["retry"]),
+                on_retry=entering_retry,
             )
         except TswError as exc:
             jobs.recover(job, f"{exc.code.value}: {exc.message} {exc.details}")

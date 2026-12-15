@@ -157,12 +157,22 @@ class ProcessTree:
             with contextlib.suppress(OSError):
                 os.killpg(self.proc.pid, signal.SIGKILL)
             if self._watch is not None:
-                self._watch.communicate(b"1")
+                _stop_watch(self._watch)
                 self._watch = None
         with contextlib.suppress(OSError):
             self.proc.kill()
         with contextlib.suppress(subprocess.TimeoutExpired):
             self.proc.wait(timeout=10)
+
+
+def _stop_watch(watch: subprocess.Popen[bytes]) -> None:
+    try:
+        watch.communicate(b"1", timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        with contextlib.suppress(OSError):
+            watch.kill()
+        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+            watch.wait(timeout=5)
 
 
 def _job_for(process: int) -> Any:

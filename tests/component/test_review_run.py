@@ -120,6 +120,32 @@ def test_abandoned_start_does_not_open_a_round_or_allow_a_late_launch(
     assert not any(e.type == "review.started" for e in h.ledger.storage.read())
 
 
+def test_failed_launch_and_cli_retries_do_not_share_a_stale_receipt(
+    h: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cwd = live_worker(h, tmp_path)
+    jobs = Jobs(h.home, {SESSION_ENV: "w-1"}, cwd, "m1")
+
+    def refused(*args: object) -> None:
+        raise OSError("launch failed")
+
+    monkeypatch.setattr("tsw.review.jobs._spawn", refused)
+    monkeypatch.setitem(review_run.REVIEWERS, "codex-app-server", FakeReviewer("bad", "bad", "bad"))
+    launch = jobs.start(head="draft")
+    assert launch["status"] == "failed" and "outcome" not in launch
+    assert review(h, cwd, head="draft")["outcome"] == "review.failed"
+    assert jobs.status()["status"] == "idle"
+    failed_retry = jobs.start()
+    assert "launch failed" in jobs.status(failed_retry["job_id"])["error"]
+    assert events(h).count("review.failed") == 1
+    assert review(h, cwd)["outcome"] == "review.failed"
+    assert jobs.status()["status"] == "idle"
+    assert review(h, cwd)["outcome"] == "review.unavailable"
+    with pytest.raises(TswError) as unavailable:
+        jobs.start()
+    assert unavailable.value.details["reason"] == "review.unavailable"
+
+
 def test_a_round_is_recorded_with_its_request_and_result(
     h: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -310,6 +336,9 @@ def test_one_round_at_a_time_and_a_missing_reviewer_opens_none(
     with lock, pytest.raises(TswError) as busy:
         review(h, workdir, head="d1")
     assert busy.value.details["reason"] == "review_in_progress"
+    with lock, pytest.raises(TswError) as async_busy:
+        Jobs(h.home, {SESSION_ENV: "w-1"}, workdir, "m1").start(head="d1")
+    assert async_busy.value.details["reason"] == "review_in_progress"
     Harness(h.home, {"roles": {"reviewer": {"executable": str(tmp_path / "nope.exe")}}})
     with pytest.raises(TswError) as missing:
         review(h, workdir, head="d1")
