@@ -164,6 +164,13 @@
     {
       "n": 24,
       "date": "2026-12-16",
+      "kind": "fix",
+      "zh": "Copilot 新建的任务会话和例行会话分别请求各自配置的模型与推理强度，工具批准由 App 决定",
+      "en": "New Copilot worker and routine sessions request their configured model and reasoning effort and leave tool approvals to the app"
+    },
+    {
+      "n": 25,
+      "date": "2026-12-16",
       "kind": "change",
       "zh": "自评审可在后台运行并在断线后续查，开发任务沿用仓库的评审内容，不再用两套工具重复评审同一提交",
       "en": "Self-reviews run in the background and can be checked after reconnecting, preserving repository review criteria without reviewing the same commit twice"

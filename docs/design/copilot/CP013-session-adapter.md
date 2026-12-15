@@ -6,7 +6,7 @@
 
 | 适配器 | 用途 | 做法 |
 | --- | --- | --- |
-| `copilot-app` | 主会话与 worker（interactive、delegated） | 主会话用 App 给模型的会话工具执行 tsw 落账的操作（DN006 §4）；创建参数与平台约束见 [CP010 §2–§3](CP010-sessions.md)；中性权限映射见下 |
+| `copilot-app` | 主会话与 worker（interactive、delegated） | 主会话用 App 给模型的会话工具执行 tsw 落账的操作（DN006 §4）；创建参数与平台约束见 [CP010 §2–§3](CP010-sessions.md)；启动选项见下 |
 | `copilot-cli` | 评审器（oneshot、direct） | 不变，见 [CP004](CP004-reviewer.md) |
 
 **能力声明**（DN013 §1，DN049 §3.2 的新字段）：
@@ -30,7 +30,12 @@
 | `rename_peer` | 否 | `rename_session` 只改当前会话自己的名称，worker 按主会话的消息给自己改名（DN037，T423） |
 | `clear_context` | 否 | 没有清空会话的工具，例行会话到期换代（CP019 §3，T423） |
 
-**中性权限映射**：`kickoff.mode` 总是 `interactive`（不用 `autopilot`，CP010 §2）；`ask` → 不传 `permission_mode`；`edits`、`auto` 与 `full` → `kickoff.permission_mode: "auto"`（App 没有更高的一级）。写入范围由 tsw 的护栏负责（CP008），不依赖权限模式。
+**启动选项**（App 1.7.0，运行时 1.0.124-3）：
+
+- `copilot-app` 按角色的 `model` 和 `effort` 生成 `launch_options`：`{"mode":"interactive","model":"…","reasoning_effort":"…"}`。`attempt_start` 与 `routine_start` 分别把 worker 与例行会话的选项写入启动事件。主会话按事件原样传入，加上对应的 `prompt`，不自行查询配置或改档。`reasoning_effort` 是请求值，仅在模型支持时生效；宿主明确拒绝时报告原错误，结果不明先按会话名对账，不擅自换模型或降档重建。
+- `mode` 控制会话何时结束一轮（CP010 §2），不控制权限。四种中性权限仍参与配置校验，但一律不传 `permission_mode`，也不改用 `autopilot`。实际批准由 App 决定（CP008 §4）。旧 `permission_names` 映射仅用于兼容例行事件的 `host_permission_mode`，不作为创建参数。
+- 不新增配置项。`roles.worker.context: fresh` 是新会话的上下文来源，不是窗口大小。省略 `context_tier`：同一模型或未指定模型时按 App 契约继承创建者的档位，换模型时由运行时决定。`auto_tier` 也不传。
+- 本机隔离 chat 探针（T485）：创建时带未声明的 `permission_mode: "ask"`，未报错，启动与复核均为 `AllowAll`，不能用该字段要求逐次批准。`gpt-6.1-sol` 搭配 `reasoning_effort: "low"`、`context_tier: "long_context"` 可启动；`get_session` 与 `github session status` 没有返回这两档的实际值，按 DN003 §1 记为未知。CP001 §3.2 第 2 项是旧版本的实测，不是当前接口承诺。
 
 **interactive 动作**：
 
@@ -51,6 +56,6 @@
 
 ## 实现记录（T406）
 
-- 能力声明见 `tsw/hosts/copilot/__init__.py` 的 `COPILOT_APP`，与上表一致。中性权限的宿主名（`permission_names`）：`ask` 为 `interactive`，其余为 `auto`；主会话的 skill 按它决定 `kickoff.mode` 与 `kickoff.permission_mode`（槽位 `orchestrate-11`、`orchestrate-13`）。
+- 能力声明见 `tsw/hosts/copilot/__init__.py` 的 `COPILOT_APP`。主会话 skill 的槽位 `orchestrate-11`、`orchestrate-13` 分别负责 worker 与例行会话的创建。
 - `check_worktree`：回执的 `worktree.path` 必须是 `get_session` 返回的路径（不带 `\\?\` 前缀）；其余校验由核心做（DN049 §3.2 第 3 条）。`session_href` 为 `ghapp://sessions/<会话 ID>`。
 - stop 的三步、observe、find 的做法写在主会话的 skill 中（Copilot 的槽位文字），tsw 一侧没有额外的代码。

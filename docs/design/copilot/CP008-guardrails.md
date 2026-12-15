@@ -48,7 +48,7 @@
 - 拒绝：`{"permissionDecision": "deny", "permissionDecisionReason": "<规则编号>：<正确做法>"}`，模型收到 `Denied by preToolUse hook: <理由>`（实测）。
 - 放行：输出 `{}`（不改变 App 的权限判断）。
 - 注入：`additionalContext`（CC-S* 的提醒在 `agentStop` 中给出，与 CC012 §2 相同）。
-- **没有 auto 模式规则**：Claude 宿主中 tsw 已把关的动作（worker 合并、例行会话的工具）靠用户设置中的 auto 模式规则放行（CC008 §6）。Copilot 的 worker 以 `kickoff.permission_mode: "auto"` 运行（CP013），App 不再逐次批准，tsw 不写任何 App 设置；被 tsw 规则允许的动作由 App 的权限模式决定，tsw 不在 `preToolUse` 中返回 `allow` 去越过 App 的批准（不放宽 tsw 不检查的动作，与 CC008 §6 同一原则）。
+- **没有 auto 模式规则**：Claude 宿主中 tsw 已把关的动作（worker 合并、例行会话的工具）靠用户设置中的 auto 模式规则放行（CC008 §6）。Copilot 的 `create_session` 不提供权限选项（CP013），`interactive` 不代表自动批准。tsw 不写 App 权限设置；被 tsw 规则允许的动作是否还需批准由 App 决定，tsw 不在 `preToolUse` 中返回 `allow` 去越过 App 的批准（不放宽 tsw 不检查的动作，与 CC008 §6 同一原则）。
 - `permissionRequest` hook 不注册：它在每次需要批准时触发，tsw 不替用户批准。
 
 ## 5. 第 3 步的实现记录（T406）

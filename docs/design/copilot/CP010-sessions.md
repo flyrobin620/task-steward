@@ -25,10 +25,12 @@
 | `name` | `txxx-aN-gK` | 与 Claude 相同，用于对账（DN006 §4.1） |
 | `kickoff.prompt` | `attempt_start` 返回的 `prompt`，原样传入 | 与 Claude 相同（DN012 §2） |
 | `kickoff.mode` | `interactive` | worker 在一轮中自主运行，结束一轮即停下等消息；问用户经 tsw 的 `ask_user`，用户在会话中直接回复（CP006 §6 第 6 条）。不用 `autopilot`：它在一轮结束、没有 `task_complete` 时自动续跑（至多 5 次，续跑提示进入 `userPromptSubmitted`），用户的答复进不来（T406 live 实测，CP001 §5） |
-| `kickoff.model` | `roles.worker.model` | 实测生效；实际值以 `get_session` 为准 |
-| `kickoff.permission_mode` | `roles.worker.permission_mode` 的映射（CP013） | 实测 `auto` 生效 |
+| `kickoff.model` | `roles.worker.model` | 取启动事件的 `launch_options.model` |
+| `kickoff.reasoning_effort` | `roles.worker.effort` | 取同一事件的 `launch_options.reasoning_effort`，不沿用主会话的推理强度 |
 | `coordinate_with_creator` | `true` | worker 知道创建者；回报仍发给 tsw 给出的持租主会话（CP013） |
 | `notify_on_idle` | `"once"` | 第一轮结束时通知主会话，作为“已开工”的兜底信号 |
+
+仓库任务和无仓库任务都用 `attempt.start_requested` 的 `data.launch_options` 作为 `kickoff` 的底稿，只加上返回的 `prompt`。`create` 仍只描述仓库 worktree，不用它判断是否传模型和推理强度。权限与上下文档位见 [CP013](CP013-session-adapter.md)。
 
 创建后：
 
