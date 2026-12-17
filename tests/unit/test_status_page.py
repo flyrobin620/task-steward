@@ -33,6 +33,22 @@ def conn() -> Iterator[sqlite3.Connection]:
 _seq = iter(range(1, 1000))
 
 
+@mark.use_case("UC-DIRECT-009")
+def test_board_escapes_the_holder_in_the_title_and_session_link(conn: sqlite3.Connection) -> None:
+    assert "调度租约：无人持有" in render(conn)
+    conn.execute(
+        "INSERT INTO leases(name, holder_session, source_seq) VALUES ('scheduler', ?, 1)",
+        ('a"><b',),
+    )
+    page = render(conn, main_adapter="copilot-app")
+    assert '调度租约：<a class="session" data-tsw-session="a&quot;&gt;&lt;b"' in page
+    assert 'data-workdeck-session="a&quot;&gt;&lt;b" href="ghapp://sessions/a%22%3E%3Cb"' in page
+    assert re.search(r'<p class="meta" title="[^"<]*调度租约：a&quot;&gt;&lt;b[^"<]*">', page)
+    fallback = render(conn, main_adapter="unknown")
+    assert '调度租约：<span class="session"' in fallback
+    assert 'data-workdeck-session="a&quot;&gt;&lt;b">a&quot;&gt;&lt;b</span>' in fallback
+
+
 def _task(db: sqlite3.Connection, task_id: str, status: str, **fields: Any) -> None:
     row: dict[str, Any] = {
         "task_id": task_id,

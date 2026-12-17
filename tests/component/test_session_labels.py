@@ -92,12 +92,22 @@ def test_sessions_recorded_by_the_tools_are_labelled(home: Home) -> None:
 @mark.use_case("UC-DIRECT-008")
 def test_a_change_in_the_ledger_shows_at_the_next_query(home: Home) -> None:
     h = Harness(home)
+    h.register("T001")
+    h.plan("T001")
+    h.dispatch("T001", session="w1")
     app = StatusApp(home, token="tok")
     ask = {"sessions": [{"id": "orch-1"}]}
     assert [x["text"] for x in app.labels(ask)["labels"]["orch-1"]] == ["orchestrator"]
     # The orchestrator hands the lease back: the same session is no longer labelled.
     h.ledger.commit(lease.release("orch-1", machine=MACHINE, actor=ORCH.actor()))
     assert app.labels(ask) == {"labels": {"orch-1": []}}
+    h.ledger.commit(lease.acquire("orch-2", machine=MACHINE, lease_minutes=60, actor=ORCH.actor()))
+    labels = app.labels({"sessions": [{"id": "copilot:w1"}, {"id": "copilot:orch-2"}]})["labels"]
+    assert labels["copilot:w1"][0]["parent"] == "orch-2"
+    assert labels["copilot:orch-2"][0]["short"] == "o"
+    for page in (app.page(), home.path("views/STATUS.html").read_text(encoding="utf-8")):
+        assert '调度租约：<a class="session" data-tsw-session="orch-2"' in page
+        assert 'data-workdeck-session="orch-2" href="claude://claude.ai/epitaxy/orch-2"' in page
 
 
 @mark.use_case("UC-DIRECT-008")

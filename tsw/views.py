@@ -19,9 +19,10 @@ DerivedView = Callable[[CommitContext], None]
 
 DERIVED_VIEWS: tuple[tuple[str, DerivedView], ...] = (
     ("todo_index", write_index),
-    ("status_page", write_status),
     # Not generated from the projection: finishes a recorded configuration change (DN003 §7).
     ("config_file", apply_pending),
+    # The lease holder's link uses the configured orchestrator adapter.
+    ("status_page", write_status),
 )
 
 

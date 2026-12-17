@@ -25,6 +25,7 @@ from urllib.parse import quote
 
 from tsw import preferences
 from tsw.commands import CommitContext
+from tsw.config import load_config
 from tsw.host import pwa
 from tsw.host.flow import FlowTask, flow_payload, render_flow, render_flow_shell
 from tsw.host.relations import references
@@ -151,12 +152,16 @@ def session_link(task_id: str, attempt: dict[str, Any] | None) -> str:
         return ""
     adapter = str(attempt.get("adapter") or DEFAULT_ADAPTER)
     label = attempt.get("session_name") or ref
+    task_attrs = f' data-tsw-task="{_e(task_id)}" data-tsw-attempt="{_e(attempt["attempt"])}"'
+    return _session_link(str(ref), adapter, str(label), task_attrs)
+
+
+def _session_link(ref: str, adapter: str, label: str, task_attrs: str = "") -> str:
     attrs = (
-        f'class="session" data-tsw-session="{_e(ref)}" data-tsw-task="{_e(task_id)}" '
-        f'data-tsw-attempt="{_e(attempt["attempt"])}" data-tsw-adapter="{_e(adapter)}" '
+        f'class="session" data-tsw-session="{_e(ref)}"{task_attrs} data-tsw-adapter="{_e(adapter)}" '
         f'data-workdeck-session="{_e(ref)}"'
     )
-    href = session_href(adapter, str(ref))
+    href = session_href(adapter, ref)
     if href is None:
         return f"<span {attrs}>{_e(label)}</span>"
     return f'<a {attrs} href="{_e(href)}" title="在宿主中打开会话 {_e(ref)}">{_e(label)}</a>'
@@ -1080,7 +1085,9 @@ def render_flow_api(
     )
 
 
-def render_board(snap: BoardSnapshot, app: AppView | None = None) -> str:
+def render_board(
+    snap: BoardSnapshot, app: AppView | None = None, *, main_adapter: str = DEFAULT_ADAPTER
+) -> str:
     """Render the board HTML from an in-memory :class:`BoardSnapshot` (safe outside lock)."""
     tasks = snap.tasks
     outputs = snap.outputs
@@ -1219,15 +1226,16 @@ def render_board(snap: BoardSnapshot, app: AppView | None = None) -> str:
             repo_hue=repo_hue,
             references=snap.flow_refs,
         )
-    lease_text = (
-        f"调度租约：{_e(lease['holder_session'])}（{_e(lease['machine'])}，到期 {_e(lease['expires_at'])}）"
-        if lease is not None and lease["holder_session"]
-        else "调度租约：无人持有"
-    )
     last = max((t["last_activity"] for t in tasks), default="—")
-    ledger_line = (
-        f"账本序号 {_e(meta.get('projected_seq', '0'))} · 最近记录 {_e(last)} · {lease_text}"
-    )
+    info = f"账本序号 {_e(meta.get('projected_seq', '0'))} · 最近记录 {_e(last)}"
+    if lease is not None and lease["holder_session"]:
+        holder = str(lease["holder_session"])
+        expiry = f"（{_e(lease['machine'])}，到期 {_e(lease['expires_at'])}）"
+        # Keep the link ahead of the details that can be clipped on a compact header.
+        ledger_title = f"调度租约：{_e(holder)}{expiry} · {info}"
+        ledger_line = f"调度租约：{_session_link(holder, main_adapter, holder)}{expiry} · {info}"
+    else:
+        ledger_title = ledger_line = info + " · 调度租约：无人持有"
     order = " ".join(ORDER + tuple(s for s in present if s not in ORDER))
     if app:
         footer = (
@@ -1264,7 +1272,7 @@ def render_board(snap: BoardSnapshot, app: AppView | None = None) -> str:
 {
         new_task
     }<button type="button" class="ghost" id="hero-more" hidden aria-expanded="false" aria-controls="hero-info" aria-label="账本信息与页面设置" title="账本信息与页面设置">⋯</button>
-<div class="hero-info" id="hero-info"><p class="meta" title="{ledger_line}">{ledger_line}</p>
+<div class="hero-info" id="hero-info"><p class="meta" title="{ledger_title}">{ledger_line}</p>
 <div class="hero-buttons">{
         prefs_link
     }<button type="button" class="ghost" id="refresh" hidden aria-pressed="false" title="每 30 秒检查更新并按需重新载入">自动刷新</button>
@@ -1318,12 +1326,16 @@ def render_board(snap: BoardSnapshot, app: AppView | None = None) -> str:
 """
 
 
-def render(conn: sqlite3.Connection, app: AppView | None = None) -> str:
+def render(
+    conn: sqlite3.Connection, app: AppView | None = None, *, main_adapter: str = DEFAULT_ADAPTER
+) -> str:
     return render_board(
         collect_board(conn, include_flow_refs=app is None, include_prefs=app is not None),
         app,
+        main_adapter=main_adapter,
     )
 
 
 def write_status(ctx: CommitContext) -> None:
-    ctx.storage.put_artifact("views/STATUS.html", render(ctx.conn).encode("utf-8"))
+    page = render(ctx.conn, main_adapter=orchestrator_adapter(load_config(ctx.home)))
+    ctx.storage.put_artifact("views/STATUS.html", page.encode("utf-8"))

@@ -81,6 +81,7 @@ from tsw.host.status import (
     card_details_html,
     collect_board,
     collect_flow,
+    orchestrator_adapter,
     outputs_by_task,
     pending_asks,
     render_board,
@@ -586,7 +587,7 @@ class StatusApp:
                 spares_needed=spares_needed,
                 etag=etag,
             )
-            return render_board(snap, view), etag
+            return render_board(snap, view, main_adapter=orchestrator_adapter(config)), etag
 
     def page(self, token: str | None = None) -> str:
         """The board; ``token`` is the requesting browser's, which its buttons send back."""

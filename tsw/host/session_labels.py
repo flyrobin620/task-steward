@@ -29,8 +29,8 @@ records no parent (Codex threads are peers; T369 POC, CX018 §1, DN013 §5). It 
 holding the scheduling lease, the orchestrator that controls the attempt (DN010 §4); with no
 holder, the session that last gave the lease up (``lease_stood_down``); when nobody ever held it,
 the orchestrator that started the attempt (``attempts.controller``). A worker is never its own
-parent. An id the portal prefixes
-with its provider (``codex:<thread>``) is answered for the bare id tsw recorded.
+parent. For a provider-prefixed id (``copilot:<session>``, ``codex:<thread>``), look up the
+bare id tsw recorded if there is no exact match.
 
 The spare pool's sessions (DN038, T363) are labelled while they wait and once the user
 claimed one as a conversation; one claimed for a task is labelled as that attempt's worker.
@@ -172,9 +172,8 @@ def answer(conn: sqlite3.Connection, ids: Iterable[str]) -> dict[str, Any]:
     return {"labels": {sid: list(_of(found, sid))[:MAX_LABELS] for sid in ids}}
 
 
-# Portal ids that carry their provider in front of the host's own id (T369 POC: workdeck's Codex
-# provider lists ``codex:<thread>``; tsw records the bare thread id).
-PROVIDER_PREFIXES = ("codex:",)
+# Only strip a known portal prefix, and only after trying the host id verbatim.
+PROVIDER_PREFIXES = ("codex:", "copilot:")
 
 
 def _of(found: Mapping[str, list[Label]], sid: str) -> list[Label]:

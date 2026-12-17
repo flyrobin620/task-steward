@@ -119,6 +119,7 @@ def _wire_fake_github(
     return log_file
 
 
+@pytest.mark.use_case("UC-DIRECT-009")
 @pytest.mark.use_case("UC-DIRECT-015")
 @pytest.mark.use_case("UC-DIRECT-013")
 @pytest.mark.use_case("UC-HOST-015")
@@ -157,6 +158,9 @@ def test_threaded_server_uses_copilot_host_for_accept_answer_and_new_task(
         assert status == 200
         page_html = page_bytes.decode("utf-8")
         assert 'id="new-task"' in page_html and 'class="nt-n' not in page_html
+        for board in (page_html, copilot_home.path("views/STATUS.html").read_text("utf-8")):
+            assert '调度租约：<a class="session" data-tsw-session="orch-1"' in board
+            assert 'data-workdeck-session="orch-1" href="ghapp://sessions/orch-1"' in board
         status, _, raw = _request(port, "GET", "/api/spares", cookie=cookie)
         spares = json.loads(raw)
         assert status == 200 and spares["needed"] is False

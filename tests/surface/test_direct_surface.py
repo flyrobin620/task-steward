@@ -727,6 +727,14 @@ def test_the_dashboard_labels_an_embedding_portals_sessions(h: Harness, dashboar
     assert status == 200 and list(json.loads(raw)["labels"]) == ["orch-1"]
     # The link is the task view's address in the app.
     assert dashboard.request("GET", "/tasks/T001")[0] == 200
+    prefixed = {"sessions": [{"id": "copilot:local_w1"}, {"id": "copilot:orch-1"}]}
+    status, _, raw = dashboard.request("POST", path, prefixed)
+    assert status == 200
+    labels = json.loads(raw)["labels"]
+    assert labels["copilot:local_w1"][0]["link"] == "/tasks/T001"
+    assert labels["copilot:orch-1"][0]["short"] == "o"
+    board = dashboard.request("GET", "/")[2].decode("utf-8")
+    assert '调度租约：<a class="session" data-tsw-session="orch-1"' in board
 
 
 @mark.use_case("UC-DIRECT-010")

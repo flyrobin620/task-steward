@@ -196,6 +196,25 @@ def test_a_codex_thread_is_answered_by_its_portal_id_with_its_parent(
     assert got["thread-w"] == got["codex:thread-w"]
 
 
+@mark.use_case("UC-DIRECT-008")
+def test_portal_ids_preserve_exact_matches_and_strip_only_one_known_prefix(
+    conn: sqlite3.Connection,
+) -> None:
+    attempt(conn, "T001", "a1", "live", "w")
+    lease(conn, "scheduler", "o")
+    routine(conn, 1, "bound", "r")
+    ids = ["copilot:w", "copilot:o", "copilot:r", "other:w", "copilot:codex:w"]
+    assert answer(conn, ids)["labels"] == {
+        "copilot:w": [{**worker("T001", "a1", "live"), "parent": "o"}],
+        "copilot:o": [ORCHESTRATOR],
+        "copilot:r": [routine_label(1, "bound")],
+        "other:w": [],
+        "copilot:codex:w": [],
+    }
+    routine(conn, 2, "bound", "copilot:w")
+    assert answer(conn, ids)["labels"]["copilot:w"] == [routine_label(2, "bound")]
+
+
 def parent_of(conn: sqlite3.Connection, session: str) -> str | None:
     return all_labels(conn)[session][0].get("parent")
 
