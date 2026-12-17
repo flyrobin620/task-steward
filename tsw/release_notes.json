@@ -174,6 +174,13 @@
       "kind": "change",
       "zh": "自评审可在后台运行并在断线后续查，开发任务沿用仓库的评审内容，不再用两套工具重复评审同一提交",
       "en": "Self-reviews run in the background and can be checked after reconnecting, preserving repository review criteria without reviewing the same commit twice"
+    },
+    {
+      "n": 26,
+      "date": "2026-12-17",
+      "kind": "fix",
+      "zh": "恢复 workdeck 中 GitHub Copilot 会话的角色圆圈和任务链接，点击看板顶部的调度租约持有者即可返回主会话",
+      "en": "GitHub Copilot sessions in workdeck show role badges and task links again, and the Dashboard lease holder links back to the orchestrator"
     }
   ]
 }

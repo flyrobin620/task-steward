@@ -81,6 +81,7 @@ from tsw.host.status import (
     card_details_html,
     collect_board,
     collect_flow,
+    orchestrator_adapter,
     outputs_by_task,
     pending_asks,
     render_board,
@@ -455,11 +456,11 @@ class StatusApp:
         return hashlib.sha256(token.encode("utf-8")).hexdigest()[:8]
 
     def _board_etag(
-        self, seq: int, checksum: str, spares: int, spares_needed: bool, token: str
+        self, seq: int, checksum: str, spares: int, spares_needed: bool, token: str, *, adapter: str
     ) -> str:
         return (
             f'W/"b-{seq}-{checksum[:8]}-{spares}-{int(spares_needed)}-'
-            f'{self._token_tag(token)}-{status_assets.ASSETS_VERSION}"'
+            f'{quote(adapter, safe="")}-{self._token_tag(token)}-{status_assets.ASSETS_VERSION}"'
         )
 
     def _task_etag(self, task_id: str, seq: int, checksum: str, token: str) -> str:
@@ -550,7 +551,10 @@ class StatusApp:
         with words.using_config(config), ledger.view() as conn:
             tail = projected_tail(conn)
             spares = new_task.available_count(conn, config, self.sessions_dir)
-        etag = self._board_etag(tail.sequence, tail.checksum, spares, spares_needed, raw_token)
+        main_adapter = orchestrator_adapter(config)
+        etag = self._board_etag(
+            tail.sequence, tail.checksum, spares, spares_needed, raw_token, adapter=main_adapter
+        )
         return {
             "ok": True,
             "seq": tail.sequence,
@@ -566,10 +570,13 @@ class StatusApp:
         raw_token = token or self.token
         ledger, config = self.ledger()
         spares_needed = new_task.needs_spares(config)
+        main_adapter = orchestrator_adapter(config)
         with words.using_config(config), ledger.view() as conn:
             tail = projected_tail(conn)
             spares = new_task.available_count(conn, config, self.sessions_dir)
-            etag = self._board_etag(tail.sequence, tail.checksum, spares, spares_needed, raw_token)
+            etag = self._board_etag(
+                tail.sequence, tail.checksum, spares, spares_needed, raw_token, adapter=main_adapter
+            )
             if _etag_matches(if_none_match, etag):
                 return None, etag
             actions: dict[str, tuple[tuple[str, ...], str | None]] = {}
@@ -586,7 +593,7 @@ class StatusApp:
                 spares_needed=spares_needed,
                 etag=etag,
             )
-            return render_board(snap, view), etag
+            return render_board(snap, view, main_adapter=main_adapter), etag
 
     def page(self, token: str | None = None) -> str:
         """The board; ``token`` is the requesting browser's, which its buttons send back."""
