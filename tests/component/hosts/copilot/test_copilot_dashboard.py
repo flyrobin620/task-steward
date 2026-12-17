@@ -330,6 +330,25 @@ def test_threaded_server_returns_copilot_unsupported_and_not_running_wording(
         assert "GitHub Copilot app" in not_run["message"] and "Claude app" not in not_run["message"]
 
 
+@pytest.mark.use_case("UC-DIRECT-009")
+def test_board_revalidates_when_only_the_lease_link_adapter_changes(copilot_home: Home) -> None:
+    _copilot_harness(copilot_home)
+    app = StatusApp(copilot_home, token=TOKEN)
+    old = app.board_version()
+    assert app.page_response(if_none_match=old["etag"])[0] is None
+
+    # Both adapters need no spares, but the CLI has no desktop link.
+    path = copilot_home.path("config/task-steward.json")
+    settings = json.loads(path.read_text(encoding="utf-8"))
+    settings["roles"]["orchestrator"]["session"] = "copilot-cli"
+    path.write_text(json.dumps(settings), encoding="utf-8")
+    new = app.board_version()
+    assert (new["seq"], new["spares"]) == (old["seq"], old["spares"])
+    page, etag = app.page_response(if_none_match=old["etag"])
+    assert etag == new["etag"] != old["etag"]
+    assert page and '调度租约：<span class="session" data-tsw-session="orch-1"' in page
+
+
 @pytest.mark.use_case("UC-HOST-015")
 def test_threaded_server_picks_up_host_config_change_live(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
