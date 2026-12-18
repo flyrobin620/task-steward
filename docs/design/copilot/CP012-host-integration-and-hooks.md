@@ -31,14 +31,21 @@ Copilot 的 hook 事件与 Claude 的对应（输入字段多为驼峰；`agentS
 | --- | --- | --- | --- |
 | `sessionStart`（`source`: `new` / `resume`） | SessionStart | 全部 | 无 `matcher`（每会话启动一次）。与 CC012 §2 相同：识别角色、主会话领取租约与注入摘要、worker 注入本会话信息与说明更新提示、例行会话注入例行指令。`source: "resume"` 的主会话另外提示运行 `sync` 补发（CP010 §3 第 4 条） |
 | `userPromptSubmitted` | UserPromptSubmit | worker、主会话 | 无 `matcher`（每轮一次）。与 CC012 §2 相同；按 CP013 的消息来源识别，只记录用户消息（`input.session_message`）；`qq:` 提醒 |
-| `preToolUse` | PreToolUse | 写文件（全会话零锁纯路径）；宿主控制工具（已登记会话） | **原生** `matcher`：仅匹配文件编辑工具（`create\|edit\|str_replace_editor\|write\|apply_patch`，走零锁纯路径 `CC-B1`/`CC-B2`，不在 `<TSW_HOME>` 下不查身份不抢锁直接放行）与 5 个低频宿主控制工具（`create_session\|save_session_automation\|ask_user\|answer_session_input\|create_pull_request`）；只读、搜索、Shell 与 MCP 工具 **0 触发**（见 [CP008 §3](CP008-guardrails.md)） |
-| `postToolUse` | PostToolUse | 例行会话、worker、主会话 | **原生** `matcher: "workiq-fetch\|ask_user"`：其余工具由宿主直接跳过，不启动 PowerShell 或 Python。例行会话缓存 `workiq-fetch`；worker 捕获内置 `ask_user` 结果（只记录 `accept`，经 `additionalContext` 返回编号或降级提示）；主会话保留兼容提示（[CP016 §3](CP016-native-ask-user.md)） |
+| `preToolUse` | PreToolUse | 写文件（全会话零锁纯路径）；宿主控制工具（已登记会话） | **原生 matcher**（见下方代码块）：仅匹配 5 个文件编辑工具（走零锁纯路径 `CC-B1`/`CC-B2`，不在 `<TSW_HOME>` 下不查身份不抢锁直接放行）与 5 个低频宿主控制工具；只读、搜索、Shell 与全部 MCP 工具在 `preToolUse` 上 **0 触发**（见 [CP008 §3](CP008-guardrails.md)） |
+| `postToolUse` | PostToolUse | 例行会话、worker、主会话 | **原生 matcher**（见下方代码块）：仅匹配 `workiq-fetch` 与 `ask_user`，其余工具由宿主直接跳过，不启动 PowerShell 或 Python。例行会话缓存 `workiq-fetch`；worker 捕获内置 `ask_user` 结果（只记录 `accept`，经 `additionalContext` 返回编号或降级提示）；主会话保留兼容提示（[CP016 §3](CP016-native-ask-user.md)） |
 | `agentStop` | Stop | 主会话、worker | 无 `matcher`（每轮一次）。与 CC012 §2 相同（`stop_hook_active` 防循环）；一轮来源按 CP013 识别 |
 | `preMcpToolCall` | —（Claude 没有） | — | **T504 r2 拟移除**（待桌面 App 1.8.0 复核 `COPILOT_AGENT_SESSION_ID`/`COPILOT_SESSION_CWD` 跨 `resume` 与 `/mcp reload` 稳定后撤除）：此前对所有 MCP 调用均拉起一次 PowerShell，实际仅给 `tsw` 注入 `_meta`，而每会话独立 MCP 进程的环境已给出准确会话 ID 与目录（§2.2） |
 | `sessionEnd` | — | — | 不依赖：App 退出时不可靠（实测） |
 | `permissionRequest`、`userPromptTransformed`、`postToolUseFailure` | — | — | 不注册 |
 
-**入口与性能（T504 r2）**：启用原生 `matcher`、移除 `preMcpToolCall` 且文件编辑工具走零锁纯路径后，日常只读/搜索/Shell/MCP 工具调用的 hook 触发次数降至 **0**；桌面 App 1.8.0 实测支持 `exec`/`args` 后进一步切为无 PowerShell 壳直启精简 Python 入口（`T486` 实测 ~701 ms；文件写纯路径快路不加载 `tsw.cli` 与 SQLite），不再需要 `.NET 10 Native AOT` 或常驻进程。
+可复制的原生 `matcher` 正则（桌面 App 1.8.0 隔离探针验证通过后写入 `hooks/task-steward.json`）：
+
+```text
+preToolUse:  create|edit|str_replace_editor|write|apply_patch|create_session|save_session_automation|ask_user|answer_session_input|create_pull_request
+postToolUse: workiq-fetch|ask_user
+```
+
+**目标性能与探针前置（T504 r2）**：启用上述原生 `matcher`、移除 `preMcpToolCall` 且文件编辑工具走零锁纯路径后，日常只读、搜索、Shell 与除 `workiq-fetch` `postToolUse` 外的 MCP 工具调用在工具级 hooks 上均达到 **0 触发**；待桌面 App 1.8.0 隔离实测确认支持 `exec`/`args` 后进一步切为无 PowerShell 壳直启精简 Python 入口（`T486` 独立回放实测精简 Python 约 701 ms，文件写纯路径快路不加载 `tsw.cli` 与 SQLite；桌面端实测延迟待落地探针核验），不再需要 `.NET 10 Native AOT` 或常驻进程。
 
 ### 2.2 身份
 
@@ -71,6 +78,6 @@ MCP 注册带 `TSW_HOST=copilot`，由 Copilot 插件的 `call_identity` 解析�
 ## 3. 实现记录
 
 - `tsw/hosts/copilot/__init__.py`：`Copilot`（宿主集成）、`CopilotApp`（会话适配器）、`register()`；`call_identity` 先读 `_meta` 的 `tsw/sessionId` 与 `tsw/cwd`，没有时读 MCP 进程环境的 `COPILOT_AGENT_SESSION_ID` 与 `COPILOT_SESSION_CWD`，都去掉 `\\?\` 前缀。`HostCaps`：`enforced`（CP001 §4 V1 的实测见 CP001 §5），`dashboard_delivery` 为 true（`session_inbox()` 为 `tsw.hosts.copilot.session_inbox`，§2.4），`update_on_app_close` 为 false（`app_process()` 为 None），`mcp_reload` 为 true（支持 `/mcp reload` 原地重载 MCP，见 [CP030](CP030-self-update.md)），`turns()` 不读 App 的记录（一轮的来源由 hook 记下的包装决定，CC008 CC-S6 的退路）。
-- 注册的事件：`sessionStart`、`userPromptSubmitted`、`preToolUse`、`preMcpToolCall`、`postToolUse`、`agentStop`（CP006 §6 第 4 条：后两个在 PowerShell 中先过滤）。`sessionStart` 的首条提示取自输入的 `initialPrompt`，绑定标记在其中时按 DN049 §3.3 关联。
+- T406 既有实现基线（待 T504 r2 探针与实现任务切换至 §2.1 目标设计）：当前主分支注册 `sessionStart`、`userPromptSubmitted`、`preToolUse`、`preMcpToolCall`、`postToolUse`、`agentStop` 六事件，其中 `preMcpToolCall` 与 `postToolUse` 在 PowerShell 层做正则过滤（CP006 §6 第 4 条记录其历史状态与 T504 r2 升级目标）。`sessionStart` 的首条提示取自输入的 `initialPrompt`，绑定标记在其中时按 DN049 §3.3 关联。
 - `apply_user_settings` 写的是 tsw 的 hooks 文件与 MCP 服务器（CP006 §6 第 1、2 条），不是 App 的设置；`auto_mode_rules()` 为空。
 - T423（DN049 §8）：`HookCodec.local` 带核心入口已解析的数据目录与环境，批量 `preToolUse` 用它们逐个进入核心入口（CP008 §5 第 1 条）。

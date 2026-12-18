@@ -10,7 +10,7 @@
 
 1. **保护 tsw 自己的数据（零锁纯路径快路径）**：文件编辑工具（`create`、`edit`、`str_replace_editor`、`write`、`apply_patch`）只检查目标路径是否落在数据目录 `<TSW_HOME>` 下的自有目录（`CC-B1`）或 render 生成文件（`CC-B2`）。目标不在 `<TSW_HOME>` 下时**不查身份、不开 SQLite、不抢** `commit.lock`**，直接放行**；不再执行业务仓库 `writable_roots` allow-list，也不再需要 `session-state/<id>/files/` 例外豁免。
 2. **保护 tsw 运转依赖的 5 个低频宿主控制工具**：`create_session`（`CC-B9`）、`save_session_automation`（`CC-B8`）、`ask_user`（`CC-B15`、`CC-B11`）、`answer_session_input`（`CC-B13`）、`create_pull_request`（`CC-B14`）。
-3. **彻底退出只读、搜索、Shell 与 MCP 工具拦截**：`view`、`grep`、`glob`、`rg`、`powershell`、`bash`、`shell` 及全部 `<server>-<tool>` MCP 调用均**不纳入** `preToolUse` `matcher`，实现 **0 进程启动、0 ms 开销**。规则编号沿用 CC 编号；已退役编号（`CC-B3`–`CC-B7`、`CC-B12`）不再复用。
+3. **彻底退出只读、搜索、Shell 与 MCP 工具的** `preToolUse` **拦截**：`view`、`grep`、`glob`、`rg`、`powershell`、`bash`、`shell` 及全部 `<server>-<tool>` MCP 调用均**不纳入** `preToolUse` `matcher`，在 `preToolUse` 上实现 **0 进程启动、0 ms 开销**（`postToolUse` 仅为例行会话的 `workiq-fetch` 与 worker 的 `ask_user` 保留）。规则编号沿用 CC 编号；已退役编号（`CC-B3`–`CC-B7`、`CC-B12`）不再复用。
 
 ## 2. 失败方式
 
@@ -41,8 +41,8 @@ create|edit|str_replace_editor|write|apply_patch|create_session|save_session_aut
 
 | Copilot 工具（`preToolUse` `matcher` 内） | 中性动作 | 取目标 | 护栏规则与是否查账本 |
 | --- | --- | --- | --- |
-| `create`、`edit`、`str_replace_editor`、`write` | `WriteFile` | `toolArgs.path` / `file_path` / `filePath` | **零锁纯路径** `CC-B1`（`<TSW_HOME>` 自有 10 个目录）与 `CC-B2`（`<TSW_HOME>` 中 `AGENTS.md`、`.github/skills/`、`**copilot/plugin/**`）；路径不在 `<TSW_HOME>` 下直接返回 `{}`，**不查身份、不开 SQLite、不抢** `commit.lock` |
-| `apply_patch` | `WriteFile` | 补丁正文中每个 `*** Add File:**`、`* Update File:`、`*** Delete File:**`、`* Move to:` 后的路径（相对路径按会话目录解析） | 同上，逐个目标执行**零锁纯路径** `CC-B1`/`CC-B2` 检查 |
+| `create`、`edit`、`str_replace_editor`、`write` | `WriteFile` | `toolArgs.path` / `file_path` / `filePath` | **零锁纯路径** `CC-B1`（`<TSW_HOME>` 自有 10 个目录）与 `CC-B2`（`<TSW_HOME>` 根目录的 `AGENTS.md`、`.github/skills/`、`copilot/plugin/`）；路径不在 `<TSW_HOME>` 下直接返回 `{}`，**不查身份、不开 SQLite、不抢** `commit.lock` |
+| `apply_patch` | `WriteFile` | 补丁正文中每个 `*** Add File:`、`*** Update File:`、`*** Delete File:`、`*** Move to:` 后的路径（相对路径按会话目录解析） | 同上，逐个目标执行**零锁纯路径** `CC-B1`/`CC-B2` 检查 |
 | `create_session` | `StartSession` | `project_id`、`name`、`workspace_type` | `CC-B9`（会话名必须是已落账、代次有效的 attempt 或例行会话代次；`tsw-main-*` 接班会话须指向 `control.host_project`）；`CC-B10`/`CC-B11`（pending/revoked/routine 禁建会话）。切至 `workdeck` direct provider（`DN051`）后自然退役 |
 | `save_session_automation` | `ScheduleTimer` | 提示正文（`clear: true` 归 `Other` 放行） | `CC-B8`（App 已用 `<session_automation>` 包裹定时提示，不要求 `<scheduled-task>` 标记；仅拒绝 worker 设定时） |
 | `ask_user`（内置提问工具） | `AskUser` | 工具名本身（不匹配 `tsw-ask_user` 或 `tsw-present_question`） | `CC-B15`（主会话所有轮次拒绝，防阻塞跨会话消息，改用 `tsw-present_question` + 普通回复，见 [CP016 §5](CP016-native-ask-user.md)）；`CC-B11`（例行会话拒绝）；worker 放行并由 `postToolUse` 捕获结果（CP016 §3） |

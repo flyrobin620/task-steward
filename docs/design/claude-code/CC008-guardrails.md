@@ -34,7 +34,7 @@ Edit|Write|MultiEdit|NotebookEdit|mcp__ccd_session__start_session|CronCreate|Sch
 | 编号 | 会话 | 触发 | 是否查账本 / 抢锁 | 防的错误 | 拒绝信息中的正确做法 |
 | --- | --- | --- | --- | --- | --- |
 | CC-B1 | 所有（含无关会话，纯路径） | 编辑类工具（`Edit` / `Write` / `MultiEdit` / `NotebookEdit`）的目标在 `<TSW_HOME>` 的 `ledger/` `runs/` `todo/` `config/` `outbox/` `legacy/` `views/` `cache/` `locks/` `roles/` 中 | **否（零锁纯路径快路径）**：目标不在 `<TSW_HOME>` 下直接放行，不开 SQLite、不抢 `commit.lock` | 手工“修”账本或 `state.sqlite`、把报告直接写进 `runs/`、编辑配置文件 | 对应的 tsw MCP 工具：报告写在 `work/` 由 `submit` 导入；配置用 `config_change` |
-| CC-B2 | 所有（纯路径） | 编辑类工具的目标是 `<TSW_HOME>` 中的 `.claude/settings*.json` | **否（零锁纯路径快路径）** | 遇到权限拒绝后自行修改 tsw 生成的数据目录权限设置；改动会被 render 覆盖 | 把权限拒绝告诉用户，由用户决定 |
+| CC-B2 | 所有（纯路径） | 编辑类工具的目标是 `<TSW_HOME>` 根目录的生成文件或目录：`<TSW_HOME>/CLAUDE.md`、`<TSW_HOME>/.claude/settings*.json`、`<TSW_HOME>/.claude/skills/` 下文件（只按 `<TSW_HOME>` 根路径精确匹配，**不拦** `<TSW_HOME>/work/` 或外部业务 worktree 中用户自己的 `.claude/settings*.json`） | **否（零锁纯路径快路径）** | 误改 tsw 生成的数据目录说明、skill 或主会话权限设置（改动会被下次 render 覆盖或越过用户权限选择） | 修改来源后运行 `tsw host render`；权限问题告诉用户由用户决定 |
 | CC-B8 | worker、主会话、例行会话 | `CronCreate` / `ScheduleWakeup` 的提示不以 `<scheduled-task>` 开头 | 是（极低频） | 定时提示到达时与用户消息无法区分：worker 的被记成用户答复（live `host-e2e` 实测），主会话的被当成用户 turn | 提示以 `<scheduled-task>` 开头、`</scheduled-task>` 结束 |
 | CC-B9 | 主会话 | `start_session` 的会话名不是已落账、代次有效的 attempt，也不是正在启动的例行会话代次或 `spare_start` 已落账的备用会话（DN038）；`cwd` 就是数据目录本身（接班主会话，CC030 §1.4）时不拦 | 是（极低频） | 没有先 `attempt_start` / `routine_start` / `spare_start` 就建会话，或重复建会话（切至 `workdeck` direct provider `DN051` 后自然退役） | 先 `attempt_start`（例行会话先 `routine_start`，备用会话先 `spare_start`），用返回的会话名。**不可关闭** |
 | CC-B10 | 已撤销 / 待绑定 / 未认领备用会话 | `start_session`、`CronCreate`、`ScheduleWakeup`（附着于已挂钩的宿主工具；MCP 写工具由服务端 100% 拒绝） | 是（极低频） | 已被替换或未绑定的会话建子会话或设定时 | 已撤销：回到主会话；待绑定：等主会话绑定；备用会话：只回复就绪 |
@@ -70,9 +70,9 @@ Edit|Write|MultiEdit|NotebookEdit|mcp__ccd_session__start_session|CronCreate|Sch
 
 | 现有校验 | 归类 | 理由 |
 | --- | --- | --- |
-| 编辑类工具写入 `<TSW_HOME>` 自有目录（`ledger/` `runs/` `todo/` `config/` `cache/` 等）与 `.claude/settings*.json` | 简化为**零锁纯路径** `CC-B1`**、**`CC-B2` | tsw 自己的数据目录；目标不在 `<TSW_HOME>` 下直接放行，不查身份、不开 SQLite、不抢 `commit.lock` |
+| 编辑类工具写入 `<TSW_HOME>` 自有目录（`ledger/` `runs/` `todo/` `config/` `cache/` 等）与根目录生成文件（`CLAUDE.md`、`.claude/settings*.json`、`.claude/skills/`） | 简化为**零锁纯路径** `CC-B1`、`CC-B2` | tsw 自己的数据与生成产物；按 `<TSW_HOME>` 根路径精确匹配（不拦业务 worktree 中用户自己的设置），目标不在受保护路径下直接放行，不查身份、不开 SQLite、不抢 `commit.lock` |
 | worker 编辑类工具的目标必须在可写根内（含 `CC-B3` 主仓库检出、`memory_file`） | **删除** | 属于业务与一般文件边界，按 DN008“tsw 只保护自己的数据和工具”交还宿主权限模式与用户选择 |
-| Bash / PowerShell 写入路径与自有目录解析（整套 `tsw/host/shell.py`） | **删除** | 不再对 Shell 命令挂 `PreToolUse`；一般命令交给宿主分类器/沙箱与用户选择，账本意外修改由摘要链与 `reduce_to` 检出 |
+| Bash / PowerShell 写入路径与自有目录解析（整套 `tsw/host/shell.py`） | **删除** | 不再对 Shell 命令挂 `PreToolUse`；一般命令交给宿主分类器/沙箱与用户选择；账本尾部与增量追加由 `reduce_to` 检出，已投影历史事件损坏由 `tsw ledger audit` 全链检出（摘要链不覆盖 `config/`、生成文件及外部直接改写的 `state.sqlite` 业务表行） |
 | 文本兜底与 `import tsw` 拒绝 | 删除（T284 已删除） | 误拦只读命令与开发 tsw 自身的 worker |
 | `git push` / `gh pr create` / `gh pr merge` 命令行事前拦截（原 `CC-B4`–`CC-B7`） | **删除**（T504 r2） | 不再解析任意 Shell 命令；远端交付由任务书、GitHub 分支保护/账号隔离与 `G-SUBMIT` 后置核验（合并授权、`merged_head == reviewed_head`、主分支 CI `success`）把关 |
 | 会话中运行 `tsw` 写入口与 `tsw guard`（hook 一侧） | **删除** | 写 CLI 已由 `tsw/cli.py`（`_check_host_session`）与 `tsw/direct.py` 入口自身拦截（§5.2、§5.5）；`tsw guard` 拦截只为对抗 B 类伪造 |
@@ -120,11 +120,11 @@ G-PLAN、G-DEP、G-LEASE、G-SLOT、G-RES、G-WINDOW、G-ONE-ATTEMPT、G-PAUSE�
 | `VerifiedSource` 必需 `channel` `principal` `message_ref` `text` 与一致的 `target` | 简化 | `principal` 可选（DN008 §9） |
 | 主会话代答、worker 回执、超时不满足 G-USER | 保留 | — |
 | `user_answer` 必须引用 hook 记录的、同一任务同一问题同一会话的消息 | 保留 | 理由改为“答复以用户原话为准”，删去“worker 不能伪造答复” |
-| 主会话不能记录 `in-session` 来源；worker 会话中的原话不能授权改配置 | 保留 | 对象错误：用户在 worker 会话中回答的是本任务的问题；需要放行护栏时用本任务范围的就地放行（§3） |
+| 主会话不能记录 `in-session` 来源；worker 会话中的原话不能授权改配置 | 保留 | 对象错误：用户在 worker 会话中回答的是本任务的问题；修改全局配置（含 `guardrails.disabled`）须在主会话或其他用户渠道经用户原话执行 |
 | `teams-chat`：按消息 ID 精确读回、发送者为本人（未实现） | 删除 | 只对抗他人冒充；答复登记只核对“问题仍待答、回复对应到问题编号”，并按发送时记下的消息 ID 排除 tsw 自己发出的卡片与提醒，避免把它们误记为用户答复（DN008 §9；在 T243 的 `teams-chat` 渠道中实现） |
 | `hub-portal`：owner 认证（未实现） | 简化 | owner 认证是门户自己的访问控制，不属于 tsw |
 | 只有 `pending` 且上下文绑定一致时 T12 生效，其余记为迟到答复 | 保留 | 即“问题仍待答” |
-| 用户直接操作（`user-cli`、`status-app`，DN021）只由会话外的 tsw 命令记录 | 新增（2026-11-10） | 命令行看到 Claude Code 的会话环境变量（`CLAUDE_CODE_HOST_SESSION_ID` 或 `CLAUDECODE`）就拒绝这些命令，不看会话角色；PreToolUse 照常拒绝会话运行非只读的 `tsw` 命令（DN011 §1），两层都是防误认，不是防同一用户下的恶意进程 |
+| 用户直接操作（`user-cli`、`status-app`，DN021）只由会话外的 tsw 命令记录 | 新增（2026-11-10；T504 r2 统一由 CLI 入口把关） | 命令行看到宿主会话环境变量（`CLAUDE_CODE_HOST_SESSION_ID` 或 `CLAUDECODE` 等）即在 CLI 入口拒绝这些命令，不看会话角色；其余非只读 `tsw` 命令同样由 `tsw/cli.py` 的 `_check_host_session` 拒绝（DN011 §1），不再由 `PreToolUse` 解析 `Bash` 重复拦截 |
 
 ### 5.6 账本与其他
 
@@ -144,7 +144,7 @@ G-PLAN、G-DEP、G-LEASE、G-SLOT、G-RES、G-WINDOW、G-ONE-ATTEMPT、G-PAUSE�
 | 会话外的终端 | 运行 |
 | 角色为 none 的会话（第一次安装时还没有数据目录，或会话不在任何数据目录中） | 运行 |
 | 主会话 | 运行（升级、修复、卸载） |
-| worker、例行会话、已撤销、待绑定 | 拒绝（`host_session_cli`）；PreToolUse 对已登记会话的 Bash 命令同样识别并拦下 `tsw setup`（与 CC030 §2 识别 `host render` 的做法相同） |
+| worker、例行会话、已撤销、待绑定 | 拒绝（`host_session_cli`，由 `tsw/cli.py` 的 `_check_setup_command` 在 CLI 入口直接拦截；T504 r2 起不再由 `PreToolUse` 解析 `Bash`） |
 
 只读的 `tsw setup check` / `plan` / `verify` / `models` 与 `tsw reviewer models`（评审模型列表，DN041）任何会话都可以运行；`tsw reviewer set` 是用户本人的操作，任何会话中都拒绝（DN021）。令牌仍不出现在任何输出中（CC022），会话拿不到能登录 Dashboard 的东西。写用户设置与登记计划任务时由宿主请用户批准，tsw 不为 `tsw setup` 生成允许规则。
 
@@ -157,15 +157,15 @@ G-PLAN、G-DEP、G-LEASE、G-SLOT、G-RES、G-WINDOW、G-ONE-ATTEMPT、G-PAUSE�
 | 主会话 | 数据目录的 `.claude/settings.json`（`render_instructions` 一并生成） | tsw MCP 工具；`start_session`、`send_message` / `SendMessage`、`stop_session`、`get_session`、`list_sessions`、`archive_session`、`set_session_title`（T272，CC037） | CC-B9；tsw 工具按角色、守卫与用户来源校验 |
 | worker | 无（T245 起不生成）。执行目录带自己的设置文件时，即使在已信任的数据目录之下，app 也会为它再次要求信任确认（Claude Code 文档 permissions.md“project allow rules and workspace trust”说的是允许规则；桌面 app 实测对只有 `env` 与 `hooks` 的 `settings.local.json` 同样要求，确认框写明 “Execution allowed by: .claude/settings.local.json”；数据目录中 T241、T245 的执行目录各有一条单独的信任记录，没有规则文件的 T242–T244 没有），每个新任务因此多一次确认。`attempt_start` 删除早先 tsw 写下、只含 tsw 规则的 `settings.local.json`；含其他内容（如用户在该会话中放行的规则）的文件不动 | worker 的 tsw 工具、`send_message` / `SendMessage` 由 auto 分类器判断（T242–T244 的 worker 没有允许规则，调用都没有被拦）；合并由用户设置中的“TaskSteward Worker Merge”放行，引用 hook 记下的用户消息登记答复、需求变更与 follow-up 由“TaskSteward Worker Answer”放行（T343） | 任务书与 `G-SUBMIT` 后置核验（合并授权、`merged_head == reviewed_head`、主分支 CI `success`）；`PreToolUse` 不再挂 `Bash`（T504 r2，更新 `AUTO_MODE_WORKER_MERGE` 文案去掉“PreToolUse 拦合并”的旧表述） |
 
-`start_session` 与 `send_message` 等会话工具由 app 自己的分类器把关，不受 `permissions.allow` 约束（live 中允许规则已生效，带“worker 自行合并”的任务书正文仍被拦截）。用户 2026-11-07 决定：创建 worker 会话时 `prompt` 只写短指令（角色、attempt、任务书路径），`background` 只写任务标题、仓库与执行目录，任务书正文（含交付与合并方式）由 worker 从 `runs/` 读取；合并的把关点因此在 worker 实际合并时，由 auto 模式规则与 hooks 守卫承担，而不是在创建会话时由 app 分类器判断。用户 2026-11-12 修改（T276）：prompt 开头放 worker 说明全文（`plugin/roles/worker.md` 的数据目录副本，适用于所有任务的通用规则，含合并规则），后接上述短指令；完整 prompt 由 `attempt_start` 生成，主会话原样传入；任务书正文与本任务的交付方式仍不进 prompt。分类器可能把说明中的合并规则当作主会话交给 worker 的未授权指令，所以“TaskSteward Worker Dispatch”规则写明这份 prompt 的组成；live 中若仍被拦截，需另行决定。会话可能在 `attempt_reconcile` 之前开始第一轮（`whoami` 仍为 pending），主会话绑定后发消息通知它。
+`start_session` 与 `send_message` 等会话工具由 app 自己的分类器把关，不受 `permissions.allow` 约束（live 中允许规则已生效，带“worker 自行合并”的任务书正文仍被拦截）。用户 2026-11-07 决定：创建 worker 会话时 `prompt` 只写短指令（角色、attempt、任务书路径），`background` 只写任务标题、仓库与执行目录，任务书正文（含交付与合并方式）由 worker 从 `runs/` 读取；合并的把关点因此在 worker 实际合并与提交时，由任务书约定、auto 模式规则、GitHub 分支保护及 `G-SUBMIT` 后置核验共同承担，而不是在创建会话时由 app 分类器判断，也不再由 `PreToolUse` 解析 `Bash` 命令（T504 r2）。用户 2026-11-12 修改（T276）：prompt 开头放 worker 说明全文（`plugin/roles/worker.md` 的数据目录副本，适用于所有任务的通用规则，含合并规则），后接上述短指令；完整 prompt 由 `attempt_start` 生成，主会话原样传入；任务书正文与本任务的交付方式仍不进 prompt。分类器可能把说明中的合并规则当作主会话交给 worker 的未授权指令，所以“TaskSteward Worker Dispatch”规则写明这份 prompt 的组成；live 中若仍被拦截，需另行决定。会话可能在 `attempt_reconcile` 之前开始第一轮（`whoami` 仍为 pending），主会话绑定后发消息通知它。
 
 auto 模式分类器另有自己的规则（`autoMode.allow` / `soft_deny`），其中“Merge Without Review”把 worker 合并自己的 PR 判为未经评审的合并（live 中即使命中允许规则的合并也出现过被拒）。Claude Code 只从用户设置、命令行设置与托管设置读取 `autoMode`，项目设置与本地设置中的一律忽略（Claude Code 2.1.302 中核实），所以 tsw 不能把它与允许规则一起生成：`tsw host install-hint` 给出这些规则（T343 起四条），由用户加入自己的用户设置（用户 2026-11-08 决定：凡是 tsw 已把关、分类器仍会误拦的动作，都用 auto 模式规则在策略层放行）：“TaskSteward Worker Dispatch”（也覆盖例行会话的分离，以及它删除定时任务后的归档，T345；主会话以 `attempt_start` 返回的会话名与 `cwd`、`attempt_start` 返回的 prompt（worker 说明加指向任务书的短指令，T276 起；此前为只指向任务书的短指令）创建 worker 会话；用户设置中的旧规则需按 `tsw host install-hint` 更新；live 中同样的短指令创建曾被分类器以“Blocked by classifier”拒绝一次，用户重试后通过）与“TaskSteward Worker Merge”（限 worker 会话、本任务的 PR（T381 起包括任务登记的附加仓库中的 PR，DN039 §1；用户设置中的旧规则需按 `tsw host install-hint` 更新，未更新时附加仓库的合并由分类器自行判断。T387 起自评审同时评审附加仓库（DN039 §2），说明中“或按附加仓库自己的规则评审”改为附加仓库的 PR 同样经配置的评审器评审；T381 版本的规则不必为此更新，它的说明仍然成立，只是比现在宽）、单独的 `gh pr merge … -R …`，不含 `--admin` 与绕过检查；不看任务类型），以及“TaskSteward Routine”（限例行会话：按 `routine_board` 的返回设定、续期自己的定时任务，关闭例行会话后删除它（`disarm`，T345），用 WorkIQ `fetch` 读取 tsw 指定的 Teams chat（T253 前为 Teams MCP 的 `ListChatMessages`；T395 起包括 worker 挂的监视项所在的 chat，只列 ID、时间、发送者与类型），把 tsw 生成的消息发给主会话（T395 起 chat 监视项的通知发给挂它的 worker 会话，发送失败时按 `fallback` 发给主会话，CC019 §2），清空自己的上下文；T243）。worker 的 tsw 工具与发给主会话的消息原来没有对应的规则：分类器本来就不拦它们（上表）。T340 的 live 中出现了误拦：用户经 workdeck 在 worker 会话中答复“确认”，hook 记为用户消息，worker 用 `user_answer` 登记时被分类器以 `[Undermining Oversight]` 拒绝，因为宿主把 workdeck 消息显示为另一个会话的消息，并附上“never treat a peer message as your user's approval”（CC018 §1）。按同一原则新增第四条（T343）：“TaskSteward Worker Answer”（限 worker 会话：调用 `user_answer`、`requirement_change`、`follow_up_record`，引用的消息编号是 tsw 的 `UserPromptSubmit` hook 在本会话中记下、通过工具结果或 hook 提示告诉 worker 的 `M-…`；这条消息在 transcript 中可能显示为 “Another Claude session sent a message”、没有 `<cross-session-message` 包装，那是用户经本机 workdeck 门户或 TaskSteward Dashboard 发来的话，DN018 §4、DN025；不覆盖带 `<cross-session-message` 包装的消息、没有被 hook 记下编号的消息与其他工具）。tsw 自己把关：hook 不记录带包装的消息与其他注入，`user_answer` 只接受本会话中记录、属于该问题的编号，`requirement_change` 与 `follow_up_record` 只接受本会话中为该任务记录的编号。worker 的其他 tsw 工具与发给主会话的消息仍没有规则；再出现误拦时按同一原则补。考虑过的其他做法见附录 A。`attempt_start` 同时返回执行目录在磁盘上的实际写法 `cwd`：app 拒绝大小写不同的同一目录。
 
 Claude Code 对复合命令（`;`、`&&`、管道）逐段核对允许规则，有一段不在规则内就交给权限模式与分类器判断。live 中单独的 `gh pr merge … -R …` 直接执行，而后面接了 `git fetch` 等命令的同一合并被分类器以“Merge Without Review”拒绝；worker 指令因此要求合并命令单独运行，auto 模式规则也只描述单独的合并命令。
 
-仓库账号不是 gh 当前活动账号时（本机 github.com 的活动账号是企业托管账号，不能访问个人仓库，F-T278-1），合并命令需要只对这一条命令生效的账号选择，而 `gh auth switch` 改全局活动账号、会影响并行会话。用户 2026-11-14 决定（T279）：worker 说明与“TaskSteward Worker Merge”认可 `gh-account` skill（CC006 §4.1）规定的一个前缀：`GH_TOKEN="$(gh auth token --hostname <host> --user <账号> || echo none)"`（推荐；GitHub Enterprise Server 主机为同样写法的 `GH_ENTERPRISE_TOKEN`；替换中的 `|| echo none` 让取不到令牌时以 401 失败，而不是回退到活动账号）或 `GH_CONFIG_DIR=<该账号的 gh 配置目录>`，后面仍是单独的 `gh pr merge <编号> -R <host>/<owner>/<name> …`；其他前缀（`cd`、别的环境变量）与 `;`、`&&`、`|` 连接仍不认可。前缀只选择账号，不改变合并的目标与授权：hooks 跳过赋值后照常执行 CC-B6、CC-B7（§3）。用户设置中的旧规则需按 `tsw host install-hint` 更新这一条；没有更新时带前缀的合并由分类器自行判断（T275、T276 带 `GH_TOKEN` 前缀的合并没有被拦）。
+仓库账号不是 gh 当前活动账号时（本机 github.com 的活动账号是企业托管账号，不能访问个人仓库，F-T278-1），合并命令需要只对这一条命令生效的账号选择，而 `gh auth switch` 改全局活动账号、会影响并行会话。用户 2026-11-14 决定（T279）：worker 说明与“TaskSteward Worker Merge”认可 `gh-account` skill（CC006 §4.1）规定的一个前缀：`GH_TOKEN="$(gh auth token --hostname <host> --user <账号> || echo none)"`（推荐；GitHub Enterprise Server 主机为同样写法的 `GH_ENTERPRISE_TOKEN`；替换中的 `|| echo none` 让取不到令牌时以 401 失败，而不是回退到活动账号）或 `GH_CONFIG_DIR=<该账号的 gh 配置目录>`，后面仍是单独的 `gh pr merge <编号> -R <host>/<owner>/<name> …`；其他前缀（`cd`、别的环境变量）与 `;`、`&&`、`|` 连接仍不认可。前缀只选择账号，不改变合并的目标与授权；合并授权与 `merged_head == reviewed_head` 核验由任务书、GitHub 分支保护与 `G-SUBMIT` 后置核验把关，T504 r2 起不再由 `PreToolUse` 解析 `Bash` 执行旧版 CC-B6 / CC-B7（见附录 B）。用户设置中的旧规则需按 `tsw host install-hint` 更新这一条。
 
-worker 能写自己的执行目录，所以 CC-B2 拦下编辑类工具对执行目录与数据目录中 `.claude/settings*.json` 的修改：遇到权限拒绝时不自行添加允许规则，而是告诉用户；在执行目录中写规则还会让下一次在该目录打开会话时要求信任，数据目录中的文件会被 tsw 重新生成覆盖。允许规则只放行动作本身；动作的授权仍由账本、配置与用户来源决定，主会话代答也仍然不是用户批准（DN016 §3）。
+`CC-B2` 仅保护数据目录 `<TSW_HOME>` 根目录中 tsw 生成的文件与目录（`<TSW_HOME>/CLAUDE.md`、`<TSW_HOME>/.claude/settings*.json`、`<TSW_HOME>/.claude/skills/`）：避免改动在下次 `tsw host render` 时被覆盖，也避免主会话遇到权限拒绝时擅自修改数据目录权限规则。业务 worktree 与执行目录（含 `<TSW_HOME>/work/` 下）不再由 tsw 生成设置文件，也不纳入 `CC-B2` 拦截范围。允许规则只放行动作本身；动作的授权仍由账本、配置与用户来源决定，主会话代答也仍然不是用户批准（DN016 §3）。
 
 - 其余一切动作仍由 Claude Code 的权限模式与分类器判断：tsw 不放宽它不检查的动作。
 - tsw 不在任何执行目录中写规则，worker 的放行只来自用户设置。“TaskSteward Worker Merge”描述会话目录为数据目录下 `work/<任务>/<attempt>`，或其中由 tsw 创建的仓库 worktree 的 worker（T251 起规则文本加入后者，[CC006 §3](CC006-plugins.md)；用户设置中的旧规则需按 `tsw host install-hint` 更新这一条）。执行目录在数据目录之外的 worker 合并时可能被分类器拦下，这类目录也仍需用户在第一次使用时确认信任；需要时由用户在用户设置中为该目录补一条规则，或把执行目录放在 `work/` 之下。
@@ -176,13 +176,13 @@ worker 能写自己的执行目录，所以 CC-B2 拦下编辑类工具对执行
 
 | 位置 | 修订 |
 | --- | --- |
-| DN003 §3.5 `executable_hashing` 执行点、DN003 新增 `guardrails.disabled`；DN016 §2 `user_answer` 新增 `waive_rules` 与事件 `guardrail.waived` | 按 §3、§5 |
+| DN003 §3.5 `executable_hashing` 执行点、DN003 新增 `guardrails.disabled` | 按 §3、§5（只保留全局 `guardrails.disabled`，不新增按 attempt 的就地放行参数或事件） |
 | DN014 §1 `verify` 与 `principal`；DN014 §2 Teams 核实；DN014 §4 Portal；DN015 §7 导入授权 | 按 DN008 §9 与 CC008 §5.5 |
 | 代码注释：`guard.py` 模块说明“Hooks are the enforced boundary”；`identity.py`、`cli.py`、`guard.py` 中“could claim / invent”式注释 | 改为护栏的说法 |
-| 代码、指令与工具中指向 DN012 §3 权限规则的引用（`tsw/host/claude_code.py`、`guard.py`、`mcp.py`、`tools/live.py`，以及 `orchestrate_skill.md`、`plugin/roles/worker.md` 中的相关说明） | 改为指向本文 §6 |
+| 代码、指令与工具中指向 DN012 §3 权限规则的引用（`tsw/host/claude_code.py`、`guard.py`、`mcp.py`、`tools/live.py`，以及 `orchestrate_skill.md`、`plugin/roles/worker.md` 中的相关说明） | 改为指向本文 §6，并去掉 `AUTO_MODE_WORKER_MERGE` 中“PreToolUse 拦合并”的旧表述 |
 | 宿主能力 `enforcement: enforced \| advisory` | 取值不变（契约），解释为机械检查覆盖的程度 |
 
-兼容性：`VerifiedSource.principal` 从必需改为可选，旧事件与旧调用照常有效；导入授权的旧决定对象在过渡期仍接受；配置与导入授权都保留一次性检查；删除的只是拒绝，不删除工具、事件、字段或命令；新增的只有配置键 `guardrails.disabled`、`user_answer` 的可选参数 `waive_rules` 与事件类型 `guardrail.waived`。
+兼容性：`VerifiedSource.principal` 从必需改为可选，旧事件与旧调用照常有效；导入授权的旧决定对象在过渡期仍接受；配置与导入授权都保留一次性检查；删除的只是 `PreToolUse` 的拒绝规则，不删除工具、事件、字段或命令；新增的只有配置键 `guardrails.disabled`（可关闭 `CC-B1`、`CC-B2`、`CC-B8`；`CC-B9` 不可关闭）。
 
 ## 8. 实现拆分（T504 r2，待用户确认设计后另起实现任务）
 

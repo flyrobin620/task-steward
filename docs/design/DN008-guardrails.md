@@ -47,7 +47,7 @@ DN001–DN007 把 tsw 的 hooks、角色解析、用户来源核实与账本摘�
 
 | 类别 | 例子 | 把关点 |
 | --- | --- | --- |
-| 误改 tsw 自有数据 | 用文件编辑工具直接改 `ledger/`、`config/`、`cache/state.sqlite`，把报告直接写进 `runs/` 绕过 `submit`，或编辑 tsw 生成的宿主设置/skill 文件 | 文件编辑工具的零锁纯路径 `preToolUse`（`CC-B1`、`CC-B2`）+ 账本摘要链与 `reduce_to` |
+| 误改 tsw 自有数据 | 用文件编辑工具直接改 `ledger/`、`config/`、`cache/state.sqlite`，把报告直接写进 `runs/` 绕过 `submit`，或编辑 tsw 在数据目录根目录生成的宿主说明/skill/设置文件 | 文件编辑工具的零锁纯路径 `preToolUse`（`CC-B1`、`CC-B2`）+ 账本摘要链（`reduce_to` 验尾部与增量，`ledger audit` 验全链） |
 | 走错 tsw 流程步骤 | delegated 模式下没调 `attempt_start` 就建会话；没评审就 `submit`；用命令行绕过 MCP 写账本 | 极窄宿主工具 `preToolUse`（`CC-B9`、`CC-B14`、`CC-B15`）+ MCP/CLI 自身守卫与 `G-SUBMIT` |
 | 误认用户来源 | 把定时提示、跨会话消息、主会话代答（`answer_session_input`）当成用户答复 | `userPromptSubmitted` / `postToolUse` 来源过滤 + `CC-B8`、`CC-B13` + `G-USER` / `G-CHANGE` |
 | 状态漂移与对象错误 | 两个主会话同时派发；已被替换的会话继续调写工具；基于旧版本做决定；操作别的任务；提交或合并的 HEAD 不是最后评审的 HEAD | MCP 角色与任务范围校验、`G-LEASE`、`expected_version`、`command_id`、`G-SUBMIT` |
@@ -65,7 +65,7 @@ DN001–DN007 把 tsw 的 hooks、角色解析、用户来源核实与账本摘�
 在易用性与防错完备之间，**取易用性**：不频繁打断用户的任务，不拖慢普通开发与非 tsw 会话，宁可接受业务侧漏网。
 
 1. **只保护 tsw 自己的数据和工具，用 block list，不用 allow list。** 护栏只列出 tsw 自己的受保护目录与极少数破坏 tsw 流程的宿主控制工具，其余一律放行。彻底废除 `writable_roots` allow-list 与整套 Shell 命令行写入/交付解析（不再维护 `tsw/host/shell.py` 式的命令分词与 cmdlet 解析）。
-2. **宿主原生** `matcher` **极窄触发，只读、搜索、Shell、MCP 工具零触发。** `preToolUse` 只对文件编辑工具和极少数低频宿主控制工具挂载；`postToolUse` 只对需要捕获结果的特定工具挂载。日常占 80%–95% 的只读、搜索、Shell 与 MCP 工具调用 **0 进程启动、0 ms 开销**，非 tsw 普通会话几乎不受影响。
+2. **宿主原生** `matcher` **极窄触发，只读、搜索、Shell 与普通 MCP 工具在** `preToolUse` **上零触发。** `preToolUse` 只对文件编辑工具和极少数低频宿主控制工具挂载（例外仅限 Claude Code 的 `mcp__ccd_session__start_session`）；`postToolUse` 只对需要捕获结果的特定工具挂载（如例行会话的 `workiq-fetch` / `mcp__workiq__fetch` 与 GHCP worker 的 `ask_user`）。日常占 80%–95% 的只读、搜索、Shell 与普通 MCP 工具调用在工具级 hooks 上 **0 进程启动、0 ms 开销**，非 tsw 普通会话几乎不受影响。
 3. **文件写护栏采用零锁纯路径快路径（不查身份、不开 SQLite、不抢** `commit.lock`**）。** `CC-B1` / `CC-B2` 只需将编辑目标路径与 `<TSW_HOME>` 下的受保护前缀比对：目标不在 `<TSW_HOME>` 下（覆盖 99.9% 的业务仓库编辑与全部非 tsw 会话）时，**不加载完整 CLI、不打开 SQLite、不申请账本独占锁，直接返回放行**；仅当目标真正落入 tsw 自有目录或生成文件时才拒绝并指引正确工具。由此彻底消除多 worker 并发抢锁与对原生二进制/并发快照的依赖。
 4. **每条规则都有 escape**，合理的任务不需要等插件或系统更新才能继续：
    - **正确路径**：拒绝信息写出规则编号和正确做法（用哪个 tsw 工具、补什么参数）；
@@ -73,7 +73,7 @@ DN001–DN007 把 tsw 的 hooks、角色解析、用户来源核实与账本摘�
    - **用户自己做**：用户总可以在会话外自己执行被拦下的动作。
 
    例外：在宿主上提前拦下状态机守卫会拒绝或会破坏 G-USER 来源不变量的规则（如 `CC-B9`、`CC-B13`、`CC-B15`），不能关闭；它们的 escape 是状态机或宿主指南已定义的正确路径（§6）。
-5. **接受漏网。** 不拦截 Shell 命令意味着诚实 agent 理论上仍可能通过命令行（如 `sqlite3`、重定向）或未按任务书执行 `git push`/`gh pr merge` 产生偏差，这是“只守自己、易用性优先”的明确代价：账本的意外修改由摘要链与 `reduce_to` / `ledger audit` 确定性检出；交付偏差由 GitHub 分支保护、`G-SUBMIT` 后置核验与主会话验收发现。
+5. **接受漏网。** 不拦截 Shell 命令意味着诚实 agent 理论上仍可能通过命令行（如 `sqlite3`、重定向）或未按任务书执行 `git push`/`gh pr merge` 产生偏差，这是“只守自己、易用性优先”的明确代价：对账本尾部截断或新增事件损坏，下次 `reduce_to` 会核对投影尾部与增量事件一致性并报错；对已投影历史事件的修改需通过全链 `tsw ledger audit` 检出；摘要链不覆盖 `config/`、生成文件或外部直接改写的 `state.sqlite` 业务表行（`state.sqlite` 损坏可由 `tsw ledger rebuild` 重建）；交付偏差由 GitHub 分支保护、`G-SUBMIT` 后置核验与主会话验收发现。
 
 ## 6. 状态机与工具接口
 
