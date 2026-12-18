@@ -135,12 +135,9 @@ def session_files_dir(
 def strip_long_path(value: str) -> str:
     """A path without the ``\\\\?\\`` prefix the app puts on hook and ``_meta`` paths (CP001
     §3.3 item 3); ``get_session`` gives them without it."""
-    text = value.strip()
-    if text.startswith("\\\\?\\UNC\\"):
-        return "\\\\" + text[len("\\\\?\\UNC\\") :]
-    if text.startswith(("\\\\?\\", "//?/")):
-        return text[4:]
-    return text
+    from tsw.host.identity import strip_win_extended_prefix  # noqa: PLC0415 - cycle
+
+    return strip_win_extended_prefix(value.strip())
 
 
 def _text(value: object) -> str | None:

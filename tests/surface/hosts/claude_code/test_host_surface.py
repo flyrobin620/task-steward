@@ -903,3 +903,31 @@ def test_no_product_text_says_only_codex_is_implemented() -> None:
         if words in path.read_text(encoding="utf-8")
     ]
     assert found == []
+
+
+def test_launcher_falls_back_to_cli_when_older_runtime_lacks_guard_run_cli(
+    tmp_path: Path,
+) -> None:
+    """F11: a newer cached plugin launching against an older runtime without tsw.host.guard.run_cli
+    falls back to tsw.cli.main instead of treating the runtime as missing."""
+    old_repo = tmp_path / "old-runtime"
+    (old_repo / "tsw" / "host").mkdir(parents=True)
+    (old_repo / "tsw" / "__init__.py").write_text("", encoding="utf-8")
+    (old_repo / "tsw" / "host" / "__init__.py").write_text("", encoding="utf-8")
+    (old_repo / "tsw" / "host" / "guard.py").write_text("# older runtime: no run_cli\n", "utf-8")
+    (old_repo / "tsw" / "cli.py").write_text(
+        "import json\ndef main(argv):\n    print(json.dumps({'legacy_cli': argv}))\n    return 0\n",
+        encoding="utf-8",
+    )
+    env = child_env(TSW_REPO=str(old_repo))
+    proc = launch(
+        PLUGIN / "bin" / "tsw_launch.py",
+        "guard",
+        "PreToolUse",
+        env=env,
+        cwd=tmp_path,
+        stdin="{}",
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert "找不到 TaskSteward 运行时" not in proc.stderr
+    assert json.loads(proc.stdout) == {"legacy_cli": ["guard", "PreToolUse"]}

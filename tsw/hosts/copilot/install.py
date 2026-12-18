@@ -62,6 +62,18 @@ HOOK_EVENTS = (
     "agentStop",
 )
 HOOK_TIMEOUT_SECONDS = 20  # CP008 §2: the app allows the tool when a hook times out
+# Opt-in switch for emitting the app's native ``matcher`` on ``preToolUse`` and ``postToolUse``
+# (CP008 §5, AGENTS.md §4 step 5): off by default until the isolated desktop app 1.8.0 probe
+# verifies single calls and parallel ``toolCalls`` batches.
+NATIVE_MATCHER_ENV = "TSW_COPILOT_NATIVE_MATCHER"
+
+
+def native_matcher_enabled(env: Mapping[str, str] | None = None) -> bool:
+    """Whether native ``matcher`` emission is enabled via ``TSW_COPILOT_NATIVE_MATCHER``."""
+    source = os.environ if env is None else env
+    return source.get(NATIVE_MATCHER_ENV, "").strip().lower() in ("1", "true", "yes", "on")
+
+
 # The tools the tool hooks run for (CP008 §3.1, CP012 §2.1): the file edit tools (CC-B1, CC-B2)
 # and the host control tools PreToolUse decides on; after a tool, the routine session's fetch
 # and a worker's native question box. The PowerShell line filters on them (``HOOK_FILTERS``);
@@ -226,10 +238,12 @@ def _dump(data: Mapping[str, Any]) -> bytes:
 def write_reference(root: Path, env: Mapping[str, str] | None = None) -> list[Path]:
     """The reference copy in the data directory (``tsw host render``), with the Python the
     installed wiring of this data directory runs (else the reference's, else this one)."""
-    chosen = python_for(root, os.environ if env is None else env)
+    source = os.environ if env is None else env
+    chosen = python_for(root, source)
+    native = native_matcher_enabled(source)
     hooks = root / REF_HOOKS
     mcp = root / REF_MCP
-    atomic_write(hooks, _dump(hooks_config(root, chosen)))
+    atomic_write(hooks, _dump(hooks_config(root, chosen, native_matcher=native)))
     atomic_write(mcp, _dump({"mcpServers": {MCP_SERVER: mcp_server(root, chosen)}}))
     return [hooks, mcp]
 
@@ -289,7 +303,7 @@ def _installed_home(env: Mapping[str, str]) -> Path | None:
 def wiring_state(env: Mapping[str, str], home: Path, python: str) -> dict[str, Any]:
     """Whether the app's copy of tsw's hooks and MCP server is what ``home`` and ``python``
     need: the differences, by piece."""
-    wanted_hooks = hooks_config(home, python)
+    wanted_hooks = hooks_config(home, python, native_matcher=native_matcher_enabled(env))
     wanted_server = mcp_server(home, python)
     hooks, _ = _read_json(hooks_path(env))
     mcp, readable = _read_json(mcp_path(env))
@@ -335,7 +349,8 @@ def write_wiring(
     hooks_backup = _backup(hooks, backups) if backups is not None else None
     servers = _servers(data)
     servers[MCP_SERVER] = mcp_server(home, python, checkout)
-    atomic_write(hooks, _dump(hooks_config(home, python, checkout)))
+    native = native_matcher_enabled(env)
+    atomic_write(hooks, _dump(hooks_config(home, python, checkout, native_matcher=native)))
     try:
         atomic_write(path, _dump({**data, "mcpServers": servers}))
     except OSError:
@@ -565,7 +580,11 @@ def read_settings(env: Mapping[str, str]) -> tuple[dict[str, Any] | None, bool]:
     if data is None:
         return None, existed
     hooks, _ = _read_json(hooks_path(env))
-    return {"hooks": hooks, "mcpServers": _servers(data)}, existed
+    return {
+        "hooks": hooks,
+        "mcpServers": _servers(data),
+        "native_matcher": native_matcher_enabled(env),
+    }, existed
 
 
 def settings_diff(
@@ -578,8 +597,17 @@ def settings_diff(
     diff: list[dict[str, Any]] = []
     # The setup screens show each change as ``key：before → after`` (tsw/setup/interactive.py):
     # states, not the files' contents.
+    native = (
+        bool(data["native_matcher"])
+        if "native_matcher" in data
+        else (
+            native_matcher_enabled(values)
+            if NATIVE_MATCHER_ENV in values
+            else native_matcher_enabled()
+        )
+    )
     hooks: Any = data.get("hooks")
-    if hooks != hooks_config(Path(home), python):
+    if hooks != hooks_config(Path(home), python, native_matcher=native):
         before = "missing" if hooks is None else "outdated"
         diff.append({"key": f"hooks/{HOOKS_FILE}", "before": before, "after": "current"})
     servers: Any = data.get("mcpServers")
@@ -638,10 +666,15 @@ def manual_settings_text(env_values: Mapping[str, str], rules: Sequence[str]) ->
     del rules
     home = Path(env_values.get("TSW_HOME") or "<数据目录>")
     python = env_values.get("TSW_PYTHON") or "<python>"
+    native = (
+        native_matcher_enabled(env_values)
+        if NATIVE_MATCHER_ENV in env_values
+        else native_matcher_enabled()
+    )
     return "\n".join(
         [
             f"把下面的内容写成 %USERPROFILE%\\.copilot\\hooks\\{HOOKS_FILE}：",
-            _dump(hooks_config(home, python)).decode("utf-8"),
+            _dump(hooks_config(home, python, native_matcher=native)).decode("utf-8"),
             f"再把 mcpServers.{MCP_SERVER} 合并进 %USERPROFILE%\\.copilot\\{MCP_FILE}：",
             _dump({"mcpServers": {MCP_SERVER: mcp_server(home, python)}}).decode("utf-8"),
         ]

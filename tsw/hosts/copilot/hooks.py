@@ -360,10 +360,11 @@ def meta_to_use(payload: Mapping[str, Any]) -> dict[str, Any]:
 
 def batch(payload: Mapping[str, Any], home: Home, env: Mapping[str, str]) -> HookOutput:
     """A ``preToolUse`` batch (CP008 §3): each call decided as a call of its own, with the data
-    directory and environment the core's entry resolved (DN049 §8) and one set of rules for the
-    whole batch (the configuration and the ledger read at most once); the first deny refuses
-    the batch and names the call. A call that cannot be decided is allowed, as the core's entry
-    allows a hook that fails (DN008 §8 rule 2)."""
+    directory and environment the core's entry resolved (DN049 §8) and one ``Rules`` instance
+    reused across the batch (reusing its loaded configuration and ``Ledger`` object; file edits
+    touch neither SQLite nor locks, while each host control tool checks session identity via
+    ``Ledger.view``); the first deny refuses the batch and names the call. A call that cannot
+    be decided is allowed, as the core's entry allows a hook that fails (DN008 §8 rule 2)."""
     from tsw.guard.rules import Rules  # noqa: PLC0415 - the rules import the host plugins
     from tsw.plugins import registry  # noqa: PLC0415
 

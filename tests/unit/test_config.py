@@ -455,3 +455,37 @@ def test_a_dotted_repository_id_keeps_its_own_self_review(home: Home) -> None:
         assert config.valid, config.problems
         for name in ("my.repo", "mr"):
             assert self_review_mode(config, name) == (own, "repositories.my.repo.self_review")
+
+
+def test_local_override_filtering_rejects_empty_objects_and_dotted_keys(home: Home) -> None:
+    """F10: local layer validation and filtering share key-segment semantics."""
+    # Empty dict at a whitelisted leaf stays in the layer so schema validation rejects its type.
+    _write(home, LOCAL_FILE, {"worktrees": {"root": {}}})
+    bad_type = load_config(home)
+    assert not bad_type.valid
+    assert any("worktrees.root" in p for p in bad_type.problems)
+
+    # A top-level dotted key is not a whitelisted two-segment path: rejected and dropped.
+    _write(home, LOCAL_FILE, {"worktrees.root": "x"})
+    dotted = load_config(home)
+    assert not dotted.valid
+    assert any("不允许覆盖 worktrees.root" in p for p in dotted.problems)
+
+    # A dotted repository ID still matches repositories.*.path cleanly.
+    _write(
+        home,
+        CONFIG_FILE,
+        {"version": 1, "repositories": {"my.repo": {"path": "~/src/app"}}},
+    )
+    _write(
+        home,
+        LOCAL_FILE,
+        {
+            "repositories": {"my.repo": {"path": "~/src/my-repo-local"}},
+            "worktrees": {"root": "~/w"},
+        },
+    )
+    valid = load_config(home)
+    assert valid.valid, valid.problems
+    assert valid.values["repositories"]["my.repo"]["path"] == "~/src/my-repo-local"
+    assert valid.values["worktrees"]["root"] == "~/w"

@@ -186,8 +186,8 @@
       "n": 27,
       "date": "2026-12-18",
       "kind": "change",
-      "zh": "TaskSteward 只拦截对自己数据目录与少数会话工具的误操作，不再检查业务文件与命令行，读文件、搜索和运行命令不再变慢",
-      "en": "TaskSteward now only guards its own data folder and a few session tools; reading, searching and running commands are no longer checked or slowed down"
+      "zh": "仅在文件编辑上对自身数据目录做零锁路径保护并保留少数会话工具护栏；不再解析业务 Shell，单条只读与搜索跳过 Python",
+      "en": "Guards only own data folder (lock-free path check) and key session tools; business shell parsing removed and single read/search calls skip Python"
     }
   ]
 }

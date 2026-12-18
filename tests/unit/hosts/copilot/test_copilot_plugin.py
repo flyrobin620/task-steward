@@ -448,6 +448,78 @@ def test_the_apps_message_source_reference_is_not_the_users_words() -> None:
         "To quote it, use relay_user_message where available."
     )
     assert hooks.user_prompt(raw) == "只要 int"
+
+
+def test_native_matcher_env_flows_through_reference_wiring_state_diff_and_manual(
+    tmp_path: Path,
+) -> None:
+    """F8: TSW_COPILOT_NATIVE_MATCHER=1 toggles matcher consistently across render, write,
+    wiring_state, read_settings/settings_diff and manual_settings_text."""
+    home = tmp_path / "home"
+    home.mkdir()
+    copilot_home = tmp_path / "copilot"
+    base_env = {"COPILOT_HOME": str(copilot_home)}
+    on_env = {**base_env, install.NATIVE_MATCHER_ENV: "1"}
+    python = "py.exe"
+    values = {"TSW_HOME": str(home), "TSW_PYTHON": python}
+
+    # Default off: write_reference, write_wiring, wiring_state, read_settings/settings_diff agree.
+    install.write_reference(home, base_env)
+    ref_off = json.loads((home / install.REF_HOOKS).read_text(encoding="utf-8"))
+    assert "matcher" not in ref_off["hooks"]["preToolUse"][0]
+    install.write_wiring(base_env, home, python)
+    assert install.wiring_state(base_env, home, python)["diff"] == []
+    data_off, _ = install.read_settings(base_env)
+    assert data_off is not None and install.settings_diff(data_off, values, ()) == []
+    assert '"matcher"' not in install.manual_settings_text(values, ())
+
+    # Flipping env on detects drift until re-wired, then matches across every check.
+    assert install.wiring_state(on_env, home, python)["diff"][0]["key"] == "hooks"
+    data_drift, _ = install.read_settings(on_env)
+    assert data_drift is not None and install.settings_diff(data_drift, values, ()) != []
+
+    install.write_reference(home, on_env)
+    ref_on = json.loads((home / install.REF_HOOKS).read_text(encoding="utf-8"))
+    assert ref_on["hooks"]["preToolUse"][0]["matcher"] == install.MATCHERS["preToolUse"]
+    assert ref_on["hooks"]["postToolUse"][0]["matcher"] == install.MATCHERS["postToolUse"]
+    install.write_wiring(on_env, home, python)
+    assert install.wiring_state(on_env, home, python)["diff"] == []
+    data_on, _ = install.read_settings(on_env)
+    assert data_on is not None and install.settings_diff(data_on, values, ()) == []
+    manual_on = install.manual_settings_text({**values, install.NATIVE_MATCHER_ENV: "1"}, ())
+    assert install.MATCHERS["preToolUse"] in manual_on
+
+
+def test_copilot_decode_preserves_lowercase_and_forward_slash_unc_paths() -> None:
+    """F9: strip_long_path delegates to strip_win_extended_prefix for lowercase and slash UNC."""
+    lower_unc = r"\\?\unc\server\share\ledger\x.json"
+    slash_unc = "//?/UNC/server/share/ledger/y.json"
+    for raw, expected in (
+        (lower_unc, r"\\server\share\ledger\x.json"),
+        (slash_unc, "//server/share/ledger/y.json"),
+    ):
+        ev = hooks.CODEC.decode(
+            "preToolUse",
+            {"sessionId": "s", "cwd": raw, "toolName": "edit", "toolArgs": {"path": raw}},
+        )
+        assert ev.tool is not None and ev.tool.target == expected
+        assert str(ev.cwd) == str(Path(expected))
+        assert Path(expected).is_absolute()
+
+    patch = (
+        f"*** Begin Patch\n*** Update File: {lower_unc}\n*** Move to: {slash_unc}\n*** End Patch\n"
+    )
+    ev_patch = hooks.CODEC.decode(
+        "preToolUse",
+        {"sessionId": "s", "cwd": "C:/h", "toolName": "apply_patch", "toolArgs": {"input": patch}},
+    )
+    assert ev_patch.tool is not None
+    all_targets = (ev_patch.tool.target, *ev_patch.tool.targets)
+    assert all_targets == (
+        str(Path(r"\\server\share\ledger\x.json")),
+        str(Path("//server/share/ledger/y.json")),
+    )
+    assert all(t is not None and Path(t).is_absolute() for t in all_targets)
     only = (
         '验收 T001\n\n<app_user_message_source_json>\n{"id":"x"}\n</app_user_message_source_json>'
     )

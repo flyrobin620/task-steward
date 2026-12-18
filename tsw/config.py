@@ -466,32 +466,56 @@ def _leaves(value: Any, prefix: str = "") -> dict[str, Any]:
     return {prefix: value}
 
 
-def _machine_paths(layer: Any, path: tuple[str, ...] = ()) -> Any:
-    """The part of a machine-local layer that ``LOCAL_WHITELIST`` allows, matched by key
-    segment (a map key may contain dots); empty objects that only held other keys are gone."""
-    if not isinstance(layer, dict):
-        allowed = any(
-            len(path) == len(wanted)
-            and all(w in ("*", p) for p, w in zip(path, wanted, strict=True))
-            for wanted in (pattern.split(".") for pattern in LOCAL_WHITELIST)
-        )
-        return layer if allowed else _DROPPED
-    kept: dict[str, Any] = {}
-    for key, item in cast("dict[Any, Any]", layer).items():
-        value = _machine_paths(item, (*path, str(key)))
-        if value is not _DROPPED:
-            kept[str(key)] = value
-    return kept if kept or not path else _DROPPED
-
-
-_DROPPED = object()
-
-
-def _matches(path: str, pattern: str) -> bool:
-    parts, wanted = path.split("."), pattern.split(".")
-    return len(parts) == len(wanted) and all(
-        w in ("*", p) for p, w in zip(parts, wanted, strict=True)
+def _segment_allowed(path: tuple[str, ...]) -> bool:
+    return any(
+        len(path) == len(wanted) and all(w in ("*", p) for p, w in zip(path, wanted, strict=True))
+        for wanted in (tuple(pattern.split(".")) for pattern in LOCAL_WHITELIST)
     )
+
+
+def _is_prefix_of_allowed(path: tuple[str, ...]) -> bool:
+    return any(
+        len(path) < len(wanted)
+        and all(w in ("*", p) for p, w in zip(path, wanted[: len(path)], strict=True))
+        for wanted in (tuple(pattern.split(".")) for pattern in LOCAL_WHITELIST)
+    )
+
+
+def _leaf_paths(value: Any, prefix: tuple[str, ...]) -> list[tuple[str, ...]]:
+    if isinstance(value, dict) and value:
+        out: list[tuple[str, ...]] = []
+        for key, item in cast("dict[Any, Any]", value).items():
+            out.extend(_leaf_paths(item, (*prefix, str(key))))
+        return out
+    return [prefix]
+
+
+def _filter_local(layer: dict[str, Any], problems: list[str]) -> dict[str, Any]:
+    """Validate and filter a machine-local layer by actual key segments (a map key such as a
+    repository ID may contain dots). Whitelisted keys keep their raw values (including empty
+    objects or wrong types) so schema validation catches them; any disallowed key is recorded
+    in ``problems`` and dropped so it can never take effect (DN003 §4, §5)."""
+
+    def walk(node: dict[str, Any], path: tuple[str, ...]) -> dict[str, Any]:
+        kept: dict[str, Any] = {}
+        for key, item in node.items():
+            seg = str(key)
+            child = (*path, seg)
+            if _segment_allowed(child):
+                kept[seg] = item
+            elif isinstance(item, dict) and item and _is_prefix_of_allowed(child):
+                sub = walk(cast("dict[str, Any]", item), child)
+                if sub:
+                    kept[seg] = sub
+            else:
+                allowed = list(LOCAL_WHITELIST)
+                for leaf in _leaf_paths(item, child):
+                    problems.append(
+                        f"{LOCAL_FILE}: 不允许覆盖 {'.'.join(leaf)}（只允许 {allowed}）"
+                    )
+        return kept
+
+    return walk(layer, ())
 
 
 def get(values: dict[str, Any], dotted: str, default: Any = None) -> Any:
@@ -602,12 +626,9 @@ def load_config(home: Home, *, main_layer: dict[str, Any] | None = None) -> Effe
             container.pop(leaf)
             warnings.append(f"{dotted}: 已删除的字段，已忽略")
 
-    for dotted, _value in _leaves(local).items():
-        if dotted and not any(_matches(dotted, pattern) for pattern in LOCAL_WHITELIST):
-            problems.append(f"{LOCAL_FILE}: 不允许覆盖 {dotted}（只允许 {list(LOCAL_WHITELIST)}）")
-    # Reported above and never applied: a machine-local file cannot change what the hooks guard
-    # (``guardrails.disabled``) or anything else outside its machine paths (DN003 §5).
-    local = _machine_paths(local)
+    # Validated and filtered by actual key segments: disallowed keys are recorded in problems
+    # and never merged; whitelisted keys keep their raw values for schema validation (DN003 §5).
+    local = _filter_local(local, problems)
 
     values = merge(merge(DEFAULTS, main), local)
     sources = dict.fromkeys(_leaves(values), "default")
