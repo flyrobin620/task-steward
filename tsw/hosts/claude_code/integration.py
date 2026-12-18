@@ -96,22 +96,18 @@ def is_generated(home: Home, path: Path) -> bool:
     """A file ``tsw host render`` writes at the data directory's root for this host (CC008
     CC-B2): ``CLAUDE.md``, ``.claude/settings*.json`` (the main session's permission rules,
     DN012 §3) and anything under ``.claude/skills/``. Only the data directory's own: the same
-    names under ``work/`` or in a repository worktree are the user's (decision 0008)."""
-    from tsw.host.identity import within  # noqa: PLC0415 - identity imports the plugins
+    names under ``work/`` or in a repository worktree are the user's (decision 0008). The path
+    is resolved first, so a link of any name to one of these files is one of them too."""
+    from tsw.host.identity import resolve_path, same_path, within  # noqa: PLC0415 - cycle
 
-    root = home.root
+    resolved = resolve_path(path)
+    root = resolve_path(home.root)
     claude = root / ".claude"
-    name = path.name.lower()
-    settings = (
-        name.startswith("settings")
-        and name.endswith(".json")
-        and within(path.parent, claude)
-        and within(claude, path.parent)
-    )
+    name = resolved.name.lower()
+    settings = name.startswith("settings") and name.endswith(".json")
+    settings = settings and same_path(resolved.parent, claude)
     return (
-        settings
-        or within(path, claude / "skills")
-        or (within(path, root / "CLAUDE.md") and within(root / "CLAUDE.md", path))
+        settings or within(resolved, claude / "skills") or same_path(resolved, root / "CLAUDE.md")
     )
 
 

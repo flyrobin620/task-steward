@@ -54,6 +54,10 @@ class ToolCall:
     pattern: str | None = None
     command: str | None = None
     shell: str | None = None
+    # Deprecated and ignored by the core since decision 0008 (no rule reads shell commands); kept
+    # in its place so a plugin_api 1 codec that passes it, by keyword or by position, still
+    # builds its calls (DN049 §7, compatibility.md).
+    check_command: bool = False
     name: str | None = None
     cwd: str | None = None
     project: str | None = None  # ``start_session``: the host project (``control.host_project``)
@@ -68,9 +72,9 @@ class ToolCall:
     @property
     def writes(self) -> bool:
         """A hooked host control call a session that may not act yet (pending, revoked, an
-        unclaimed spare) is refused (CC008 CC-B10): creating a session, setting a timer or
-        opening a pull request. File edits are checked by path alone (CC-B1, CC-B2) and shell
-        commands are not hooked (DN008 §10)."""
+        unclaimed spare) is refused: creating a session or setting a timer (CC008 CC-B10),
+        opening a pull request (CP008 CC-B14). File edits are checked by path alone (CC-B1,
+        CC-B2) and shell commands are not hooked (DN008 §10)."""
         return self.kind in ("start_session", "timer", "create_pr")
 
 

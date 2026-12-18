@@ -37,7 +37,13 @@ from tsw.home import Home
 from tsw.host import auto_update
 from tsw.host import binding as binding_mod
 from tsw.host import inbox as inbox_mod
-from tsw.host.identity import SESSION_ENV, Identity, resolve, within
+from tsw.host.identity import (
+    SESSION_ENV,
+    Identity,
+    resolve,
+    strip_win_extended_prefix,
+    within,
+)
 from tsw.ledger import Ledger
 from tsw.machine import routine as routine_mod
 from tsw.machine import session_titles as session_titles_mod
@@ -185,12 +191,26 @@ def owned_reason(top: str) -> str:
 
 def disabled_rules(config: EffectiveConfig) -> frozenset[str]:
     """The guardrails the user switched off (``guardrails.disabled``, DN003 §3.5c): only those
-    that may be (CC-B1, CC-B2); anything else listed is ignored here and reported by the
-    configuration's check."""
+    that may be (CC-B1, CC-B2), and only from a valid configuration's own file. A configuration
+    with any problem (another rule listed, a wrong type, a key the machine-local file may not
+    override) switches nothing off, and neither does the machine-local file: CC-B1 and CC-B2
+    stay on until the user's change is accepted (DN003 §4, §5)."""
+    if not config.valid or config.sources.get("guardrails.disabled") == "local":
+        return frozenset()
     listed = config.get("guardrails.disabled") or []
     if not isinstance(listed, list):
         return frozenset()
     return frozenset(r for r in cast("list[Any]", listed) if r in GUARDRAILS_DISABLEABLE)
+
+
+def create_pr_denied(who: str, todo: str) -> Decision:
+    """CC-B14 (CP008 §3.2): the host's built-in pull request tool, for every managed session but
+    the main session. It names the session after the pull request (the task ID is lost) and
+    skips the gh-account choice."""
+    return deny(
+        "PreToolUse",
+        f"CC-B14 {who}不调用内置 create_pull_request（会自动覆盖会话标题并绕过账号选择）：{todo}",
+    )
 
 
 def worker_start_text(who: Identity, home: Home) -> str:
@@ -285,8 +305,30 @@ class Rules:
         self.hook = HookEvent(kind="other", name="", cwd=Path())
         self.cwd = Path()
         self.machine = lease.this_machine()
-        self.config: EffectiveConfig = load_config(home)
-        self.ledger = Ledger(home, machine=self.machine)
+        # Read when first needed: a file edit outside the data directory and every tool but the
+        # host control tools are decided without either (decision 0008, DN008 §5 rule 3).
+        self._config: EffectiveConfig | None = None
+        self._ledger: Ledger | None = None
+
+    @property
+    def config(self) -> EffectiveConfig:
+        if self._config is None:
+            self._config = load_config(self.home)
+        return self._config
+
+    @config.setter
+    def config(self, value: EffectiveConfig) -> None:
+        self._config = value
+
+    @property
+    def ledger(self) -> Ledger:
+        if self._ledger is None:
+            self._ledger = Ledger(self.home, machine=self.machine)
+        return self._ledger
+
+    @ledger.setter
+    def ledger(self, value: Ledger) -> None:
+        self._ledger = value
 
     def identity(self) -> Identity:
         env = self.env
@@ -322,6 +364,11 @@ class Rules:
             return who
         return self.identity()
 
+    def _creates_pr(self) -> bool:
+        """The host's built-in pull request tool (CC-B14)."""
+        call = self.hook.tool
+        return call is not None and call.kind == "create_pr"
+
     def _writes(self) -> bool:
         """A host control call a session that may not act yet (pending, revoked, an unclaimed
         spare) is refused (CC-B10)."""
@@ -332,24 +379,31 @@ class Rules:
         """PreToolUse decided without knowing the session (decision 0008, DN008 §5 rules 2–3):
         ``(True, decision)`` when done, ``(False, None)`` for a host control tool, which needs the
         session's role. A file edit is checked by its path alone (CC-B1, CC-B2) and every other
-        tool is allowed: neither reads the ledger, opens SQLite or takes ``commit.lock``."""
+        tool is allowed: neither reads the ledger, opens SQLite or takes ``commit.lock``. Only an
+        edit inside the data directory reads the configuration (``guardrails.disabled``)."""
         call = self.hook.tool
         if call is None:
             return True, None
-        if call.kind == "write":
-            disabled = disabled_rules(self.config)
-            # Every file the call writes: the one named, and the further ones a patch changes.
-            for written in (call.target or "", *call.targets):
-                if not written:
-                    continue
-                target = Path(written)
-                if not target.is_absolute():
-                    target = self.cwd / target
-                top = owned_top(self.home, target, self.host, disabled)
-                if top is not None:
-                    return True, deny("PreToolUse", owned_reason(top))
+        if call.kind != "write":
+            return call.kind not in CONTROL_TOOLS, None
+        # Every file the call writes: the one named, and the further ones a patch changes.
+        targets: list[Path] = []
+        for written in (call.target or "", *call.targets):
+            if not written:
+                continue
+            target = Path(strip_win_extended_prefix(written))
+            if not target.is_absolute():
+                target = self.cwd / target
+            if within(target, self.home.root):
+                targets.append(target)
+        if not targets:
             return True, None
-        return call.kind not in CONTROL_TOOLS, None
+        disabled = disabled_rules(self.config)
+        for target in targets:
+            top = owned_top(self.home, target, self.host, disabled)
+            if top is not None:
+                return True, deny("PreToolUse", owned_reason(top))
+        return True, None
 
     def _run(self, event: str) -> Decision | None:
         if event == "pre_tool":
@@ -370,6 +424,8 @@ class Rules:
                         "先调用 whoami：role 为 routine 时调用 routine_board 开始；仍未绑定"
                         "（pending）时结束这一轮，主会话完成绑定后会发消息通知你。",
                     )
+                if event == "pre_tool" and self._creates_pr():
+                    return create_pr_denied("例行会话", "等主会话完成绑定；例行会话不开 PR")
                 if event == "pre_tool" and self._writes():
                     return deny("PreToolUse", "CC-B10 例行会话还没有绑定：等主会话完成绑定后再操作")
                 return None
@@ -381,6 +437,11 @@ class Rules:
                     "按任务书开始工作；phase 为 standby 时是预启动的待命会话，可以先阅读任务书，"
                     "但不开始工作，结束这一轮，等主会话派发后发来的消息；仍未绑定（pending）时"
                     "结束这一轮，主会话完成绑定后会发消息通知你。",
+                )
+            if who.pending and event == "pre_tool" and self._creates_pr():
+                return create_pr_denied(
+                    "还没有绑定的会话",
+                    "等主会话完成绑定、whoami 返回 worker 后，用 PowerShell 运行 gh pr create",
                 )
             if who.pending and event == "pre_tool" and self._writes():
                 return deny(
@@ -403,6 +464,8 @@ class Rules:
                 "就绪”后结束这一轮。之后的第一条消息决定用途（见本会话的提示语）。",
             )
         if event == "pre_tool":
+            if self._creates_pr():
+                return create_pr_denied("备用会话", "现在只回复“备用会话就绪”，等第一条消息")
             if self._writes():
                 # CC-B10: nothing is done before the session is claimed.
                 return deny(
@@ -588,28 +651,33 @@ class Rules:
                 f"请用 {w('send_message')}（带 interrupt: true）打断等待并送达结果",
             )
         if who.role == "revoked":
+            if call.kind == "create_pr":
+                return create_pr_denied(
+                    f"本会话绑定的 {_bound_name(who)} 已{who.phase}，", "请回到主会话"
+                )
             if call.writes:
                 return deny(
                     "PreToolUse",
-                    f"CC-B10 本会话绑定的 {_bound_name(who)} 已{who.phase}，不能再建会话、设定时"
-                    "或开 PR；请回到主会话",
+                    f"CC-B10 本会话绑定的 {_bound_name(who)} 已{who.phase}，不能再建会话或设定时"
+                    "；请回到主会话",
                 )
             return None
-        if who.role == "routine" and call.kind in ("start_session", "create_pr", "ask_user"):
+        if who.role == "routine" and call.kind == "create_pr":
+            return create_pr_denied("例行会话", "其余事项发消息交主会话")
+        if who.role == "routine" and call.kind in ("start_session", "ask_user"):
             # CC-B11 (CC008 §3, CP008 §3): the routine session runs the routine board and nothing
             # else, including never prompting the user with a native question box. Its own timer
             # is the routine board's (CC-B8 below).
             return deny(
                 "PreToolUse",
-                "CC-B11 例行会话只执行例行表（routine_board）中的例行项：不建会话、不开 PR、"
+                "CC-B11 例行会话只执行例行表（routine_board）中的例行项：不建会话、"
                 "不向用户弹提问框；其余事项发消息交主会话。确属需要时请用户自己执行",
             )
         if who.role == "worker" and call.kind == "create_pr":
             # CC-B14 (CP008 §3, DN049 §10): built-in create_pull_request overwrites the worker
             # session title with the PR title and skips the gh-account choice.
-            return deny(
-                "PreToolUse",
-                "CC-B14 worker 不调用内置 create_pull_request（会自动覆盖会话标题并绕过账号选择）："
+            return create_pr_denied(
+                "worker ",
                 "请用 PowerShell 运行 gh pr create（按 gh-account 核对账号，按任务书的交付授权，"
                 "保持会话标题不变）",
             )

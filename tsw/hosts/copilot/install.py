@@ -11,12 +11,13 @@ personal hooks directory and MCP configuration are the documented places.
 - ``hooks/task-steward.json`` is tsw's own file: every hook runs one PowerShell line that starts
   ``tsw_launch.py guard <event> --host copilot`` with the hook input and prints its answer; when
   Python is missing, fails or prints nothing it prints ``{}`` (allow) and exits 0, because the
-  app's ``preToolUse`` stops the tool when a hook fails (CP008 §2). ``preToolUse`` and
-  ``postToolUse`` name the only tools tsw decides on in the app's own ``matcher`` (CP012 §2.1,
-  decision 0008), so read, search, shell and MCP calls start no hook at all. The line also
-  skips, without starting Python, the calls tsw has nothing to say about: the same tools for a
-  runtime that ignores ``matcher`` (a ``preToolUse`` batch, ``toolCalls``, always goes on), and
-  ``preMcpToolCall`` to other servers.
+  app's ``preToolUse`` stops the tool when a hook fails (CP008 §2). The line skips, without
+  starting Python, the calls tsw has nothing to say about: ``preToolUse`` and ``postToolUse``
+  for any tool but the few tsw decides on (decision 0008; a ``preToolUse`` batch, ``toolCalls``,
+  always goes on), and ``preMcpToolCall`` to other servers. The app's own ``matcher``, which
+  would start no hook at all for the other tools (CP012 §2.1), stays off (``native_matcher``)
+  until the desktop app 1.8.0 probe confirms it for single calls and parallel batches alike
+  (CP008 §5).
 - ``mcp-config.json`` gets the server ``tsw`` (``TSW_HOST=copilot``); the user's other servers
   stay as they are, and the file is backed up before tsw changes it.
 
@@ -61,10 +62,10 @@ HOOK_EVENTS = (
     "agentStop",
 )
 HOOK_TIMEOUT_SECONDS = 20  # CP008 §2: the app allows the tool when a hook times out
-# The app's own filter of the tools a hook runs for (``matcher``, a full match on the tool name,
-# CP008 §3.1, CP012 §2.1): the file edit tools (CC-B1, CC-B2) and the host control tools
-# PreToolUse decides on; after a tool, the routine session's fetch and a worker's native
-# question box.
+# The tools the tool hooks run for (CP008 §3.1, CP012 §2.1): the file edit tools (CC-B1, CC-B2)
+# and the host control tools PreToolUse decides on; after a tool, the routine session's fetch
+# and a worker's native question box. The PowerShell line filters on them (``HOOK_FILTERS``);
+# the app's own ``matcher`` (a full match on the tool name) only with ``native_matcher``.
 PRE_TOOL_TOOLS = (
     "create",
     "edit",
@@ -80,7 +81,7 @@ PRE_TOOL_TOOLS = (
 POST_TOOL_TOOLS = ("workiq-fetch", "ask_user")
 MATCHERS = {"preToolUse": "|".join(PRE_TOOL_TOOLS), "postToolUse": "|".join(POST_TOOL_TOOLS)}
 # Hooks the PowerShell line answers ``{}`` without starting Python unless the input matches: the
-# same tools again, for a runtime that ignores ``matcher``; a ``preToolUse`` batch has no
+# same tools, whether or not the app filters by ``matcher`` too; a ``preToolUse`` batch has no
 # top-level ``toolName`` and always goes on (each call is then decided in Python).
 HOOK_FILTERS = {
     "preToolUse": rf'"toolName"\s*:\s*"(?:{MATCHERS["preToolUse"]})"|"toolCalls"\s*:',
@@ -167,10 +168,20 @@ def bash_line(event: str, home: Path, python: str, checkout: Path | None = None)
     return f"out=$({run} 2>/dev/null) && [ -n \"$out\" ] && printf '%s' \"$out\" || printf '{{}}'"
 
 
-def hook_entry(event: str, home: Path, python: str, checkout: Path | None = None) -> dict[str, Any]:
-    """One event's hook: its ``matcher`` when the app filters the event's tools (CP012 §2.1)."""
+def hook_entry(
+    event: str,
+    home: Path,
+    python: str,
+    checkout: Path | None = None,
+    *,
+    native_matcher: bool = False,
+) -> dict[str, Any]:
+    """One event's hook; with ``native_matcher``, the app's own ``matcher`` for the events that
+    filter tools (CP012 §2.1). Off until the desktop app 1.8.0 probe confirms it for single calls
+    and parallel ``toolCalls`` batches (CP008 §5, AGENTS.md §4 step 5): the PowerShell filter
+    does the same work meanwhile."""
     entry: dict[str, Any] = {"type": "command"}
-    if event in MATCHERS:
+    if native_matcher and event in MATCHERS:
         entry["matcher"] = MATCHERS[event]
     entry.update(
         {
@@ -183,11 +194,16 @@ def hook_entry(event: str, home: Path, python: str, checkout: Path | None = None
     return entry
 
 
-def hooks_config(home: Path, python: str, checkout: Path | None = None) -> dict[str, Any]:
-    """tsw's personal hooks file (CP012 §2.1)."""
+def hooks_config(
+    home: Path, python: str, checkout: Path | None = None, *, native_matcher: bool = False
+) -> dict[str, Any]:
+    """tsw's personal hooks file (CP012 §2.1); ``native_matcher`` as :func:`hook_entry`."""
     return {
         "version": 1,
-        "hooks": {event: [hook_entry(event, home, python, checkout)] for event in HOOK_EVENTS},
+        "hooks": {
+            event: [hook_entry(event, home, python, checkout, native_matcher=native_matcher)]
+            for event in HOOK_EVENTS
+        },
     }
 
 

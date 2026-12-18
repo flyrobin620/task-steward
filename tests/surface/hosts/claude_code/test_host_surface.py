@@ -170,6 +170,85 @@ def hook(home: Path, session: str, event: str, **fields: Any) -> dict[str, Any] 
     return json.loads(proc.stdout) if proc.stdout.strip() else None
 
 
+# Runs the plugin's launcher as the host does, watching what the hook touches: the command line,
+# SQLite, the storage lock (the ledger's ``commit.lock``) and the configuration.
+WATCH = """
+import json, runpy, sqlite3, sys
+import tsw.config, tsw.guard.rules, tsw.storage.fs
+used = []
+def spy(name, real):
+    def call(*args, **kwargs):
+        used.append(name)
+        return real(*args, **kwargs)
+    return call
+sqlite3.connect = spy("sqlite", sqlite3.connect)
+tsw.storage.fs.FsStorage.lock = spy("lock", tsw.storage.fs.FsStorage.lock)
+tsw.config.load_config = spy("config", tsw.config.load_config)
+tsw.guard.rules.load_config = spy("config", tsw.guard.rules.load_config)
+report, launcher = sys.argv[1], sys.argv[2]
+sys.argv = [launcher, *sys.argv[3:]]
+code = 0
+try:
+    runpy.run_path(launcher, run_name="__main__")
+except SystemExit as exc:
+    code = exc.code or 0
+with open(report, "w", encoding="utf-8") as out:
+    json.dump({"used": used, "cli": "tsw.cli" in sys.modules}, out)
+sys.exit(code)
+"""
+
+
+@pytest.mark.use_case("UC-HOST-002")
+def test_the_hook_decides_edits_without_the_command_line_or_the_ledger(
+    home: Path, tmp_path: Path
+) -> None:
+    """The launcher answers a hook without importing ``tsw.cli``; an edit outside the data
+    directory reads nothing but the path, one inside it the configuration once, and neither
+    opens SQLite or takes ``commit.lock`` (decision 0008)."""
+    script = tmp_path / "watch.py"
+    script.write_text(WATCH, encoding="utf-8")
+    report = tmp_path / "report.json"
+
+    def run(event: str, **fields: Any) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-X",
+                "utf8",
+                str(script),
+                str(report),
+                str(PLUGIN / "bin" / "tsw_launch.py"),
+                "guard",
+                event,
+            ],
+            input=json.dumps({"cwd": str(home), **fields}),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=child_env(CLAUDE_CODE_HOST_SESSION_ID="orch-1"),
+            cwd=home,
+            timeout=slack(120),
+            check=False,
+        )
+        assert proc.returncode == 0, proc.stderr
+        answer = json.loads(proc.stdout) if proc.stdout.strip() else None
+        return answer, json.loads(report.read_text(encoding="utf-8"))
+
+    outside = {"file_path": str(tmp_path / "repo" / "a.py")}
+    answer, seen = run("PreToolUse", tool_name="Write", tool_input=outside)
+    assert answer is None and seen == {"used": [], "cli": False}
+    answer, seen = run("PreToolUse", tool_name="Bash", tool_input={"command": "git push"})
+    assert answer is None and seen == {"used": [], "cli": False}
+    owned = {"file_path": str(home / "ledger" / "events" / "x.jsonl")}
+    answer, seen = run("PreToolUse", tool_name="Edit", tool_input=owned)
+    assert answer is not None
+    assert answer["hookSpecificOutput"]["permissionDecisionReason"].startswith("CC-B1 ")
+    assert seen == {"used": ["config"], "cli": False}
+    # Help is still the command line's.
+    proc = launch(PLUGIN / "bin" / "tsw_launch.py", "guard", "--help", env=child_env(), cwd=home)
+    assert proc.returncode == 0 and "--fallback" in proc.stdout
+
+
 @pytest.mark.use_case("UC-HOST-002")
 @pytest.mark.use_case("UC-HOST-003")
 @pytest.mark.use_case("UC-DISPATCH-001")
@@ -301,6 +380,11 @@ def test_plugin_package_and_generated_files(home: Path) -> None:
     assert set(hooks) == {"SessionStart", "PreToolUse", "PostToolUse", "UserPromptSubmit", "Stop"}
     # Only the routine session's fetches are kept (T286): the hook runs for that tool alone.
     assert [m["matcher"] for m in hooks["PostToolUse"]] == ["mcp__workiq__fetch"]
+    # The file edit tools and the few host control tools; no shell (CC008 §3, decision 0008).
+    assert [m["matcher"] for m in hooks["PreToolUse"]] == [
+        "Edit|Write|MultiEdit|NotebookEdit|mcp__ccd_session__start_session|CronCreate|ScheduleWakeup"
+    ]
+    assert "Bash" not in hooks["PreToolUse"][0]["matcher"].split("|")
     for entries in hooks.values():
         for entry in entries:
             assert "tsw_launch.py" in entry["hooks"][0]["command"]

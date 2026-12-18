@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, cast
@@ -358,11 +359,15 @@ def meta_to_use(payload: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def batch(payload: Mapping[str, Any], home: Home, env: Mapping[str, str]) -> HookOutput:
-    """A ``preToolUse`` batch (CP008 §3): each call through the core's hook entry as a call of
-    its own, with the data directory and environment that entry resolved (DN049 §8); the first
-    deny refuses the batch and names the call."""
-    from tsw.host.guard import run_hook  # noqa: PLC0415
+    """A ``preToolUse`` batch (CP008 §3): each call decided as a call of its own, with the data
+    directory and environment the core's entry resolved (DN049 §8) and one set of rules for the
+    whole batch (the configuration and the ledger read at most once); the first deny refuses
+    the batch and names the call. A call that cannot be decided is allowed, as the core's entry
+    allows a hook that fails (DN008 §8 rule 2)."""
+    from tsw.guard.rules import Rules  # noqa: PLC0415 - the rules import the host plugins
+    from tsw.plugins import registry  # noqa: PLC0415
 
+    rules = Rules(home, env, registry.host("copilot"))
     calls = cast("Sequence[Any]", payload.get("toolCalls"))
     common = {k: v for k, v in payload.items() if k != "toolCalls"}
     for call in calls:
@@ -373,17 +378,14 @@ def batch(payload: Mapping[str, Any], home: Home, env: Mapping[str, str]) -> Hoo
             "toolArgs": item.get("args"),
             "toolCallId": item.get("id"),
         }
-        out = run_hook("preToolUse", home, env, json.dumps(single), "copilot")
         try:
-            answer = _mapping(json.loads(out.stdout or "{}"))
-        except ValueError:
+            decision = rules.run(CODEC.decode("preToolUse", single))
+        except Exception as exc:  # a broken call must not break the session
+            print(f"tsw guard preToolUse: {exc}", file=sys.stderr)
             continue
-        if answer.get("permissionDecision") == "deny":
-            reason = str(answer.get("permissionDecisionReason") or "")
-            denied = {
-                "permissionDecision": "deny",
-                "permissionDecisionReason": f"{item.get('name')}（{item.get('id')}）：{reason}",
-            }
+        if decision is not None and decision.kind == "deny":
+            reason = f"{item.get('name')}（{item.get('id')}）：{decision.text}"
+            denied = {"permissionDecision": "deny", "permissionDecisionReason": reason}
             return HookOutput(json.dumps(denied, ensure_ascii=False))
     return HookOutput("{}")
 

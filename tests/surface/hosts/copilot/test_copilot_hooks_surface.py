@@ -151,6 +151,32 @@ def test_hooks_with_nothing_to_say_skip_python(home: Home, tmp_path: Path) -> No
     assert mine["metaToUse"]["tsw/sessionId"] == "5e1f0c2a-0000-4000-8000-0000000000a1"
 
 
+def test_pre_tool_use_line_starts_python_only_for_hooked_tools(home: Home, tmp_path: Path) -> None:
+    """The default wiring has no ``matcher`` (CP008 §5): the PowerShell line itself starts no
+    Python for read, search, shell or MCP calls, and always starts it for the hooked tools and
+    for a parallel ``toolCalls`` batch."""
+    copilot_home(home)
+    marker = tmp_path / "started.txt"
+    stand_in = tmp_path / "python.cmd"  # stands in for Python: records that it was started
+    stand_in.write_bytes(f'@echo started>>"{marker}"\r\n@echo {{}}\r\n'.encode())
+    entry = install.hooks_config(home.root, str(stand_in))["hooks"]["preToolUse"][0]
+    assert "matcher" not in entry
+
+    def started(body: dict[str, Any]) -> bool:
+        marker.unlink(missing_ok=True)
+        done = run_line(entry["powershell"], body)
+        assert done.returncode == 0 and done.stdout.strip() == "{}", done.stderr
+        return marker.exists()
+
+    base = {"sessionId": "s-1", "cwd": str(home.root)}
+    for name in ("view", "grep", "glob", "powershell", "tsw-whoami", "workiq-fetch"):
+        assert not started({**base, "toolName": name, "toolArgs": {"path": "create"}}), name
+    for name in ("edit", "create", "apply_patch", "create_session", "create_pull_request"):
+        assert started({**base, "toolName": name, "toolArgs": {}}), name
+    batch = {**base, "toolCalls": [{"id": "c1", "name": "view", "args": {}}]}
+    assert started(batch)
+
+
 def test_post_tool_use_line_captures_ask_user_and_pre_tool_use_denies_cc_b13(home: Home) -> None:
     copilot_home(home)
     post = install.powershell_line("postToolUse", home.root, sys.executable)

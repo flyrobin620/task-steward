@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sqlite3
 import threading
 import time
 from collections.abc import Iterator
@@ -17,16 +18,20 @@ from tests.machine_harness import ORCH, Harness
 from tests.support import flow_layouts, slack
 from tsw.cli import main as cli_main
 from tsw.commands import Command
+from tsw.config import load_config
 from tsw.errors import TswError
 from tsw.events import EventDraft
+from tsw.guard import rules as rules_mod
 from tsw.home import Home
 from tsw.host import inbox as inbox_mod
+from tsw.host.guard import run_hook
 from tsw.host.identity import SESSION_ENV, resolve
 from tsw.host.mcp import Server, serve
 from tsw.hosts.claude_code.hooks import Guard
 from tsw.hosts.claude_code.integration import clear_worker_settings, render_instructions
 from tsw.ledger import Ledger
 from tsw.machine.base import Caller
+from tsw.storage.fs import FsStorage
 
 mark = pytest.mark
 
@@ -208,6 +213,88 @@ def test_the_user_may_switch_off_the_data_guardrails(home: Home, tmp_path: Path)
     config.write_text(json.dumps(settings), encoding="utf-8")
     assert write(h.home.root / ".claude" / "settings.json") is None
     assert write(h.home.root / "CLAUDE.md") is None
+
+
+def _hook_edit(home: Home, target: Path) -> str | None:
+    """The rule the real hook entry refuses an edit of ``target`` with; None when allowed."""
+    body = {"cwd": str(home.root), "tool_name": "Write", "tool_input": {"file_path": str(target)}}
+    out = run_hook("PreToolUse", home, {SESSION_ENV: "orch-1"}, json.dumps(body))
+    if not out.stdout:
+        return None
+    reason = json.loads(out.stdout)["hookSpecificOutput"]["permissionDecisionReason"]
+    return str(reason).split(" ", 1)[0]
+
+
+@mark.use_case("UC-HOST-002")
+@mark.use_case("UC-CONFIG-002")
+def test_only_a_valid_configuration_switches_the_data_guardrails_off(home: Home) -> None:
+    """A rejected configuration, or the machine-local file, never switches CC-B1 or CC-B2 off
+    (DN003 §3.5c, §5): the guardrails stay on until the user's change is accepted."""
+    h = Harness(home)
+    ledger_file = h.home.root / "ledger" / "events" / "x.jsonl"
+    claude_md = h.home.root / "CLAUDE.md"
+    config = h.home.path("config/task-steward.json")
+    local = h.home.path("config/task-steward.local.json")
+    valid = json.loads(config.read_text(encoding="utf-8"))
+
+    def write(path: Path, data: dict[str, Any]) -> None:
+        path.write_text(json.dumps(data), encoding="utf-8")
+
+    # The machine-local file may not set it: reported, never applied.
+    write(local, {"guardrails": {"disabled": ["CC-B1"]}})
+    loaded = load_config(h.home)
+    assert not loaded.valid and loaded.get("guardrails.disabled") == []
+    assert any("guardrails.disabled" in p for p in loaded.problems)
+    assert _hook_edit(h.home, ledger_file) == "CC-B1"
+    local.unlink()
+    # A valid rule beside one that may not be switched off: the whole list is refused.
+    write(config, {**valid, "guardrails": {"disabled": ["CC-B1", "CC-B8"]}})
+    assert not load_config(h.home).valid
+    assert _hook_edit(h.home, ledger_file) == "CC-B1"
+    assert _hook_edit(h.home, claude_md) == "CC-B2"
+    write(config, {**valid, "guardrails": {"disabled": "CC-B1"}})
+    assert _hook_edit(h.home, ledger_file) == "CC-B1"
+    # Accepted: CC-B1 is off, CC-B2 still on.
+    write(config, {**valid, "guardrails": {"disabled": ["CC-B1"]}})
+    assert load_config(h.home).valid
+    assert _hook_edit(h.home, ledger_file) is None
+    assert _hook_edit(h.home, claude_md) == "CC-B2"
+    # Back to the default: both on again.
+    write(config, valid)
+    assert _hook_edit(h.home, ledger_file) == "CC-B1"
+
+
+@mark.use_case("UC-HOST-002")
+def test_an_edit_in_the_data_directory_reads_only_the_configuration(
+    h: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Decision 0008: deciding an edit of tsw's own data reads the configuration once
+    (``guardrails.disabled``) and never the ledger: no SQLite, no ``commit.lock``."""
+    used: list[str] = []
+    real_connect, real_lock = sqlite3.connect, FsStorage.lock
+    real_load = rules_mod.load_config
+
+    def connect(*args: Any, **kwargs: Any) -> Any:
+        used.append("sqlite")
+        return real_connect(*args, **kwargs)
+
+    def lock(*args: Any, **kwargs: Any) -> Any:
+        used.append("lock")
+        return real_lock(*args, **kwargs)
+
+    def load(*args: Any, **kwargs: Any) -> Any:
+        used.append("config")
+        return real_load(*args, **kwargs)
+
+    monkeypatch.setattr(sqlite3, "connect", connect)
+    monkeypatch.setattr(FsStorage, "lock", lock)
+    monkeypatch.setattr(rules_mod, "load_config", load)
+    assert _hook_edit(h.home, h.home.root / "ledger" / "events" / "x.jsonl") == "CC-B1"
+    assert used == ["config"]
+    used.clear()
+    assert _hook_edit(h.home, h.home.root / "work" / "T001" / "a1" / "r.md") is None
+    assert _hook_edit(h.home, h.home.root.parent / "elsewhere" / "a.py") is None
+    assert used == ["config"]  # inside the data directory but not tsw's: still no ledger
 
 
 @mark.use_case("UC-HOST-002")

@@ -162,6 +162,41 @@ def test_revert_restores_the_text_before_a_change_and_is_itself_recorded(home: H
     assert rejection(exc) == "no_such_change"
 
 
+def test_switching_a_guardrail_off_is_a_permission_change(home: Home) -> None:
+    """``guardrails.disabled`` (DN003 §3.5c, §7.2): the user's own words for this file, only
+    CC-B1 and CC-B2, and a revert puts the guardrails back."""
+    h = Harness(home)
+    before = confedit.read_text(home)
+    count = len(changes(h))
+    off = [{"op": "set", "path": "guardrails.disabled", "value": ["CC-B1"]}]
+    with pytest.raises(TswError) as exc:
+        h.run("config_change", ops=off, reason="用户要关掉 CC-B1")
+    assert rejection(exc) == "g_user"
+    assert confedit.read_text(home) == before and len(changes(h)) == count
+    out = h.run("config_change", ops=off, reason="关掉 CC-B1", user_source=authorize(h, "关 CC-B1"))
+    data = out["events"][0]["data"]
+    assert data["permission"] == ["guardrails.disabled"]
+    assert load_config(home).get("guardrails.disabled") == ["CC-B1"]
+    changed = confedit.read_text(home)
+    refused: list[Any] = [
+        *(["CC-B1", rule] for rule in ("CC-B8", "CC-B9", "CC-B10", "CC-B11")),
+        *([rule] for rule in ("CC-B13", "CC-B14", "CC-B15")),
+        *([f"CC-B{n}"] for n in (3, 4, 5, 6, 7, 12)),
+        ["CC-B99"],
+        "CC-B1",
+    ]
+    for value in refused:
+        ops = [{"op": "set", "path": "guardrails.disabled", "value": value}]
+        with pytest.raises(TswError) as exc:
+            h.run("config_change", ops=ops, reason="试", user_source=authorize(h, f"试 {value}"))
+        assert rejection(exc) == "config_invalid", value
+        assert confedit.read_text(home) == changed, value
+    first = data["change_id"]
+    h.run("config_revert", to_change=first, reason="恢复护栏", user_source=authorize(h, "恢复护栏"))
+    assert confedit.read_text(home) == before
+    assert load_config(home).get("guardrails.disabled") == []
+
+
 def test_one_user_message_authorizes_one_change(home: Home) -> None:
     h = Harness(home)
     ops = [{"op": "set", "path": "repositories.demo.delivery", "value": {"push": True}}]

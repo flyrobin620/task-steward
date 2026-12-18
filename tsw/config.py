@@ -466,6 +466,27 @@ def _leaves(value: Any, prefix: str = "") -> dict[str, Any]:
     return {prefix: value}
 
 
+def _machine_paths(layer: Any, path: tuple[str, ...] = ()) -> Any:
+    """The part of a machine-local layer that ``LOCAL_WHITELIST`` allows, matched by key
+    segment (a map key may contain dots); empty objects that only held other keys are gone."""
+    if not isinstance(layer, dict):
+        allowed = any(
+            len(path) == len(wanted)
+            and all(w in ("*", p) for p, w in zip(path, wanted, strict=True))
+            for wanted in (pattern.split(".") for pattern in LOCAL_WHITELIST)
+        )
+        return layer if allowed else _DROPPED
+    kept: dict[str, Any] = {}
+    for key, item in cast("dict[Any, Any]", layer).items():
+        value = _machine_paths(item, (*path, str(key)))
+        if value is not _DROPPED:
+            kept[str(key)] = value
+    return kept if kept or not path else _DROPPED
+
+
+_DROPPED = object()
+
+
 def _matches(path: str, pattern: str) -> bool:
     parts, wanted = path.split("."), pattern.split(".")
     return len(parts) == len(wanted) and all(
@@ -584,6 +605,9 @@ def load_config(home: Home, *, main_layer: dict[str, Any] | None = None) -> Effe
     for dotted, _value in _leaves(local).items():
         if dotted and not any(_matches(dotted, pattern) for pattern in LOCAL_WHITELIST):
             problems.append(f"{LOCAL_FILE}: 不允许覆盖 {dotted}（只允许 {list(LOCAL_WHITELIST)}）")
+    # Reported above and never applied: a machine-local file cannot change what the hooks guard
+    # (``guardrails.disabled``) or anything else outside its machine paths (DN003 §5).
+    local = _machine_paths(local)
 
     values = merge(merge(DEFAULTS, main), local)
     sources = dict.fromkeys(_leaves(values), "default")

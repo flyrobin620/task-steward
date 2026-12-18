@@ -194,14 +194,24 @@ def test_every_hook_falls_back_to_allow_without_python() -> None:
     # Hooks tsw has nothing to say about skip Python altogether.
     assert "workiq-fetch" in config["hooks"]["postToolUse"][0]["powershell"]
     assert '"serverName"' in config["hooks"]["preMcpToolCall"][0]["powershell"]
-    # The app itself starts the tool hooks only for the tools tsw decides on (CP012 §2.1).
-    assert config["hooks"]["preToolUse"][0]["matcher"] == (
+    # By default the wrapper alone filters the tools: the app's own matcher waits for the
+    # desktop app 1.8.0 probe (CP008 §5), and the wiring is otherwise the same.
+    assert all("matcher" not in entries[0] for entries in config["hooks"].values())
+    assert "toolCalls" in config["hooks"]["preToolUse"][0]["powershell"]
+    native = install.hooks_config(
+        Path("C:\\home"), "C:\\py\\python.exe", Path("C:\\co"), native_matcher=True
+    )
+    assert native["hooks"]["preToolUse"][0]["matcher"] == (
         "create|edit|str_replace_editor|write|apply_patch|create_session|"
         "save_session_automation|ask_user|answer_session_input|create_pull_request"
     )
-    assert config["hooks"]["postToolUse"][0]["matcher"] == "workiq-fetch|ask_user"
+    assert native["hooks"]["postToolUse"][0]["matcher"] == "workiq-fetch|ask_user"
+    for event in install.MATCHERS:
+        assert native["hooks"][event][0]["matcher"] == install.MATCHERS[event]
+        without = {k: v for k, v in native["hooks"][event][0].items() if k != "matcher"}
+        assert without == config["hooks"][event][0]
     unfiltered = ("sessionStart", "userPromptSubmitted", "preMcpToolCall", "agentStop")
-    assert all("matcher" not in config["hooks"][event][0] for event in unfiltered)
+    assert all("matcher" not in native["hooks"][event][0] for event in unfiltered)
 
 
 @pytest.mark.parametrize(

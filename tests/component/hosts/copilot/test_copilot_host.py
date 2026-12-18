@@ -1068,4 +1068,4 @@ def test_guard_leaves_session_files_to_the_app_and_denies_create_pull_request(
     h.run("routine_bind", generation=started["events"][0]["data"]["generation"], session_id="r-1")
     routine_pr = pre("create_pull_request", {"title": "x"}, sid="r-1", cwd=home.root)
     assert routine_pr["permissionDecision"] == "deny"
-    assert "CC-B11" in routine_pr["permissionDecisionReason"]
+    assert routine_pr["permissionDecisionReason"].startswith("CC-B14")  # CP008 §3.2

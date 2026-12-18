@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import sqlite3
+import sys
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from tsw.config import EffectiveConfig
+from tsw.guard import rules as rules_mod
+from tsw.guard.actions import Decision, HookEvent, ToolCall
 from tsw.guard.rules import (
     CONTROL_TOOLS,
     SETTINGS,
@@ -19,11 +25,18 @@ from tsw.guard.rules import (
     worker_start_text,
 )
 from tsw.home import Home
-from tsw.host.identity import MAIN_SESSION_CLI_COMMANDS, Identity, within
+from tsw.host.identity import (
+    MAIN_SESSION_CLI_COMMANDS,
+    Identity,
+    resolve_path,
+    strip_win_extended_prefix,
+    within,
+)
 from tsw.hosts.claude_code.hooks import tool_call
 from tsw.machine.guards import extra_repo_ids, repo_delivery
 from tsw.plugins import registry
 from tsw.plugins.words import using
+from tsw.storage.fs import FsStorage
 
 pytestmark = pytest.mark.use_case("UC-HOST-002")
 
@@ -116,9 +129,23 @@ def test_guardrails_disabled_switches_off_only_cc_b1_and_cc_b2(tmp_path: Path) -
     ledger = home.root / "ledger" / "events" / "x.jsonl"
     settings = home.root / ".claude" / "settings.json"
     assert disabled_rules(_config()) == frozenset()
-    listed = _config(guardrails={"disabled": ["CC-B1", "CC-B8", "CC-B13", "nope"]})
-    assert disabled_rules(listed) == frozenset({"CC-B1"})
+    assert disabled_rules(_config(guardrails={"disabled": ["CC-B1"]})) == frozenset({"CC-B1"})
     assert disabled_rules(_config(guardrails={"disabled": "CC-B1"})) == frozenset()
+    # A configuration with a problem, or the machine-local file, switches nothing off.
+    mixed = EffectiveConfig(
+        values={"guardrails": {"disabled": ["CC-B1", "CC-B8"]}},
+        sources={"guardrails.disabled": "config"},
+        problems=["guardrails.disabled: CC-B8 不可关闭"],
+        warnings=[],
+    )
+    assert disabled_rules(mixed) == frozenset()
+    local = EffectiveConfig(
+        values={"guardrails": {"disabled": ["CC-B1"]}},
+        sources={"guardrails.disabled": "local"},
+        problems=[],
+        warnings=[],
+    )
+    assert disabled_rules(local) == frozenset()
     off = frozenset({"CC-B1"})
     assert owned_top(home, ledger, claude, off) is None
     assert owned_top(home, settings, claude, off) == SETTINGS
@@ -188,3 +215,178 @@ def test_each_repository_of_a_task_has_its_own_delivery_authorization() -> None:
     assert repo_delivery(config, "misc") == {}
     assert repo_delivery(config, "unknown") == {}
     assert repo_delivery(config, None) == {}
+
+
+# ---------------------------------------------------------------------- paths (CP008 §3.2)
+
+
+@pytest.mark.parametrize(
+    ("raw", "clean"),
+    [
+        ("\\\\?\\C:\\data\\x", "C:\\data\\x"),
+        ("//?/C:/data/x", "C:/data/x"),
+        ("\\\\?\\UNC\\server\\share\\x", "\\\\server\\share\\x"),
+        ("\\\\?\\unc\\server\\share", "\\\\server\\share"),
+        ("//?/UNC/server/share/x", "//server/share/x"),
+        ("C:\\data\\x", "C:\\data\\x"),
+        ("\\\\server\\share\\x", "\\\\server\\share\\x"),
+        ("relative/x", "relative/x"),
+    ],
+)
+def test_extended_length_prefixes_are_removed(raw: str, clean: str) -> None:
+    assert strip_win_extended_prefix(raw) == clean
+
+
+@pytest.fixture
+def touched(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """What a hook did besides path arithmetic: opened SQLite, took a storage lock (the
+    ledger's ``commit.lock``), loaded the configuration or made a ledger."""
+    used: list[str] = []
+
+    def spy(name: str, real: Callable[..., Any]) -> Callable[..., Any]:
+        def call(*args: Any, **kwargs: Any) -> Any:
+            used.append(name)
+            return real(*args, **kwargs)
+
+        return call
+
+    monkeypatch.setattr(sqlite3, "connect", spy("sqlite", sqlite3.connect))
+    monkeypatch.setattr(FsStorage, "lock", spy("lock", FsStorage.lock))
+    monkeypatch.setattr(rules_mod, "load_config", spy("config", rules_mod.load_config))
+    monkeypatch.setattr(rules_mod, "Ledger", spy("ledger", rules_mod.Ledger))
+    return used
+
+
+def _edit(home: Home, target: str, cwd: Path, host: str = "claude-code") -> Decision | None:
+    call = ToolCall(kind="write", tool="Write", target=target)
+    hook = HookEvent(kind="pre_tool", name="PreToolUse", cwd=cwd, tool=call)
+    return rules_mod.Rules(home, {}, registry.host(host)).run(hook)
+
+
+def _rule(decision: Decision | None) -> str | None:
+    if decision is None:
+        return None
+    assert decision.kind == "deny"
+    return decision.text.split(" ", 1)[0]
+
+
+def test_edits_are_judged_by_path_whatever_its_spelling(tmp_path: Path, touched: list[str]) -> None:
+    home = Home(tmp_path / "home")
+    worktree = tmp_path / "wt" / "repo"
+    worktree.mkdir(parents=True)
+    ledger = str(home.root / "ledger" / "events" / "x.jsonl")
+    # Outside the data directory: nothing but path arithmetic, not even the configuration.
+    for target, cwd in (
+        (str(worktree / "CLAUDE.md"), worktree),
+        (str(worktree / ".claude" / "settings.json"), worktree),
+        (str(worktree / ".claude" / "settings.local.json"), worktree),
+        ("src/a.py", worktree),
+        ("\\\\?\\" + str(worktree / "a.py"), worktree),
+        ("../outside.md", home.root),
+    ):
+        assert _edit(home, target, cwd) is None, target
+    assert touched == []
+    # Inside: the same file however it is spelled.
+    spellings = [ledger, "\\\\?\\" + ledger, "ledger/events/x.jsonl"]
+    if sys.platform == "win32":
+        spellings += [ledger.upper(), ledger.replace("\\", "/")]
+    for target in spellings:
+        assert _rule(_edit(home, target, home.root)) == "CC-B1", target
+    claude_md = "\\\\?\\" + str(home.root / "CLAUDE.md")
+    assert _rule(_edit(home, claude_md, worktree)) == "CC-B2"
+    # One configuration read per hook, and still no SQLite, lock or ledger.
+    assert set(touched) == {"config"}
+    assert touched.count("config") == len(spellings) + 1
+
+
+def _link(link: Path, target: Path) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("x", encoding="utf-8")
+    link.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        link.symlink_to(target)
+    except (OSError, NotImplementedError) as exc:  # Windows without the symlink privilege
+        pytest.skip(f"symbolic links are not available here: {exc}")
+
+
+@pytest.mark.parametrize(
+    ("relative", "rule"),
+    [
+        ("ledger/events/x.jsonl", "CC-B1"),
+        ("cache/state.sqlite", "CC-B1"),
+        ("CLAUDE.md", "CC-B2"),
+        (".claude/settings.local.json", "CC-B2"),
+        (".claude/skills/x/SKILL.md", "CC-B2"),
+        ("work/T001/a1/notes.md", None),
+    ],
+)
+def test_a_link_of_any_name_is_judged_by_where_it_points(
+    tmp_path: Path, touched: list[str], relative: str, rule: str | None
+) -> None:
+    home = Home(tmp_path / "home")
+    link = tmp_path / "wt" / "foo.txt"
+    _link(link, home.root / relative)
+    assert _rule(_edit(home, str(link), tmp_path / "wt")) == rule
+    assert "sqlite" not in touched and "lock" not in touched and "ledger" not in touched
+    claude = registry.host("claude-code")
+    assert (owned_top(home, link, claude) is not None) is (rule is not None)
+
+
+def test_a_link_to_a_copilot_generated_file_is_caught_too(tmp_path: Path) -> None:
+    home = Home(tmp_path / "home")
+    link = tmp_path / "wt" / "notes.md"
+    _link(link, home.root / "AGENTS.md")
+    assert _rule(_edit(home, str(link), tmp_path / "wt", host="copilot")) == "CC-B2"
+    assert resolve_path(link) == resolve_path(home.root / "AGENTS.md")
+
+
+# ---------------------------------------------------------------------- host control tools
+
+
+CALLS = {
+    "start_session": ToolCall(kind="start_session", tool="create_session", name="x", project="p"),
+    "timer": ToolCall(kind="timer", tool="save_session_automation", prompt="run"),
+    "ask_user": ToolCall(kind="ask_user", tool="ask_user"),
+    "answer_peer_input": ToolCall(kind="answer_peer_input", tool="answer_session_input"),
+    "create_pr": ToolCall(kind="create_pr", tool="create_pull_request"),
+}
+ROLES: dict[str, dict[str, Any]] = {
+    "orchestrator": {"role": "orchestrator"},
+    "worker": {"role": "worker", "task_id": "T001", "attempt": "a1", "phase": "live"},
+    "routine": {"role": "routine", "attempt": "routine-g1"},
+    "revoked": {"role": "revoked", "task_id": "T001", "attempt": "a1", "phase": "closed"},
+    "pending worker": {"role": "none", "pending": True, "pending_role": "worker"},
+    "pending routine": {"role": "none", "pending": True, "pending_role": "routine"},
+    "spare": {"role": "spare", "spare_id": "S1"},
+    "none": {"role": "none"},
+}
+# CP008 §3.2 on a host that marks its timers (Copilot): the rule each role meets, None to allow.
+MATRIX = {
+    "orchestrator": ("CC-B9", None, "CC-B15", "CC-B13", None),
+    "worker": (None, "CC-B8", None, "CC-B13", "CC-B14"),
+    "routine": ("CC-B11", None, "CC-B11", "CC-B13", "CC-B14"),
+    "revoked": ("CC-B10", "CC-B10", None, "CC-B13", "CC-B14"),
+    "pending worker": ("CC-B10", "CC-B10", None, None, "CC-B14"),
+    "pending routine": ("CC-B10", "CC-B10", None, None, "CC-B14"),
+    "spare": ("CC-B10", "CC-B10", None, None, "CC-B14"),
+    "none": (None, None, None, None, None),
+}
+
+
+@pytest.mark.use_case("UC-HOST-015")
+@pytest.mark.parametrize("role", list(MATRIX))
+def test_each_role_meets_the_rule_cp008_names_for_each_control_tool(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, role: str
+) -> None:
+    home = Home(tmp_path / "home")
+    who = Identity(session_id="s-1", cwd=tmp_path, **ROLES[role])
+
+    def identity(self: rules_mod.Rules) -> Identity:
+        return who
+
+    monkeypatch.setattr(rules_mod.Rules, "identity", identity)
+    found: list[str | None] = []
+    for call in CALLS.values():
+        hook = HookEvent(kind="pre_tool", name="preToolUse", cwd=tmp_path, tool=call)
+        found.append(_rule(rules_mod.Rules(home, {}, registry.host("copilot")).run(hook)))
+    assert tuple(found) == MATRIX[role], role
