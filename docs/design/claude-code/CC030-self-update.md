@@ -62,15 +62,15 @@ DN030 §1 的原则在 Claude Code（Windows 上的 Claude app）中的做法。
 | worker、例行会话、已撤销、待绑定 | 拒绝（`host_session_cli`），拒绝信息写明只有主会话可以运行，请主会话或用户运行 |
 | 其他目录中的 Claude 会话（角色 none），以及只有 `CLAUDECODE`、没有会话 ID 的会话 | 拒绝（`host_session_cli`）：tsw 无法确认它是主会话，请用户在终端运行或交给主会话。此前 CLI 守卫不管无关会话，它们可以运行 render；T282 起收紧 |
 
-**同样只给主会话的命令（T283）**：`tsw dashboard restart` 与 `host render` 采用同一判断（主会话与会话外的终端运行，其他会话以 `host_session_cli` 拒绝，PreToolUse 对 worker、已撤销、待绑定会话同样拦下）：它只让操作系统重启用户已安装的 Dashboard 服务，服务自己读取令牌，会话看不到令牌（CC022）。只读的 `tsw host update-plan` 与 `tsw dashboard status` 任何会话都可以运行（与 `config show` 等相同）。
+**同样只给主会话的命令（T283）**：`tsw dashboard restart` 与 `host render` 采用同一判断（主会话与会话外的终端运行，其他会话由 CLI 入口以 `host_session_cli` 拒绝；T504 r2 起不再由 `PreToolUse` 解析 `Bash` 重复拦截）：它只让操作系统重启用户已安装的 Dashboard 服务，服务自己读取令牌，会话看不到令牌（CC022）。只读的 `tsw host update-plan` 与 `tsw dashboard status` 任何会话都可以运行（与 `config show` 等相同）。
 
-**评审线程的清理（T372、T379）**：`tsw review threads`（DN042）只列出评审器留下的未归档 Codex 线程，任何会话都可以运行；`--archive` 归档它们，只由用户本人在会话外的终端运行（与 `task accept` 相同），任何会话中都由命令自己以 `host_session_cli` 拒绝，包括主会话；拒绝信息与 `details.terminal_command` 给出可复制的终端命令（带数据目录与清单的绝对路径，参数按 PowerShell 或 POSIX shell 引用；PreToolUse 只看命令名，不拦列出）。它不写账本，只归档 originator 为 `tsw-review` 的线程，归档可以撤销。
+**评审线程的清理（T372、T379）**：`tsw review threads`（DN042）只列出评审器留下的未归档 Codex 线程，任何会话都可以运行；`--archive` 归档它们，只由用户本人在会话外的终端运行（与 `task accept` 相同），任何会话中都由命令自己以 `host_session_cli` 拒绝，包括主会话；拒绝信息与 `details.terminal_command` 给出可复制的终端命令（带数据目录与清单的绝对路径，参数按 PowerShell 或 POSIX shell 引用）。它不写账本，只归档 originator 为 `tsw-review` 的线程，归档可以撤销。
 
 用户 2026-11-30 决定（T379，F-T372-1）：T372 原定主会话在用户确认清单后也可以运行，但同一天主会话运行时被 auto 模式分类器拦下。用户的确认是在 worker 会话中说的，worker 再请主会话运行；主会话的分类器只看到另一个会话转来的请求，看不到用户的原话，拦下是对的。考虑过在用户设置中加一条 auto 模式规则（“TaskSteward Review Threads Archive”）放行主会话，没有采用：tsw 不核对“确认”（同 `host render`，见下文），规则若认 worker 会话中的确认，就是让分类器信任另一个会话转来的授权；若只认主会话中用户的原话，分类器本来就按用户意图判断，规则作用不大；而这条命令很少用（提交时已经自动归档本 attempt 的线程），不值得多一条长期规则。所以不新增 auto 模式规则，`tsw host install-hint`、`tsw setup` 与 `tsw host update` 维护的规则不变；提交时的自动归档在 MCP server 中进行，不经过 Bash，也不受影响。
 
 其他命令不变：`task accept` / `reject` / `cancel`、`dashboard` / `status serve`、`dashboard install` / `uninstall` / `open` / `service` 与不带 `--user-source` 的 `lease takeover` 在任何会话中都拒绝（CC008 §5.5，用户本人的操作）；`restore`、`quiesce` / `resume-writes` 仍由用户在终端运行；`tool run --role` 等写入口仍以 `host_session_cli` 拒绝（CC008 §5.2）。
 
-**角色怎样判断**（与其他命令相同，CC008 §5.2）：Claude Code 给每个会话的进程（包括 Bash 中运行的命令）设置 `CLAUDE_CODE_HOST_SESSION_ID`。`tsw` 命令行看到它，就按账本解析这个会话 ID：绑定过 attempt 的是 worker（attempt 结束后为已撤销），绑定例行会话代次的是例行会话，在数据目录打开、没有绑定的是主会话。会话 ID 由宿主给出，不由命令行参数声明，所以 worker 不能在命令中声称自己是主会话。另有一层 hook：PreToolUse 对已登记会话的 Bash 命令分词，识别其中的 `tsw host render`（含 `python -m tsw`、启动器写法），worker、已撤销、待绑定会话直接拒绝，例行会话的 Bash 已由 CC-B11 整体拒绝；主会话不拦。无关会话不经 tsw hooks，由 CLI 拒绝。两层都防误认（worker 以为自己该更新宿主），不防同一用户下故意去掉环境变量的进程（DN008 §2）。
+**角色怎样判断**（与其他命令相同，CC008 §5.2）：Claude Code 给每个会话的进程（包括 Bash 中运行的命令）设置 `CLAUDE_CODE_HOST_SESSION_ID`。`tsw` 命令行看到它，就按账本解析这个会话 ID：绑定过 attempt 的是 worker（attempt 结束后为已撤销），绑定例行会话代次的是例行会话，在数据目录打开、没有绑定的是主会话。会话 ID 由宿主给出，不由命令行参数声明，所以 worker 不能在命令中声称自己是主会话。非主会话运行 `tsw host render` 统一由 `tsw/cli.py` 的 `_check_host_session` 在 CLI 入口以 `host_session_cli` 拒绝（T504 r2 起不再在 `PreToolUse` 中解析 `Bash` 重复拦截）。它防误认（worker 以为自己该更新宿主），不防同一用户下故意去掉环境变量的进程（DN008 §2）。
 
 **“明确确认”由主会话负责，tsw 不核对**：用户明确确认是用户在主会话中、针对这一次 render 说的话，例如回答主会话的提问时说“可以，执行 host render”，或者这一轮的消息本身就要求运行；主会话自己的判断、worker 与例行会话的消息、定时提示都不算。tsw-orchestrate skill 与插件不一致的 SessionStart 提示要求主会话先向用户说明 render 要做的事并请用户确认，得到确认后再运行。tsw 不加确认参数：用户 2026-11-15 决定（T282），引用用户原话的参数只能证明主会话引用了用户这一轮的某段话，不能证明这段话是确认，核对增加了步骤却不能真正验证；render 只改可重建的文件与插件副本，误运行的代价是重新加载一次。不记账本事件：render 不改变账本事实，用户在终端运行时同样不记。
 

@@ -11,6 +11,7 @@
 | [0005](0005-shelve-codex-host.md) | 搁置 Codex 宿主：撤回 T371 的 Codex 支持并归档 | 已接受 |
 | [0006](0006-merge-without-syncing-main.md) | 合并前不要求与 main 同步 | 已接受 |
 | [0007](0007-async-review.md) | 自评审改为异步 MCP，替代仓库的重复代码评审工具链 | 已接受 |
+| [0008](0008-guardrails-own-data-and-tools-only.md) | 护栏边界收口：tsw 只保护自己的数据和工具 | 已接受 |
 
 ## 规则
 
