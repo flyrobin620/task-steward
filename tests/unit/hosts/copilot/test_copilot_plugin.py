@@ -448,18 +448,25 @@ def test_the_apps_message_source_reference_is_not_the_users_words() -> None:
         "To quote it, use relay_user_message where available."
     )
     assert hooks.user_prompt(raw) == "只要 int"
+    only = (
+        '验收 T001\n\n<app_user_message_source_json>\n{"id":"x"}\n</app_user_message_source_json>'
+    )
+    assert hooks.user_prompt(only) == "验收 T001"
 
 
 def test_native_matcher_env_flows_through_reference_wiring_state_diff_and_manual(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """F8: TSW_COPILOT_NATIVE_MATCHER=1 toggles matcher consistently across render, write,
-    wiring_state, read_settings/settings_diff and manual_settings_text."""
+    """F8/F14/F15: TSW_COPILOT_NATIVE_MATCHER=1 toggles matcher consistently across render,
+    write, wiring_state, read_settings/settings_diff and manual_settings_text, and a desktop
+    session without that env var inherits the rendered reference choice without false drift."""
+    monkeypatch.delenv(install.NATIVE_MATCHER_ENV, raising=False)
     home = tmp_path / "home"
     home.mkdir()
     copilot_home = tmp_path / "copilot"
     base_env = {"COPILOT_HOME": str(copilot_home)}
     on_env = {**base_env, install.NATIVE_MATCHER_ENV: "1"}
+    off_env = {**base_env, install.NATIVE_MATCHER_ENV: "0"}
     python = "py.exe"
     values = {"TSW_HOME": str(home), "TSW_PYTHON": python}
 
@@ -488,6 +495,24 @@ def test_native_matcher_env_flows_through_reference_wiring_state_diff_and_manual
     assert data_on is not None and install.settings_diff(data_on, values, ()) == []
     manual_on = install.manual_settings_text({**values, install.NATIVE_MATCHER_ENV: "1"}, ())
     assert install.MATCHERS["preToolUse"] in manual_on
+
+    # F14: a desktop session without TSW_COPILOT_NATIVE_MATCHER inherits the reference copy's
+    # enabled state: no false drift, session_hint stays None, re-rendering preserves matchers.
+    assert install.wiring_state(base_env, home, python)["diff"] == []
+    assert install.session_hint(base_env) is None
+    data_desktop, _ = install.read_settings(base_env)
+    assert data_desktop is not None and install.settings_diff(data_desktop, values, ()) == []
+    install.write_reference(home, base_env)
+    ref_still_on = json.loads((home / install.REF_HOOKS).read_text(encoding="utf-8"))
+    assert ref_still_on["hooks"]["preToolUse"][0]["matcher"] == install.MATCHERS["preToolUse"]
+
+    # Explicit 0 overrides the reference copy and turns native matchers back off cleanly.
+    assert install.wiring_state(off_env, home, python)["diff"][0]["key"] == "hooks"
+    install.write_reference(home, off_env)
+    install.write_wiring(off_env, home, python)
+    assert install.wiring_state(base_env, home, python)["diff"] == []
+    ref_back_off = json.loads((home / install.REF_HOOKS).read_text(encoding="utf-8"))
+    assert "matcher" not in ref_back_off["hooks"]["preToolUse"][0]
 
 
 def test_copilot_decode_preserves_lowercase_and_forward_slash_unc_paths() -> None:
@@ -520,10 +545,6 @@ def test_copilot_decode_preserves_lowercase_and_forward_slash_unc_paths() -> Non
         str(Path("//server/share/ledger/y.json")),
     )
     assert all(t is not None and Path(t).is_absolute() for t in all_targets)
-    only = (
-        '验收 T001\n\n<app_user_message_source_json>\n{"id":"x"}\n</app_user_message_source_json>'
-    )
-    assert hooks.user_prompt(only) == "验收 T001"
 
 
 def test_the_hosts_defaults_list_every_reviewer_setup_may_offer() -> None:
