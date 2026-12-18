@@ -1,6 +1,6 @@
 # CP012 Copilot app 宿主集成与 hooks
 
-- 状态：已确认（T404）；第 3 步实现：T406（§3）
+- 状态：已确认（T504 r2，决定 [0008](../../decisions/0008-guardrails-own-data-and-tools-only.md)；原 T404/T406 实现记录保留于 §3）
 - 实现：[DN012 宿主集成](../DN012-host-integration.md) · 宿主无关的核心改造：[DN049](../DN049-host-neutral-core.md)
 - 相关：[CP006 插件与 render](CP006-plugins.md) · [CP008 护栏](CP008-guardrails.md) · [CP030 自我更新](CP030-self-update.md) · Claude Code 的对应文档 [CC012](../claude-code/CC012-host-integration-and-hooks.md)
 
@@ -27,25 +27,25 @@
 
 Copilot 的 hook 事件与 Claude 的对应（输入字段多为驼峰；`agentStop` 中的 `stop_hook_active` 例外）：
 
-| Copilot 事件 | 对应 Claude | 角色 | 行为 |
+| Copilot 事件 | 对应 Claude | 角色 | 原生 `matcher` 与行为 |
 | --- | --- | --- | --- |
-| `sessionStart`（`source`: `new` / `resume`） | SessionStart | 全部 | 与 CC012 §2 相同：识别角色、主会话领取租约与注入摘要、worker 注入本会话信息与说明更新提示、例行会话注入例行指令。`source: "resume"` 的主会话另外提示运行 `sync` 补发（CP010 §3 第 4 条） |
-| `userPromptSubmitted` | UserPromptSubmit | worker、主会话 | 与 CC012 §2 相同；按 CP013 的消息来源识别，只记录用户的 turn 中的消息（`input.session_message`）；`qq:` 提醒 |
-| `preToolUse` | PreToolUse | 已登记会话 | 护栏（CP008） |
-| `preMcpToolCall` | —（Claude 没有） | 全部 | 返回 `metaToUse`：`tsw/sessionId`（输入的 `sessionId`）与 `tsw/cwd`，只对 tsw 自己的 MCP server（`serverName` 为插件注册的名字）注入（§2.2） |
-| `postToolUse` | PostToolUse | 例行会话、worker、主会话 | 例行会话与 CC019 §2 相同的取数缓存（`workiq-fetch`）；worker 捕获内置 `ask_user` 的结果（只记录 `accept`，经 `additionalContext` 返回编号或降级提示）；主会话新调用由 CC-B15 拒绝，已有表单仅给兼容提示，见 [CP016 §3](CP016-native-ask-user.md) |
-| `agentStop` | Stop | 主会话、worker | 与 CC012 §2 相同（`stop_hook_active` 防循环）；一轮来源按 CP013 的识别 |
+| `sessionStart`（`source`: `new` / `resume`） | SessionStart | 全部 | 无 `matcher`（每会话启动一次）。与 CC012 §2 相同：识别角色、主会话领取租约与注入摘要、worker 注入本会话信息与说明更新提示、例行会话注入例行指令。`source: "resume"` 的主会话另外提示运行 `sync` 补发（CP010 §3 第 4 条） |
+| `userPromptSubmitted` | UserPromptSubmit | worker、主会话 | 无 `matcher`（每轮一次）。与 CC012 §2 相同；按 CP013 的消息来源识别，只记录用户消息（`input.session_message`）；`qq:` 提醒 |
+| `preToolUse` | PreToolUse | 写文件（全会话零锁纯路径）；宿主控制工具（已登记会话） | **原生** `matcher`：仅匹配文件编辑工具（`create\|edit\|str_replace_editor\|write\|apply_patch`，走零锁纯路径 `CC-B1`/`CC-B2`，不在 `<TSW_HOME>` 下不查身份不抢锁直接放行）与 5 个低频宿主控制工具（`create_session\|save_session_automation\|ask_user\|answer_session_input\|create_pull_request`）；只读、搜索、Shell 与 MCP 工具 **0 触发**（见 [CP008 §3](CP008-guardrails.md)） |
+| `postToolUse` | PostToolUse | 例行会话、worker、主会话 | **原生** `matcher: "workiq-fetch\|ask_user"`：其余工具由宿主直接跳过，不启动 PowerShell 或 Python。例行会话缓存 `workiq-fetch`；worker 捕获内置 `ask_user` 结果（只记录 `accept`，经 `additionalContext` 返回编号或降级提示）；主会话保留兼容提示（[CP016 §3](CP016-native-ask-user.md)） |
+| `agentStop` | Stop | 主会话、worker | 无 `matcher`（每轮一次）。与 CC012 §2 相同（`stop_hook_active` 防循环）；一轮来源按 CP013 识别 |
+| `preMcpToolCall` | —（Claude 没有） | — | **T504 r2 拟移除**（待桌面 App 1.8.0 复核 `COPILOT_AGENT_SESSION_ID`/`COPILOT_SESSION_CWD` 跨 `resume` 与 `/mcp reload` 稳定后撤除）：此前对所有 MCP 调用均拉起一次 PowerShell，实际仅给 `tsw` 注入 `_meta`，而每会话独立 MCP 进程的环境已给出准确会话 ID 与目录（§2.2） |
 | `sessionEnd` | — | — | 不依赖：App 退出时不可靠（实测） |
 | `permissionRequest`、`userPromptTransformed`、`postToolUseFailure` | — | — | 不注册 |
 
-每次工具调用 App 都要为每个注册的事件起一个 hook 进程（实测约 0.7–2 秒），所以 `preToolUse` 只注册一次、在 tsw 内部按工具分派；`postToolUse` 在 PowerShell 层只放行 `workiq-fetch` 与 `ask_user`，其余工具不启动 Python 直接返回 `{}`。
+**入口与性能（T504 r2）**：启用原生 `matcher`、移除 `preMcpToolCall` 且文件编辑工具走零锁纯路径后，日常只读/搜索/Shell/MCP 工具调用的 hook 触发次数降至 **0**；桌面 App 1.8.0 实测支持 `exec`/`args` 后进一步切为无 PowerShell 壳直启精简 Python 入口（`T486` 实测 ~701 ms；文件写纯路径快路不加载 `tsw.cli` 与 SQLite），不再需要 `.NET 10 Native AOT` 或常驻进程。
 
 ### 2.2 身份
 
 | 调用 | 会话 ID 的来源 | 不用的来源 |
 | --- | --- | --- |
-| hook | 输入的 `sessionId` | hook 进程环境中的 `COPILOT_AGENT_SESSION_ID`（实测对应运行时进程，不是当前会话） |
-| MCP | `_meta` 中的 `tsw/sessionId`（`preMcpToolCall` 注入，实测正确）；没有时用 MCP 进程环境的 `COPILOT_AGENT_SESSION_ID`（实测每个会话一个 MCP 进程，值正确） | — |
+| hook | 输入的 `sessionId`（注：文件写 `CC-B1`/`CC-B2` 路径不在 `<TSW_HOME>` 下时无需解析身份） | hook 进程环境中的 `COPILOT_AGENT_SESSION_ID`（实测对应运行时进程，不是当前会话） |
+| MCP | 优先 `_meta` 中的 `tsw/sessionId`（保留兼容读取），常规直接取 MCP 进程环境的 `COPILOT_AGENT_SESSION_ID`（实测每个会话一个 MCP 进程，值正确；移除 `preMcpToolCall` 前须在 App 1.8.0 复核 `resume` 与 `/mcp reload`） | — |
 | 会话目录 | hook 输入的 `cwd`、`_meta` 的 `tsw/cwd`、`COPILOT_SESSION_CWD`；去掉 `\\?\` 前缀后规范化 | — |
 
 App 的会话还有第二个 ID（`project_session_id`，“either id resolves”）；tsw 只登记 `create_session` 返回、hooks 与 MCP 看到的会话 ID。
