@@ -42,7 +42,7 @@ Edit|Write|MultiEdit|NotebookEdit|mcp__ccd_session__start_session|CronCreate|Sch
 
 **已退役编号（不再复用，详见附录 B）**：`CC-B3`（业务主仓库检出路径拦截）、`CC-B4` / `CC-B5` / `CC-B6` / `CC-B7`（`Bash` 中 `git push` / `gh pr create` / `gh pr merge` 事前解析拦截）、`CC-B12`（`tsw-dashboard-secret` 读写拦截：该目录只存 SHA-256 摘要，无明文令牌）。
 
-**escape**（DN008 §5 第 4 条）：每条拒绝信息以规则编号开头并给出正确做法。`CC-B9` 是状态机绑定前置条件，不可关闭；其余规则（`CC-B1`、`CC-B2`、`CC-B8`）可由用户在配置 `guardrails.disabled` 中关闭（权限类键，经主会话 `config_change` 按用户原话修改），用户亦总可在会话外自行执行。
+**escape**（DN008 §5 第 4 条）：每条拒绝信息以规则编号开头并给出正确做法。`CC-B8`（护 G-USER 用户消息来源不变量，防止无标记定时提示被误记为人类消息）与 `CC-B9`（状态机绑定前置条件）**不可关闭**；其余规则（`CC-B1`、`CC-B2`）可由用户在配置 `guardrails.disabled` 中关闭（权限类键，经主会话 `config_change` 按用户原话修改），用户亦总可在会话外自行执行。
 
 **CC-B8 的背景**（自 DN016 §3 移入）：定时提示到达会话的方式与用户消息相同，`UserPromptSubmit` 的 payload 中没有区分来源的字段（live `host-e2e` 中，worker 用 CronCreate 设的唤醒提示被记成了用户消息，转交因此以 `user_responded` 被拒）。因此调用宿主的定时工具（`CronCreate`、`ScheduleWakeup`）时，提示必须以 `<scheduled-task>` 开头，PreToolUse hook 拒绝其他写法；带这个标记的消息与其他注入消息一样不记录。主会话记下用户 turn（CC-S6）之后，同样的规则也用于主会话（T244）：不带标记的定时提示会被当成用户本人的 turn。
 
@@ -182,7 +182,7 @@ Claude Code 对复合命令（`;`、`&&`、管道）逐段核对允许规则，�
 | 代码、指令与工具中指向 DN012 §3 权限规则的引用（`tsw/host/claude_code.py`、`guard.py`、`mcp.py`、`tools/live.py`，以及 `orchestrate_skill.md`、`plugin/roles/worker.md` 中的相关说明） | 改为指向本文 §6，并去掉 `AUTO_MODE_WORKER_MERGE` 中“PreToolUse 拦合并”的旧表述 |
 | 宿主能力 `enforcement: enforced \| advisory` | 取值不变（契约），解释为机械检查覆盖的程度 |
 
-兼容性：`VerifiedSource.principal` 从必需改为可选，旧事件与旧调用照常有效；导入授权的旧决定对象在过渡期仍接受；配置与导入授权都保留一次性检查；删除的只是 `PreToolUse` 的拒绝规则，不删除工具、事件、字段或命令；新增的只有配置键 `guardrails.disabled`（可关闭 `CC-B1`、`CC-B2`、`CC-B8`；`CC-B9` 不可关闭）。
+兼容性：`VerifiedSource.principal` 从必需改为可选，旧事件与旧调用照常有效；导入授权的旧决定对象在过渡期仍接受；配置与导入授权都保留一次性检查；删除的只是 `PreToolUse` 的拒绝规则，不删除工具、事件、字段或命令；新增的只有配置键 `guardrails.disabled`（可关闭 `CC-B1`、`CC-B2`；`CC-B8`、`CC-B9` 不可关闭）。
 
 ## 8. 实现拆分（T504 r2，待用户确认设计后另起实现任务）
 

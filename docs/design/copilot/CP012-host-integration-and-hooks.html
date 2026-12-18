@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="tsw-source-sha256" content="09ac29798d723e9bdc74261b9197eb7f5cdde2be23aff1f68ea1352775bf2447">
+<meta name="tsw-source-sha256" content="dca170ccf01d9b6f034c50c3aa256cde98338759b4784c65e6c5c46b5530c85d">
 <title>CP012 Copilot app 宿主集成与 hooks</title>
 <style>
 :root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
@@ -57,7 +57,7 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 <p>可复制的原生 <code>matcher</code> 正则（桌面 App 1.8.0 隔离探针验证通过后写入 <code>hooks/task-steward.json</code>）：</p>
 <pre><code class="lang-text">preToolUse:  create|edit|str_replace_editor|write|apply_patch|create_session|save_session_automation|ask_user|answer_session_input|create_pull_request
 postToolUse: workiq-fetch|ask_user</code></pre>
-<p><strong>目标性能与探针前置（T504 r2）</strong>：启用上述原生 <code>matcher</code>、移除 <code>preMcpToolCall</code> 且文件编辑工具走零锁纯路径后，日常只读、搜索、Shell 与除 <code>workiq-fetch</code> <code>postToolUse</code> 外的 MCP 工具调用在工具级 hooks 上均达到 <strong>0 触发</strong>；待桌面 App 1.8.0 隔离实测确认支持 <code>exec</code>/<code>args</code> 后进一步切为无 PowerShell 壳直启精简 Python 入口（<code>T486</code> 独立回放实测精简 Python 约 701 ms，文件写纯路径快路不加载 <code>tsw.cli</code> 与 SQLite；桌面端实测延迟待落地探针核验），不再需要 <code>.NET 10 Native AOT</code> 或常驻进程。</p>
+<p><strong>目标性能与探针前置（T504 r2）</strong>：启用上述原生 <code>matcher</code>、移除 <code>preMcpToolCall</code> 且文件编辑工具走零锁纯路径后，日常只读、搜索、Shell 与除 <code>workiq-fetch</code> <code>postToolUse</code> 外的 MCP 工具调用在工具级 hooks 上均达到 <strong>0 触发</strong>；待桌面 App 1.8.0 隔离实测确认支持 <code>exec</code>/<code>args</code> 且满足 DN008 §8 启动失败仍能放行的验收条件后，再切为无 PowerShell 壳直启精简 Python 入口（否则保留不依赖该解释器的内联薄壳回退；<code>T486</code> 独立回放实测精简 Python 约 701 ms，文件写纯路径快路不加载 <code>tsw.cli</code> 与 SQLite，桌面端实测延迟待落地探针核验），不再需要 <code>.NET 10 Native AOT</code> 或常驻进程。</p>
 <h3 id="22-身份">2.2 身份</h3>
 <table><thead><tr><th>调用</th><th>会话 ID 的来源</th><th>不用的来源</th></tr></thead><tbody><tr><td>hook</td><td>输入的 <code>sessionId</code>（注：文件写 <code>CC-B1</code>/<code>CC-B2</code> 路径不在 <code>&lt;TSW_HOME&gt;</code> 下时无需解析身份）</td><td>hook 进程环境中的 <code>COPILOT_AGENT_SESSION_ID</code>（实测对应运行时进程，不是当前会话）</td></tr><tr><td>MCP</td><td>优先 <code>_meta</code> 中的 <code>tsw/sessionId</code>（保留兼容读取），常规直接取 MCP 进程环境的 <code>COPILOT_AGENT_SESSION_ID</code>（实测每个会话一个 MCP 进程，值正确；移除 <code>preMcpToolCall</code> 前须在 App 1.8.0 复核 <code>resume</code> 与 <code>/mcp reload</code>）</td><td>—</td></tr><tr><td>会话目录</td><td>hook 输入的 <code>cwd</code>、<code>_meta</code> 的 <code>tsw/cwd</code>、<code>COPILOT_SESSION_CWD</code>；去掉 <code>\\?\</code> 前缀后规范化</td><td>—</td></tr></tbody></table>
 <p>App 的会话还有第二个 ID（<code>project_session_id</code>，“either id resolves”）；tsw 只登记 <code>create_session</code> 返回、hooks 与 MCP 看到的会话 ID。</p>

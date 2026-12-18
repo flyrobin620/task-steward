@@ -71,7 +71,7 @@ create|edit|str_replace_editor|write|apply_patch|create_session|save_session_aut
 按 `T504 r2` 实施本版瘦身设计前，需在隔离桌面槽位完成以下 2 项前置验证（未通过时保持兼容回退，不盲切）：
 
 1. **桌面 App 1.8.0 原生** `matcher` **与并行调用形态**：验证 `preToolUse` 与 `postToolUse` 的 `matcher` 在桌面 App 内嵌运行时生效、未命中工具零进程启动，并核实并行工具调用时桌面端下发的是单条 `toolName` 还是无顶层 `toolName` 的批量 `toolCalls[]`（若存在批量载荷绕过 `matcher` 的情况，则对受影响事件保留轻量入口过滤，待运行时修复后再切原生 `matcher`）。
-2. `exec`**/**`args` **无壳直启**：在桌面 App 1.8.0 实测 `exec` + `args` 直启精简 Python 入口（`T498` 已在独立 CLI `1.0.128` 通过）以及解释器缺失时的 fail-closed 行为。
+2. `exec`/`args` **无壳直启与故障放行前提**：在桌面 App 1.8.0 实测 `exec` + `args` 直启精简 Python 入口（`T498` 已在独立 CLI `1.0.128` 验证），并以**解释器缺失或检出移走等启动失败场景仍能满足 DN008 §8 故障放行**作为切换直启的验收条件；若桌面 App 对 `exec` 启动失败为 fail-closed 且无法放行，则保留不依赖该解释器的内联薄壳兜底回退（见 [CP006 §1](CP006-plugins.md)）。
 
 ## 附录 A：备选方案与 T502 终止存档（P-5）
 

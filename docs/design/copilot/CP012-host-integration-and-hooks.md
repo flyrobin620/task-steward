@@ -45,7 +45,7 @@ preToolUse:  create|edit|str_replace_editor|write|apply_patch|create_session|sav
 postToolUse: workiq-fetch|ask_user
 ```
 
-**目标性能与探针前置（T504 r2）**：启用上述原生 `matcher`、移除 `preMcpToolCall` 且文件编辑工具走零锁纯路径后，日常只读、搜索、Shell 与除 `workiq-fetch` `postToolUse` 外的 MCP 工具调用在工具级 hooks 上均达到 **0 触发**；待桌面 App 1.8.0 隔离实测确认支持 `exec`/`args` 后进一步切为无 PowerShell 壳直启精简 Python 入口（`T486` 独立回放实测精简 Python 约 701 ms，文件写纯路径快路不加载 `tsw.cli` 与 SQLite；桌面端实测延迟待落地探针核验），不再需要 `.NET 10 Native AOT` 或常驻进程。
+**目标性能与探针前置（T504 r2）**：启用上述原生 `matcher`、移除 `preMcpToolCall` 且文件编辑工具走零锁纯路径后，日常只读、搜索、Shell 与除 `workiq-fetch` `postToolUse` 外的 MCP 工具调用在工具级 hooks 上均达到 **0 触发**；待桌面 App 1.8.0 隔离实测确认支持 `exec`/`args` 且满足 DN008 §8 启动失败仍能放行的验收条件后，再切为无 PowerShell 壳直启精简 Python 入口（否则保留不依赖该解释器的内联薄壳回退；`T486` 独立回放实测精简 Python 约 701 ms，文件写纯路径快路不加载 `tsw.cli` 与 SQLite，桌面端实测延迟待落地探针核验），不再需要 `.NET 10 Native AOT` 或常驻进程。
 
 ### 2.2 身份
 
