@@ -252,11 +252,14 @@ class HostIntegration(Protocol):
         ...
 
     def owned_file(self, home: Home, path: Path) -> str | None:
-        """Why no session may write ``path`` (the host's own settings tsw generates), or None."""
+        """Why no session may write ``path`` (a file the host's render generates at the data
+        directory's root, CC-B2), or None."""
         ...
 
     def memory_file(self, path: Path) -> str | None:
-        """Why a worker may not write ``path`` (the host's memory), or None."""
+        """Why a worker may not write ``path`` (the host's memory), or None. No longer called by
+        the core (decision 0008: tsw guards only its own data); kept so plugins written for it
+        still load."""
         ...
 
     def default_config(self) -> Mapping[str, Any]:

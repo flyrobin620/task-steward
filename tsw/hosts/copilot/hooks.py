@@ -45,11 +45,10 @@ KINDS: dict[str, HookKind] = {
     "postToolUse": "post_tool",
     "agentStop": "stop",
 }
-# The app's tools (CP008 §3) as neutral kinds.
+# The app's tools (CP008 §3) as neutral kinds: its shell, read and search tools are not hooked
+# (decision 0008) and fall through to ``other``.
 WRITE_TOOLS = ("create", "edit", "str_replace_editor", "write")
 PATCH_TOOL = "apply_patch"
-SHELL_TOOLS = ("powershell", "bash", "shell")
-READ_TOOLS = ("view", "grep", "glob", "rg")
 START_SESSION = "create_session"
 SCHEDULER = "save_session_automation"
 ASK_USER_TOOL = "ask_user"
@@ -192,27 +191,6 @@ def tool_call(
         return ToolCall(
             kind="write", target=files[0], targets=tuple(files[1:]), paths=tuple(files), **common
         )
-    if name in SHELL_TOOLS:
-        shell = "powershell" if name == "powershell" else "bash"
-        return ToolCall(
-            kind="run",
-            command=str(args.get("command") or ""),
-            shell=shell,
-            # The app's only shell is PowerShell: its commands are read word by word like Claude
-            # Code's Bash (CP008 §3; tsw.host.shell knows the cmdlets), else push, pull request
-            # and merge would go unchecked on this host.
-            check_command=True,
-            paths=paths,
-            **common,
-        )
-    if name in READ_TOOLS:
-        pattern = args.get("pattern") if name in ("glob", "grep", "rg") else None
-        return ToolCall(
-            kind="read",
-            paths=paths,
-            pattern=pattern if isinstance(pattern, str) else None,
-            **common,
-        )
     if name == START_SESSION:
         return ToolCall(
             kind="start_session",
@@ -230,7 +208,7 @@ def tool_call(
             return ToolCall(kind="other", **common)  # clearing schedules nothing
         return ToolCall(kind="timer", prompt=str(args.get("prompt") or ""), **common)
     server, dash, tool = name.partition("-")
-    if dash and server and tool and server not in SHELL_TOOLS:
+    if dash and server and tool:
         return ToolCall(kind="mcp", server=server, mcp_tool=tool, paths=paths, **common)
     return ToolCall(kind="other", paths=paths, **common)
 

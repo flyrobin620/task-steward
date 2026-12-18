@@ -50,6 +50,8 @@ PERMISSION_KEYS = (
     "repositories.*.issues",
     "accounts",
     "policies",
+    # Switching a guardrail off (DN003 §3.5c, DN008 §5 rule 4).
+    "guardrails",
     "roles.*.permission_mode",
     "roles.*.session",
     "roles.reviewer",

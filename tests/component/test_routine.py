@@ -820,14 +820,16 @@ def test_hooks_for_the_routine_session(home: Home) -> None:
     cwd = home.root / "routine"
     start = hook(h, "r1", "SessionStart", cwd)
     assert "routine_board" in start["hookSpecificOutput"]["additionalContext"]
+    denied = hook(
+        h, "r1", "PreToolUse", cwd, tool_name=START_SESSION, tool_input={"name": "routine-g1"}
+    )
+    assert denied["hookSpecificOutput"]["permissionDecisionReason"].startswith("CC-B11")
+    # Its files and commands are the host's to judge (decision 0008): only tsw's own data is.
     for tool, tool_input in (
         ("Write", {"file_path": str(cwd / "x.txt")}),
         ("Bash", {"command": "echo hi"}),
-        (START_SESSION, {"name": "routine-g1"}),
     ):
-        denied = hook(h, "r1", "PreToolUse", cwd, tool_name=tool, tool_input=tool_input)
-        reason = denied["hookSpecificOutput"]["permissionDecisionReason"]
-        assert reason.startswith("CC-B11"), tool
+        assert hook(h, "r1", "PreToolUse", cwd, tool_name=tool, tool_input=tool_input) is None
     untagged = hook(
         h, "r1", "PreToolUse", cwd, tool_name="CronCreate", tool_input={"prompt": "routine_board"}
     )

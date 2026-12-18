@@ -284,17 +284,38 @@ def test_surface_cc_b14_session_files_guard_and_mcp_stage_file(home: Home, tmp_p
         )
         == {}
     )
+    # Files outside the data directory are the app's and the user's (decision 0008): another
+    # session's files/ too. tsw's own data and render's files are refused by path (CC-B1, CC-B2).
     other_file = copilot_dir / "session-state" / "other-sid" / "files" / "note.md"
-    cross_denied = run_pre(
-        {
-            "sessionId": sid,
-            "cwd": str(wt),
-            "toolCallId": "c_bad",
-            "toolName": "create",
-            "toolArgs": {"path": str(other_file), "file_text": "bad"},
-        }
-    )
-    assert cross_denied["permissionDecision"] == "deny"
+    for path, rule in (
+        (other_file, None),
+        (wt / "src" / "a.py", None),
+        (home.root / "work" / "T001" / "a1" / "result.md", None),
+        (home.root / "ledger" / "events" / "x.jsonl", "CC-B1"),
+        (home.root / "AGENTS.md", "CC-B2"),
+        (home.root / ".github" / "skills" / "tsw-orchestrate" / "SKILL.md", "CC-B2"),
+    ):
+        answer = run_pre(
+            {
+                "sessionId": sid,
+                "cwd": str(wt),
+                "toolCallId": "c_write",
+                "toolName": "create",
+                "toolArgs": {"path": str(path), "file_text": "x"},
+            }
+        )
+        if rule is None:
+            assert answer == {}, (path, answer)
+        else:
+            assert answer["permissionDecision"] == "deny"
+            assert answer["permissionDecisionReason"].startswith(rule), answer
+    # Shell and read tools are not tsw's: allowed whatever they name.
+    for name, args in (
+        ("powershell", {"command": f"Set-Content {home.root / 'ledger' / 'x'} 1; git push"}),
+        ("view", {"path": str(home.root / "ledger")}),
+    ):
+        call = {"sessionId": sid, "cwd": str(wt), "toolName": name, "toolArgs": args}
+        assert run_pre(call) == {}
 
     # 2. Surface MCP stdio process invokes stage_file for worker and orchestrator (multi-task
     # asset isolation under files/<task>-<attempt>/, CP029 §2).

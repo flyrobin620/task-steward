@@ -6,8 +6,9 @@ wiring it installs. In-process; the app's payloads are recorded shapes (tests/fi
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import pytest
 
@@ -46,10 +47,10 @@ def test_each_tool_is_the_neutral_action_cp008_names() -> None:
     write = hooks.tool_call("create", {"path": "\\\\?\\C:\\wt\\a.py"})
     assert write.kind == "write" and write.target == "C:\\wt\\a.py"
     assert hooks.tool_call("edit", {"path": "C:\\wt\\b.py"}).kind == "write"
-    run = hooks.tool_call("powershell", {"command": "git push"})
-    assert run.kind == "run" and run.shell == "powershell" and run.check_command
-    read = hooks.tool_call("view", {"path": "C:\\x"})
-    assert read.kind == "read" and read.paths == ("C:\\x",)
+    # Shell, read and search tools are not hooked (decision 0008): nothing for the rules.
+    for name in ("powershell", "bash", "shell", "view", "grep", "glob", "rg"):
+        call = hooks.tool_call(name, {"command": "git push", "path": "C:\\x", "pattern": "x"})
+        assert call.kind == "other" and call.paths == ("C:\\x",)
     start = hooks.tool_call("create_session", {"name": "t001-a1-g1", "project_id": "p"})
     assert start.kind == "start_session" and start.name == "t001-a1-g1"
     timer = hooks.tool_call("save_session_automation", {"prompt": "<scheduled-task>x"})
@@ -193,6 +194,42 @@ def test_every_hook_falls_back_to_allow_without_python() -> None:
     # Hooks tsw has nothing to say about skip Python altogether.
     assert "workiq-fetch" in config["hooks"]["postToolUse"][0]["powershell"]
     assert '"serverName"' in config["hooks"]["preMcpToolCall"][0]["powershell"]
+    # The app itself starts the tool hooks only for the tools tsw decides on (CP012 §2.1).
+    assert config["hooks"]["preToolUse"][0]["matcher"] == (
+        "create|edit|str_replace_editor|write|apply_patch|create_session|"
+        "save_session_automation|ask_user|answer_session_input|create_pull_request"
+    )
+    assert config["hooks"]["postToolUse"][0]["matcher"] == "workiq-fetch|ask_user"
+    unfiltered = ("sessionStart", "userPromptSubmitted", "preMcpToolCall", "agentStop")
+    assert all("matcher" not in config["hooks"][event][0] for event in unfiltered)
+
+
+@pytest.mark.parametrize(
+    ("body", "goes_on"),
+    [
+        *(({"toolName": name, "toolArgs": {}}, True) for name in install.PRE_TOOL_TOOLS),
+        # A batch has no top-level toolName: each call is decided in Python.
+        ({"toolCalls": [{"id": "1", "name": "view", "args": {}}]}, True),
+        *(
+            ({"toolName": name, "toolArgs": {}}, False)
+            for name in ("view", "grep", "glob", "rg", "powershell", "bash", "tsw-whoami")
+        ),
+        # A name that only starts like a hooked tool is not one (the matcher is a full match).
+        ({"toolName": "create_session_x", "toolArgs": {}}, False),
+        ({"toolName": "view", "toolArgs": {"path": "create"}}, False),
+    ],
+)
+def test_pre_tool_use_skips_python_for_unhooked_tools_even_without_matcher(
+    body: dict[str, Any], goes_on: bool
+) -> None:
+    """A runtime that ignores ``matcher`` still starts no Python for read, search, shell or MCP
+    calls: the PowerShell line's filter is the same list (CP008 §5)."""
+    text = json.dumps({"sessionId": "s", "cwd": "C:/h", **body})
+    # PowerShell's -match is a case-insensitive search, like re.search with IGNORECASE.
+    found = re.search(install.HOOK_FILTERS["preToolUse"], text, re.IGNORECASE) is not None
+    assert found is goes_on
+    compact = json.dumps({"sessionId": "s", **body}, separators=(",", ":"))
+    assert (re.search(install.HOOK_FILTERS["preToolUse"], compact, re.I) is not None) is goes_on
     server = install.mcp_server(Path("C:\\home"), "py.exe", Path("C:\\co"))
     assert server["env"] == {"TSW_HOST": "copilot", "TSW_REPO": "C:\\co", "TSW_HOME": "C:\\home"}
     assert server["args"][-1] == "mcp"

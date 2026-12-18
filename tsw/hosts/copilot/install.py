@@ -11,10 +11,12 @@ personal hooks directory and MCP configuration are the documented places.
 - ``hooks/task-steward.json`` is tsw's own file: every hook runs one PowerShell line that starts
   ``tsw_launch.py guard <event> --host copilot`` with the hook input and prints its answer; when
   Python is missing, fails or prints nothing it prints ``{}`` (allow) and exits 0, because the
-  app's ``preToolUse`` stops the tool when a hook fails (CP008 §2). The line also skips the
-  calls tsw has nothing to say about (``postToolUse`` other than the routine session's fetch,
-  ``preMcpToolCall`` to other servers) without starting Python: each hook costs a process per
-  tool call (CP012 §2.1).
+  app's ``preToolUse`` stops the tool when a hook fails (CP008 §2). ``preToolUse`` and
+  ``postToolUse`` name the only tools tsw decides on in the app's own ``matcher`` (CP012 §2.1,
+  decision 0008), so read, search, shell and MCP calls start no hook at all. The line also
+  skips, without starting Python, the calls tsw has nothing to say about: the same tools for a
+  runtime that ignores ``matcher`` (a ``preToolUse`` batch, ``toolCalls``, always goes on), and
+  ``preMcpToolCall`` to other servers.
 - ``mcp-config.json`` gets the server ``tsw`` (``TSW_HOST=copilot``); the user's other servers
   stay as they are, and the file is backed up before tsw changes it.
 
@@ -59,9 +61,30 @@ HOOK_EVENTS = (
     "agentStop",
 )
 HOOK_TIMEOUT_SECONDS = 20  # CP008 §2: the app allows the tool when a hook times out
-# Hooks the PowerShell line answers ``{}`` without starting Python unless the input matches.
+# The app's own filter of the tools a hook runs for (``matcher``, a full match on the tool name,
+# CP008 §3.1, CP012 §2.1): the file edit tools (CC-B1, CC-B2) and the host control tools
+# PreToolUse decides on; after a tool, the routine session's fetch and a worker's native
+# question box.
+PRE_TOOL_TOOLS = (
+    "create",
+    "edit",
+    "str_replace_editor",
+    "write",
+    "apply_patch",
+    "create_session",
+    "save_session_automation",
+    "ask_user",
+    "answer_session_input",
+    "create_pull_request",
+)
+POST_TOOL_TOOLS = ("workiq-fetch", "ask_user")
+MATCHERS = {"preToolUse": "|".join(PRE_TOOL_TOOLS), "postToolUse": "|".join(POST_TOOL_TOOLS)}
+# Hooks the PowerShell line answers ``{}`` without starting Python unless the input matches: the
+# same tools again, for a runtime that ignores ``matcher``; a ``preToolUse`` batch has no
+# top-level ``toolName`` and always goes on (each call is then decided in Python).
 HOOK_FILTERS = {
-    "postToolUse": r'"toolName"\s*:\s*"(?:workiq-fetch|ask_user)"',
+    "preToolUse": rf'"toolName"\s*:\s*"(?:{MATCHERS["preToolUse"]})"|"toolCalls"\s*:',
+    "postToolUse": rf'"toolName"\s*:\s*"(?:{MATCHERS["postToolUse"]})"',
     "preMcpToolCall": rf'"serverName"\s*:\s*"{MCP_SERVER}"',
 }
 COMMENT = "TaskSteward (tsw host render / tsw setup install); edits are overwritten"
@@ -144,22 +167,27 @@ def bash_line(event: str, home: Path, python: str, checkout: Path | None = None)
     return f"out=$({run} 2>/dev/null) && [ -n \"$out\" ] && printf '%s' \"$out\" || printf '{{}}'"
 
 
+def hook_entry(event: str, home: Path, python: str, checkout: Path | None = None) -> dict[str, Any]:
+    """One event's hook: its ``matcher`` when the app filters the event's tools (CP012 §2.1)."""
+    entry: dict[str, Any] = {"type": "command"}
+    if event in MATCHERS:
+        entry["matcher"] = MATCHERS[event]
+    entry.update(
+        {
+            "powershell": powershell_line(event, home, python, checkout),
+            "bash": bash_line(event, home, python, checkout),
+            "timeoutSec": HOOK_TIMEOUT_SECONDS,
+            "comment": COMMENT,
+        }
+    )
+    return entry
+
+
 def hooks_config(home: Path, python: str, checkout: Path | None = None) -> dict[str, Any]:
     """tsw's personal hooks file (CP012 §2.1)."""
     return {
         "version": 1,
-        "hooks": {
-            event: [
-                {
-                    "type": "command",
-                    "powershell": powershell_line(event, home, python, checkout),
-                    "bash": bash_line(event, home, python, checkout),
-                    "timeoutSec": HOOK_TIMEOUT_SECONDS,
-                    "comment": COMMENT,
-                }
-            ]
-            for event in HOOK_EVENTS
-        },
+        "hooks": {event: [hook_entry(event, home, python, checkout)] for event in HOOK_EVENTS},
     }
 
 

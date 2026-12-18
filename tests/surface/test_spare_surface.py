@@ -82,13 +82,20 @@ def test_a_spare_session_over_stdio_and_hooks(home: Home) -> None:
     assert payload(checked[2])["spares"][0]["verify"] == []
     me = by_id(mcp(root, cwd, "s-1", INIT, NOTE, call(1, "whoami")))
     assert payload(me[1])["role"] == "spare" and payload(me[1])["spare_id"] == "S1"
-    # The hooks: told to wait, nothing done before a claim; the user's words claim it.
+    # The hooks: told to wait, no session or timer before a claim (CC-B10); the user's words
+    # claim it. Its files are the host's to judge (decision 0008).
     start = hook(root, "s-1", "SessionStart", cwd, hook_event_name="SessionStart")
     assert "备用会话 S1" in start["hookSpecificOutput"]["additionalContext"]
     denied = hook(
-        root, "s-1", "PreToolUse", cwd, tool_name="Write", tool_input={"file_path": "x.txt"}
+        root,
+        "s-1",
+        "PreToolUse",
+        cwd,
+        tool_name="mcp__ccd_session__start_session",
+        tool_input={"name": "x"},
     )
     assert denied["hookSpecificOutput"]["permissionDecision"] == "deny"
+    assert "CC-B10" in denied["hookSpecificOutput"]["permissionDecisionReason"]
     claimed = hook(root, "s-1", "UserPromptSubmit", cwd, prompt="你好，帮我看个问题")
     assert "set_session_title" in claimed["hookSpecificOutput"]["additionalContext"]
     after = by_id(mcp(root, cwd, "s-1", INIT, NOTE, call(1, "whoami")))

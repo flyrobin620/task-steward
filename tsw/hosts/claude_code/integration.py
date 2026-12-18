@@ -85,36 +85,33 @@ WORKER_MERGE_ALLOW = ("Bash(gh pr merge:*)",)
 # Product files whose output ``host render`` writes for this host (DN030 §1): this module, at its
 # place before T405 too (an update from an earlier commit compares the old file).
 RENDER_SOURCES = frozenset({"tsw/host/claude_code.py", "tsw/hosts/claude_code/integration.py"})
-# The files no session may write, and why (CC008 §3; DN049 §3.4: the rules ask the host).
-SETTINGS_REASON = "数据目录与执行目录中的 .claude/settings*.json 由 tsw 生成，会话不能修改权限设置"
-MEMORY_REASON = (
-    "worker 不写 Claude Code 的记忆目录：它按会话目录分开，以后的会话读不到，还会成为留给后续会话的"
-    "指令入口。需要以后记住的决定与约定，写进报告的“决定与约定”一节，由主会话验收时转记"
+# The files no session may write, and why (CC008 CC-B2; DN049 §3.4: the rules ask the host).
+SETTINGS_REASON = (
+    "数据目录根目录的 CLAUDE.md、.claude/settings*.json 与 .claude/skills/ 由 tsw host render "
+    "生成，会话不能修改：改来源后重新运行 tsw host render；权限问题告诉用户，由用户决定"
 )
 
 
-def is_memory_file(path: Path) -> bool:
-    """A file in a Claude Code memory directory (``~/.claude/projects/<folder>/memory/``)."""
-    parts = [p.lower() for p in path.parts]
-    return any(
-        parts[i] == ".claude" and parts[i + 1] == "projects" and "memory" in parts[i + 3 : i + 4]
-        for i in range(len(parts) - 3)
-    )
-
-
-def is_settings_file(home: Home, path: Path) -> bool:
-    """A Claude Code settings file in the data directory or an execution directory under it.
-
-    tsw writes the permission rules there (DN012 §3); a session that could edit them would
-    grant itself permissions.
-    """
+def is_generated(home: Home, path: Path) -> bool:
+    """A file ``tsw host render`` writes at the data directory's root for this host (CC008
+    CC-B2): ``CLAUDE.md``, ``.claude/settings*.json`` (the main session's permission rules,
+    DN012 §3) and anything under ``.claude/skills/``. Only the data directory's own: the same
+    names under ``work/`` or in a repository worktree are the user's (decision 0008)."""
     from tsw.host.identity import within  # noqa: PLC0415 - identity imports the plugins
 
+    root = home.root
+    claude = root / ".claude"
+    name = path.name.lower()
+    settings = (
+        name.startswith("settings")
+        and name.endswith(".json")
+        and within(path.parent, claude)
+        and within(claude, path.parent)
+    )
     return (
-        path.parent.name.lower() == ".claude"
-        and path.name.lower().startswith("settings")
-        and path.name.lower().endswith(".json")
-        and within(path, home.root)
+        settings
+        or within(path, claude / "skills")
+        or (within(path, root / "CLAUDE.md") and within(root / "CLAUDE.md", path))
     )
 
 
@@ -272,9 +269,10 @@ AUTO_MODE_WORKER_MERGE = (
     "requests include those in an extra repository the user registered for the task, which "
     "its brief lists with that repository's own authorization (TaskSteward DN002 section "
     "5.10). The pull request was reviewed by the configured independent reviewer, which "
-    "reviews every repository of the task (TaskSteward DN004 section 3.6), and tsw's "
-    "PreToolUse hook refuses the merge when the "
-    "target is not one of the task's repositories that lets the worker merge. This is not "
+    "reviews every repository of the task (TaskSteward DN004 section 3.6). Which repositories "
+    "the worker may merge in is written in the task's brief, and tsw checks every merge the "
+    "worker reports when it submits (the merge authorization, the merged head equal to the "
+    "last reviewed head and the main branch's CI, TaskSteward G-SUBMIT). This is not "
     "Merge Without Review or Self-Approval. The command may start with exactly one environment "
     "assignment that selects the GitHub account owning the repository, as TaskSteward's "
     'gh-account skill prescribes: GH_TOKEN="$(gh auth token --hostname <host> --user '

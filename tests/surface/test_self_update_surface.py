@@ -119,7 +119,9 @@ def test_the_users_commands_stay_refused_in_the_main_session(home: tuple[Path, P
         assert json.loads(proc.stderr)["details"]["reason"] == "host_session_cli", args
 
 
-def test_the_hook_refuses_host_render_for_a_worker_only(home: tuple[Path, Path]) -> None:
+def test_the_hook_leaves_host_render_to_the_command_line(home: tuple[Path, Path]) -> None:
+    """Decision 0008: the hook no longer reads shell commands; the command line refuses
+    ``tsw host render`` to a worker itself."""
     root, workdir = home
 
     def decide(session: str, cwd: Path) -> dict[str, Any] | None:
@@ -140,8 +142,4 @@ def test_the_hook_refuses_host_render_for_a_worker_only(home: tuple[Path, Path])
         return json.loads(proc.stdout) if proc.stdout.strip() else None
 
     assert decide("orch-1", root) is None
-    refused = decide("w-1", workdir)
-    assert refused is not None
-    output = refused["hookSpecificOutput"]
-    assert output["permissionDecision"] == "deny"
-    assert "只有主会话" in output["permissionDecisionReason"]
+    assert decide("w-1", workdir) is None

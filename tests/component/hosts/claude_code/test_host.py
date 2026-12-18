@@ -94,122 +94,120 @@ def test_a_replaced_session_is_revoked_not_the_orchestrator(h: Harness, tmp_path
         for cwd in (workdir, h.home.root):
             who = resolve(conn, h.home, {SESSION_ENV: session}, cwd)
             assert (who.role, who.task_id, who.phase) == ("revoked", "T001", "closed")
+    # It may no longer start sessions or set timers (CC-B10); its files are the host's to judge.
+    for tool, tool_input in (
+        ("mcp__ccd_session__start_session", {"name": "x"}),
+        ("CronCreate", {"prompt": "<scheduled-task>x</scheduled-task>"}),
+    ):
+        refused = guard(h, session, workdir, tool_name=tool, tool_input=tool_input)
+        reason = refused.run("PreToolUse") or {}
+        assert "CC-B10" in json.dumps(reason, ensure_ascii=False)
     write = guard(
         h, session, workdir, tool_name="Write", tool_input={"file_path": str(workdir / "a.py")}
     )
-    assert write.run("PreToolUse") is not None
+    assert write.run("PreToolUse") is None
     bash = guard(h, session, h.home.root, tool_name="Bash", tool_input={"command": "ls"})
-    assert bash.run("PreToolUse") is not None
+    assert bash.run("PreToolUse") is None
     read = guard(h, session, workdir, tool_name="Read", tool_input={"file_path": "a.py"})
     assert read.run("PreToolUse") is None
     assert guard(h, session, workdir).run("Stop") is None
 
 
 @mark.use_case("UC-HOST-002")
-def test_worker_writes_are_confined_to_its_roots(h: Harness, tmp_path: Path) -> None:
-    session, workdir = worker_task(h, tmp_path)
-    inside = guard(
-        h, session, workdir, tool_name="Write", tool_input={"file_path": str(workdir / "a.py")}
-    )
-    assert inside.run("PreToolUse") is None
-    draft = h.home.root / "work" / "T001" / "a1" / "result.md"
-    assert (
-        guard(h, session, workdir, tool_name="Edit", tool_input={"file_path": str(draft)}).run(
-            "PreToolUse"
-        )
-        is None
-    )
-    outside = guard(
-        h, session, workdir, tool_name="Write", tool_input={"file_path": str(tmp_path / "x.py")}
-    )
-    decision = outside.run("PreToolUse")
-    assert decision is not None
-    assert decision["hookSpecificOutput"]["permissionDecision"] == "deny"
-    push = guard(h, session, workdir, tool_name="Bash", tool_input={"command": "git push"})
-    assert push.run("PreToolUse") is not None  # no delivery authorisation configured
-
-
-@mark.use_case("UC-HOST-002")
-@mark.parametrize(
-    ("command", "allowed"),
-    [
-        ("echo x > notes.md", True),
-        ("cd sub && echo x > notes.md", True),
-        ("echo x > ../escape.md", False),
-        ("cd .. && touch escape.md", False),
-        ("cp a.py ../../b.py", False),
-        ("tee -a {outside}/log.txt", False),
-        (r'powershell -Command "Set-Content -Path ..\x.txt -Value 1"', False),
-        ("bash -c 'rm -rf ../other'", False),
-        ("echo x > {draft}", True),
-        ("python -m tsw tool run task_dispatch --role orchestrator --input {{}}", False),
-        ("tsw task list", False),
-        ("tsw config validate", True),
-        (
-            "env -u CLAUDE_CODE_HOST_SESSION_ID python {launcher} tool run x --role system "
-            "--input {{}}",
-            False,
-        ),
-        # Importing tsw is not refused (CC008 §5.1); running the tsw CLI still is (cases above).
-        ("python -c 'from tsw.cli import main'", True),
-        ("python - <<'EOF'\nimport tsw.cli\nEOF", True),
-        ("rg 'import tsw' tsw", True),
-        ("git commit -m 'Fix import tsw behavior'", True),
-        ("tsw host render", False),
-        ("mv ../other/file.txt local.txt", False),
-        ("cp -t ../other local.txt", False),
-        ("git -C .. clone https://example.invalid/repo.git local", False),
-        ("sed -i -e '/^#/d' notes.txt", True),
-        ("powershell -Command \"Set-Content paths.txt 'C:/sdk/bin'\"", True),
-        ("python -X utf8 - <<'PY'\nimport tsw.cli\nPY", True),
-        ("python -X utf8 tools/check.py", True),
-        ("cat <<\\EOF\nhello\nEOF\ngit push origin HEAD", False),
-        ("echo hello # <<EOF\ngit push origin HEAD", False),
-        ('cmd.exe /d /c "echo # Build step & git push origin HEAD"', False),
-        ('powershell -Command "Copy-Item -Path local.txt ../outside.txt"', False),
-        ("git status", True),
-        # Reading tsw's directories with a write word elsewhere is not refused (CC008 §5.1).
-        ('cat "{home}/runs/T001/a1/brief.md"; ls "{home}/runs/T001" 2>/dev/null', True),
-        ('grep goal "{home}/runs/T001/a1/brief.md" > {draft}', True),
-        ('echo x > "{home}/runs/T001/a1/brief.md"', False),
-        ('cp {draft} "{home}/ledger/events/a.jsonl"', False),
-    ],
-)
-def test_worker_shell_writes_are_confined_too(
-    h: Harness, tmp_path: Path, command: str, allowed: bool
+def test_only_tsw_data_is_guarded_and_without_reading_the_ledger(
+    h: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    session, workdir = worker_task(h, tmp_path)
-    draft = h.home.root / "work" / "T001" / "a1" / "r.md"
-    # Unquoted backslashes are escapes in bash, so sessions write paths with forward slashes.
-    text = command.format(
-        outside=(tmp_path / "elsewhere").as_posix(),
-        draft=draft.as_posix(),
-        launcher="plugin/bin/tsw_launch.py",
-        home=h.home.root.as_posix(),
-    )
-    decision = guard(h, session, workdir, tool_name="Bash", tool_input={"command": text}).run(
-        "PreToolUse"
-    )
-    assert (decision is None) is allowed, decision
-
-
-@mark.use_case("UC-HOST-002")
-def test_a_worker_away_from_its_workdir_may_only_cd_back(h: Harness, tmp_path: Path) -> None:
+    """Decision 0008: a file edit is judged by its path alone and every tool but the few host
+    control tools is allowed before the session is looked up, so neither opens the ledger,
+    SQLite or ``commit.lock``: whatever the session is, the user's files and commands are the
+    host's to judge."""
     session, workdir = worker_task(h, tmp_path)
     away = tmp_path / "away"
     away.mkdir()
-    for tool, tool_input in (
+    work = h.home.root / "work" / "T001" / "a1"
+
+    def no_ledger(*args: object, **kwargs: object) -> None:
+        raise AssertionError("the ledger was read")
+
+    monkeypatch.setattr(Ledger, "view", no_ledger)
+    monkeypatch.setattr(Ledger, "commit", no_ledger)
+    monkeypatch.setattr("tsw.guard.rules.Rules.identity", no_ledger)
+    allowed: list[tuple[str, dict[str, Any]]] = [
         ("Write", {"file_path": str(workdir / "a.py")}),
-        ("Bash", {"command": "git status"}),
-        ("Bash", {"command": f'cd "{tmp_path}"'}),
+        ("Edit", {"file_path": str(work / "result.md")}),
+        ("Write", {"file_path": str(tmp_path / "x.py")}),
+        ("Write", {"file_path": str(tmp_path / "repo" / ".claude" / "settings.json")}),
+        ("Write", {"file_path": str(work / ".claude" / "settings.local.json")}),
+        ("Write", {"file_path": str(work / "repo" / "CLAUDE.md")}),
+        ("MultiEdit", {"file_path": str(tmp_path / "u" / ".claude" / "projects" / "m.md")}),
+        ("NotebookEdit", {"notebook_path": str(workdir / "n.ipynb")}),
+        ("Bash", {"command": "git push origin HEAD"}),
+        ("Bash", {"command": f'echo x > "{h.home.root.as_posix()}/ledger/events/a.jsonl"'}),
+        ("PowerShell", {"command": "gh pr merge 1 --admin"}),
+        ("Read", {"file_path": str(h.home.root / "ledger" / "events" / "x.jsonl")}),
+        ("Grep", {"pattern": "x", "path": str(h.home.root)}),
+        ("Glob", {"pattern": "**/*.md"}),
+        ("mcp__plugin_task-steward_tsw__whoami", {}),
+        ("mcp__workiq__fetch", {}),
+    ]
+    for cwd in (workdir, away, h.home.root):
+        for who in (session, "orch-1", "nobody"):
+            for tool, tool_input in allowed:
+                decision = guard(h, who, cwd, tool_name=tool, tool_input=tool_input)
+                assert decision.run("PreToolUse") is None, (tool, tool_input)
+    # tsw's own data is refused by path alone too: no ledger either.
+    for target, rule in (
+        (h.home.root / "runs" / "T001" / "a1" / "brief.md", "CC-B1"),
+        (h.home.root / "ledger" / "events" / "x.jsonl", "CC-B1"),
+        (h.home.root / "cache" / "state.sqlite", "CC-B1"),
+        (h.home.root / "config" / "task-steward.json", "CC-B1"),
+        (h.home.root / "CLAUDE.md", "CC-B2"),
+        (h.home.root / ".claude" / "settings.local.json", "CC-B2"),
+        (h.home.root / ".claude" / "skills" / "tsw-orchestrate" / "SKILL.md", "CC-B2"),
     ):
-        decision = guard(h, session, away, tool_name=tool, tool_input=tool_input).run("PreToolUse")
-        assert (
-            decision is not None
-            and "cd" in decision["hookSpecificOutput"]["permissionDecisionReason"]
+        decision = guard(
+            h, session, workdir, tool_name="Edit", tool_input={"file_path": str(target)}
+        ).run("PreToolUse")
+        assert decision is not None
+        output = decision["hookSpecificOutput"]
+        assert output["permissionDecision"] == "deny"
+        assert output["permissionDecisionReason"].startswith(rule), output
+    relative = guard(
+        h, session, h.home.root, tool_name="Write", tool_input={"file_path": "views/STATUS.html"}
+    )
+    assert "CC-B1" in json.dumps(relative.run("PreToolUse"), ensure_ascii=False)
+
+
+@mark.use_case("UC-HOST-002")
+@mark.use_case("UC-CONFIG-002")
+def test_the_user_may_switch_off_the_data_guardrails(home: Home, tmp_path: Path) -> None:
+    """``guardrails.disabled`` (DN003 §3.5c) switches CC-B1 and CC-B2 off; the rules that guard
+    the state machine stay on."""
+    h = Harness(home, {"guardrails": {"disabled": ["CC-B1"]}})
+
+    def write(target: Path) -> dict[str, Any] | None:
+        edit = guard(
+            h, "orch-1", h.home.root, tool_name="Write", tool_input={"file_path": str(target)}
         )
-    back = guard(h, session, away, tool_name="Bash", tool_input={"command": f'cd "{workdir}"'})
-    assert back.run("PreToolUse") is None
+        return edit.run("PreToolUse")
+
+    assert write(h.home.root / "ledger" / "events" / "x.jsonl") is None
+    kept = write(h.home.root / ".claude" / "settings.json")
+    assert "CC-B2" in json.dumps(kept, ensure_ascii=False)
+    start = guard(
+        h,
+        "orch-1",
+        h.home.root,
+        tool_name="mcp__ccd_session__start_session",
+        tool_input={"name": "t001-a1-g1", "cwd": str(tmp_path)},
+    )
+    assert "CC-B9" in json.dumps(start.run("PreToolUse"), ensure_ascii=False)
+    config = h.home.path("config/task-steward.json")
+    settings = json.loads(config.read_text(encoding="utf-8"))
+    settings["guardrails"] = {"disabled": ["CC-B1", "CC-B2"]}
+    config.write_text(json.dumps(settings), encoding="utf-8")
+    assert write(h.home.root / ".claude" / "settings.json") is None
+    assert write(h.home.root / "CLAUDE.md") is None
 
 
 @mark.use_case("UC-HOST-002")
@@ -219,14 +217,22 @@ def test_orchestrator_cannot_edit_tsw_owned_files_or_start_unrecorded_sessions(h
         h, "orch-1", h.home.root, tool_name="Write", tool_input={"file_path": str(ledger_file)}
     )
     assert edit.run("PreToolUse") is not None
-    claude_md = guard(
+    notes = guard(
         h,
         "orch-1",
         h.home.root,
         tool_name="Write",
         tool_input={"file_path": str(h.home.root / "notes.md")},
     )
-    assert claude_md.run("PreToolUse") is None
+    assert notes.run("PreToolUse") is None
+    claude_md = guard(
+        h,
+        "orch-1",
+        h.home.root,
+        tool_name="Write",
+        tool_input={"file_path": str(h.home.root / "CLAUDE.md")},
+    )
+    assert "CC-B2" in json.dumps(claude_md.run("PreToolUse"), ensure_ascii=False)
     start = guard(
         h,
         "orch-1",
@@ -849,7 +855,7 @@ def test_a_session_created_for_an_attempt_lists_worker_tools_before_binding(
 
 
 @mark.use_case("UC-HOST-002")
-def test_a_pending_session_can_only_read_until_it_is_bound(
+def test_a_pending_session_starts_nothing_until_it_is_bound(
     h: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     h.register("T001")
@@ -859,17 +865,20 @@ def test_a_pending_session_can_only_read_until_it_is_bound(
     h.run("task_dispatch", task_id="T001", workdir=str(workdir), user_turn=True)
     h.run("attempt_start", task_id="T001", purpose="dispatch", user_turn=True)
     for tool, tool_input in (
-        ("Write", {"file_path": str(workdir / "a.py")}),
-        ("Bash", {"command": "git status"}),
         ("mcp__ccd_session__start_session", {"name": "x"}),
+        ("CronCreate", {"prompt": "<scheduled-task>x</scheduled-task>"}),
     ):
         decision = guard(h, "w-1", workdir, tool_name=tool, tool_input=tool_input).run("PreToolUse")
-        assert (
-            decision is not None
-            and "绑定" in decision["hookSpecificOutput"]["permissionDecisionReason"]
-        )
-    read = guard(h, "w-1", workdir, tool_name="Read", tool_input={"file_path": "a.py"})
-    assert read.run("PreToolUse") is None
+        reason = (decision or {}).get("hookSpecificOutput", {}).get("permissionDecisionReason", "")
+        assert "CC-B10" in reason and "绑定" in reason
+    for tool, tool_input in (
+        ("Read", {"file_path": "a.py"}),
+        ("Write", {"file_path": str(workdir / "a.py")}),
+        ("Bash", {"command": "git status"}),
+    ):
+        decision = guard(h, "w-1", workdir, tool_name=tool, tool_input=tool_input)
+        assert decision.run("PreToolUse") is None
+    # The command line still refuses tsw's write commands to it (DN011 §1).
     monkeypatch.setenv(SESSION_ENV, "w-1")
     monkeypatch.chdir(workdir)
     assert cli_main(["--home", str(h.home.root), "task", "show", "T001", "--json"]) == 3
@@ -904,20 +913,6 @@ def test_a_prestarted_session_is_a_worker_from_its_first_listing(
     assert moved.value.details["reason"] == "workdir_mismatch"
     h.run("task_dispatch", task_id="T001", workdir=str(workdir))
     assert server.call("whoami", {})["role"] == "worker"
-
-
-@mark.use_case("UC-HOST-002")
-def test_a_worker_is_told_where_decisions_go_instead_of_memory(h: Harness, tmp_path: Path) -> None:
-    session, workdir = worker_task(h, tmp_path)
-    memory = tmp_path / "user" / ".claude" / "projects" / "C--wt-T001" / "memory" / "fact.md"
-    refused = guard(
-        h, session, workdir, tool_name="Write", tool_input={"file_path": str(memory)}
-    ).run("PreToolUse")
-    assert refused is not None and "决定与约定" in json.dumps(refused, ensure_ascii=False)
-    other = guard(
-        h, session, workdir, tool_name="Write", tool_input={"file_path": str(tmp_path / "x.md")}
-    ).run("PreToolUse")
-    assert other is not None and "可写路径" in json.dumps(other, ensure_ascii=False)
 
 
 @mark.use_case("UC-HOST-002")
@@ -1059,34 +1054,26 @@ def test_a_workers_execution_directory_gets_no_permission_rules(home: Home) -> N
     for task_id in ("T003", "T005"):
         kept = h.home.root / "work" / task_id / "a1" / ".claude" / "settings.local.json"
         assert json.loads(kept.read_text(encoding="utf-8")) == earlier[task_id]
-    # No session may edit the settings files: not the worker, not the orchestrator.
+    # Only the data directory's own settings are tsw's (CC-B2): an execution directory's are the
+    # user's, like any repository's (decision 0008).
     workdir = h.home.root / "work" / "T001" / "a1"
-    for target in (
-        workdir / ".claude" / "settings.local.json",
-        workdir / ".claude" / "Settings.json",
-        h.home.root / ".claude" / "settings.json",
-    ):
-        edit = guard(
-            h, "orch-1", h.home.root, tool_name="Write", tool_input={"file_path": str(target)}
-        )
-        refused = edit.run("PreToolUse")
-        assert refused is not None and "settings" in json.dumps(refused, ensure_ascii=False)
-    shell = guard(
-        h,
-        "orch-1",
-        h.home.root,
-        tool_name="Bash",
-        tool_input={"command": f'echo {{}} > "{workdir / ".claude" / "settings.local.json"}"'},
-    )
-    assert shell.run("PreToolUse") is not None
-    elsewhere = guard(
+    refused = guard(
         h,
         "orch-1",
         h.home.root,
         tool_name="Write",
-        tool_input={"file_path": str(workdir / "src" / ".claude" / "notes.md")},
-    )
-    assert elsewhere.run("PreToolUse") is None
+        tool_input={"file_path": str(h.home.root / ".claude" / "settings.json")},
+    ).run("PreToolUse")
+    assert refused is not None and "settings" in json.dumps(refused, ensure_ascii=False)
+    for target in (
+        workdir / ".claude" / "settings.local.json",
+        workdir / ".claude" / "Settings.json",
+        workdir / "src" / ".claude" / "notes.md",
+    ):
+        edit = guard(
+            h, "orch-1", h.home.root, tool_name="Write", tool_input={"file_path": str(target)}
+        )
+        assert edit.run("PreToolUse") is None
 
 
 @mark.use_case("UC-HOST-001")

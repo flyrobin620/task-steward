@@ -12,7 +12,9 @@ from tsw.config import DEFAULTS
 from tsw.guard import rules as guard
 from tsw.home import Home
 from tsw.host import update_plan as up
+from tsw.host.identity import HOST_CLI_COMMANDS, SETUP_CLI_COMMANDS
 from tsw.hosts.claude_code import install as ci
+from tsw.hosts.claude_code.hooks import tool_call
 from tsw.hosts.claude_code.integration import AUTO_MODE_RULES
 from tsw.setup import questions as q
 from tsw.setup import winenv
@@ -286,32 +288,26 @@ def test_update_plan_reruns_the_install_for_a_setup_install() -> None:
 
 @pytest.mark.use_case(GATE)
 @pytest.mark.parametrize(
-    ("command", "worker", "orchestrator", "refused"),
+    ("command", "refused"),
     [
-        ("tsw setup install --answers a.json", True, False, True),
-        ("python -X utf8 -m tsw setup uninstall --yes", True, False, True),
-        ("python C:/x/plugin/bin/tsw_launch.py setup install --answers a.json", True, False, True),
-        ("tsw setup install --answers a.json", False, True, False),
-        ("tsw setup check --questions", True, False, False),
-        ("tsw setup plan --answers a.json", True, False, False),
-        ("tsw setup verify --after-reload", True, False, False),
-        ("tsw setup models --reviewer copilot-cli --json", True, False, False),
+        ("setup install", True),
+        ("setup uninstall", True),
+        ("setup check", False),
+        ("setup plan", False),
+        ("setup verify", False),
+        ("setup models", False),
     ],
 )
-def test_the_hook_keeps_workers_from_installing_the_host(
-    home: Home, command: str, worker: bool, orchestrator: bool, refused: bool
+def test_workers_are_kept_from_installing_the_host_by_the_cli_entry(
+    command: str, refused: bool
 ) -> None:
-    problem = guard.bash_problem(
-        command,
-        home=home,
-        push_allowed=False,
-        pr_allowed=False,
-        worker=worker,
-        orchestrator=orchestrator,
-    )
-    assert (problem is not None) is refused
-    if refused:
-        assert problem is not None and "不能运行 tsw setup" in problem
+    """The command line refuses ``setup install`` / ``uninstall`` to a worker itself
+    (``_check_setup_command``, CC008 §5.7); the PreToolUse hook no longer reads shell commands
+    (decision 0008): a Bash call is not one of the tools it decides on."""
+    assert (command in SETUP_CLI_COMMANDS) is refused
+    assert (command in HOST_CLI_COMMANDS) is not refused
+    call = tool_call("Bash", {"command": f"tsw {command} --answers a.json"})
+    assert call.kind == "other" and call.kind not in guard.CONTROL_TOOLS
 
 
 WORKDECK = "UC-SETUP-004"

@@ -181,7 +181,9 @@ def test_a_worker_may_not_install_or_uninstall(tmp_path: Path) -> None:
 
 
 @pytest.mark.use_case(GATE)
-def test_the_pre_tool_use_hook_refuses_a_worker_running_setup(tmp_path: Path) -> None:
+def test_the_pre_tool_use_hook_leaves_a_workers_setup_command_to_the_cli(tmp_path: Path) -> None:
+    """The hook no longer reads shell commands (decision 0008): a worker's ``tsw setup install``
+    is refused by the command line itself (the test above), the hook allows the Bash call."""
     _, workdir = bound_worker_home(tmp_path)
     payload = {
         "session_id": "w-1",
@@ -202,9 +204,8 @@ def test_the_pre_tool_use_hook_refuses_a_worker_running_setup(tmp_path: Path) ->
         timeout=slack(120),
         check=False,
     )
-    decision = json.loads(proc.stdout)["hookSpecificOutput"]
-    assert decision["permissionDecision"] == "deny"
-    assert "不能运行 tsw setup install" in decision["permissionDecisionReason"]
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip() == ""  # Claude Code's allow: nothing printed
 
 
 # ---------------------------------------------------------------------- PowerShell entries

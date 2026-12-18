@@ -32,17 +32,16 @@ AskOutcome = Literal["accept", "decline", "cancel", "other"]
 class ToolCall:
     """A tool call as the guard rules see it (DN049 §3.4), whatever the host calls the tool.
 
-    ``write``: ``target`` is the file written; ``run``: ``command`` in ``shell`` (``bash`` or
-    ``powershell``), whose words the command rules check only with ``check_command`` (the
-    codec decides, as the host's shell tool allows: Claude Code's ``Bash`` is checked, its
-    ``PowerShell`` is not, CC008 §5); ``read``: ``paths`` read (``pattern`` for a file
-    search); ``start_session``: ``name`` and ``cwd`` of the session to create, or the host
+    ``write``: ``target`` is the file written; ``run``: a shell ``command`` (no rule reads it,
+    DN008 §10: hosts no longer hook their shells); ``read``: ``paths`` read (``pattern`` for a
+    file search); ``start_session``: ``name`` and ``cwd`` of the session to create, or the host
     ``project`` it opens in for a host that starts sessions in projects (DN049 §8); ``timer``: the
     scheduled ``prompt``; ``mcp``: ``server`` and ``mcp_tool``; ``ask_user``: the host's native
     interactive question box (``ask_outcome`` and ``ask_text`` on post-tool, DN049 §9);
     ``answer_peer_input``: answering another session's open question box (refused by CC-B13);
-    ``other``: anything else. ``tool`` is the host's own name, kept for messages and for
-    host-specific checks such as the routine session's fetch tools.
+    ``create_pr``: the host's built-in pull request tool (CC-B14); ``other``: anything else.
+    ``tool`` is the host's own name, kept for messages and for host-specific checks such as the
+    routine session's fetch tools.
     """
 
     kind: ToolKind
@@ -51,11 +50,10 @@ class ToolCall:
     # ``write``: further files the same call writes (a patch that changes several files); the
     # write rules check each of them like ``target`` (DN049 §3.4).
     targets: tuple[str, ...] = ()
-    paths: tuple[str, ...] = ()  # every path the call names (the secret check reads them)
+    paths: tuple[str, ...] = ()  # every path the call names
     pattern: str | None = None
     command: str | None = None
     shell: str | None = None
-    check_command: bool = False
     name: str | None = None
     cwd: str | None = None
     project: str | None = None  # ``start_session``: the host project (``control.host_project``)
@@ -69,8 +67,11 @@ class ToolCall:
 
     @property
     def writes(self) -> bool:
-        """A call a session that may not act yet (pending, revoked, routine) is refused."""
-        return self.kind in ("write", "run", "start_session", "create_pr")
+        """A hooked host control call a session that may not act yet (pending, revoked, an
+        unclaimed spare) is refused (CC008 CC-B10): creating a session, setting a timer or
+        opening a pull request. File edits are checked by path alone (CC-B1, CC-B2) and shell
+        commands are not hooked (DN008 §10)."""
+        return self.kind in ("start_session", "timer", "create_pr")
 
 
 HookKind = Literal["session_start", "prompt", "pre_tool", "post_tool", "stop", "other"]

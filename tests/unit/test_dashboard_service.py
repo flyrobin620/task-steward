@@ -1,4 +1,4 @@
-"""The hosted Dashboard's pure parts and the token guardrail (DN022 §1, CC022, CC-B12)."""
+"""The hosted Dashboard's pure parts and its token folder (DN022 §1, CC022)."""
 
 from __future__ import annotations
 
@@ -10,10 +10,11 @@ from typing import Any
 import pytest
 
 from tsw.errors import TswError
-from tsw.guard.rules import same_dir
+from tsw.guard.rules import CONTROL_TOOLS, owned_top, same_dir
 from tsw.home import Home
 from tsw.host import dashboard_service as ds
-from tsw.hosts.claude_code.hooks import touches_secret
+from tsw.hosts.claude_code.hooks import tool_call
+from tsw.plugins import registry
 
 pytestmark = pytest.mark.use_case("UC-DIRECT-006")
 
@@ -88,35 +89,27 @@ def test_the_windowless_interpreter_is_used_when_present(tmp_path: Path) -> None
 
 
 @pytest.mark.parametrize(
-    ("tool", "tool_input", "refused"),
+    ("tool", "tool_input"),
     [
-        (
-            "Read",
-            {"file_path": r"D:\state\TaskSteward\tsw-dashboard-secret\a.json"},
-            True,
-        ),
-        (
-            "Read",
-            {"file_path": "/srv/state/task-steward/TSW-Dashboard-Secret/a.json"},
-            True,
-        ),
-        ("Grep", {"pattern": "token", "path": r"C:\x\tsw-dashboard-secret"}, True),
-        ("Glob", {"pattern": "**/tsw-dashboard-secret/*.json"}, True),
-        ("Edit", {"file_path": "C:/x/tsw-dashboard-secret/a.json"}, True),
-        ("Bash", {"command": "cat ~/AppData/Local/TaskSteward/tsw-dashboard-secret/a.json"}, True),
-        ("Bash", {"command": "cd x && type tsw-dashboard-secret\\a.json"}, True),
-        ("Bash", {"command": "echo $(cat /s/tsw-dashboard-secret/a.json)"}, True),
-        ("PowerShell", {"command": "Get-Content C:\\s\\tsw-dashboard-secret\\a.json"}, True),
-        ("Bash", {"command": "grep -rn tsw-dashboard-secret-name tsw"}, False),
-        ("Bash", {"command": "grep -rn SECRET_DIR tsw"}, False),
-        ("Read", {"file_path": r"C:\repo\tsw\host\dashboard_service.py"}, False),
-        ("Grep", {"pattern": "tsw-dashboard-secret", "path": r"C:\repo"}, False),
+        ("Read", {"file_path": r"D:\state\TaskSteward\tsw-dashboard-secret\a.json"}),
+        ("Grep", {"pattern": "token", "path": r"C:\x\tsw-dashboard-secret"}),
+        ("Glob", {"pattern": "**/tsw-dashboard-secret/*.json"}),
+        ("Edit", {"file_path": "C:/x/tsw-dashboard-secret/a.json"}),
+        ("Bash", {"command": "cat ~/AppData/Local/TaskSteward/tsw-dashboard-secret/a.json"}),
+        ("PowerShell", {"command": r"Get-Content C:\s\tsw-dashboard-secret\a.json"}),
     ],
 )
-def test_cc_b12_refuses_tools_that_reach_the_token_folder(
-    tool: str, tool_input: dict[str, Any], refused: bool
+def test_the_token_folder_is_no_guardrail_since_it_holds_only_digests(
+    tmp_path: Path, tool: str, tool_input: dict[str, Any]
 ) -> None:
-    assert touches_secret(tool, tool_input) is refused
+    """CC-B12 is retired (decision 0008): the folder keeps only SHA-256 digests, so no hook
+    refuses a session's tools on it; reads, searches and shells are not even hooked."""
+    home = Home(tmp_path / "home")
+    call = tool_call(tool, tool_input)
+    if call.kind == "write":
+        assert owned_top(home, Path(call.target or ""), registry.host("claude-code")) is None
+    else:
+        assert call.kind not in CONTROL_TOOLS
 
 
 def test_same_dir_compares_the_directory_itself(tmp_path: Path) -> None:

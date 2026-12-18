@@ -1,6 +1,6 @@
 """A task that registers extra repositories: each gets a worktree and its own delivery
-authorization; the hook lets the worker push, open PRs and merge per repository; the submission
-records the merges in them (DN039 §1, T381)."""
+authorization, which the brief writes; the submission records the merges in them (DN039 §1,
+T381). The hook no longer reads the worker's delivery commands (decision 0008)."""
 
 from __future__ import annotations
 
@@ -201,41 +201,25 @@ def bash(h: Harness, worker: Caller, command: str, cwd: str = "~/wt/T001") -> st
 
 
 @pytest.mark.use_case("UC-MERGE-001")
-def test_the_hook_lets_the_worker_merge_in_every_authorized_repository(home: Home) -> None:
-    h, w = worker_task(home, push=True, create_pr=True, merge=True)
-    assert bash(h, w, "gh pr merge 3 -R github.com/example/demo --squash") is None
-    assert bash(h, w, "gh pr merge 4 -R github.com/example/deck --squash") is None
-    assert bash(h, w, "gh pr merge https://github.com/example/deck/pull/4 --squash") is None
-    refused = bash(h, w, "gh pr merge 5 -R github.com/example/misc --squash")
-    assert refused is not None and "example/misc" in refused
-    both = bash(
-        h, w, "gh pr merge https://github.com/example/demo/pull/3 -R github.com/example/deck"
-    )
-    assert both is not None and "一个仓库" in both
-    bare = bash(h, w, "gh pr merge 4 --squash")
-    assert bare is not None and "github.com/example/deck" in bare
-
-
-@pytest.mark.use_case("UC-MERGE-001")
-def test_an_extra_repository_without_the_authorization_is_refused(home: Home) -> None:
-    h, w = worker_task(home, push=False, create_pr=False)
-    assert bash(h, w, "gh pr merge 3 -R github.com/example/demo --squash") is None
-    refused = bash(h, w, "gh pr merge 4 -R github.com/example/deck --squash")
-    assert refused is not None and "repositories.deck.delivery.merge" in refused
-    # Pushing and opening PRs follow the repository the command works in.
-    assert bash(h, w, "git push origin HEAD") is None
-    assert bash(h, w, "git push origin HEAD", cwd="~/wt/T001/demo") is None
-    pushed = bash(h, w, "git push origin HEAD", cwd="~/wt/T001/deck")
-    assert pushed is not None and "repositories.deck.delivery.push" in pushed
-    assert bash(h, w, "cd deck && git push") is not None
-    assert bash(h, w, "git -C deck push") is not None
-    assert bash(h, w, "gh pr create --fill") is None
-    assert bash(h, w, "gh pr create --fill", cwd="~/wt/T001/deck") is not None
-    named = bash(h, w, "gh pr create -R example/deck --fill")
-    assert named is not None and "repositories.deck.delivery.create_pr" in named
-    assert (
-        bash(h, w, "gh pr create -R github.com/example/demo --fill", cwd="~/wt/T001/deck") is None
-    )
+@pytest.mark.parametrize("deck", [{"merge": True}, {"push": False, "create_pr": False}])
+def test_the_hook_leaves_delivery_commands_to_the_brief_and_the_submission(
+    home: Home, deck: dict[str, bool]
+) -> None:
+    """Decision 0008: the hook no longer reads push, pull request or merge commands; the brief
+    writes each repository's authorization and G-SUBMIT checks the merges the worker reports
+    (the tests below)."""
+    h, w = worker_task(home, **deck)
+    for command, cwd in (
+        ("gh pr merge 3 -R github.com/example/demo --squash", "~/wt/T001"),
+        ("gh pr merge 4 -R github.com/example/deck --squash", "~/wt/T001"),
+        ("gh pr merge 5 -R github.com/example/misc --squash", "~/wt/T001"),
+        ("gh pr merge 4 --squash", "~/wt/T001"),
+        ("git push origin HEAD", "~/wt/T001/deck"),
+        ("gh pr create --fill", "~/wt/T001/deck"),
+    ):
+        assert bash(h, w, command, cwd) is None, command
+    brief = home.path("runs/T001/a1/brief.md").read_text(encoding="utf-8")
+    assert "附加仓库：deck" in brief
 
 
 @pytest.mark.transition("G-SUBMIT")

@@ -1,3 +1,5 @@
+"""The guard rules' pure parts (CC008 §3, decision 0008): tsw's own paths, judged by path alone."""
+
 from __future__ import annotations
 
 from dataclasses import replace
@@ -5,19 +7,29 @@ from pathlib import Path
 
 import pytest
 
+from tsw.config import EffectiveConfig
 from tsw.guard.rules import (
-    RepoGrant,
-    bash_problem,
-    merge_targets_problem,
+    CONTROL_TOOLS,
+    SETTINGS,
+    TSW_OWNED,
+    disabled_rules,
     owned_reason,
     owned_top,
     tsw_owned_path,
     worker_start_text,
 )
 from tsw.home import Home
-from tsw.host.identity import Identity, within
+from tsw.host.identity import MAIN_SESSION_CLI_COMMANDS, Identity, within
+from tsw.hosts.claude_code.hooks import tool_call
+from tsw.machine.guards import extra_repo_ids, repo_delivery
+from tsw.plugins import registry
+from tsw.plugins.words import using
 
 pytestmark = pytest.mark.use_case("UC-HOST-002")
+
+
+def _config(**values: object) -> EffectiveConfig:
+    return EffectiveConfig(values=dict(values), sources={}, problems=[], warnings=[])
 
 
 def test_within_is_path_aware(tmp_path: Path) -> None:
@@ -30,254 +42,89 @@ def test_within_is_path_aware(tmp_path: Path) -> None:
 
 def test_tsw_owned_paths(tmp_path: Path) -> None:
     home = Home(tmp_path / "home")
+    claude = registry.host("claude-code")
+    for top in TSW_OWNED:
+        assert owned_top(home, home.root / top / "x.json", claude) == top
     assert tsw_owned_path(home, home.root / "ledger" / "events" / "x.jsonl")
     assert tsw_owned_path(home, home.root / "views" / "STATUS.html")
     assert not tsw_owned_path(home, home.root / "work" / "T001" / "a1" / "r.md")
-    assert not tsw_owned_path(home, home.root / "CLAUDE.md")
+    # Only the data directory's own: the same names anywhere else are the user's.
+    assert owned_top(home, tmp_path / "repo" / "ledger" / "x.jsonl", claude) is None
+    assert owned_top(home, tmp_path / "homework" / "config" / "x.json", claude) is None
 
 
 @pytest.mark.parametrize(
-    ("command", "push", "pr", "worker", "expected"),
+    ("relative", "owned"),
     [
-        ("git push origin HEAD", False, False, True, "推送授权"),
-        ("git push origin HEAD", True, False, True, None),
-        ("git -C repo push", False, False, False, None),  # the orchestrator is not limited here
-        ("gh pr create --fill", False, False, True, "PR"),
-        ("gh pr create --fill", True, True, True, None),
-        ("gh pr merge 3", True, True, True, "PR"),
-        ("gh.exe pr merge 3", True, True, True, "合并"),
-        ('"C:/Program Files/GitHub CLI/gh.exe" pr merge 3', True, True, True, "合并"),
-        ("gh api -X PUT repos/o/r/pulls/3/merge", True, True, True, "合并"),
-        ("gh --repo owner/repo pr merge 1", True, True, True, "合并"),
-        ("gh pr --repo owner/repo merge 1", True, True, True, "合并"),
-        ("gh -R owner/repo pr create --fill", True, False, True, "create_pr"),
-        ("gh pr view 3 --json mergeable", True, True, True, None),
-        ("git.exe push origin HEAD", False, False, True, "推送授权"),
-        ("/usr/bin/git -C repo -c a=b push", False, False, True, "推送授权"),
-        ("echo done && GIT_TRACE=1 git push", False, False, True, "推送授权"),
-        ("bash -c 'git push'", False, False, True, "推送授权"),
-        # An unquoted command substitution is read too, and stays in its word (T279).
-        ("echo $(git push origin HEAD)", False, False, True, "推送授权"),
-        ("x=$(git rev-parse HEAD) git push origin HEAD", False, False, True, "推送授权"),
-        ("echo $(git log -1 --format=%s (x)) done", False, False, True, None),
-        # One inside double quotes is quoted text, as before: a heredoc in it may hold quotes.
-        (
-            "git commit -m \"$(cat <<'EOF'\nit's (x\nEOF\n)\" && git push",
-            False,
-            False,
-            True,
-            "推送",
-        ),
-        ("echo $(unclosed && git push", False, False, True, "推送授权"),
-        # A heredoc in an unquoted substitution may hold any ) or quote (PR #45 review).
-        (
-            "body=$(cat <<'EOF'\n1) Don't change the target.\nEOF\n)\ngit push origin HEAD",
-            False,
-            False,
-            True,
-            "推送授权",
-        ),
-        ("x=$(cat <<-EOF\n\t(a\n\tEOF\n) git push origin HEAD", False, False, True, "推送授权"),
-        ("x=$(cat <<< ')') ; git push origin HEAD", False, False, True, "推送授权"),
-        ("body=$(cat <<'EOF'\nonly text)\nEOF\n)\ngit status", False, False, True, None),
-        ("git -c credential.username=me push origin HEAD", False, False, True, "推送授权"),
-        ("git log --grep push", False, False, True, None),
-        ("Get-FileHash C:/tools/app.exe", True, True, False, "哈希"),
-        ("sha256sum report.md", True, True, True, None),
-        ("git status", False, False, True, None),
-        # The hook entry records the user's words: only the host runs it (DN016 §2).
-        ("echo '{}' | tsw guard UserPromptSubmit", True, True, True, "宿主调用"),
-        (
-            "python plugin/bin/tsw_launch.py guard UserPromptSubmit < p.json",
-            True,
-            True,
-            False,
-            "宿主",
-        ),
-        ("py -m tsw --home h guard Stop", True, True, True, "宿主"),
-        ("python -mtsw guard UserPromptSubmit", True, True, True, "宿主"),
-        ("python -B -mtsw.cli guard UserPromptSubmit", True, True, False, "宿主"),
-        ("python -m tsw.__main__ guard UserPromptSubmit", True, True, True, "宿主"),
-        ("python -mtsw tool run x", True, True, True, "tool run"),
-        ("python -Bmtsw guard Stop", True, True, True, "宿主"),
-        ("python -X utf8 -Bm tsw guard Stop", True, True, True, "宿主"),
-        # Importing tsw is no longer refused (CC008 §5.1): it only stopped workers developing tsw.
-        ("python -Ic 'import tsw'", True, True, True, None),
-        ("python -m pytest -k tsw", True, True, True, None),
-        ("python script.py -m tsw guard", True, True, True, None),
-        ("python -- - <<'PY'\nimport tsw\nPY", True, True, True, None),
-        ("python - <<'PY'\nfrom tsw.host.identity import within\nPY", True, True, True, None),
-        ("python -B -- tsw_launch.py guard Stop", True, True, True, "宿主"),
+        ("CLAUDE.md", True),
+        (".claude/settings.json", True),
+        (".claude/settings.local.json", True),
+        (".claude/skills/tsw-orchestrate/SKILL.md", True),
+        (".claude/skills/gh-account/SKILL.md", True),
+        # Not generated at the root: the user's own files and every worker's directory.
+        (".claude/notes.md", False),
+        ("work/T001/a1/.claude/settings.json", False),
+        ("work/T001/a1/repo/.claude/settings.local.json", False),
+        ("work/T001/a1/CLAUDE.md", False),
+        ("README.md", False),
     ],
 )
-def test_bash_rules(  # noqa: PLR0917 - one parameter per table column
-    tmp_path: Path, command: str, push: bool, pr: bool, worker: bool, expected: str | None
+def test_cc_b2_guards_only_the_claude_files_render_writes_at_the_root(
+    tmp_path: Path, relative: str, owned: bool
 ) -> None:
     home = Home(tmp_path / "home")
-    problem = bash_problem(command, home=home, push_allowed=push, pr_allowed=pr, worker=worker)
-    if expected is None:
-        assert problem is None
-    else:
-        assert problem is not None and expected in problem
-
-
-def test_writes_into_the_ledger_through_the_shell_are_refused(tmp_path: Path) -> None:
-    home = Home(tmp_path / "home")
-    command = f'echo x > "{home.root / "ledger" / "events" / "a.jsonl"}"'
-    problem = bash_problem(command, home=home, push_allowed=True, pr_allowed=True, worker=False)
-    assert problem is not None and "ledger" in problem
-    reading = f'type "{home.root / "views" / "STATUS.html"}"'
-    assert (
-        bash_problem(reading, home=home, push_allowed=True, pr_allowed=True, worker=False) is None
-    )
+    claude = registry.host("claude-code")
+    assert (owned_top(home, home.root / relative, claude) == SETTINGS) is owned
+    outside = tmp_path / "repo" / relative
+    assert owned_top(home, outside, claude) is None
 
 
 @pytest.mark.parametrize(
-    "template",
+    ("relative", "owned"),
     [
-        # Reading tsw's directories is not refused for a write word elsewhere in the command
-        # (CC008 §5.1: the text fallback is removed; it refused these, T282).
-        'cat "{home}/runs/T001/a1/brief.md"; ls "{home}/work" 2>/dev/null',
-        'grep goal "{home}/runs/T001/a1/brief.md" > "{home}/work/T001/a1/x.txt"',
-        'cp "{home}/runs/T001/a1/brief.md" "{home}/work/T001/a1/"',
-        'rm -f "{home}/work/T001/a1/old.md" && cat "{home}/ledger/events/a.jsonl"',
+        ("AGENTS.md", True),
+        (".github/skills/tsw-orchestrate/SKILL.md", True),
+        ("copilot/plugin/hooks.json", True),
+        ("copilot/plugin/mcp.json", True),
+        ("work/T001/a1/AGENTS.md", False),
+        ("work/T001/a1/.github/skills/x/SKILL.md", False),
+        (".github/workflows/ci.yml", False),
     ],
 )
-def test_reading_tsw_directories_is_not_refused_for_a_write_word(
-    tmp_path: Path, template: str
+def test_cc_b2_guards_only_the_copilot_files_render_writes_at_the_root(
+    tmp_path: Path, relative: str, owned: bool
 ) -> None:
     home = Home(tmp_path / "home")
-    command = template.format(home=home.root.as_posix())
-    problem = bash_problem(command, home=home, push_allowed=True, pr_allowed=True, worker=False)
-    assert problem is None, problem
+    copilot = registry.host("copilot")
+    assert (owned_top(home, home.root / relative, copilot) == SETTINGS) is owned
+    assert owned_top(home, tmp_path / "repo" / relative, copilot) is None
 
 
-@pytest.mark.parametrize(
-    ("template", "top"),
-    [
-        ('echo x >> "{home}/ledger/events/a.jsonl"', "ledger"),
-        ('cp "{home}/work/T001/a1/r.md" "{home}/runs/T001/a1/result.md"', "runs"),
-        ('rm "{home}/todo/a.md"', "todo"),
-        ('sed -i s/a/b/ "{home}/config/config.toml"', "config"),
-        ('cat "{home}/runs/T001/a1/brief.md" > "{home}/views/x.html"', "views"),
-    ],
-)
-def test_writes_into_tsw_directories_are_still_refused(
-    tmp_path: Path, template: str, top: str
-) -> None:
+def test_every_refusal_names_its_rule() -> None:
+    for top in TSW_OWNED:
+        assert owned_reason(top).startswith("CC-B1 ")
+    assert "config_change" in owned_reason("config")
+    assert "submit" in owned_reason("runs")
+    with using(registry.host("claude-code")):
+        assert owned_reason(SETTINGS).startswith("CC-B2 ")
+        assert "tsw host render" in owned_reason(SETTINGS)
+
+
+def test_guardrails_disabled_switches_off_only_cc_b1_and_cc_b2(tmp_path: Path) -> None:
     home = Home(tmp_path / "home")
-    command = template.format(home=home.root.as_posix())
-    problem = bash_problem(command, home=home, push_allowed=True, pr_allowed=True, worker=False)
-    assert problem is not None and problem == owned_reason(top), problem
-
-
-@pytest.mark.use_case("UC-MERGE-001")
-@pytest.mark.parametrize(
-    ("command", "allowed"),
-    [
-        ("gh pr merge 3 --squash", False),  # gh's default remote is not a confirmed target
-        ("cd ../other && gh pr merge 3 --squash", False),
-        ("gh -R example/demo pr merge 3 --squash --delete-branch", False),  # host not named
-        ("gh -R github.com/example/demo pr merge 3 --squash --delete-branch", True),
-        ("gh pr merge https://github.com/Example/Demo/pull/3 --squash", True),
-        ("gh api -X PUT repos/example/demo/pulls/3/merge", False),  # GH_HOST may redirect it
-        ("gh -R example/other pr merge 3 --squash", False),
-        ("gh pr merge --repo=example/other 3", False),
-        ("gh pr merge https://github.com/example/other/pull/3", False),
-        ("gh api -X PUT repos/example/other/pulls/3/merge", False),
-        ("gh api graphql -f query='mutation{mergePullRequest(input:{})}'", False),
-        ("gh pr merge 3 -sdRother/repo", False),
-        ("gh pr merge 3 -sdR other/repo", False),
-        ("gh pr merge https://ghe.example.org/other/repo/pull/3 --squash", False),
-        ("gh pr merge https://ghe.example.org/example/demo/pull/3 --squash", False),
-        ("GH_REPO=other/repo gh pr merge 3 --squash", False),
-        ("gh pr merge 3 -R github.com/example/demo --body-file ../m.md -t 'a/b'", True),
-        ("gh api --hostname ghe.example.org -X PUT repos/example/demo/pulls/3/merge", False),
-        ("gh api --hostname=github.com -X PUT repos/example/demo/pulls/3/merge", True),
-        ("gh pr merge 3 -R github.com/example/demo", True),
-        # The gh-account skill's account prefix chooses the account, never the target (T279).
-        (
-            'GH_TOKEN="$(gh auth token --hostname github.com --user me)" '
-            "gh pr merge 3 -R github.com/example/demo --squash",
-            True,
-        ),
-        ("GH_TOKEN=$(gh auth token --user me) gh pr merge 3 -R github.com/example/demo", True),
-        # The skill's fail-closed form: the || inside the substitution joins no other command.
-        (
-            'GH_TOKEN="$(gh auth token --hostname github.com --user me || echo none)" '
-            "gh pr merge 3 -R github.com/example/demo --squash",
-            True,
-        ),
-        (
-            "GH_TOKEN=$(gh auth token --user me || echo none) "
-            "gh pr merge 3 -R github.com/example/demo --squash",
-            True,
-        ),
-        ('GH_TOKEN="$(gh auth token --user me || echo none)" gh pr merge 3 --squash', False),
-        ("GH_TOKEN=$(gh auth token --user me) gh pr merge 3 --squash", False),
-        ("GH_TOKEN=$(gh auth token --user me) gh pr merge 3 -R example/other", False),
-        ('GH_CONFIG_DIR="/u/gh/me" gh pr merge 3 -R github.com/example/demo --squash', True),
-        ("GH_TOKEN=$(gh auth token --hostname ghe.example.org) gh pr merge 3 --squash", False),
-    ],
-)
-def test_a_worker_merges_only_its_own_repository_with_the_authorization(
-    tmp_path: Path, command: str, allowed: bool
-) -> None:
-    """Decision 0002: delivery.merge lets the worker merge its own PR, in its task's repository."""
-    home = Home(tmp_path / "home")
-    refused = bash_problem(command, home=home, push_allowed=True, pr_allowed=True, worker=True)
-    assert refused is not None and "delivery.merge" in refused
-    problem = bash_problem(
-        command,
-        home=home,
-        push_allowed=True,
-        pr_allowed=True,
-        merge_allowed=True,
-        merge_repository="example/demo",
-        worker=True,
-    )
-    assert (problem is None) is allowed, problem
-
-
-@pytest.mark.use_case("UC-MERGE-001")
-@pytest.mark.parametrize(
-    ("command", "allowed"),
-    [
-        ("gh api -X PUT repos/example/demo/pulls/3/merge", False),
-        ("gh api --hostname ghe.example.org -X PUT repos/example/demo/pulls/3/merge", True),
-        ("gh api --hostname github.com -X PUT repos/example/demo/pulls/3/merge", False),
-        ("gh pr merge 3 -R example/demo", False),
-        ("gh pr merge 3 -R ghe.example.org/example/demo", True),
-        ("gh pr merge https://ghe.example.org/example/demo/pull/3", True),
-        ("gh pr merge https://github.com/example/demo/pull/3", False),
-        # A GitHub Enterprise Server host's account prefix (gh-account skill, T279).
-        (
-            'GH_ENTERPRISE_TOKEN="$(gh auth token --hostname ghe.example.org --user me '
-            '|| echo none)" gh pr merge 3 -R ghe.example.org/example/demo --squash',
-            True,
-        ),
-        (
-            'GH_ENTERPRISE_TOKEN="$(gh auth token --hostname ghe.example.org --user me '
-            '|| echo none)" gh pr merge 3 -R example/demo --squash',
-            False,
-        ),
-    ],
-)
-def test_a_repository_on_another_host_must_be_named_with_its_host(
-    tmp_path: Path, command: str, allowed: bool
-) -> None:
-    home = Home(tmp_path / "home")
-    problem = bash_problem(
-        command,
-        home=home,
-        push_allowed=True,
-        pr_allowed=True,
-        merge_allowed=True,
-        merge_repository="example/demo",
-        merge_host="ghe.example.org",
-        worker=True,
-    )
-    assert (problem is None) is allowed, problem
+    claude = registry.host("claude-code")
+    ledger = home.root / "ledger" / "events" / "x.jsonl"
+    settings = home.root / ".claude" / "settings.json"
+    assert disabled_rules(_config()) == frozenset()
+    listed = _config(guardrails={"disabled": ["CC-B1", "CC-B8", "CC-B13", "nope"]})
+    assert disabled_rules(listed) == frozenset({"CC-B1"})
+    assert disabled_rules(_config(guardrails={"disabled": "CC-B1"})) == frozenset()
+    off = frozenset({"CC-B1"})
+    assert owned_top(home, ledger, claude, off) is None
+    assert owned_top(home, settings, claude, off) == SETTINGS
+    off = frozenset({"CC-B2"})
+    assert owned_top(home, settings, claude, off) is None
+    assert owned_top(home, ledger, claude, off) == "ledger"
 
 
 def test_the_worker_instructions_copy_is_tsw_owned(tmp_path: Path) -> None:
@@ -286,10 +133,6 @@ def test_the_worker_instructions_copy_is_tsw_owned(tmp_path: Path) -> None:
     assert tsw_owned_path(home, copy)
     reason = owned_reason(owned_top(home, copy) or "")
     assert "plugin/roles/" in reason and "tsw host render" in reason
-    problem = bash_problem(
-        f'echo x > "{copy}"', home=home, push_allowed=False, pr_allowed=False, worker=True
-    )
-    assert problem is not None and "roles/" in problem
 
 
 @pytest.mark.use_case("UC-HOST-007")
@@ -315,197 +158,33 @@ def test_the_worker_start_text_is_only_about_the_session(tmp_path: Path) -> None
 
 
 @pytest.mark.use_case("UC-HOST-008")
-@pytest.mark.parametrize(
-    ("command", "orchestrator", "worker", "expected"),
-    [
-        ("tsw host render", True, False, None),
-        ("python -m tsw host render", True, False, None),
-        ("tsw --home h host render --json", True, False, None),
-        ("tsw host render", False, True, "只有主会话"),
-        ("python -m tsw host render", False, True, "只有主会话"),
-        ("tsw host render", False, False, "只有主会话"),  # revoked or pending
-        ("tsw task accept T001 --yes", True, False, "task accept"),
-        ("tsw dashboard", True, False, "dashboard"),
-        ("tsw restore backup", True, False, "restore"),
-        ("tsw tool run x --role orchestrator --input {}", True, False, "tool run"),
-    ],
-)
-def test_only_the_main_session_may_run_host_render(
-    tmp_path: Path, command: str, orchestrator: bool, worker: bool, expected: str | None
-) -> None:
-    home = Home(tmp_path / "home")
-    problem = bash_problem(
-        command,
-        home=home,
-        push_allowed=True,
-        pr_allowed=True,
-        worker=worker,
-        orchestrator=orchestrator,
-    )
-    if expected is None:
-        assert problem is None
-    else:
-        assert problem is not None and expected in problem
-
-
-def _grants(tmp_path: Path, *, deck_merge: bool = True) -> tuple[RepoGrant, ...]:
-    work = tmp_path / "work" / "T001" / "a1"
-    return (
-        RepoGrant("demo", push=True, create_pr=True, merge=True, repository="example/demo"),
-        RepoGrant(
-            "deck",
-            push=False,
-            create_pr=False,
-            merge=deck_merge,
-            repository="example/deck",
-            host="ghe.example.org",
-            worktree=work / "deck",
-        ),
-        RepoGrant("misc", repository="example/misc"),
-    )
+def test_host_render_is_left_to_the_command_line(tmp_path: Path) -> None:
+    """Only the main session may run ``tsw host render`` in a session: the command line decides
+    (``_check_main_session_command``, CC030 §2); the PreToolUse hook no longer reads shell
+    commands (decision 0008), so a Bash call is none of the tools it decides on."""
+    del tmp_path
+    assert "host render" in MAIN_SESSION_CLI_COMMANDS
+    for command in ("tsw host render", "python -m tsw host render", "tsw task accept T001"):
+        call = tool_call("Bash", {"command": command})
+        assert call.kind == "other" and call.kind not in CONTROL_TOOLS
+    assert tool_call("PowerShell", {"command": "tsw host render"}).kind == "other"
 
 
 @pytest.mark.use_case("UC-MULTIREPO-001")
-@pytest.mark.parametrize(
-    ("command", "allowed"),
-    [
-        ("gh pr merge 3 -R github.com/example/demo --squash", True),
-        ("gh pr merge 4 -R ghe.example.org/example/deck --squash", True),
-        ("gh pr merge https://ghe.example.org/example/deck/pull/4", True),
-        ("gh api --hostname ghe.example.org -X PUT repos/example/deck/pulls/4/merge", True),
-        ("gh api --hostname github.com -X PUT repos/example/deck/pulls/4/merge", False),
-        ("gh api --hostname ghe.example.org -X PUT repos/example/demo/pulls/3/merge", False),
-        # Two hosts: gh takes one of them, not necessarily the one checked (T381 r1 F1).
-        (
-            "gh api --hostname github.com --hostname ghe.example.org "
-            "-X PUT repos/example/demo/pulls/3/merge",
-            False,
-        ),
-        ("gh pr merge 4 -R ghe.example.org/example/deck -R github.com/example/demo", False),
-        ("gh pr merge 4 -R github.com/example/deck", False),  # deck is on another host
-        ("gh pr merge 4 -R ghe.example.org/example/demo", False),
-        ("gh pr merge 5 -R github.com/example/misc", False),  # registered, not authorized
-        ("gh pr merge 6 -R github.com/example/other", False),  # not registered
-        (
-            "gh pr merge https://github.com/example/demo/pull/3 -R ghe.example.org/example/deck",
-            False,
-        ),
-        ("gh pr merge 4 --squash", False),
-        ("GH_REPO=example/deck gh pr merge 4 -R ghe.example.org/example/deck", False),
-    ],
-)
-def test_a_worker_merges_in_any_authorized_repository_of_its_task(
-    tmp_path: Path, command: str, allowed: bool
-) -> None:
-    """DN039 §1: each of the task's repositories by its own delivery.merge."""
-    home = Home(tmp_path / "home")
-    problem = bash_problem(
-        command,
-        home=home,
-        push_allowed=False,
-        pr_allowed=False,
-        worker=True,
-        grants=_grants(tmp_path),
+def test_each_repository_of_a_task_has_its_own_delivery_authorization() -> None:
+    """What the brief writes per repository and G-SUBMIT checks for ``extra_merges``
+    (DN039 §1): the task's extra repositories as recorded, each with its own authorization."""
+    config = _config(
+        repositories={
+            "demo": {"delivery": {"push": True, "create_pr": True, "merge": True}},
+            "my.deck": {"delivery": {"push": False, "create_pr": False, "merge": True}},
+            "misc": {},
+        }
     )
-    assert (problem is None) is allowed, problem
-
-
-@pytest.mark.use_case("UC-MULTIREPO-001")
-def test_merge_refusals_name_the_repository_and_its_key(tmp_path: Path) -> None:
-    grants = _grants(tmp_path, deck_merge=False)
-    misc = merge_targets_problem(["pr", "merge", "5", "-R", "github.com/example/misc"], "", grants)
-    assert misc is not None and "repositories.misc.delivery.merge" in misc
-    deck = merge_targets_problem(
-        ["pr", "merge", "4", "-R", "ghe.example.org/example/deck"], "", grants
-    )
-    assert deck is not None and "repositories.deck.delivery.merge" in deck
-    other = merge_targets_problem(["pr", "merge", "6", "-R", "github.com/o/x"], "", grants)
-    assert other is not None and "example/demo" in other and "example/deck" in other
-    bare = merge_targets_problem(["pr", "merge", "4"], "", grants)
-    assert bare is not None and "-R github.com/example/demo" in bare
-    none = merge_targets_problem(
-        ["pr", "merge", "4", "-R", "github.com/example/demo"],
-        "",
-        (RepoGrant("demo", repository="example/demo"),),
-    )
-    assert none is not None and "merge_skipped" in none
-
-
-@pytest.mark.use_case("UC-MULTIREPO-001")
-@pytest.mark.parametrize(
-    ("command", "where", "allowed"),
-    [
-        ("git push origin HEAD", "", True),
-        ("git push origin HEAD", "demo", True),
-        ("git push origin HEAD", "deck", False),
-        ("git push origin HEAD", "deck/sub", False),
-        ("cd deck && git push", "", False),
-        ("git -C deck push", "", False),
-        ("git -C ../a1/demo push", "deck", True),
-        ("gh pr create --fill", "", True),
-        ("gh pr create --fill", "deck", False),
-        ("gh pr create -R example/deck --fill", "", False),
-        ("gh pr create --repo=ghe.example.org/example/deck --fill", "", False),
-        ("gh pr create -R example/demo --fill", "deck", True),
-        # Attached and clustered spellings name the repository too (T381 r1 F2).
-        ("gh pr create -Rghe.example.org/example/deck --fill", "", False),
-        ("gh pr create -dR example/deck --fill", "", False),
-        ("gh pr create -R=ghe.example.org/example/deck --fill", "", False),
-        ("gh pr create -f -R example/deck", "", False),
-        ("gh pr create -dfR example/deck", "", False),
-        ("gh pr create --repo=example/deck --fill", "", False),
-        # A title that looks like a repository option is the title (T381 r2 F4).
-        ("gh pr create -tRexample/demo --fill", "deck", False),
-        ("gh pr create -t -Rexample/demo --fill", "deck", False),
-        ("gh pr create --title -R --fill", "deck", False),
-        ("gh pr create --title=-Rexample/deck --fill", "", True),
-        ("gh pr create -b 'see -R example/deck' --fill", "", True),
-    ],
-)
-def test_push_and_pull_requests_follow_the_repository_worked_in(
-    tmp_path: Path, command: str, where: str, allowed: bool
-) -> None:
-    home = Home(tmp_path / "home")
-    work = tmp_path / "work" / "T001" / "a1"
-    problem = bash_problem(
-        command,
-        home=home,
-        push_allowed=False,
-        pr_allowed=False,
-        worker=True,
-        cwd=work / where if where else work,
-        grants=_grants(tmp_path),
-    )
-    assert (problem is None) is allowed, problem
-    if not allowed:
-        assert problem is not None and "repositories.deck.delivery" in problem
-
-
-@pytest.mark.use_case("UC-MULTIREPO-001")
-def test_a_pull_request_may_name_only_one_of_the_tasks_repositories(tmp_path: Path) -> None:
-    home = Home(tmp_path / "home")
-    problem = bash_problem(
-        "gh pr create -R github.com/example/demo -R ghe.example.org/example/deck --fill",
-        home=home,
-        push_allowed=False,
-        pr_allowed=False,
-        worker=True,
-        cwd=tmp_path / "work" / "T001" / "a1",
-        grants=_grants(tmp_path),
-    )
-    assert problem is not None and "不同的仓库" in problem
-    # A registered and an unregistered target: gh may take the latter, which must not borrow
-    # the former's authorization (PR #112 review).
-    mixed = bash_problem(
-        "gh pr create -R ghe.example.org/example/deck -R example/unregistered --fill",
-        home=home,
-        push_allowed=False,
-        pr_allowed=False,
-        worker=True,
-        cwd=tmp_path / "work" / "T001" / "a1",
-        grants=(
-            RepoGrant("demo", create_pr=False, repository="example/demo"),
-            RepoGrant("deck", create_pr=True, repository="example/deck", host="ghe.example.org"),
-        ),
-    )
-    assert mixed is not None and "不同的仓库" in mixed
+    assert extra_repo_ids({"extra_repos": '["my.deck", "misc"]'}) == ["my.deck", "misc"]
+    assert extra_repo_ids({"extra_repos": None}) == []
+    assert extra_repo_ids({}) == []
+    assert repo_delivery(config, "my.deck") == {"push": False, "create_pr": False, "merge": True}
+    assert repo_delivery(config, "misc") == {}
+    assert repo_delivery(config, "unknown") == {}
+    assert repo_delivery(config, None) == {}

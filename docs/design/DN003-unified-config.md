@@ -150,6 +150,7 @@
   "notifications": {
     "teams_self_chat": {"enabled": true, "transport": "teams-mcp", "events": ["task.accepted", "task.paused", "input.requested", "worker.question", "review.escalated"]}
   },
+  "guardrails": {"disabled": []},
   "policies": {
     "executable_hashing": "forbidden_without_user_approval",
     "email": "draft_only",
@@ -290,7 +291,7 @@
 
 | 字段 | 来源约定 | 执行点 |
 | --- | --- | --- |
-| `executable_hashing` | 用户 2026-10-30：默认不做可执行文件哈希 | 宿主护栏（Claude Code 的 CC008 建议删除该规则，待用户决定） |
+| `executable_hashing` | 用户 2026-10-30：默认不做可执行文件哈希 | 无：决定 0008 起 hooks 不再检查命令行（CC008 §5.1），字段保留以免已有配置失效 |
 | `email` | 邮件默认只存草稿 | 发送类 MCP 工具调用前的 hook |
 | `pr_default_state` | 以合并为目的的 PR 默认 ready-for-review | `pr_link` 登记校验 |
 | `user_acceptance_source_required` | 用户验收须有真实来源 | `user_accept` 门禁 |
@@ -311,6 +312,13 @@
 
 - 缺省为空：Claude Code 不使用它（按 `cwd` 判断）。没有登记时，按项目建会话的宿主上接班主会话被拒，拒绝信息说明怎样登记。
 - 登记：主会话读出自己所在的项目（Copilot 为 `get_session(<本会话 ID>)` 的 `project_id`，核对 `path` 是数据目录），用 `config_change` 写入。不是权限类键（§7.2）：没有它时接班例外不存在，登记只让例外指向这一个项目；写入前核对 `path` 是数据目录（写成别的项目，例外就指向那个项目）。
+
+### 3.5c `guardrails.disabled`
+
+用户长期关闭的护栏规则编号列表（DN008 §5 第 4 条，决定 0008），默认 `[]`。只能列出可关闭的规则：`CC-B1`（数据目录中 tsw 自有目录的编辑）与 `CC-B2`（数据目录根目录由 render 生成的宿主文件的编辑）。`CC-B8`、`CC-B9`、`CC-B10`、`CC-B11`、`CC-B13`、`CC-B14`、`CC-B15` 护着状态机或用户来源，不可关闭；已退役的编号（`CC-B3`–`CC-B7`、`CC-B12`）与未知编号同样被校验拒绝（§4）。
+
+- 它是权限类键（§7.2）：主会话按用户原话 `config_change`。
+- 关闭后 hooks 对相应路径直接放行；tsw 自己的工具与状态机守卫不受影响（DN008 §6）。
 
 ### 3.6 `update` 与 `dashboard`
 
@@ -341,6 +349,7 @@ tsw 在加载时完整校验，任何错误都拒绝所有写命令（只读命�
 9. `input.decision_digest.enabled=true` 时，`channel` 必须为 `"local"`（只写入 Dashboard 页面与验收报告，不经任何渠道通知），或是已加载且支持 `notify` 的渠道；合并后缺少 `channel` 视为配置错误。`null` 只用于合并时删除字段（§5a），不作为业务取值。
 10. `routine.enabled=true` 时，`roles.routine.session` 必须是已加载的、具备 `interactive` 与 `timer` 的会话适配器（delegated 时与主会话同宿主），权限模式不高于主会话；`routine.interval_minutes` 与 `routine.teams_message_chars` 按 §3.1b 的取值范围检查。
 11. 校验针对合并后的有效配置（默认值 + 数据目录配置 + 本机覆盖），`tsw config show --effective` 可查看结果。
+12. `guardrails.disabled` 只能列出可关闭的护栏规则 `CC-B1`、`CC-B2`（§3.5c）；不可关闭的、已退役的与未知的编号都报错并写明可关闭的规则。
 
 ## 5. 本机覆盖
 
@@ -406,6 +415,7 @@ tsw 在加载时完整校验，任何错误都拒绝所有写命令（只读命�
 | `plugins` | 加载的会话适配器、人类渠道与存储决定能力边界 |
 | `input.triage`、`input.channels` | 主会话能否自行判断、问题投到哪里 |
 | `update.auto_on_app_close` | 无人确认时自动更新，包括改用户设置中的规则（DN033） |
+| `guardrails` | 关闭护栏规则（§3.5c，DN008 §5 第 4 条） |
 | `review.block_on`、`review.max_rounds`、`review.orchestrator_extension_limit`、`review.self_review`、`repositories.*.self_review` | 评审门槛、主会话可自行追加的上限、是否做自评审 |
 
 替换整个上级对象（例如 `roles`）同样算改动其下的权限类键。收窄也要原话：逐键判断扩大还是收窄容易出错，一律要求原话更简单。

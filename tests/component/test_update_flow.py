@@ -277,31 +277,23 @@ def test_the_main_session_may_start_its_successor_in_the_data_directory(
 
 
 @pytest.mark.use_case(DASHBOARD)
-def test_every_registered_session_is_refused_the_token_folder(h: Harness, tmp_path: Path) -> None:
+def test_the_hooks_leave_the_token_folder_and_the_dashboard_commands_alone(
+    h: Harness, tmp_path: Path
+) -> None:
+    """Decision 0008: the token folder holds only digests (CC-B12 is retired), and the command
+    line refuses ``dashboard restart`` to a worker itself (the surface tier); the hook reads
+    neither."""
     session, workdir = worker_task(h, tmp_path)
     secret = ds.secret_path(os.environ, "k")
     for who, cwd in (("orch-1", h.home.root), (session, workdir)):
         for tool, tool_input in (
             ("Read", {"file_path": str(secret)}),
             ("Bash", {"command": f'cat "{secret.as_posix()}"'}),
+            ("Bash", {"command": "tsw dashboard restart"}),
+            ("Bash", {"command": "tsw dashboard status"}),
         ):
             out = guard(h, who, cwd, tool_name=tool, tool_input=tool_input).run("PreToolUse")
-            assert out is not None, (who, tool)
-            assert "CC-B12" in out["hookSpecificOutput"]["permissionDecisionReason"]
-
-
-@pytest.mark.use_case(DASHBOARD)
-def test_a_worker_may_not_restart_the_dashboard(h: Harness, tmp_path: Path) -> None:
-    session, workdir = worker_task(h, tmp_path)
-    command = {"command": "tsw dashboard restart"}
-    refused = guard(h, session, workdir, tool_name="Bash", tool_input=command).run("PreToolUse")
-    assert refused is not None
-    allowed = guard(h, "orch-1", h.home.root, tool_name="Bash", tool_input=command)
-    assert allowed.run("PreToolUse") is None
-    status = guard(
-        h, session, workdir, tool_name="Bash", tool_input={"command": "tsw dashboard status"}
-    )
-    assert status.run("PreToolUse") is None
+            assert out is None, (who, tool, tool_input)
 
 
 @pytest.fixture

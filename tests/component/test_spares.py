@@ -610,9 +610,13 @@ def test_a_message_from_the_user_claims_a_spare(home: Home) -> None:
     folder = home.root / "spares" / "S1"
     start = hook(h, "s-1", "SessionStart", folder)
     assert "备用会话 S1" in start["hookSpecificOutput"]["additionalContext"]
-    # CC-B10: nothing is done before it is claimed.
-    denied = hook(h, "s-1", "PreToolUse", folder, tool_name="Bash", tool_input={"command": "ls"})
+    # CC-B10: no session, timer or pull request before it is claimed; commands are the host's.
+    start_tool = "mcp__ccd_session__start_session"
+    denied = hook(h, "s-1", "PreToolUse", folder, tool_name=start_tool, tool_input={"name": "x"})
     assert "CC-B10" in denied["hookSpecificOutput"]["permissionDecisionReason"]
+    assert (
+        hook(h, "s-1", "PreToolUse", folder, tool_name="Bash", tool_input={"command": "ls"}) is None
+    )
     # Its own first prompt (the app puts the background before it) claims nothing.
     first = (
         "Background (from the session that started this one): …\n\n你是 TaskSteward 的备用会话 S1"
@@ -630,7 +634,7 @@ def test_a_message_from_the_user_claims_a_spare(home: Home) -> None:
     assert now.role == "none" and now.claimed_as == "chat"
     # No longer held back: the user's conversation is the user's.
     assert (
-        hook(h, "s-1", "PreToolUse", folder, tool_name="Bash", tool_input={"command": "ls"}) is None
+        hook(h, "s-1", "PreToolUse", folder, tool_name=start_tool, tool_input={"name": "x"}) is None
     )
     with h.ledger.view() as conn:
         label = all_labels(conn)["s-1"][0]

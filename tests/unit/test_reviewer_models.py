@@ -13,6 +13,7 @@ from tsw.config import DEFAULTS
 from tsw.errors import TswError
 from tsw.guard import rules as guard
 from tsw.home import Home
+from tsw.host.identity import HOST_CLI_COMMANDS, MAIN_SESSION_CLI_COMMANDS
 from tsw.review import models
 from tsw.review.models import Model, ModelList
 from tsw.setup import questions as q
@@ -261,30 +262,14 @@ def test_differences_name_the_model_and_effort() -> None:
     assert not any(d.startswith("roles.reviewer.effort") for d in found)
 
 
-@pytest.mark.parametrize(
-    ("command", "worker", "orchestrator", "refused"),
-    [
-        ("tsw reviewer models --json", True, False, False),
-        ("tsw reviewer models --reviewer copilot-cli", False, True, False),
-        ("tsw reviewer set --model gpt-5.5 --effort high --yes", False, True, True),
-        ("tsw reviewer set --model gpt-5.5 --effort high --yes", True, False, True),
-    ],
-)
-def test_sessions_may_list_but_not_change_the_reviewer(
-    home: Home, command: str, worker: bool, orchestrator: bool, refused: bool
-) -> None:
-    """Listing only reads; changing is the user's own command in a terminal (DN021)."""
-    problem = guard.bash_problem(
-        command,
-        home=home,
-        push_allowed=False,
-        pr_allowed=False,
-        worker=worker,
-        orchestrator=orchestrator,
-    )
-    assert (problem is not None) is refused
-    if refused:
-        assert problem is not None and "不能运行 tsw reviewer set" in problem
+def test_sessions_may_list_but_not_change_the_reviewer() -> None:
+    """Listing only reads; changing is the user's own command in a terminal (DN021): the command
+    line refuses ``reviewer set`` in any session itself, the PreToolUse hook no longer reads
+    shell commands (decision 0008)."""
+    assert "reviewer models" in HOST_CLI_COMMANDS
+    assert "reviewer set" not in HOST_CLI_COMMANDS
+    assert "reviewer set" not in MAIN_SESSION_CLI_COMMANDS
+    assert guard.CONTROL_TOOLS.isdisjoint({"run", "other", "read", "mcp"})
 
 
 @pytest.mark.parametrize("found", [codex(), copilot(), claude()], ids=lambda f: f.reviewer)

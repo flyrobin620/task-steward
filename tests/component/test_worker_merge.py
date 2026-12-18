@@ -187,24 +187,14 @@ def bash(h: Harness, worker: Caller, command: str) -> dict[str, Any] | None:
     return Guard(h.home, env, payload).run("PreToolUse")
 
 
-@pytest.mark.parametrize("kind", ["research", "design"])
 @pytest.mark.parametrize("merge", [True, False])
-def test_the_hook_follows_the_repository_whatever_the_task_kind(
-    home: Home, kind: str, merge: bool
-) -> None:
-    h, w = harness(home, merge=merge, kind=kind)
-    out = bash(h, w, "gh pr merge 3 -R github.com/example/demo --squash")
-    if merge:
-        assert out is None
-    else:
-        assert out is not None and out["hookSpecificOutput"]["permissionDecision"] == "deny"
-
-
-def test_the_hook_lets_a_worker_merge_only_its_repository(home: Home) -> None:
-    h, w = harness(home, merge=True)
-    assert bash(h, w, "gh pr merge 3 -R github.com/example/demo --squash") is None
-    assert bash(h, w, "gh pr merge 3 --squash") is not None
-    out = bash(h, w, "gh -R example/other pr merge 3 --squash")
-    assert (
-        out is not None and "example/other" in out["hookSpecificOutput"]["permissionDecisionReason"]
-    )
+def test_the_hook_leaves_the_merge_to_the_brief_and_the_submission(home: Home, merge: bool) -> None:
+    """Decision 0008: the hook no longer reads merge commands, whatever the authorization; the
+    brief says whether the worker merges and G-SUBMIT checks the merge it reports (above)."""
+    h, w = harness(home, merge=merge)
+    for command in (
+        "gh pr merge 3 -R github.com/example/demo --squash",
+        "gh pr merge 3 --squash",
+        "gh -R example/other pr merge 3 --squash",
+    ):
+        assert bash(h, w, command) is None, command

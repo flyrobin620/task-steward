@@ -4,9 +4,9 @@ DN022 §1 ("常驻服务") sets the principles, CC022 the Windows specifics. The
 the service in a terminal (``tsw dashboard install``): a Task Scheduler task that starts at the
 user's logon and runs ``tsw dashboard service`` without a window. Each ``tsw dashboard open``
 (terminal only) makes a new token, opens the browser with it and keeps only its SHA-256, outside
-the data directory, in a folder the hooks keep sessions away from (CC008 CC-B12). The service
-admits a token whose hash is listed, so a restart signs nobody out, and a session that reads the
-folder anyway finds nothing it could sign in with.
+the data directory. The service admits a token whose hash is listed, so a restart signs nobody
+out, and a session that reads the folder finds nothing it could sign in with (no hook guards it,
+DN008 §10).
 
 Task Scheduler is a platform outside this repository: every ``schtasks`` call goes through
 :func:`schtasks`, which a test points at a stand-in with ``TSW_SCHTASKS`` (an executable, or a
@@ -40,7 +40,7 @@ from tsw.host.version import REPO_ROOT, head
 from tsw.locks import FileLock
 from tsw.winproc import no_window
 
-SECRET_DIR = "tsw-dashboard-secret"  # CC008 CC-B12 refuses a session's tools on this name
+SECRET_DIR = "tsw-dashboard-secret"  # stage_file never copies from a folder of this name
 MAX_TOKENS = 8  # sign-ins kept: browsers and the PWA opened with the latest `open` runs
 STATE_ENV = "TSW_STATE_DIR"  # tests (and unusual setups) put the per-user state elsewhere
 SCHTASKS_ENV = "TSW_SCHTASKS"

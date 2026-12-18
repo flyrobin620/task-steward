@@ -12,9 +12,8 @@ import pytest
 
 from tools import docs
 from tsw.errors import TswError
-from tsw.guard.rules import bash_problem
-from tsw.home import Home
 from tsw.host import workdeck, workdeck_metrics
+from tsw.host.identity import HOST_CLI_COMMANDS
 from tsw.host.session_labels import LABELS_PATH
 from tsw.host.status import session_link
 from tsw.host.status_app import SERVED_DIRS, WORK_DIR
@@ -111,19 +110,11 @@ def test_every_session_link_carries_the_standard_attribute() -> None:
 
 
 @mark.use_case(UC)
-def test_a_session_may_print_the_manifest_but_not_install_the_dashboard(tmp_path: Path) -> None:
-    home = Home(tmp_path / "home")
-    allowed = "tsw dashboard workdeck-manifest"
-    for worker in (True, False):
-
-        def problem(command: str, worker: bool = worker) -> str | None:
-            return bash_problem(
-                command, home=home, push_allowed=True, pr_allowed=True, worker=worker
-            )
-
-        assert problem(allowed) is None
-        assert problem("python -m tsw dashboard workdeck-manifest --id x") is None
-        assert problem("tsw dashboard install") is not None
+def test_a_session_may_print_the_manifest_but_not_install_the_dashboard() -> None:
+    """The command line decides (``_check_host_session``); the PreToolUse hook no longer reads
+    shell commands (decision 0008)."""
+    assert "dashboard workdeck-manifest" in HOST_CLI_COMMANDS
+    assert "dashboard install" not in HOST_CLI_COMMANDS
 
 
 @mark.use_case(UC)

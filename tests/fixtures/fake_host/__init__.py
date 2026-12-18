@@ -175,7 +175,7 @@ def tool_call(name: str, args: Mapping[str, Any]) -> ToolCall:
         return ToolCall(kind="write", tool=name, target=first, targets=rest, paths=tuple(files))
     if name == "shell":
         command = str(args.get("command") or "")
-        return ToolCall(kind="run", tool=name, command=command, shell="bash", check_command=True)
+        return ToolCall(kind="run", tool=name, command=command, shell="bash")
     if name == "create_session":
         return ToolCall(
             kind="start_session",
