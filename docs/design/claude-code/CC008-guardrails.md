@@ -72,7 +72,7 @@ Edit|Write|MultiEdit|NotebookEdit|mcp__ccd_session__start_session|CronCreate|Sch
 | --- | --- | --- |
 | 编辑类工具写入 `<TSW_HOME>` 自有目录（`ledger/` `runs/` `todo/` `config/` `cache/` 等）与根目录生成文件（`CLAUDE.md`、`.claude/settings*.json`、`.claude/skills/`） | 简化为**零锁纯路径** `CC-B1`、`CC-B2` | tsw 自己的数据与生成产物；按 `<TSW_HOME>` 根路径精确匹配（不拦业务 worktree 中用户自己的设置），目标不在受保护路径下直接放行，不查身份、不开 SQLite、不抢 `commit.lock` |
 | worker 编辑类工具的目标必须在可写根内（含 `CC-B3` 主仓库检出、`memory_file`） | **删除** | 属于业务与一般文件边界，按 DN008“tsw 只保护自己的数据和工具”交还宿主权限模式与用户选择 |
-| Bash / PowerShell 写入路径与自有目录解析（整套 `tsw/host/shell.py`） | **删除** | 不再对 Shell 命令挂 `PreToolUse`；一般命令交给宿主分类器/沙箱与用户选择；账本尾部与增量追加由 `reduce_to` 检出，已投影历史事件损坏由 `tsw ledger audit` 全链检出（摘要链不覆盖 `config/`、生成文件及外部直接改写的 `state.sqlite` 业务表行） |
+| Bash / PowerShell 写入路径与自有目录解析（整套 `tsw/host/shell.py`） | **删除** | 不再对 Shell 命令挂 `PreToolUse`；一般命令交给宿主分类器/沙箱与用户选择；投影领先于账本、同序号摘要不一致及增量事件校验失败由 `reduce_to` 检出，已投影历史事件损坏由 `tsw ledger audit` 全链检出，尚未投影的完整尾部事件丢失可能无法检出（摘要链不覆盖 `config/`、生成文件及外部直接改写的 `state.sqlite` 业务表行） |
 | 文本兜底与 `import tsw` 拒绝 | 删除（T284 已删除） | 误拦只读命令与开发 tsw 自身的 worker |
 | `git push` / `gh pr create` / `gh pr merge` 命令行事前拦截（原 `CC-B4`–`CC-B7`） | **删除**（T504 r2） | 不再解析任意 Shell 命令；远端交付由任务书、GitHub 分支保护/账号隔离与 `G-SUBMIT` 后置核验（合并授权、`merged_head == reviewed_head`、主分支 CI `success`）把关 |
 | 会话中运行 `tsw` 写入口与 `tsw guard`（hook 一侧） | **删除** | 写 CLI 已由 `tsw/cli.py`（`_check_host_session`）与 `tsw/direct.py` 入口自身拦截（§5.2、§5.5）；`tsw guard` 拦截只为对抗 B 类伪造 |

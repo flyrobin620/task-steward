@@ -75,4 +75,4 @@ create|edit|str_replace_editor|write|apply_patch|create_session|save_session_aut
 
 ## 附录 A：备选方案与 T502 终止存档（P-5）
 
-见 [DN008](../DN008-guardrails.md) 附录 A。Copilot 宿主不再推进 `T502`（`.NET 10 Native AOT` + `DN052` 双只读快照）：启用原生 `matcher` 且文件写护栏改用零锁纯路径后，日常只读/搜索/Shell/MCP 为 0 触发、业务文件编辑零锁零 SQLite，单次极少数宿主工具触发仅需纯 Python `exec/args` 即可满足体验，不再引入 C#/.NET 10 工具链、双语言等价规则维护与三锁离线排空协议。
+见 [DN008](../DN008-guardrails.md) 附录 A。Copilot 宿主不再推进 `T502`（`.NET 10 Native AOT` + `DN052` 双只读快照）：启用原生 `matcher` 且文件写护栏改用零锁纯路径后，日常只读、搜索、Shell 与普通 MCP 工具在 `preToolUse` 上为 0 触发（`postToolUse` 仅保留 `workiq-fetch` 与 `ask_user`，见 [CP012 §2.1](CP012-host-integration-and-hooks.md)）、业务文件编辑零锁零 SQLite，单次极少数宿主工具触发仅需纯 Python `exec/args` 即可满足体验，不再引入 C#/.NET 10 工具链、双语言等价规则维护与三锁离线排空协议。

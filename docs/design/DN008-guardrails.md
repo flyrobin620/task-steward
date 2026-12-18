@@ -73,7 +73,7 @@ DN001–DN007 把 tsw 的 hooks、角色解析、用户来源核实与账本摘�
    - **用户自己做**：用户总可以在会话外自己执行被拦下的动作。
 
    例外：在宿主上提前拦下状态机守卫会拒绝或会破坏 G-USER 来源不变量的规则（如 `CC-B9`、`CC-B13`、`CC-B15`），不能关闭；它们的 escape 是状态机或宿主指南已定义的正确路径（§6）。
-5. **接受漏网。** 不拦截 Shell 命令意味着诚实 agent 理论上仍可能通过命令行（如 `sqlite3`、重定向）或未按任务书执行 `git push`/`gh pr merge` 产生偏差，这是“只守自己、易用性优先”的明确代价：对账本尾部截断或新增事件损坏，下次 `reduce_to` 会核对投影尾部与增量事件一致性并报错；对已投影历史事件的修改需通过全链 `tsw ledger audit` 检出；摘要链不覆盖 `config/`、生成文件或外部直接改写的 `state.sqlite` 业务表行（`state.sqlite` 损坏可由 `tsw ledger rebuild` 重建）；交付偏差由 GitHub 分支保护、`G-SUBMIT` 后置核验与主会话验收发现。
+5. **接受漏网。** 不拦截 Shell 命令意味着诚实 agent 理论上仍可能通过命令行（如 `sqlite3`、重定向）或未按任务书执行 `git push`/`gh pr merge` 产生偏差，这是“只守自己、易用性优先”的明确代价：对投影领先于账本、同序号摘要不一致及增量事件校验失败，下次 `reduce_to` 会报错；对已投影历史事件的修改需通过全链 `tsw ledger audit` 检出；尚未投影的完整尾部事件丢失可能无法检出；摘要链亦不覆盖 `config/`、生成文件或外部直接改写的 `state.sqlite` 业务表行（`state.sqlite` 损坏可由 `tsw ledger rebuild` 重建）；交付偏差由 GitHub 分支保护、`G-SUBMIT` 后置核验与主会话验收发现。
 
 ## 6. 状态机与工具接口
 
@@ -150,4 +150,4 @@ DN001–DN007 把 tsw 的 hooks、角色解析、用户来源核实与账本摘�
 | 方案 B（仅 Shell 交付 + 宿主工具） | 取消全部文件写 `preToolUse`，保留 Shell `CC-B4`–`B7` 与 5 个宿主工具 | 既无法事前拦住诚实 agent 用文件 API 误改活跃账本/`config/`/`state.sqlite`，又仍须对全部 Shell 命令（含非 tsw 会话）挂 `preToolUse` |
 | 纯方案 C（零文件 + 零 Shell `preToolUse`） | 仅保留 5 个宿主控制工具，活跃账本改靠 OS 只读位 + 摘要链 | 活跃账本与 `state.sqlite` 无法靠 OS 静态只读位覆盖，也缺少针对性的中文引导；加上零锁纯路径 `CC-B1`/`CC-B2` 后，99.9% 的业务编辑无锁无 SQLite，却换来完整的事前数据保护 |
 | 挂 Shell 做 `<TSW_HOME>` 零锁快筛（T504 review 备选） | 保留 `Bash`/`PowerShell` matcher，先按 `<TSW_HOME>` 字符串 O(1) 放行，命中自有目录时做极简写判定或纯串拦核心存储 | 仍会对非 tsw 会话的每条 Shell 命令拉起进程；裸字符串匹配易误拦只读 `runs/brief.md`（T284 教训），做写判定又须保留命令解析代码；故维持不挂 Shell，由摘要链与 `reduce_to` 兜底 |
-| `T502`（`.NET 10 Native AOT` + `DN052` 双只读快照） | 保留全量 `preToolUse`，改用 C# Native AOT + 三锁排空（`turn`/`commit`/`append`）+ `winsqlite3` 验尾加速 | 建立在“全量工具高频触发 `preToolUse`”的错误前提上；按本文收口后，只读/搜索/Shell/MCP 为 0 触发、文件编辑零锁零 SQLite，锁竞争前提消失，不再需要跨语言构建链与复杂快照协议 |
+| `T502`（`.NET 10 Native AOT` + `DN052` 双只读快照） | 保留全量 `preToolUse`，改用 C# Native AOT + 三锁排空（`turn`/`commit`/`append`）+ `winsqlite3` 验尾加速 | 建立在“全量工具高频触发 `preToolUse`”的错误前提上；按本文收口后，只读、搜索、Shell 与普通 MCP 工具在 `preToolUse` 上为 0 触发（例外见 §5 第 2 条）、文件编辑零锁零 SQLite，锁竞争前提消失，不再需要跨语言构建链与复杂快照协议 |

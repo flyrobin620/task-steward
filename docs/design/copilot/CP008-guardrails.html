@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="tsw-source-sha256" content="ef445d0c92af2f45c2a8c03665281cc4223d62681335dacc4cb0a7887edf9b4c">
+<meta name="tsw-source-sha256" content="c71fb4d9e47dedd8b8049ec29e7c2166d2e0d669c55b8d6a53cf2a5ab4a9809d">
 <title>CP008 Copilot app 上的护栏</title>
 <style>
 :root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
@@ -69,7 +69,7 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 <p>按 <code>T504 r2</code> 实施本版瘦身设计前，需在隔离桌面槽位完成以下 2 项前置验证（未通过时保持兼容回退，不盲切）：</p>
 <ol><li><strong>桌面 App 1.8.0 原生</strong> <code>matcher</code> <strong>与并行调用形态</strong>：验证 <code>preToolUse</code> 与 <code>postToolUse</code> 的 <code>matcher</code> 在桌面 App 内嵌运行时生效、未命中工具零进程启动，并核实并行工具调用时桌面端下发的是单条 <code>toolName</code> 还是无顶层 <code>toolName</code> 的批量 <code>toolCalls[]</code>（若存在批量载荷绕过 <code>matcher</code> 的情况，则对受影响事件保留轻量入口过滤，待运行时修复后再切原生 <code>matcher</code>）。</li><li><code>exec</code><strong>/</strong><code>args</code> <strong>无壳直启</strong>：在桌面 App 1.8.0 实测 <code>exec</code> + <code>args</code> 直启精简 Python 入口（<code>T498</code> 已在独立 CLI <code>1.0.128</code> 通过）以及解释器缺失时的 fail-closed 行为。</li></ol>
 <h2 id="附录-a备选方案与-t502-终止存档p-5">附录 A：备选方案与 T502 终止存档（P-5）</h2>
-<p>见 <a href="../DN008-guardrails.html">DN008</a> 附录 A。Copilot 宿主不再推进 <code>T502</code>（<code>.NET 10 Native AOT</code> + <code>DN052</code> 双只读快照）：启用原生 <code>matcher</code> 且文件写护栏改用零锁纯路径后，日常只读/搜索/Shell/MCP 为 0 触发、业务文件编辑零锁零 SQLite，单次极少数宿主工具触发仅需纯 Python <code>exec/args</code> 即可满足体验，不再引入 C#/.NET 10 工具链、双语言等价规则维护与三锁离线排空协议。</p>
+<p>见 <a href="../DN008-guardrails.html">DN008</a> 附录 A。Copilot 宿主不再推进 <code>T502</code>（<code>.NET 10 Native AOT</code> + <code>DN052</code> 双只读快照）：启用原生 <code>matcher</code> 且文件写护栏改用零锁纯路径后，日常只读、搜索、Shell 与普通 MCP 工具在 <code>preToolUse</code> 上为 0 触发（<code>postToolUse</code> 仅保留 <code>workiq-fetch</code> 与 <code>ask_user</code>，见 <a href="CP012-host-integration-and-hooks.html">CP012 §2.1</a>）、业务文件编辑零锁零 SQLite，单次极少数宿主工具触发仅需纯 Python <code>exec/args</code> 即可满足体验，不再引入 C#/.NET 10 工具链、双语言等价规则维护与三锁离线排空协议。</p>
 <footer>本页由同目录的 <a href="CP008-guardrails.md">CP008-guardrails.md</a> 生成，内容与 Markdown 版本一致。</footer>
 </main>
 </div>
