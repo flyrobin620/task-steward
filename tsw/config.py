@@ -49,6 +49,13 @@ LOCAL_WHITELIST = (
 # ``review.self_review`` (DN003 §3.1, DN004 §9).
 FORBIDDEN = ("review.required", "review.require_final_head_reviewed", "review.on_unavailable")
 REMOVED_WITH_WARNING = ("roles.comparison",)
+# The hooks' guardrails (CC008 §3, CP008 §3) as ``guardrails.disabled`` sees them (DN003 §3.5c,
+# DN008 §5 rule 4): the user may switch off the two that guard tsw's own files; the others guard
+# the state machine or where the user's words come from and stay on. Retired numbers are never
+# reused (decision 0008).
+GUARDRAILS_DISABLEABLE = ("CC-B1", "CC-B2")
+GUARDRAILS_ALWAYS_ON = ("CC-B8", "CC-B9", "CC-B10", "CC-B11", "CC-B13", "CC-B14", "CC-B15")
+GUARDRAILS_RETIRED = ("CC-B3", "CC-B4", "CC-B5", "CC-B6", "CC-B7", "CC-B12")
 # Default fields that a configuration may delete with ``null`` (DN003 §5a); every other default
 # field must be present in the effective configuration.
 OPTIONAL = ("roles.reviewer.fallback_session", "input.decision_digest.channel")
@@ -200,7 +207,10 @@ DEFAULTS: dict[str, Any] = {
     "repositories": {},
     "accounts": {},
     "notifications": {},
+    # The guardrails the user switched off (DN003 §3.5c): only CC-B1 and CC-B2 may be listed.
+    "guardrails": {"disabled": []},
     "policies": {
+        # Kept for configuration files that set it; no hook reads it since decision 0008.
         "executable_hashing": "forbidden_without_user_approval",
         "email": "draft_only",
         "pr_default_state": "ready_for_review",
@@ -368,6 +378,7 @@ SCHEMA: dict[str, Any] = _obj(
         "item": _obj(provider=S, host=S, account=S, auth=_obj(kind=S, config_dir=S)),
     },
     notifications={"type": "map", "item": {"type": "any"}},
+    guardrails=_obj(disabled=STRS),
     policies=_obj(
         executable_hashing=S,
         email=S,
@@ -455,11 +466,56 @@ def _leaves(value: Any, prefix: str = "") -> dict[str, Any]:
     return {prefix: value}
 
 
-def _matches(path: str, pattern: str) -> bool:
-    parts, wanted = path.split("."), pattern.split(".")
-    return len(parts) == len(wanted) and all(
-        w in ("*", p) for p, w in zip(parts, wanted, strict=True)
+def _segment_allowed(path: tuple[str, ...]) -> bool:
+    return any(
+        len(path) == len(wanted) and all(w in ("*", p) for p, w in zip(path, wanted, strict=True))
+        for wanted in (tuple(pattern.split(".")) for pattern in LOCAL_WHITELIST)
     )
+
+
+def _is_prefix_of_allowed(path: tuple[str, ...]) -> bool:
+    return any(
+        len(path) < len(wanted)
+        and all(w in ("*", p) for p, w in zip(path, wanted[: len(path)], strict=True))
+        for wanted in (tuple(pattern.split(".")) for pattern in LOCAL_WHITELIST)
+    )
+
+
+def _leaf_paths(value: Any, prefix: tuple[str, ...]) -> list[tuple[str, ...]]:
+    if isinstance(value, dict) and value:
+        out: list[tuple[str, ...]] = []
+        for key, item in cast("dict[Any, Any]", value).items():
+            out.extend(_leaf_paths(item, (*prefix, str(key))))
+        return out
+    return [prefix]
+
+
+def _filter_local(layer: dict[str, Any], problems: list[str]) -> dict[str, Any]:
+    """Validate and filter a machine-local layer by actual key segments (a map key such as a
+    repository ID may contain dots). Whitelisted keys keep their raw values (including empty
+    objects or wrong types) so schema validation catches them; any disallowed key is recorded
+    in ``problems`` and dropped so it can never take effect (DN003 §4, §5)."""
+
+    def walk(node: dict[str, Any], path: tuple[str, ...]) -> dict[str, Any]:
+        kept: dict[str, Any] = {}
+        for key, item in node.items():
+            seg = str(key)
+            child = (*path, seg)
+            if _segment_allowed(child):
+                kept[seg] = item
+            elif isinstance(item, dict) and item and _is_prefix_of_allowed(child):
+                sub = walk(cast("dict[str, Any]", item), child)
+                if sub:
+                    kept[seg] = sub
+            else:
+                allowed = list(LOCAL_WHITELIST)
+                for leaf in _leaf_paths(item, child):
+                    problems.append(
+                        f"{LOCAL_FILE}: 不允许覆盖 {'.'.join(leaf)}（只允许 {allowed}）"
+                    )
+        return kept
+
+    return walk(layer, ())
 
 
 def get(values: dict[str, Any], dotted: str, default: Any = None) -> Any:
@@ -570,9 +626,9 @@ def load_config(home: Home, *, main_layer: dict[str, Any] | None = None) -> Effe
             container.pop(leaf)
             warnings.append(f"{dotted}: 已删除的字段，已忽略")
 
-    for dotted, _value in _leaves(local).items():
-        if dotted and not any(_matches(dotted, pattern) for pattern in LOCAL_WHITELIST):
-            problems.append(f"{LOCAL_FILE}: 不允许覆盖 {dotted}（只允许 {list(LOCAL_WHITELIST)}）")
+    # Validated and filtered by actual key segments: disallowed keys are recorded in problems
+    # and never merged; whitelisted keys keep their raw values for schema validation (DN003 §5).
+    local = _filter_local(local, problems)
 
     values = merge(merge(DEFAULTS, main), local)
     sources = dict.fromkeys(_leaves(values), "default")
@@ -657,6 +713,29 @@ def _validate(config: EffectiveConfig, home: Home) -> None:
     _validate_input(values, problems, config.sources)
     _validate_paths(values, problems, home)
     _validate_repositories(values, problems, home)
+    _validate_guardrails(values, problems)
+
+
+def _validate_guardrails(values: dict[str, Any], problems: list[str]) -> None:
+    """``guardrails.disabled`` lists only guardrails the user may switch off (DN003 §3.5c)."""
+    listed = get(values, "guardrails.disabled")
+    if not isinstance(listed, list):
+        return
+    allowed = "、".join(GUARDRAILS_DISABLEABLE)
+    for rule in cast("list[Any]", listed):
+        if rule in GUARDRAILS_DISABLEABLE:
+            continue
+        if rule in GUARDRAILS_ALWAYS_ON:
+            problems.append(
+                f"guardrails.disabled: {rule} 不可关闭（它护着状态机或用户来源，DN008 §5）；"
+                f"只能关闭 {allowed}"
+            )
+        elif rule in GUARDRAILS_RETIRED:
+            problems.append(
+                f"guardrails.disabled: {rule} 已退役（决定 0008），不需要关闭；只能关闭 {allowed}"
+            )
+        else:
+            problems.append(f"guardrails.disabled: 未知的护栏规则 {rule!r}；只能关闭 {allowed}")
 
 
 def _validate_plugins(values: dict[str, Any], problems: list[str], warnings: list[str]) -> None:

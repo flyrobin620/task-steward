@@ -175,6 +175,7 @@ def tool_call(name: str, args: Mapping[str, Any]) -> ToolCall:
         return ToolCall(kind="write", tool=name, target=first, targets=rest, paths=tuple(files))
     if name == "shell":
         command = str(args.get("command") or "")
+        # Still asks for the command to be read, as a plugin_api 1 codec did: the core ignores it.
         return ToolCall(kind="run", tool=name, command=command, shell="bash", check_command=True)
     if name == "create_session":
         return ToolCall(

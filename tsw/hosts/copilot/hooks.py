@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, cast
@@ -45,11 +46,10 @@ KINDS: dict[str, HookKind] = {
     "postToolUse": "post_tool",
     "agentStop": "stop",
 }
-# The app's tools (CP008 §3) as neutral kinds.
+# The app's tools (CP008 §3) as neutral kinds: its shell, read and search tools are not hooked
+# (decision 0008) and fall through to ``other``.
 WRITE_TOOLS = ("create", "edit", "str_replace_editor", "write")
 PATCH_TOOL = "apply_patch"
-SHELL_TOOLS = ("powershell", "bash", "shell")
-READ_TOOLS = ("view", "grep", "glob", "rg")
 START_SESSION = "create_session"
 SCHEDULER = "save_session_automation"
 ASK_USER_TOOL = "ask_user"
@@ -192,27 +192,6 @@ def tool_call(
         return ToolCall(
             kind="write", target=files[0], targets=tuple(files[1:]), paths=tuple(files), **common
         )
-    if name in SHELL_TOOLS:
-        shell = "powershell" if name == "powershell" else "bash"
-        return ToolCall(
-            kind="run",
-            command=str(args.get("command") or ""),
-            shell=shell,
-            # The app's only shell is PowerShell: its commands are read word by word like Claude
-            # Code's Bash (CP008 §3; tsw.host.shell knows the cmdlets), else push, pull request
-            # and merge would go unchecked on this host.
-            check_command=True,
-            paths=paths,
-            **common,
-        )
-    if name in READ_TOOLS:
-        pattern = args.get("pattern") if name in ("glob", "grep", "rg") else None
-        return ToolCall(
-            kind="read",
-            paths=paths,
-            pattern=pattern if isinstance(pattern, str) else None,
-            **common,
-        )
     if name == START_SESSION:
         return ToolCall(
             kind="start_session",
@@ -230,7 +209,7 @@ def tool_call(
             return ToolCall(kind="other", **common)  # clearing schedules nothing
         return ToolCall(kind="timer", prompt=str(args.get("prompt") or ""), **common)
     server, dash, tool = name.partition("-")
-    if dash and server and tool and server not in SHELL_TOOLS:
+    if dash and server and tool:
         return ToolCall(kind="mcp", server=server, mcp_tool=tool, paths=paths, **common)
     return ToolCall(kind="other", paths=paths, **common)
 
@@ -380,11 +359,16 @@ def meta_to_use(payload: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def batch(payload: Mapping[str, Any], home: Home, env: Mapping[str, str]) -> HookOutput:
-    """A ``preToolUse`` batch (CP008 §3): each call through the core's hook entry as a call of
-    its own, with the data directory and environment that entry resolved (DN049 §8); the first
-    deny refuses the batch and names the call."""
-    from tsw.host.guard import run_hook  # noqa: PLC0415
+    """A ``preToolUse`` batch (CP008 §3): each call decided as a call of its own, with the data
+    directory and environment the core's entry resolved (DN049 §8) and one ``Rules`` instance
+    reused across the batch (reusing its loaded configuration and ``Ledger`` object; file edits
+    touch neither SQLite nor locks, while each host control tool checks session identity via
+    ``Ledger.view``); the first deny refuses the batch and names the call. A call that cannot
+    be decided is allowed, as the core's entry allows a hook that fails (DN008 §8 rule 2)."""
+    from tsw.guard.rules import Rules  # noqa: PLC0415 - the rules import the host plugins
+    from tsw.plugins import registry  # noqa: PLC0415
 
+    rules = Rules(home, env, registry.host("copilot"))
     calls = cast("Sequence[Any]", payload.get("toolCalls"))
     common = {k: v for k, v in payload.items() if k != "toolCalls"}
     for call in calls:
@@ -395,17 +379,14 @@ def batch(payload: Mapping[str, Any], home: Home, env: Mapping[str, str]) -> Hoo
             "toolArgs": item.get("args"),
             "toolCallId": item.get("id"),
         }
-        out = run_hook("preToolUse", home, env, json.dumps(single), "copilot")
         try:
-            answer = _mapping(json.loads(out.stdout or "{}"))
-        except ValueError:
+            decision = rules.run(CODEC.decode("preToolUse", single))
+        except Exception as exc:  # a broken call must not break the session
+            print(f"tsw guard preToolUse: {exc}", file=sys.stderr)
             continue
-        if answer.get("permissionDecision") == "deny":
-            reason = str(answer.get("permissionDecisionReason") or "")
-            denied = {
-                "permissionDecision": "deny",
-                "permissionDecisionReason": f"{item.get('name')}（{item.get('id')}）：{reason}",
-            }
+        if decision is not None and decision.kind == "deny":
+            reason = f"{item.get('name')}（{item.get('id')}）：{decision.text}"
+            denied = {"permissionDecision": "deny", "permissionDecisionReason": reason}
             return HookOutput(json.dumps(denied, ensure_ascii=False))
     return HookOutput("{}")
 

@@ -39,7 +39,7 @@
 <!-- /slot -->
 - **合并之后**：交付闭环由你走完，主会话不替你等待。等主分支上合并提交的 CI 完成（例如 `gh run list --commit <合并提交> -R <host>/<owner>/<name>` 查看，`gh run watch <运行编号> -R …` 等待）；失败时在本任务内修复（新的 PR，同样评审、门禁后合并）或 revert，再等新的合并提交的 CI，不能带着未完成或失败的 CI 提交。仓库规则要求的 live 场景在最终 head 上运行；只有在合并后的主分支上才能验证的（例如要更新插件或重新生成宿主文件才生效的改动）在合并后运行；不能运行的写明原因。
 <!-- slot: worker-4 -->
-- **需要记住的决定**：不写 Claude Code 的记忆目录（hooks 拒绝）。用户的长期偏好只是用户个人以后怎样让 agent 做事的方式（DN044 §1）；项目的设计、技术、环境决定按仓库规则写进仓库的决定记录或设计文档，对本任务的要求在目标与验收中。
+- **需要记住的决定**：不写 Claude Code 的记忆目录：它按会话目录分开，以后的会话读不到，还会成为留给后续会话的指令入口。用户的长期偏好只是用户个人以后怎样让 agent 做事的方式（DN044 §1）；项目的设计、技术、环境决定按仓库规则写进仓库的决定记录或设计文档，对本任务的要求在目标与验收中。
 - **搜集偏好候选**（DN045、CC045）：自评审定稿、报告草稿写好之后、`submit` 之前，调用 `preference_sources`（`report_path` 为报告草稿路径），用 `Agent` 工具启动子代理（`subagent_type: "general-purpose"`，`description` 为“搜集偏好候选”，`prompt` 原样用返回的 `prompt`）。拿到它的 JSON 后调用 `preference_candidates_record`（`scanned_through` 用 `preference_sources` 返回的值，`candidates` 与 `skipped` 用子代理的结果；可以去掉明显不成立的，不能新增或改写原话）；没有候选也调用一次。`skipped` 中有 `project_decision` 的，核对该决定已写进仓库的决定记录或设计文档，没有时按仓库规则在本任务内补上或记 follow-up。报告的“决定与约定”列出候选编号（`PC-…`）与原话，注明待用户在主会话确认；不问用户是否记为偏好，也不自己判断。提交后用户又在本会话说了话、需要重新提交时，提交前再做一次。
 <!-- /slot -->
 - **提交**：`submit`（终版 HEAD 必须等于最后一轮评审的 HEAD，`worktree_clean` 如实填写，报告 md 与 html 都要有；已合并时带 `merge`：PR、合并提交、合并的 head、`ci`（`commit` 为合并提交，`conclusion` 为 `success`，`url` 为运行链接）与 `live`（运行的场景与结果，或不需要、不能运行的原因）；授权合并却没有合并时用 `merge_skipped` 写明原因；在附加仓库中合并的 PR 每个仓库一条写进 `extra_merges`，字段同 `merge` 另加 `repo`），然后按 `wake` 唤醒主会话。

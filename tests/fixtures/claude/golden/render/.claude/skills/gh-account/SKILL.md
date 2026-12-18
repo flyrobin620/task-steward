@@ -70,12 +70,12 @@ GH_TOKEN="$(gh auth token --hostname github.com --user <账号> || echo none)" g
 ```
 
 - 单独运行：不与其他命令用 `;`、`&&`、`|` 连接，不加 `cd` 或别的环境变量前缀。§3 的一个前缀（A：`GH_TOKEN`，GitHub Enterprise Server 为 `GH_ENTERPRISE_TOKEN`；或 B：`GH_CONFIG_DIR`）是 worker 说明与用户设置中的 auto 模式规则“TaskSteward Worker Merge”认可的唯一前缀（CC008 §6）；前缀里命令替换中的 `|| echo none` 是这个前缀的一部分，不算连接其他命令。
-- 前缀只选择账号，不改变合并的目标与授权：hooks 照常检查仓库的合并授权与 `-R` 目标。
+- 前缀只选择账号，不改变合并的目标与授权：合并哪个仓库的 PR 按任务书的交付授权，提交时由 tsw 核对合并授权、合并的 head 与主分支 CI（`G-SUBMIT`）。
 
 ## 6. 禁止
 
 - `gh auth switch`、`gh auth login` / `logout`、`gh config set`：改的是全局状态，并行的其他会话会在不知情时换了账号。
 - `git config --global` 改凭据设置；把用户名或令牌写进远端 URL（`git remote set-url`）。
 - 输出、记录或保存令牌：单独运行 `gh auth token`、`--show-token`、`echo $GH_TOKEN`、`export GH_TOKEN`、把令牌写进文件、命令行参数（如 `-H "Authorization: …"`）、URL、日志、报告或提交。
-- 在执行目录或 worktree 写 `.claude/settings*.json`、`.env` 一类设置或环境文件来固定账号：app 会对每个新任务再要求信任（CC010 §2、CC008 §6），hooks 也会拒绝编辑设置文件。
+- 在执行目录或 worktree 写 `.claude/settings*.json`、`.env` 一类设置或环境文件来固定账号：它们进入仓库的工作区，可能被提交，app 也会对每个新任务再要求信任（CC010 §2、CC008 §6）。
 - 修改 tsw 配置中的账号：给仓库写 `auth_profile` 是权限类配置，由主会话按用户原话 `config_change`；worker 在报告中给出建议。

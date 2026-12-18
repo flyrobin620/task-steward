@@ -65,10 +65,24 @@ def _option(name: str) -> str | None:
     return None
 
 
+def _hook() -> bool:
+    """A hook call (``guard <event> …``), which skips the command line's parser and imports
+    (``tsw.host.guard.run_cli``); ``guard --help`` still goes to the command line."""
+    return sys.argv[1:2] == ["guard"] and not {"-h", "--help"} & set(sys.argv[2:])
+
+
 def launch() -> int:
     root = locate()
     if root is not None:
         sys.path.insert(0, str(root))
+    if _hook():
+        try:
+            from tsw.host import guard as guard_mod  # noqa: PLC0415 - path only known now
+        except ImportError:
+            guard_mod = None
+        run_cli = getattr(guard_mod, "run_cli", None)
+        if callable(run_cli):
+            return int(run_cli(sys.argv[2:]))
     try:
         from tsw.cli import main  # noqa: PLC0415 - the path is only known at run time
     except ImportError:

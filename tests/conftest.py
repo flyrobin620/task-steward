@@ -77,7 +77,11 @@ def reviewer_bin(tmp_path_factory: pytest.TempPathFactory) -> Path:
 @pytest.fixture(autouse=True)
 def isolated_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reviewer_bin: Path) -> Path:
     for key in list(os.environ):
-        if key.upper().startswith(STRIP_PREFIXES) or key in ("TSW_TEST_FAULTS", "TSW_REPO"):
+        if key.upper().startswith(STRIP_PREFIXES) or key in (
+            "TSW_TEST_FAULTS",
+            "TSW_REPO",
+            "TSW_COPILOT_NATIVE_MATCHER",
+        ):
             monkeypatch.delenv(key, raising=False)
     user = tmp_path / "user"
     user.mkdir()

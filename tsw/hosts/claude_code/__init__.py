@@ -53,7 +53,8 @@ WORDS: dict[str, str] = {
     "get_session_short": "get_session",
     "detach_session_short": "detach_session",
     "settings_reason": (
-        "数据目录与执行目录中的 .claude/settings*.json 由 tsw 生成，会话不能修改权限设置"
+        "数据目录根目录的 CLAUDE.md、.claude/settings*.json 与 .claude/skills/ 由 tsw host "
+        "render 生成，会话不能修改：改来源后重新运行 tsw host render；权限问题告诉用户，由用户决定"
     ),
 }
 SESSION_MARKERS = ("CLAUDE_CODE_HOST_SESSION_ID", "CLAUDECODE")
@@ -190,12 +191,11 @@ class ClaudeCode:
     def owned_file(self, home: Home, path: Path) -> str | None:
         from tsw.hosts.claude_code import integration  # noqa: PLC0415
 
-        return integration.SETTINGS_REASON if integration.is_settings_file(home, path) else None
+        return integration.SETTINGS_REASON if integration.is_generated(home, path) else None
 
     def memory_file(self, path: Path) -> str | None:
-        from tsw.hosts.claude_code import integration  # noqa: PLC0415
-
-        return integration.MEMORY_REASON if integration.is_memory_file(path) else None
+        del path
+        return None  # no longer a guardrail (CC008 §5.1, decision 0008)
 
     def default_config(self) -> Mapping[str, Any]:
         return {}  # the core's defaults are Claude Code's

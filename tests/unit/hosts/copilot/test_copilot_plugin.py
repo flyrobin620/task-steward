@@ -6,8 +6,9 @@ wiring it installs. In-process; the app's payloads are recorded shapes (tests/fi
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import pytest
 
@@ -46,10 +47,10 @@ def test_each_tool_is_the_neutral_action_cp008_names() -> None:
     write = hooks.tool_call("create", {"path": "\\\\?\\C:\\wt\\a.py"})
     assert write.kind == "write" and write.target == "C:\\wt\\a.py"
     assert hooks.tool_call("edit", {"path": "C:\\wt\\b.py"}).kind == "write"
-    run = hooks.tool_call("powershell", {"command": "git push"})
-    assert run.kind == "run" and run.shell == "powershell" and run.check_command
-    read = hooks.tool_call("view", {"path": "C:\\x"})
-    assert read.kind == "read" and read.paths == ("C:\\x",)
+    # Shell, read and search tools are not hooked (decision 0008): nothing for the rules.
+    for name in ("powershell", "bash", "shell", "view", "grep", "glob", "rg"):
+        call = hooks.tool_call(name, {"command": "git push", "path": "C:\\x", "pattern": "x"})
+        assert call.kind == "other" and call.paths == ("C:\\x",)
     start = hooks.tool_call("create_session", {"name": "t001-a1-g1", "project_id": "p"})
     assert start.kind == "start_session" and start.name == "t001-a1-g1"
     timer = hooks.tool_call("save_session_automation", {"prompt": "<scheduled-task>x"})
@@ -193,6 +194,52 @@ def test_every_hook_falls_back_to_allow_without_python() -> None:
     # Hooks tsw has nothing to say about skip Python altogether.
     assert "workiq-fetch" in config["hooks"]["postToolUse"][0]["powershell"]
     assert '"serverName"' in config["hooks"]["preMcpToolCall"][0]["powershell"]
+    # By default the wrapper alone filters the tools: the app's own matcher waits for the
+    # desktop app 1.8.0 probe (CP008 §5), and the wiring is otherwise the same.
+    assert all("matcher" not in entries[0] for entries in config["hooks"].values())
+    assert "toolCalls" in config["hooks"]["preToolUse"][0]["powershell"]
+    native = install.hooks_config(
+        Path("C:\\home"), "C:\\py\\python.exe", Path("C:\\co"), native_matcher=True
+    )
+    assert native["hooks"]["preToolUse"][0]["matcher"] == (
+        "create|edit|str_replace_editor|write|apply_patch|create_session|"
+        "save_session_automation|ask_user|answer_session_input|create_pull_request"
+    )
+    assert native["hooks"]["postToolUse"][0]["matcher"] == "workiq-fetch|ask_user"
+    for event in install.MATCHERS:
+        assert native["hooks"][event][0]["matcher"] == install.MATCHERS[event]
+        without = {k: v for k, v in native["hooks"][event][0].items() if k != "matcher"}
+        assert without == config["hooks"][event][0]
+    unfiltered = ("sessionStart", "userPromptSubmitted", "preMcpToolCall", "agentStop")
+    assert all("matcher" not in native["hooks"][event][0] for event in unfiltered)
+
+
+@pytest.mark.parametrize(
+    ("body", "goes_on"),
+    [
+        *(({"toolName": name, "toolArgs": {}}, True) for name in install.PRE_TOOL_TOOLS),
+        # A batch has no top-level toolName: each call is decided in Python.
+        ({"toolCalls": [{"id": "1", "name": "view", "args": {}}]}, True),
+        *(
+            ({"toolName": name, "toolArgs": {}}, False)
+            for name in ("view", "grep", "glob", "rg", "powershell", "bash", "tsw-whoami")
+        ),
+        # A name that only starts like a hooked tool is not one (the matcher is a full match).
+        ({"toolName": "create_session_x", "toolArgs": {}}, False),
+        ({"toolName": "view", "toolArgs": {"path": "create"}}, False),
+    ],
+)
+def test_pre_tool_use_skips_python_for_unhooked_tools_even_without_matcher(
+    body: dict[str, Any], goes_on: bool
+) -> None:
+    """A runtime that ignores ``matcher`` still starts no Python for read, search, shell or MCP
+    calls: the PowerShell line's filter is the same list (CP008 §5)."""
+    text = json.dumps({"sessionId": "s", "cwd": "C:/h", **body})
+    # PowerShell's -match is a case-insensitive search, like re.search with IGNORECASE.
+    found = re.search(install.HOOK_FILTERS["preToolUse"], text, re.IGNORECASE) is not None
+    assert found is goes_on
+    compact = json.dumps({"sessionId": "s", **body}, separators=(",", ":"))
+    assert (re.search(install.HOOK_FILTERS["preToolUse"], compact, re.I) is not None) is goes_on
     server = install.mcp_server(Path("C:\\home"), "py.exe", Path("C:\\co"))
     assert server["env"] == {"TSW_HOST": "copilot", "TSW_REPO": "C:\\co", "TSW_HOME": "C:\\home"}
     assert server["args"][-1] == "mcp"
@@ -405,6 +452,99 @@ def test_the_apps_message_source_reference_is_not_the_users_words() -> None:
         '验收 T001\n\n<app_user_message_source_json>\n{"id":"x"}\n</app_user_message_source_json>'
     )
     assert hooks.user_prompt(only) == "验收 T001"
+
+
+def test_native_matcher_env_flows_through_reference_wiring_state_diff_and_manual(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """F8/F14/F15: TSW_COPILOT_NATIVE_MATCHER=1 toggles matcher consistently across render,
+    write, wiring_state, read_settings/settings_diff and manual_settings_text, and a desktop
+    session without that env var inherits the rendered reference choice without false drift."""
+    monkeypatch.delenv(install.NATIVE_MATCHER_ENV, raising=False)
+    home = tmp_path / "home"
+    home.mkdir()
+    copilot_home = tmp_path / "copilot"
+    base_env = {"COPILOT_HOME": str(copilot_home)}
+    on_env = {**base_env, install.NATIVE_MATCHER_ENV: "1"}
+    off_env = {**base_env, install.NATIVE_MATCHER_ENV: "0"}
+    python = "py.exe"
+    values = {"TSW_HOME": str(home), "TSW_PYTHON": python}
+
+    # Default off: write_reference, write_wiring, wiring_state, read_settings/settings_diff agree.
+    install.write_reference(home, base_env)
+    ref_off = json.loads((home / install.REF_HOOKS).read_text(encoding="utf-8"))
+    assert "matcher" not in ref_off["hooks"]["preToolUse"][0]
+    install.write_wiring(base_env, home, python)
+    assert install.wiring_state(base_env, home, python)["diff"] == []
+    data_off, _ = install.read_settings(base_env)
+    assert data_off is not None and install.settings_diff(data_off, values, ()) == []
+    assert '"matcher"' not in install.manual_settings_text(values, ())
+
+    # Flipping env on detects drift until re-wired, then matches across every check.
+    assert install.wiring_state(on_env, home, python)["diff"][0]["key"] == "hooks"
+    data_drift, _ = install.read_settings(on_env)
+    assert data_drift is not None and install.settings_diff(data_drift, values, ()) != []
+
+    install.write_reference(home, on_env)
+    ref_on = json.loads((home / install.REF_HOOKS).read_text(encoding="utf-8"))
+    assert ref_on["hooks"]["preToolUse"][0]["matcher"] == install.MATCHERS["preToolUse"]
+    assert ref_on["hooks"]["postToolUse"][0]["matcher"] == install.MATCHERS["postToolUse"]
+    install.write_wiring(on_env, home, python)
+    assert install.wiring_state(on_env, home, python)["diff"] == []
+    data_on, _ = install.read_settings(on_env)
+    assert data_on is not None and install.settings_diff(data_on, values, ()) == []
+    manual_on = install.manual_settings_text({**values, install.NATIVE_MATCHER_ENV: "1"}, ())
+    assert install.MATCHERS["preToolUse"] in manual_on
+
+    # F14: a desktop session without TSW_COPILOT_NATIVE_MATCHER inherits the reference copy's
+    # enabled state: no false drift, session_hint stays None, re-rendering preserves matchers.
+    assert install.wiring_state(base_env, home, python)["diff"] == []
+    assert install.session_hint(base_env) is None
+    data_desktop, _ = install.read_settings(base_env)
+    assert data_desktop is not None and install.settings_diff(data_desktop, values, ()) == []
+    install.write_reference(home, base_env)
+    ref_still_on = json.loads((home / install.REF_HOOKS).read_text(encoding="utf-8"))
+    assert ref_still_on["hooks"]["preToolUse"][0]["matcher"] == install.MATCHERS["preToolUse"]
+
+    # Explicit 0 overrides the reference copy and turns native matchers back off cleanly.
+    assert install.wiring_state(off_env, home, python)["diff"][0]["key"] == "hooks"
+    install.write_reference(home, off_env)
+    install.write_wiring(off_env, home, python)
+    assert install.wiring_state(base_env, home, python)["diff"] == []
+    ref_back_off = json.loads((home / install.REF_HOOKS).read_text(encoding="utf-8"))
+    assert "matcher" not in ref_back_off["hooks"]["preToolUse"][0]
+
+
+def test_copilot_decode_preserves_lowercase_and_forward_slash_unc_paths() -> None:
+    """F9: strip_long_path delegates to strip_win_extended_prefix for lowercase and slash UNC."""
+    lower_unc = r"\\?\unc\server\share\ledger\x.json"
+    slash_unc = "//?/UNC/server/share/ledger/y.json"
+    for raw, expected in (
+        (lower_unc, r"\\server\share\ledger\x.json"),
+        (slash_unc, "//server/share/ledger/y.json"),
+    ):
+        ev = hooks.CODEC.decode(
+            "preToolUse",
+            {"sessionId": "s", "cwd": raw, "toolName": "edit", "toolArgs": {"path": raw}},
+        )
+        assert ev.tool is not None and ev.tool.target == expected
+        assert str(ev.cwd) == str(Path(expected))
+        assert Path(expected).is_absolute()
+
+    patch = (
+        f"*** Begin Patch\n*** Update File: {lower_unc}\n*** Move to: {slash_unc}\n*** End Patch\n"
+    )
+    ev_patch = hooks.CODEC.decode(
+        "preToolUse",
+        {"sessionId": "s", "cwd": "C:/h", "toolName": "apply_patch", "toolArgs": {"input": patch}},
+    )
+    assert ev_patch.tool is not None
+    all_targets = (ev_patch.tool.target, *ev_patch.tool.targets)
+    assert all_targets == (
+        str(Path(r"\\server\share\ledger\x.json")),
+        str(Path("//server/share/ledger/y.json")),
+    )
+    assert all(t is not None and Path(t).is_absolute() for t in all_targets)
 
 
 def test_the_hosts_defaults_list_every_reviewer_setup_may_offer() -> None:

@@ -124,16 +124,11 @@ def test_the_main_session_still_may_not_run_the_users_commands(
         assert "host_session_cli" in capsys.readouterr().err, args
 
 
-def test_the_hook_lets_only_the_main_session_run_host_render(h: Harness, tmp_path: Path) -> None:
-    command = {"command": "tsw host render"}
-    main = guard(h, "orch-1", h.home.root, tool_name="Bash", tool_input=command)
-    assert main.run("PreToolUse") is None
+def test_the_hook_leaves_host_render_to_the_command_line(h: Harness, tmp_path: Path) -> None:
+    """Decision 0008: the hook no longer reads shell commands; ``tsw host render`` and the user's
+    commands are refused by the command line itself (the tests above)."""
     session, workdir = worker_task(h, tmp_path)
-    refused = guard(h, session, workdir, tool_name="Bash", tool_input=command).run("PreToolUse")
-    assert refused is not None
-    reason = refused["hookSpecificOutput"]["permissionDecisionReason"]
-    assert "只有主会话" in reason
-    # Other commands stay refused for the main session too.
-    accept = {"command": "tsw task accept T001 --yes"}
-    refused = guard(h, "orch-1", h.home.root, tool_name="Bash", tool_input=accept)
-    assert refused.run("PreToolUse") is not None
+    for who, cwd in (("orch-1", h.home.root), (session, workdir)):
+        for command in ("tsw host render", "tsw task accept T001 --yes"):
+            call = guard(h, who, cwd, tool_name="Bash", tool_input={"command": command})
+            assert call.run("PreToolUse") is None, (who, command)

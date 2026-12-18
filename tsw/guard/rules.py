@@ -3,9 +3,11 @@
 # pyright: reportUnknownVariableType=false
 """The guard rules (DN011 §3, DN008, CC008) on neutral hook events (DN049 §3.4).
 
-Hooks are the enforced boundary; skills and the main session's instructions only describe the
-workflow. A host's hook codec (``HookCodec``) turns its hook input into a
-:class:`~tsw.guard.actions.HookEvent`; :class:`Rules` decides on it and returns a
+The hooks are guardrails against an honest agent's mistakes, not a security boundary (DN008):
+they keep sessions off tsw's own data and catch the few host tools that would break tsw's flow;
+everything else is the host's and the user's (decision 0008). A host's hook codec
+(``HookCodec``) turns its hook input into a :class:`~tsw.guard.actions.HookEvent`;
+:class:`Rules` decides on it and returns a
 :class:`~tsw.guard.actions.Decision` (None to allow), which the codec writes in the host's
 format. The rules never see a host's tool or event names; what they tell the model names the
 host's tools through its vocabulary (:func:`w`). A hook never crashes the session: the entry
@@ -15,38 +17,33 @@ host's tools through its vocabulary (:func:`w`). A hook never crashes the sessio
 from __future__ import annotations
 
 import contextlib
-import dataclasses
 import json
 import os
 import re
 import sqlite3
 import sys
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, cast
 
 from tsw import lease
 from tsw.commands import Command, CommitContext
-from tsw.config import EffectiveConfig, lease_minutes, load_config, resolve_repository
+from tsw.config import GUARDRAILS_DISABLEABLE, EffectiveConfig, lease_minutes, load_config
 from tsw.errors import TswError
 from tsw.events import EventDraft, utc_now
 from tsw.guard.actions import Decision, HookEvent, ToolCall
-from tsw.home import Home, workdir_path
-from tsw.host import auto_update, shell
+from tsw.home import Home
+from tsw.host import auto_update
 from tsw.host import binding as binding_mod
 from tsw.host import inbox as inbox_mod
-from tsw.host.dashboard_service import SECRET_DIR
 from tsw.host.identity import (
-    HOST_CLI_COMMANDS,
-    MAIN_SESSION_CLI_COMMANDS,
     SESSION_ENV,
-    SETUP_CLI_COMMANDS,
     Identity,
     resolve,
+    strip_win_extended_prefix,
     within,
 )
-from tsw.host.stage_file import is_safe_subpath
 from tsw.ledger import Ledger
 from tsw.machine import routine as routine_mod
 from tsw.machine import session_titles as session_titles_mod
@@ -62,7 +59,6 @@ from tsw.machine.ask_user import (
     session_message_via,
     user_words,
 )
-from tsw.machine.guards import extra_repo_ids, merge_authorized, repo_delivery
 from tsw.machine.model import row_dict
 from tsw.plugins import registry
 from tsw.plugins.api import HostIntegration, HostVocabulary
@@ -125,90 +121,10 @@ TSW_OWNED = (
     "locks",
     "roles",
 )
-_HASH = re.compile(
-    r"\b(sha\d*sum|md5sum|shasum|certutil\s+-hashfile|get-filehash)\b", re.IGNORECASE
-)
-_EXECUTABLE = re.compile(r"\.(exe|dll|msi|sys|so|dylib|bin|com|appx|msix)\b", re.IGNORECASE)
-_PYTHONS = {"python", "python3", "py", "pythonw"}
-_PYTHON_VALUE_OPTIONS = {"-X", "-W", "--check-hash-based-pycs"}
-_TSW_MODULES = ("tsw", "tsw.cli", "tsw.__main__")
-_TSW_GLOBAL_OPTIONS = {"--home"}  # options of ``tsw`` that take a value
-# gh options that take a value and may come before the command words (``gh -R o/r pr merge``).
-_GH_VALUE_OPTIONS = {
-    "-R",
-    "--repo",
-    "--hostname",
-    "-X",
-    "--method",
-    "-H",
-    "--header",
-    "-f",
-    "--raw-field",
-    "-F",
-    "--field",
-    "-q",
-    "--jq",
-    "-t",
-    "--template",
-    "--input",
-    "-p",
-    "--preview",
-    "--cache",
-}
-_TSW_GROUPS = {
-    "task",
-    "ledger",
-    "config",
-    "lease",
-    "tool",
-    "host",
-    "review",
-    "reviewer",
-    "dashboard",
-    "setup",
-}
-# Path fields of the tools that read or write files (CC008 CC-B12).
-SECRET_REASON = (
-    "CC-B12 Dashboard 令牌只给用户本人：会话不读取令牌目录。请用户在终端运行 tsw dashboard "
-    "open；服务的状态用 tsw dashboard status"
-)
-
-
-def _command_words(command: str, depth: int = 0) -> list[str]:
-    """Every word of a command line, redirection targets and ``$(…)`` commands included, read
-    both with backslashes as escapes (bash) and as path separators (Windows paths)."""
-    words: list[str] = []
-    for literal in (False, True):
-        for segment in shell.split(command, literal_backslash=literal):
-            words.extend(segment.words)
-            words.extend(segment.redirects)
-            if depth < 3:
-                for inner in segment.substitutions:
-                    words.extend(_command_words(inner, depth + 1))
-    return words
-
-
-def touches_secret(call: ToolCall) -> bool:
-    """Whether a tool call reaches into the Dashboard token folder (CC008 CC-B12, T283).
-
-    File tools: a path the call names (and a file search's pattern) with the folder as one of its
-    parts. Shell tools: a word that is a path into the folder (it contains the folder name and a
-    path separator); a word merely naming it, such as a search term, is not refused.
-    """
-    marker = SECRET_DIR.lower()
-    if call.kind == "run":
-        for word in _command_words(call.command or ""):
-            lowered = word.lower()
-            if marker in lowered and ("/" in word or "\\" in word):
-                return True
-        return False
-    values = [*call.paths, *([call.pattern] if call.pattern else [])]
-    for value in values:
-        if value:
-            parts = [part.lower() for part in value.replace("\\", "/").split("/")]
-            if marker in parts:
-                return True
-    return False
+# The host control tools PreToolUse still decides on (CC008 §3, CP008 §3): only these need to
+# know who the session is. File edits are judged by their path alone (CC-B1, CC-B2) and every
+# other tool is allowed without reading the ledger (DN008 §5 rule 2, decision 0008).
+CONTROL_TOOLS = frozenset({"start_session", "timer", "ask_user", "answer_peer_input", "create_pr"})
 
 
 def deny(event: str, reason: str) -> Decision:
@@ -229,29 +145,72 @@ def block(reason: str) -> Decision:
 # ---------------------------------------------------------------------- pure rules
 
 
-SETTINGS = "claude-settings"  # the key of the host's own settings files in owned_top
+SETTINGS = "claude-settings"  # the key of the host's own generated files in owned_top
 
 
-def owned_top(home: Home, path: Path) -> str | None:
-    """The tsw-owned top-level directory of the data directory that ``path`` is in, if any
-    (``claude-settings`` for the host's settings files tsw generates, which no session may
-    change: ``HostIntegration.owned_file``)."""
-    if current_host().owned_file(home, path) is not None:
+def owned_top(
+    home: Home,
+    path: Path,
+    host: HostIntegration | None = None,
+    disabled: frozenset[str] = frozenset(),
+) -> str | None:
+    """The tsw-owned part of the data directory that ``path`` is in, if any, by its path alone
+    (CC008 CC-B1, CC-B2; DN008 §5 rule 3): ``claude-settings`` for the files the host's render
+    generates at the data directory's root (``HostIntegration.owned_file``, CC-B2), else the
+    owned top-level directory (CC-B1). A path outside the data directory is never owned; a rule
+    in ``disabled`` (``guardrails.disabled``) is skipped."""
+    if not within(path, home.root):
+        return None
+    if "CC-B2" not in disabled and (host or current_host()).owned_file(home, path) is not None:
         return SETTINGS
+    if "CC-B1" in disabled:
+        return None
     return next((top for top in TSW_OWNED if within(path, home.root / top)), None)
 
 
 def owned_reason(top: str) -> str:
     if top == SETTINGS:
-        return w("settings_reason")
+        return f"CC-B2 {w('settings_reason')}"
     if top == "config":
-        return "数据目录的 config/ 只由 tsw 写入：主会话用 config_change / config_revert 修改配置"
+        return (
+            "CC-B1 数据目录的 config/ 只由 tsw 写入：主会话用 config_change / config_revert "
+            "修改配置"
+        )
     if top == "roles":
         return (
-            "数据目录的 roles/ 由 tsw host render 从产品仓库的 plugin/roles/ 生成：改来源后重新运行"
-            " tsw host render（主会话经用户确认后运行，或用户在终端运行）"
+            "CC-B1 数据目录的 roles/ 由 tsw host render 从产品仓库的 plugin/roles/ 生成：改来源后"
+            "重新运行 tsw host render（主会话经用户确认后运行，或用户在终端运行）"
         )
-    return f"数据目录的 {top}/ 只由 tsw 写入，请使用 tsw 工具"
+    if top == "runs":
+        return (
+            "CC-B1 数据目录的 runs/ 只由 tsw 写入：报告草稿写在本 attempt 的 work/ 中，由 submit "
+            "导入"
+        )
+    return f"CC-B1 数据目录的 {top}/ 只由 tsw 写入，请使用 tsw 工具"
+
+
+def disabled_rules(config: EffectiveConfig) -> frozenset[str]:
+    """The guardrails the user switched off (``guardrails.disabled``, DN003 §3.5c): only those
+    that may be (CC-B1, CC-B2), and only from a valid configuration's own file. A configuration
+    with any problem (another rule listed, a wrong type, a key the machine-local file may not
+    override) switches nothing off, and neither does the machine-local file: CC-B1 and CC-B2
+    stay on until the user's change is accepted (DN003 §4, §5)."""
+    if not config.valid or config.sources.get("guardrails.disabled") == "local":
+        return frozenset()
+    listed = config.get("guardrails.disabled") or []
+    if not isinstance(listed, list):
+        return frozenset()
+    return frozenset(r for r in cast("list[Any]", listed) if r in GUARDRAILS_DISABLEABLE)
+
+
+def create_pr_denied(who: str, todo: str) -> Decision:
+    """CC-B14 (CP008 §3.2): the host's built-in pull request tool, for every managed session but
+    the main session. It names the session after the pull request (the task ID is lost) and
+    skips the gh-account choice."""
+    return deny(
+        "PreToolUse",
+        f"CC-B14 {who}不调用内置 create_pull_request（会自动覆盖会话标题并绕过账号选择）：{todo}",
+    )
 
 
 def worker_start_text(who: Identity, home: Home) -> str:
@@ -321,459 +280,6 @@ def tsw_owned_path(home: Home, path: Path) -> bool:
     return owned_top(home, path) is not None
 
 
-def tsw_cli_args(program: shell.Program) -> list[str] | None:
-    """The arguments ``tsw`` itself gets from a program invocation (after the interpreter's own
-    options and the launcher or module), or None if it is not tsw."""
-    args = list(program.args)
-    if program.name == "tsw":
-        return args
-    if program.name in _PYTHONS:
-        kind, value, rest = python_invocation(args)
-        launcher = kind == "script" and value.replace("\\", "/").endswith("tsw_launch.py")
-        if launcher or (kind == "module" and value in _TSW_MODULES):
-            return list(rest)
-    return None
-
-
-def tsw_cli_command(program: shell.Program) -> str | None:
-    """The ``tsw`` command a program invocation runs (``"tool run"``), or None if it is not tsw."""
-    rest = tsw_cli_args(program)
-    if rest is None:
-        return None
-    words: list[str] = []
-    skip = False
-    for arg in rest:
-        if skip:
-            skip = False
-        elif arg in _TSW_GLOBAL_OPTIONS:
-            skip = True
-        elif not arg.startswith("-"):
-            words.append(arg)
-    if not words:
-        return ""
-    return " ".join(words[:2]) if words[0] in _TSW_GROUPS else words[0]
-
-
-def _asks_archive(args: Sequence[str]) -> bool:
-    """``--archive`` or an abbreviation argparse would take for it (``--arch``), among the
-    arguments tsw itself gets (:func:`tsw_cli_args`: an interpreter's ``--`` is not tsw's)."""
-    for arg in args:
-        if arg == "--":
-            return False
-        name = arg.split("=", 1)[0]
-        if len(name) > 2 and name.startswith("--") and "--archive".startswith(name):
-            return True
-    return False
-
-
-def bash_problem(
-    command: str,
-    *,
-    home: Home,
-    push_allowed: bool,
-    pr_allowed: bool,
-    merge_allowed: bool = False,
-    merge_repository: str | None = None,
-    merge_host: str | None = None,
-    worker: bool,
-    cwd: Path | None = None,
-    writable_roots: Sequence[Path] | None = None,
-    session_files_dir: Path | None = None,
-    orchestrator: bool = False,
-    grants: Sequence[RepoGrant] | None = None,
-) -> str | None:
-    """Why a shell command is refused, or None (best effort: see :mod:`tsw.host.shell`).
-
-    ``orchestrator``: the main session, which may also run the commands that update the host
-    (``host render``, T282); the user's confirmation is the tsw-orchestrate skill's business.
-
-    ``grants``: the worker's task's repositories, its own first (DN039 §1, T381); without
-    them the single repository described by ``push_allowed`` … ``merge_host``.
-    """
-    if grants is None:
-        grants = (
-            RepoGrant(
-                repo_id="",
-                push=push_allowed,
-                create_pr=pr_allowed,
-                merge=merge_allowed,
-                repository=merge_repository,
-                host=merge_host,
-            ),
-        )
-    if _HASH.search(command) and _EXECUTABLE.search(command):
-        return "不对可执行文件求哈希（policies.executable_hashing），除非账本中有用户批准记录"
-    facts = shell.analyze(command, cwd or home.root)
-    for path in facts.writes:
-        top = owned_top(home, path)
-        if top is not None:
-            return owned_reason(top)
-        if writable_roots is not None and not any(within(path, r) for r in writable_roots):
-            if session_files_dir is not None and is_safe_subpath(
-                path, session_files_dir, check_root_ancestors=2
-            ):
-                continue
-            return f"只能写入本任务的可写路径（{path} 不在其中）"
-    for program in facts.programs:
-        cli = tsw_cli_command(program)
-        if cli == "guard":
-            # Hooks are run by the host, never from a session's shell: a hook records the user's
-            # own words (DN016 §2), so running it by hand would let a session invent them.
-            return "hook 入口只由宿主调用，会话中不能运行 tsw guard"
-        if cli in SETUP_CLI_COMMANDS:
-            if not orchestrator:
-                # Workers and the routine session must not install or update the host (DN009 §8,
-                # CC008 §5.7); unrelated sessions never get here (no tsw hooks).
-                return (
-                    f"worker、例行会话、已撤销与待绑定的会话不能运行 tsw {cli}（安装与更新宿主）："
-                    "请交给主会话，或请用户在会话外的终端运行"
-                )
-        elif cli in MAIN_SESSION_CLI_COMMANDS:
-            if not orchestrator:
-                return (
-                    f"只有主会话可以在会话中运行 tsw {cli}：请交给主会话（它会先请用户确认），"
-                    "或请用户在会话外的终端运行"
-                )
-        elif cli is not None and cli not in HOST_CLI_COMMANDS:
-            return f"宿主会话中不能运行 tsw {cli}；写操作请使用 tsw MCP 工具"
-        elif cli == "review threads" and _asks_archive(tsw_cli_args(program) or []):
-            # Listing only reads; archiving is the user's own, in a terminal outside any session
-            # (DN042, T379). The command refuses itself in a host session too; the hook
-            # refuses it first, whatever the session (T371).
-            return (
-                "tsw review threads --archive 只由用户在会话外的终端运行，会话中都不能运行"
-                "（包括主会话）：把命令交给用户"
-            )
-        if not worker:
-            continue
-        if program.name == "git":
-            sub, _, here = shell.git_invocation(program.args, program.cwd)
-            if sub == "push":
-                grant = _grant_at(grants, here)
-                if not grant.push:
-                    return f"该仓库没有推送授权（{_key(grant, 'push')}）"
-        elif program.name == "gh":
-            words, _ = shell.split_options(program.args, _GH_VALUE_OPTIONS)
-            lowered = [w.lower() for w in words]
-            merging = lowered[:2] == ["pr", "merge"] or (
-                lowered[:1] == ["api"] and any("merge" in w.lower() for w in program.args)
-            )
-            if merging:
-                problem = merge_targets_problem(program.args, command, grants)
-                if problem is not None:
-                    return problem
-            words = lowered
-            if words[:2] == ["pr", "create"]:
-                named, conflicting = _named_grant(grants, program.args)
-                if conflicting:
-                    return "gh pr create 的 -R / --repo 指向了不同的仓库：只写一个"
-                grant = named or _grant_at(grants, program.cwd)
-                if not grant.create_pr:
-                    return (
-                        f"创建 PR 需要仓库的 delivery.create_pr 授权（{_key(grant, 'create_pr')}）"
-                    )
-    return None
-
-
-@dataclasses.dataclass(frozen=True)
-class RepoGrant:
-    """One repository of a worker's task and what the worker may do in it (DN002 §3.6, DN039 §1).
-
-    ``repo_id`` is empty for a task described the old way (one repository, no ID at hand);
-    ``worktree`` is ``<execution directory>/<id>`` for an extra repository, where its commands
-    run."""
-
-    repo_id: str
-    push: bool = False
-    create_pr: bool = False
-    merge: bool = False
-    repository: str | None = None  # owner/name
-    host: str | None = None
-    worktree: Path | None = None
-
-    @property
-    def site(self) -> str:
-        return (self.host or "github.com").lower()
-
-    @property
-    def own(self) -> str:
-        return (self.repository or "").lower()
-
-
-def _key(grant: RepoGrant, name: str) -> str:
-    return f"repositories.{grant.repo_id or '*'}.delivery.{name}"
-
-
-def _grant_at(grants: Sequence[RepoGrant], here: Path) -> RepoGrant:
-    """The repository a command running in ``here`` works in: an extra repository when ``here``
-    is inside its worktree, the task's own otherwise (DN039 §1)."""
-    for grant in grants[1:]:
-        if grant.worktree is not None and within(here, grant.worktree):
-            return grant
-    return grants[0]
-
-
-# The options of ``gh pr create`` that take a value (``-R`` included): a cluster of short
-# options ends at the first of them, whose value is the rest of the cluster or the next argument.
-_GH_SHORT_VALUES = frozenset("aBbFHlmprtTR")
-_GH_LONG_VALUES = frozenset(
-    {
-        "--assignee",
-        "--base",
-        "--body",
-        "--body-file",
-        "--head",
-        "--label",
-        "--milestone",
-        "--project",
-        "--reviewer",
-        "--title",
-        "--template",
-        "--recover",
-        "--repo",
-    }
-)
-
-
-def _repo_options(args: Sequence[str]) -> list[str]:
-    """The values of every ``-R`` / ``--repo`` option of a ``gh pr create`` command line, read
-    as gh reads them: separate, ``--repo=VALUE``, ``-RVALUE`` or ``-R=VALUE``, or at the end of
-    a cluster of short options (``-dR VALUE``); a value another option takes (``-t -R…``,
-    ``-tR…``, ``--title -R``) is not one."""
-    values: list[str] = []
-    i = 0
-    while i < len(args):
-        arg = args[i]
-        following = args[i + 1] if i + 1 < len(args) else ""
-        i += 1
-        if arg == "--":
-            break
-        if arg.startswith("--"):
-            name, eq, value = arg.partition("=")
-            if name == "--repo":
-                values.append(value if eq else following)
-            if name in _GH_LONG_VALUES and not eq:
-                i += 1  # the next argument is this option's value
-            continue
-        if not arg.startswith("-") or arg == "-":
-            continue
-        for k, letter in enumerate(arg[1:], start=1):
-            if letter not in _GH_SHORT_VALUES:
-                continue
-            rest = arg[k + 1 :]
-            value = rest.removeprefix("=") if rest else following
-            if not rest:
-                i += 1
-            if letter == "R":
-                values.append(value)
-            break
-    return values
-
-
-def _named_grant(grants: Sequence[RepoGrant], args: Sequence[str]) -> tuple[RepoGrant | None, bool]:
-    """The task's repository the ``-R`` / ``--repo`` options name (``OWNER/NAME`` or
-    ``HOST/OWNER/NAME``), if they name one; and whether they name different ones (refused: gh
-    takes one of them, which one is not ours to guess), a registered and an unregistered one
-    included (PR #112 review)."""
-    found: list[RepoGrant] = []
-    other = False
-    for value in _repo_options(args):
-        wanted = value.lower()
-        match = next((g for g in grants if g.own and wanted in (g.own, f"{g.site}/{g.own}")), None)
-        if match is None:
-            other = True
-        elif match not in found:
-            found.append(match)
-    return (found[0] if found else None), len(found) > 1 or (bool(found) and other)
-
-
-# Options of ``gh pr merge`` / ``gh api`` whose values are free text, never a target repository.
-_MERGE_TEXT_OPTIONS = {
-    "-t",
-    "--subject",
-    "-b",
-    "--body",
-    "-F",
-    "--body-file",
-    "-A",
-    "--author-email",
-    "--match-head-commit",
-    "-f",
-    "--raw-field",
-    "--field",
-    "-X",
-    "--method",
-    "-H",
-    "--header",
-}
-_PR_LINK = re.compile(r"https?://([^/]+)/([^/]+/[^/]+)/pull/\d+/?", re.I)
-_API_MERGE = re.compile(r"/?repos/([^/]+/[^/]+)/pulls/\d+/merge", re.I)
-
-
-def merge_problem(
-    args: Sequence[str],
-    command: str,
-    allowed: bool,
-    repository: str | None,
-    host: str | None = None,
-) -> str | None:
-    """:func:`merge_targets_problem` for a task with a single repository."""
-    grant = RepoGrant(repo_id="", merge=allowed, repository=repository, host=host)
-    return merge_targets_problem(args, command, (grant,))
-
-
-def merge_targets_problem(
-    args: Sequence[str], command: str, grants: Sequence[RepoGrant]
-) -> str | None:
-    """Why a worker's ``gh`` merge is refused (decision 0003, DN002 §3.6, DN039 §1): no repository
-    of the task lets the worker merge, or the target is not, or cannot be shown to be, one of
-    the task's repositories that does.
-
-    The merge must name its target explicitly, so that neither the working directory nor gh's
-    default remote decides it: ``gh pr merge`` with ``-R`` / ``--repo`` or a PR link on the
-    repository's host, ``gh api`` with the REST merge path. Every argument that could name a
-    repository (anything with ``/`` or ``:``) and ``--hostname`` must agree with one and the
-    same repository of the task; anything else, including clustered short options, other hosts
-    and ``GH_REPO`` / ``GH_HOST``, is refused rather than guessed."""
-    allowed = [g for g in grants if g.merge]
-    if not allowed:
-        return (
-            "该任务的仓库没有合并授权（repositories.*.delivery.merge）："
-            "PR 由主会话合并，worker 提交时用 merge_skipped 说明"
-        )
-    if re.search(r"\bGH_(REPO|HOST)\b", command):
-        return "合并时不能用 GH_REPO / GH_HOST 改变目标仓库"
-    known = [g for g in grants if g.own]
-    words = [a for a in args if not a.startswith("-")]
-    is_api = bool(words) and words[0].lower() == "api"
-    # The host is always named (``-R HOST/OWNER/NAME``, ``--hostname HOST`` or a PR link): a bare
-    # owner/name and the REST API resolve their host from gh's settings and environment
-    # (``GH_HOST``), which the session may have changed.
-    hostnames: list[str] = []
-    named: list[RepoGrant] = []
-    api_paths: list[RepoGrant] = []
-    stray: list[str] = []
-    skip_value = False
-    for i, arg in enumerate(args):
-        if skip_value:
-            skip_value = False
-            continue
-        if arg in _MERGE_TEXT_OPTIONS:
-            skip_value = True
-            continue
-        if any(
-            arg.startswith(option + "=")
-            for option in _MERGE_TEXT_OPTIONS
-            if option.startswith("--")
-        ):
-            continue
-        if arg in ("-R", "--repo", "--hostname") or arg.startswith(("--repo=", "--hostname=")):
-            value = (
-                arg.split("=", 1)[1] if "=" in arg else (args[i + 1] if i + 1 < len(args) else "")
-            )
-            skip_value = "=" not in arg
-            if arg.startswith("--hostname"):
-                hostnames.append(value.lower())
-                continue
-            match = next((g for g in known if value.lower() == f"{g.site}/{g.own}"), None)
-            if match is not None:
-                named.append(match)
-            else:
-                stray.append(value)
-            continue
-        if "/" not in arg and ":" not in arg:
-            continue
-        link = _PR_LINK.fullmatch(arg)
-        if link and not is_api:
-            site, own = link.group(1).lower(), link.group(2).lower()
-            match = next((g for g in known if g.site == site and g.own == own), None)
-            if match is not None:
-                named.append(match)  # a link carries its host
-                continue
-        path = _API_MERGE.fullmatch(arg) if is_api else None
-        if path:
-            match = next((g for g in known if g.own == path.group(1).lower()), None)
-            if match is not None:
-                api_paths.append(match)
-                continue
-        stray.append(arg)
-    sites = {g.site for g in known}
-    if len(set(hostnames)) > 1:
-        return "合并时只能写一个 --hostname"
-    stray += [h for h in hostnames if h not in sites]
-    # gh api goes to github.com unless --hostname says otherwise; the path's owner/name and that
-    # host together must be one of the task's repositories.
-    for found in api_paths:
-        match = next(
-            (g for g in known if g.own == found.own and hostnames and g.site == hostnames[0]),
-            None,
-        )
-        if match is not None:
-            named.append(match)
-        elif hostnames:
-            stray.append(f"{hostnames[0]}/{found.own}")
-    registered = "、".join(g.repository or "" for g in known) or "（未写明 repository）"
-    if stray:
-        return f"只能合并本任务仓库（{registered}）的 PR；无法确认的目标：{', '.join(stray)}"
-    first = allowed[0]
-    if is_api and not named:
-        return (
-            "只能用 gh pr merge 或带 --hostname 的 REST 合并接口"
-            f"（--hostname {first.site} repos/<owner>/<name>/pulls/<n>/merge）合并"
-        )
-    if not named:
-        targets = "；".join(f"-R {g.site}/{g.repository}" for g in allowed if g.repository)
-        return (
-            "合并须明确指向本任务仓库：gh pr merge <编号> "
-            f"{targets or '-R <host>/<owner>/<name>'}，或使用该仓库的 PR 链接"
-        )
-    if len({(g.site, g.own) for g in named}) > 1:
-        return "一条合并命令只能指向一个仓库：对每个仓库分别单独运行 gh pr merge"
-    target = named[0]
-    if not target.merge:
-        return (
-            f"仓库 {target.repo_id or target.repository} 没有合并授权"
-            f"（{_key(target, 'merge')}）：PR 由主会话合并，worker 在报告中写明"
-        )
-    return None
-
-
-def python_invocation(args: Sequence[str]) -> tuple[str, str, list[str]]:
-    """What a Python command line runs, read as the interpreter reads its options:
-    ``("code", CODE, rest)``, ``("module", NAME, rest)``, ``("script", PATH, rest)`` or
-    ``("stdin", "", rest)``. Short options may be clustered (``-Bmtsw``, ``-Ic CODE``), and
-    ``-c`` / ``-m`` / ``-W`` / ``-X`` take the rest of their cluster or the next argument."""
-    i = 0
-    while i < len(args):
-        arg = args[i]
-        if arg == "--":
-            # The next argument is the script; ``-`` still means standard input.
-            target = args[i + 1] if i + 1 < len(args) else "-"
-            if target == "-":
-                return "stdin", "", list(args[i + 2 :])
-            return "script", target, list(args[i + 2 :])
-        if arg == "-":
-            return "stdin", "", list(args[i + 1 :])
-        if arg.startswith("--"):
-            i += 2 if arg in _PYTHON_VALUE_OPTIONS else 1
-            continue
-        if not arg.startswith("-"):
-            return "script", arg, list(args[i + 1 :])
-        consumed_next = False
-        for j, flag_char in enumerate(arg[1:], start=1):
-            if flag_char in "cmWX":
-                value = arg[j + 1 :]
-                if not value:
-                    value = args[i + 1] if i + 1 < len(args) else ""
-                    consumed_next = True
-                if flag_char in "cm":
-                    rest = list(args[i + 2 :] if consumed_next else args[i + 1 :])
-                    return ("code" if flag_char == "c" else "module"), value, rest
-                break
-        i += 2 if consumed_next else 1
-    return "stdin", "", []
-
-
 # ---------------------------------------------------------------------- the hook
 
 
@@ -799,8 +305,30 @@ class Rules:
         self.hook = HookEvent(kind="other", name="", cwd=Path())
         self.cwd = Path()
         self.machine = lease.this_machine()
-        self.config: EffectiveConfig = load_config(home)
-        self.ledger = Ledger(home, machine=self.machine)
+        # Read when first needed: a file edit outside the data directory and every tool but the
+        # host control tools are decided without either (decision 0008, DN008 §5 rule 3).
+        self._config: EffectiveConfig | None = None
+        self._ledger: Ledger | None = None
+
+    @property
+    def config(self) -> EffectiveConfig:
+        if self._config is None:
+            self._config = load_config(self.home)
+        return self._config
+
+    @config.setter
+    def config(self, value: EffectiveConfig) -> None:
+        self._config = value
+
+    @property
+    def ledger(self) -> Ledger:
+        if self._ledger is None:
+            self._ledger = Ledger(self.home, machine=self.machine)
+        return self._ledger
+
+    @ledger.setter
+    def ledger(self, value: Ledger) -> None:
+        self._ledger = value
 
     def identity(self) -> Identity:
         env = self.env
@@ -836,12 +364,52 @@ class Rules:
             return who
         return self.identity()
 
+    def _creates_pr(self) -> bool:
+        """The host's built-in pull request tool (CC-B14)."""
+        call = self.hook.tool
+        return call is not None and call.kind == "create_pr"
+
     def _writes(self) -> bool:
-        """A tool call a session that may not act yet (pending, revoked, routine) is refused."""
+        """A host control call a session that may not act yet (pending, revoked, an unclaimed
+        spare) is refused (CC-B10)."""
         call = self.hook.tool
         return call is not None and call.writes
 
+    def _pure_pre_tool(self) -> tuple[bool, Decision | None]:
+        """PreToolUse decided without knowing the session (decision 0008, DN008 §5 rules 2–3):
+        ``(True, decision)`` when done, ``(False, None)`` for a host control tool, which needs the
+        session's role. A file edit is checked by its path alone (CC-B1, CC-B2) and every other
+        tool is allowed: neither reads the ledger, opens SQLite or takes ``commit.lock``. Only an
+        edit inside the data directory reads the configuration (``guardrails.disabled``)."""
+        call = self.hook.tool
+        if call is None:
+            return True, None
+        if call.kind != "write":
+            return call.kind not in CONTROL_TOOLS, None
+        # Every file the call writes: the one named, and the further ones a patch changes.
+        targets: list[Path] = []
+        for written in (call.target or "", *call.targets):
+            if not written:
+                continue
+            target = Path(strip_win_extended_prefix(written))
+            if not target.is_absolute():
+                target = self.cwd / target
+            if within(target, self.home.root):
+                targets.append(target)
+        if not targets:
+            return True, None
+        disabled = disabled_rules(self.config)
+        for target in targets:
+            top = owned_top(self.home, target, self.host, disabled)
+            if top is not None:
+                return True, deny("PreToolUse", owned_reason(top))
+        return True, None
+
     def _run(self, event: str) -> Decision | None:
+        if event == "pre_tool":
+            done, decision = self._pure_pre_tool()
+            if done:
+                return decision
         who = self.identity()
         if event == "session_start" and who.session_id and not who.pending:
             who = self._name_binding(who)
@@ -856,6 +424,8 @@ class Rules:
                         "先调用 whoami：role 为 routine 时调用 routine_board 开始；仍未绑定"
                         "（pending）时结束这一轮，主会话完成绑定后会发消息通知你。",
                     )
+                if event == "pre_tool" and self._creates_pr():
+                    return create_pr_denied("例行会话", "等主会话完成绑定；例行会话不开 PR")
                 if event == "pre_tool" and self._writes():
                     return deny("PreToolUse", "CC-B10 例行会话还没有绑定：等主会话完成绑定后再操作")
                 return None
@@ -868,10 +438,16 @@ class Rules:
                     "但不开始工作，结束这一轮，等主会话派发后发来的消息；仍未绑定（pending）时"
                     "结束这一轮，主会话完成绑定后会发消息通知你。",
                 )
+            if who.pending and event == "pre_tool" and self._creates_pr():
+                return create_pr_denied(
+                    "还没有绑定的会话",
+                    "等主会话完成绑定、whoami 返回 worker 后，用 PowerShell 运行 gh pr create",
+                )
             if who.pending and event == "pre_tool" and self._writes():
                 return deny(
                     "PreToolUse",
-                    "本会话还没有绑定到 attempt：等主会话完成绑定、whoami 返回 worker 后再操作",
+                    "CC-B10 本会话还没有绑定到 attempt：等主会话完成绑定、whoami 返回 worker "
+                    "后再操作",
                 )
             return None
         if who.role == "revoked" and event not in ("session_start", "pre_tool"):
@@ -888,6 +464,8 @@ class Rules:
                 "就绪”后结束这一轮。之后的第一条消息决定用途（见本会话的提示语）。",
             )
         if event == "pre_tool":
+            if self._creates_pr():
+                return create_pr_denied("备用会话", "现在只回复“备用会话就绪”，等第一条消息")
             if self._writes():
                 # CC-B10: nothing is done before the session is claimed.
                 return deny(
@@ -1046,11 +624,11 @@ class Rules:
         return context("SessionStart", "".join(lines))
 
     def on_pre_tool(self, who: Identity) -> Decision | None:
+        """The host control tools (CC008 §3, CP008 §3); file edits and every other tool were
+        decided before the session was looked up (:meth:`_pure_pre_tool`)."""
         call = self.hook.tool
         if call is None:
             return None
-        if touches_secret(call):
-            return deny("PreToolUse", SECRET_REASON)
         if who.role == "orchestrator" and call.kind == "ask_user":
             return deny(
                 "PreToolUse",
@@ -1073,62 +651,36 @@ class Rules:
                 f"请用 {w('send_message')}（带 interrupt: true）打断等待并送达结果",
             )
         if who.role == "revoked":
+            if call.kind == "create_pr":
+                return create_pr_denied(
+                    f"本会话绑定的 {_bound_name(who)} 已{who.phase}，", "请回到主会话"
+                )
             if call.writes:
                 return deny(
                     "PreToolUse",
-                    f"本会话绑定的 {_bound_name(who)} 已{who.phase}，不能再写入；请回到主会话",
+                    f"CC-B10 本会话绑定的 {_bound_name(who)} 已{who.phase}，不能再建会话或设定时"
+                    "；请回到主会话",
                 )
             return None
-        if who.role == "routine" and (call.writes or call.kind == "ask_user"):
+        if who.role == "routine" and call.kind == "create_pr":
+            return create_pr_denied("例行会话", "其余事项发消息交主会话")
+        if who.role == "routine" and call.kind in ("start_session", "ask_user"):
             # CC-B11 (CC008 §3, CP008 §3): the routine session runs the routine board and nothing
-            # else, including never prompting the user with a native question box.
+            # else, including never prompting the user with a native question box. Its own timer
+            # is the routine board's (CC-B8 below).
             return deny(
                 "PreToolUse",
-                "CC-B11 例行会话只执行例行表（routine_board）中的例行项：不编辑文件、不运行命令、"
-                "不建会话、不向用户弹提问框；其余事项发消息交主会话。确属需要时请用户自己执行",
+                "CC-B11 例行会话只执行例行表（routine_board）中的例行项：不建会话、"
+                "不向用户弹提问框；其余事项发消息交主会话。确属需要时请用户自己执行",
             )
         if who.role == "worker" and call.kind == "create_pr":
             # CC-B14 (CP008 §3, DN049 §10): built-in create_pull_request overwrites the worker
-            # session title with the PR title and bypasses gh-account / delivery.create_pr checks.
-            return deny(
-                "PreToolUse",
-                "CC-B14 worker 不调用内置 create_pull_request（会自动覆盖会话标题并绕过仓库授权"
-                "与账号选择）：请用 PowerShell 运行 gh pr create（按 gh-account 核对账号，"
-                "受 CC-B5 校验且保持会话标题不变）",
+            # session title with the PR title and skips the gh-account choice.
+            return create_pr_denied(
+                "worker ",
+                "请用 PowerShell 运行 gh pr create（按 gh-account 核对账号，按任务书的交付授权，"
+                "保持会话标题不变）",
             )
-        checked = call.kind == "run" and call.check_command
-        if who.role == "worker" and not who.cwd_consistent and (call.kind == "write" or checked):
-            command = (call.command or "") if checked else ""
-            if not self._returns_to_root(command, who):
-                return deny(
-                    "PreToolUse",
-                    "会话目录与 attempt 的执行目录不一致，先 cd 回执行目录："
-                    f"{'、'.join(str(p) for p in who.writable_roots)}",
-                )
-        if call.kind == "write":
-            # Every file the call writes: the one named, and the further ones a patch changes.
-            for written in (call.target or "", *call.targets):
-                problem = self._write_problem(who, Path(written))
-                if problem is not None:
-                    return deny("PreToolUse", problem)
-            return None
-        if checked:
-            grants: tuple[RepoGrant, ...] = (RepoGrant(repo_id=""),)
-            if who.role == "worker" and who.task_id:
-                grants = self._grants(who.task_id, who.attempt)
-            problem = bash_problem(
-                call.command or "",
-                home=self.home,
-                push_allowed=False,
-                pr_allowed=False,
-                grants=grants,
-                worker=who.role == "worker",
-                orchestrator=who.role == "orchestrator",
-                cwd=self.cwd,
-                writable_roots=who.writable_roots if who.role == "worker" else None,
-                session_files_dir=self._session_files_dir(who),
-            )
-            return None if problem is None else deny("PreToolUse", problem)
         if call.kind == "timer" and who.role in ("worker", "orchestrator", "routine"):
             # A scheduled prompt reaches the session like a user's message. Untagged, a worker's
             # would be recorded as the user's answer (found by the live host-e2e scenario,
@@ -1148,7 +700,7 @@ class Rules:
             if not prompt.lstrip().startswith(SCHEDULED_TAG):
                 return deny(
                     "PreToolUse",
-                    f"定时提示必须以 {SCHEDULED_TAG}> 开头（以 </scheduled-task> 结束），"
+                    f"CC-B8 定时提示必须以 {SCHEDULED_TAG}> 开头（以 </scheduled-task> 结束），"
                     "这样它不会被当成用户本人的消息",
                 )
             return None
@@ -1181,9 +733,8 @@ class Rules:
             if row is None and not routine and spare is None:
                 return deny(
                     "PreToolUse",
-                    "先用 attempt_start（例行会话用 routine_start，备用会话用 spare_start）落账"
-                    "再创建会话；"
-                    "会话名必须是当前有效代次的名称",
+                    "CC-B9 先用 attempt_start（例行会话用 routine_start，备用会话用 spare_start）"
+                    "落账再创建会话；会话名必须是当前有效代次的名称",
                 )
         return None
 
@@ -1209,29 +760,6 @@ class Rules:
             f"CC-B9 接班主会话只能建在数据目录的项目（control.host_project：{home_project}）中，"
             f"project_id {project} 不是它；登记的项目不对时{register}",
         )
-
-    def _session_files_dir(self, who: Identity) -> Path | None:
-        """This worker's own session ``files/`` directory when the host enables it (CP029 §2)."""
-        if who.role != "worker" or not self.host.capabilities().session_files:
-            return None
-        return self.host.session_files_dir(who.session_id, self.env)
-
-    def _write_problem(self, who: Identity, target: Path) -> str | None:
-        """Why writing ``target`` is refused, if it is (CC008 CC-B1, CC-B2, CP008 §3)."""
-        if not target.is_absolute():
-            target = self.cwd / target
-        top = owned_top(self.home, target)
-        if top is not None:
-            return owned_reason(top)
-        if who.role == "worker" and not any(within(target, root) for root in who.writable_roots):
-            files_dir = self._session_files_dir(who)
-            if files_dir is not None and is_safe_subpath(target, files_dir, check_root_ancestors=2):
-                return None
-            memory = current_host().memory_file(target)
-            if memory is not None:
-                return memory
-            return f"只能写入本任务的可写路径：{'、'.join(str(p) for p in who.writable_roots)}"
-        return None
 
     def on_post_tool(self, who: Identity) -> Decision | None:
         """Handle post-tool observations:
@@ -1875,64 +1403,6 @@ class Rules:
         if held is None or lease.is_expired(held, utc_now()):
             return True
         return held["holder_session"] == who.session_id and held["machine"] == self.machine
-
-    def _returns_to_root(self, command: str, who: Identity) -> bool:
-        """A bare ``cd`` into a writable root is how a drifted worker gets back."""
-        segments = shell.split(command)
-        if len(segments) != 1 or segments[0].redirects:
-            return False
-        words = segments[0].words
-        if len(words) != 2 or shell.program_name(words[0]) not in shell.CHDIR:
-            return False
-        target = shell.resolve(words[1], self.cwd)
-        return target is not None and any(within(target, r) for r in who.writable_roots)
-
-    def _grants(self, task_id: str, attempt_id: str | None) -> tuple[RepoGrant, ...]:
-        """Push, PR and merge authorization in each of the task's repositories, its own first,
-        then its extra repositories (DN039 §1, T381) with their worktrees in the attempt's
-        execution directory."""
-        with self.ledger.view() as conn:
-            row = row_dict(
-                conn.execute("SELECT * FROM tasks WHERE task_id = ?", (task_id,)).fetchone()
-            )
-            place = conn.execute(
-                "SELECT workdir FROM attempts WHERE task_id = ? AND attempt = ?",
-                (task_id, attempt_id or ""),
-            ).fetchone()
-        if row is None:
-            return (RepoGrant(repo_id=""),)
-        workdir = (
-            workdir_path(self.home, str(place["workdir"]))
-            if place is not None and place["workdir"]
-            else None
-        )
-        own = resolve_repository(self.config, str(row["repo"]))
-        grants = [self._grant(own, merge=merge_authorized(self.config, row))]
-        for name in extra_repo_ids(row):
-            repo = resolve_repository(self.config, name)
-            if repo is None:
-                continue
-            grant = self._grant(repo, merge=bool(repo_delivery(self.config, repo).get("merge")))
-            worktree = workdir / repo if workdir is not None else None
-            grants.append(dataclasses.replace(grant, worktree=worktree))
-        return tuple(grants)
-
-    def _grant(self, repo: str | None, *, merge: bool) -> RepoGrant:
-        if repo is None:
-            return RepoGrant(repo_id="")
-        delivery = repo_delivery(self.config, repo)
-        repositories: dict[str, Any] = self.config.get("repositories", {}) or {}
-        entry: Any = repositories.get(repo) or {}
-        slug = entry.get("repository") if isinstance(entry, dict) else None
-        host = entry.get("host") if isinstance(entry, dict) else None
-        return RepoGrant(
-            repo_id=repo,
-            push=bool(delivery.get("push")),
-            create_pr=bool(delivery.get("create_pr")),
-            merge=merge,
-            repository=slug if isinstance(slug, str) else None,
-            host=host if isinstance(host, str) else None,
-        )
 
 
 def _bound_name(who: Identity) -> str:

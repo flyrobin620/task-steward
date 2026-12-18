@@ -429,8 +429,18 @@ def test_the_guard_decides_on_neutral_actions_in_the_hosts_format(
             toolArgs={"path": str(tmp_path / "elsewhere.py")},
         )
     )
-    assert outside["permissionDecision"] == "deny"
-    assert "可写路径" in outside["permissionDecisionReason"]
+    # Outside the data directory: the host's and the user's (decision 0008).
+    assert outside == {}
+    generated = json.loads(
+        hook(
+            "preToolUse",
+            sessionId="fake-w1",
+            cwd=str(made),
+            toolName="write_file",
+            toolArgs={"path": str(home.root / "fake-settings.json")},
+        )
+    )
+    assert generated["permissionDecisionReason"].startswith("CC-B2 ")
     owned = json.loads(
         hook(
             "preToolUse",
@@ -441,6 +451,7 @@ def test_the_guard_decides_on_neutral_actions_in_the_hosts_format(
         )
     )
     assert owned["permissionDecision"] == "deny"
+    assert owned["permissionDecisionReason"].startswith("CC-B1 ")
     # The session id comes from the hook input, not the process environment.
     started = json.loads(hook("sessionStart", sessionId="fake-w1", cwd=str(made)))
     assert "T001" in started["additionalContext"]

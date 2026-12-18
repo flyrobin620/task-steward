@@ -204,21 +204,17 @@ def render_instructions(home: Home) -> list[Path]:
 
 
 def is_generated(home: Home, path: Path) -> bool:
-    """A file ``tsw host render`` writes for this host (CC-B2's Copilot version, CP008 §3)."""
-    from tsw.host.identity import within  # noqa: PLC0415 - identity imports the plugins
+    """A file ``tsw host render`` writes for this host (CC-B2's Copilot version, CP008 §3),
+    links followed and extended-length prefixes aside."""
+    from tsw.host.identity import resolve_path, same_path, within  # noqa: PLC0415 - cycle
 
-    root = home.root
+    resolved = resolve_path(path)
+    root = resolve_path(home.root)
     return (
-        within(path, root / install.PLUGIN_DIR)
-        or within(path, root / SKILLS_DIR)
-        or _same(path, root / AGENTS_PATH)
+        within(resolved, root / install.PLUGIN_DIR)
+        or within(resolved, root / SKILLS_DIR)
+        or same_path(resolved, root / AGENTS_PATH)
     )
-
-
-def _same(a: Path, b: Path) -> bool:
-    import os  # noqa: PLC0415
-
-    return os.path.normcase(str(Path(a).resolve())) == os.path.normcase(str(Path(b).resolve()))
 
 
 def install_hint(home: Home) -> str:

@@ -181,6 +181,13 @@
       "kind": "fix",
       "zh": "恢复 workdeck 中 GitHub Copilot 会话的角色圆圈和任务链接，点击看板顶部的调度租约持有者即可返回主会话",
       "en": "GitHub Copilot sessions in workdeck show role badges and task links again, and the Dashboard lease holder links back to the orchestrator"
+    },
+    {
+      "n": 27,
+      "date": "2026-12-18",
+      "kind": "change",
+      "zh": "仅在文件编辑上对自身数据目录做零锁路径保护并保留少数会话工具护栏；不再解析业务 Shell，单条只读与搜索跳过 Python",
+      "en": "Guards only own data folder (lock-free path check) and key session tools; business shell parsing removed and single read/search calls skip Python"
     }
   ]
 }

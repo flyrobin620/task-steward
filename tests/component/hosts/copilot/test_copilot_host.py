@@ -21,11 +21,13 @@ from tests.fixtures.copilot import payload
 from tests.machine_harness import MACHINE, Harness
 from tsw import direct, lease
 from tsw.errors import TswError
+from tsw.guard.rules import Rules
 from tsw.home import Home
 from tsw.host.guard import run_hook
 from tsw.host.identity import SESSION_ENV, resolve
 from tsw.host.mcp import Server
 from tsw.hosts.copilot import install, integration
+from tsw.ledger import Ledger
 from tsw.machine.base import Caller
 from tsw.plugins import registry
 from tsw.roles import worker_copy
@@ -297,29 +299,32 @@ def test_the_guard_reads_the_apps_hook_input(
     repo = checkout(tmp_path)
     h = harness(home, repo)
     _, made = dispatched(h, repo, tmp_path)
-    outside = tmp_path / "elsewhere"
-    values = {"worktree": made, "outside": outside}
-    assert hook(home, "preToolUse", payload("preToolUse-create", **values)) == {}
+    # Outside the data directory every file is the app's and the user's (decision 0008).
+    elsewhere = {"worktree": made, "outside": tmp_path / "elsewhere"}
+    assert hook(home, "preToolUse", payload("preToolUse-create", **elsewhere)) == {}
+    assert hook(home, "preToolUse", payload("preToolUse-create-outside", **elsewhere)) == {}
+    assert hook(home, "preToolUse", payload("preToolUse-apply_patch", **elsewhere)) == {}
+    assert hook(home, "preToolUse", payload("preToolUse-batch", **elsewhere)) == {}
+    # tsw's own directories are refused by path (CC-B1), a patch file by file, relative paths
+    # under the session's directory.
+    values = {"worktree": made, "outside": home.root / "ledger"}
     denied = hook(home, "preToolUse", payload("preToolUse-create-outside", **values))
     assert denied["permissionDecision"] == "deny"
-    assert "可写路径" in denied["permissionDecisionReason"]
-    # A patch is checked file by file, relative paths under the session's directory.
+    assert denied["permissionDecisionReason"].startswith("CC-B1 ")
     patched = hook(home, "preToolUse", payload("preToolUse-apply_patch", **values))
     assert patched["permissionDecision"] == "deny"
-    inside = payload("preToolUse-apply_patch", worktree=made, outside=made / "docs")
-    assert hook(home, "preToolUse", inside) == {}
     # The batch shape: denied as a whole, naming the call.
     batch = hook(home, "preToolUse", payload("preToolUse-batch", **values))
     assert batch["permissionDecision"] == "deny"
     assert batch["permissionDecisionReason"].startswith("create（call_4）")
     # Each call of the batch is decided in the data directory the entry resolved, not one found
     # again from the process environment (DN049 §8, F-T406-1).
-    elsewhere = tmp_path / "another-home"
-    monkeypatch.setenv("TSW_HOME", str(elsewhere))
+    another = tmp_path / "another-home"
+    monkeypatch.setenv("TSW_HOME", str(another))
     out = run_hook(
         "preToolUse",
         home,
-        {"TSW_HOME": str(elsewhere)},
+        {"TSW_HOME": str(another)},
         json.dumps(payload("preToolUse-batch", **values)),
         host="copilot",
     )
@@ -404,8 +409,17 @@ def test_a_worker_started_before_its_receipt_is_pending_by_its_binding(
     first = payload("sessionStart-worker", worktree=made, prompt=started["prompt"])
     context = hook(home, "sessionStart", first)["additionalContext"]
     assert "T001" in context and "pending" in context
-    refused = hook(home, "preToolUse", payload("preToolUse-create", worktree=made))
+    # Until it is bound it creates no session (CC-B10); its files are the app's (decision 0008).
+    assert hook(home, "preToolUse", payload("preToolUse-create", worktree=made)) == {}
+    body = {
+        "sessionId": first["sessionId"],
+        "cwd": first["cwd"],
+        "toolName": "create_session",
+        "toolArgs": {"name": "x", "project_id": "p", "workspace_type": "worktree"},
+    }
+    refused = hook(home, "preToolUse", body)
     assert refused["permissionDecision"] == "deny"
+    assert "CC-B10" in refused["permissionDecisionReason"]
 
 
 def test_the_users_words_in_a_worker_are_recorded_and_others_are_not(
@@ -980,8 +994,8 @@ def test_stage_file_syncs_work_and_worktree_files_with_assets_and_blocks_escapes
     assert held_target.read_text(encoding="utf-8") == "# Updated while open\n"
 
 
-def test_guard_allows_own_session_files_only_and_denies_create_pull_request(
-    home: Home, copilot_env: Path, tmp_path: Path
+def test_guard_leaves_session_files_to_the_app_and_denies_create_pull_request(
+    home: Home, copilot_env: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repo = checkout(tmp_path)
     h = harness(home, repo)
@@ -1005,51 +1019,44 @@ def test_guard_allows_own_session_files_only_and_denies_create_pull_request(
             env={"COPILOT_HOME": str(copilot_env)},
         )
 
-    # Worker may write into its own session files/ (file tool and PowerShell copy).
-    assert pre("create", {"path": str(own_files / "result.md"), "file_text": "hi"}) == {}
-    assert (
-        pre(
-            "powershell",
-            {"command": f"Copy-Item '{made / 'AGENTS.md'}' '{own_files / 'AGENTS.md'}'"},
-        )
-        == {}
-    )
+    # The app's session state is the app's (decision 0008): tsw no longer guards it, and the
+    # calls are decided without looking the session up or reading the ledger.
+    looked_up: list[str] = []
+    real_identity, real_view = Rules.identity, Ledger.view
 
-    # Worker cannot write session metadata (events.jsonl / plan.md) or another session's files/.
-    for bad_path in (
+    def identity(self: Rules) -> Any:
+        looked_up.append("identity")
+        return real_identity(self)
+
+    def view(self: Ledger) -> Any:
+        looked_up.append("view")
+        return real_view(self)
+
+    monkeypatch.setattr(Rules, "identity", identity)
+    monkeypatch.setattr(Ledger, "view", view)
+    for path in (
+        own_files / "result.md",
         copilot_env / "session-state" / WORKER / "events.jsonl",
-        copilot_env / "session-state" / WORKER / "plan.md",
         copilot_env / "session-state" / "other-session" / "files" / "evil.md",
-        own_files / ".." / "events.jsonl",
+        made / "src" / "a.py",
     ):
-        res = pre("create", {"path": str(bad_path), "file_text": "x"})
-        assert res["permissionDecision"] == "deny", bad_path
-        ps_res = pre("powershell", {"command": f"Set-Content '{bad_path}' 'x'"})
-        assert ps_res["permissionDecision"] == "deny", bad_path
-
-    # Symlink / junction escape under files/ is denied.
-    escape_dir = tmp_path / "escape-target"
-    escape_dir.mkdir()
-    link_path = own_files / "linkout"
-    created_link = False
-    try:
-        link_path.symlink_to(escape_dir, target_is_directory=True)
-        created_link = True
-    except OSError:
-        # Windows without Developer Mode: fall back to an NTFS directory junction.
-        proc = subprocess.run(
-            ["cmd", "/c", "mklink", "/J", str(link_path), str(escape_dir)],
-            capture_output=True,
-            check=False,
-        )
-        created_link = proc.returncode == 0
-    if created_link:
-        try:
-            escaped = pre("create", {"path": str(link_path / "pwn.md"), "file_text": "x"})
-            assert escaped["permissionDecision"] == "deny"
-        finally:
-            if link_path.is_symlink() or link_path.exists():
-                link_path.rmdir()
+        assert pre("create", {"path": str(path), "file_text": "x"}) == {}, path
+    for name, args in (
+        ("powershell", {"command": f"Set-Content '{home.root / 'ledger' / 'x'}' 'x'"}),
+        ("view", {"path": str(home.root / "ledger")}),
+        ("grep", {"pattern": "x", "path": str(home.root)}),
+        ("glob", {"pattern": "**/*.md"}),
+        ("tsw-whoami", {}),
+        ("workiq-fetch", {}),
+        ("save_session_automation", {"clear": True}),
+    ):
+        assert pre(name, args) == {}, name
+    denied = pre("edit", {"path": str(home.root / "config" / "task-steward.json")})
+    assert denied["permissionDecisionReason"].startswith("CC-B1 ")
+    assert looked_up == []
+    # The host control tools need the session: CC-B14 looks it up.
+    monkeypatch.setattr(Rules, "identity", real_identity)
+    monkeypatch.setattr(Ledger, "view", real_view)
 
     # CC-B14: built-in create_pull_request is denied for worker and routine sessions.
     denied_pr = pre("create_pull_request", {"title": "fix: demo"})
@@ -1061,4 +1068,4 @@ def test_guard_allows_own_session_files_only_and_denies_create_pull_request(
     h.run("routine_bind", generation=started["events"][0]["data"]["generation"], session_id="r-1")
     routine_pr = pre("create_pull_request", {"title": "x"}, sid="r-1", cwd=home.root)
     assert routine_pr["permissionDecision"] == "deny"
-    assert "CC-B11" in routine_pr["permissionDecisionReason"]
+    assert routine_pr["permissionDecisionReason"].startswith("CC-B14")  # CP008 §3.2

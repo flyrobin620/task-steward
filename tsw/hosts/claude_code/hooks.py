@@ -60,14 +60,8 @@ def tool_call(name: str, tool_input: Mapping[str, Any]) -> ToolCall:
     if name in WRITE_TOOLS:
         return ToolCall(kind="write", target=str(tool_input.get(WRITE_TOOLS[name]) or ""), **common)
     if name in ("Bash", "PowerShell"):
-        return ToolCall(
-            kind="run",
-            command=str(tool_input.get("command") or ""),
-            shell=name.lower(),
-            # Only Bash commands are read word by word (CC008 §5); PowerShell's are not.
-            check_command=name == "Bash",
-            **common,
-        )
+        # Not hooked (CC008 §3, decision 0008): a command is the host's and the user's to judge.
+        return ToolCall(kind="other", command=str(tool_input.get("command") or ""), **common)
     if name == START_SESSION:
         return ToolCall(
             kind="start_session",
@@ -176,11 +170,6 @@ class Guard:
     def run(self, event: str) -> dict[str, Any] | None:
         hook = CODEC.decode(event, self.payload)
         return to_dict(event, self.rules.run(hook))
-
-
-def touches_secret(tool: str, tool_input: Mapping[str, Any]) -> bool:
-    """CC008 CC-B12 on a Claude Code tool call (:func:`tsw.guard.rules.touches_secret`)."""
-    return rules.touches_secret(tool_call(tool, tool_input))
 
 
 # The warning for a turn workdeck may have begun, in Claude Code's words (CC018 §1).

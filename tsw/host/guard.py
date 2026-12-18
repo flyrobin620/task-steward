@@ -12,8 +12,10 @@ That fallback lives here, in the core, because a host may stop a tool when its h
 from __future__ import annotations
 
 import json
+import os
 import sys
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import Any, cast
 
 from tsw.guard.rules import Rules
@@ -74,3 +76,67 @@ def run_hook(
     except Exception as exc:  # a broken hook must not break the session
         print(f"tsw guard {event}: {exc}", file=sys.stderr)
         return allow(event, host, fallback)
+
+
+# ``tsw guard``'s options that take a value; ``--json`` is the command line's and changes nothing.
+_GUARD_OPTIONS = ("--home", "--host", "--fallback")
+
+
+def _guard_args(argv: Sequence[str]) -> tuple[str, dict[str, str]]:
+    """``<event> [--home DIR] [--host NAME] [--fallback TEXT]``, as ``tsw guard`` takes them;
+    ValueError for anything else, which the full command line then reports."""
+    event: str | None = None
+    options: dict[str, str] = {}
+    args = list(argv)
+    while args:
+        arg = args.pop(0)
+        name, eq, value = arg.partition("=")
+        if name in _GUARD_OPTIONS and name not in options:
+            if not eq:
+                if not args:
+                    raise ValueError(arg)
+                value = args.pop(0)
+            options[name] = value
+        elif arg == "--json":
+            continue
+        elif event is None and not arg.startswith("-"):
+            event = arg
+        else:
+            raise ValueError(arg)
+    if event is None or event not in events():
+        raise ValueError(event)
+    return event, options
+
+
+def run_cli(argv: Sequence[str]) -> int:
+    """``tsw guard`` without the command line (``plugin/bin/tsw_launch.py`` calls it): the same
+    options, data directory and answers as :func:`tsw.cli._cmd_guard`, without importing
+    ``tsw.cli`` or reading the configuration a second time, so a hook that the rules decide by
+    path alone stays cheap (decision 0008, DN008 §5 rule 3). Arguments it does not take, and a
+    data directory that cannot be opened, go to the full command line, which reports them as
+    before."""
+    from tsw.home import open_home, resolve_home  # noqa: PLC0415 - kept off the import of guard
+    from tsw.host.version import REPO_ROOT  # noqa: PLC0415
+
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8")
+    try:
+        event, options = _guard_args(argv)
+        home_arg = options.get("--home")
+        root = Path(home_arg) if home_arg else resolve_home(repo_root=REPO_ROOT)
+        host, fallback = options.get("--host"), options.get("--fallback")
+        home = open_home(root) if (root / "tsw-home.json").is_file() else None
+    except Exception:  # the command line's own messages and exit codes
+        from tsw.cli import main  # noqa: PLC0415
+
+        return main(["guard", *argv])
+    if home is None:
+        # The plugin is installed but this machine has no data directory: the host's "allow".
+        output = allow(event, host, fallback)
+    else:
+        output = run_hook(event, home, dict(os.environ), sys.stdin.read(), host, fallback=fallback)
+    if output.stdout:
+        print(output.stdout)
+    return output.exit_code

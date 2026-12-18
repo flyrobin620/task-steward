@@ -30,7 +30,8 @@ from tsw.home import Home
 from tsw.host.identity import Identity, within
 from tsw.plugins.api import HostIntegration
 
-# Dashboard token folder name (CC-B12; duplicated here so MCP never imports dashboard_service).
+# Dashboard token folder name (duplicated here so MCP never imports dashboard_service): stage_file
+# never copies from it.
 SECRET_DIR = "tsw-dashboard-secret"
 
 MAX_FILE_BYTES = 10 * 1024 * 1024  # 10 MiB per staged file or asset
@@ -238,7 +239,7 @@ def _resolve_source(raw_path: str, home: Home, who: Identity, cwd: Path) -> tupl
     abs_src = _lexical_abs(candidate)
     secret_low = SECRET_DIR.lower()
     if any(part.lower() == secret_low for part in abs_src.parts):
-        raise rejected("CC-B12 禁止读取或同步 Dashboard 令牌目录中的文件", reason="secret_denied")
+        raise rejected("stage_file 不同步 Dashboard 令牌目录中的文件", reason="secret_denied")
     matched_root: Path | None = None
     for root in roots:
         abs_root = _lexical_abs(root)

@@ -94,7 +94,8 @@ def test_a_patch_that_writes_several_files_is_checked_file_by_file(
         return found
 
     assert patch(made / "a.py", made / "b.py") == {}
-    assert patch(made / "a.py", tmp_path / "outside.py")["permissionDecision"] == "deny"
+    # Outside the data directory every file is the host's and the user's (decision 0008).
+    assert patch(made / "a.py", tmp_path / "outside.py") == {}
     assert patch(made / "a.py", home.root / "ledger" / "x")["permissionDecision"] == "deny"
 
 

@@ -116,8 +116,19 @@ def test_the_routine_session_end_to_end(home: Path) -> None:
     assert payload(run[5])["maintenance"] == []
     assert json.loads((home / "cache" / "routine.json").read_text(encoding="utf-8"))["generation"]
     # The hooks keep the routine session to its board (CC-B11) and its timer tagged (CC-B8).
-    denied = hook(home, "r-1", "PreToolUse", cwd, tool_name="Bash", tool_input={"command": "ls"})
+    denied = hook(
+        home,
+        "r-1",
+        "PreToolUse",
+        cwd,
+        tool_name="mcp__ccd_session__start_session",
+        tool_input={"name": "x"},
+    )
     assert denied["hookSpecificOutput"]["permissionDecisionReason"].startswith("CC-B11")
+    # Its commands are the host's to judge (decision 0008).
+    assert (
+        hook(home, "r-1", "PreToolUse", cwd, tool_name="Bash", tool_input={"command": "ls"}) is None
+    )
     start = hook(home, "r-1", "SessionStart", cwd)
     assert "routine_board" in start["hookSpecificOutput"]["additionalContext"]
     # A Teams card can only be registered for a question relayed to Teams.

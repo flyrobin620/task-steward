@@ -93,8 +93,43 @@ MAIN_SESSION_CLI_COMMANDS = frozenset({"host render", "dashboard restart"})
 SETUP_CLI_COMMANDS = frozenset({"setup install", "setup uninstall"})
 
 
+# Windows extended-length prefixes (``\\?\C:\...``, ``\\?\UNC\server\share\...``), with either
+# slash: a host may put them on paths (CP001 §3.3 item 3), and ``resolve()`` may return them for
+# a path behind a link.
+_UNC_PREFIXES = ("\\\\?\\UNC\\", "//?/UNC/")
+_LONG_PREFIXES = ("\\\\?\\", "//?/")
+
+
+def strip_win_extended_prefix(raw: str) -> str:
+    r"""``raw`` without a Windows extended-length prefix: ``\\?\UNC\server\share`` becomes
+    ``\\server\share`` and ``\\?\C:\x`` becomes ``C:\x``; anything else is unchanged."""
+    for prefix in _UNC_PREFIXES:
+        if raw[: len(prefix)].upper() == prefix.upper():
+            return prefix[0] * 2 + raw[len(prefix) :]
+    for prefix in _LONG_PREFIXES:
+        if raw.startswith(prefix):
+            return raw[len(prefix) :]
+    return raw
+
+
+def resolve_path(path: Path) -> Path:
+    """``path`` made absolute with links followed, without an extended-length prefix before or
+    after resolving: path arithmetic and a file-system lookup only, never the ledger."""
+    clean = Path(strip_win_extended_prefix(str(path))).expanduser()
+    try:
+        resolved = clean.resolve()
+    except (OSError, RuntimeError, ValueError):  # a link loop or a malformed path
+        resolved = clean.absolute()
+    return Path(strip_win_extended_prefix(str(resolved)))
+
+
 def _norm(path: Path) -> str:
-    return os.path.normcase(str(path.expanduser().resolve()))
+    return os.path.normcase(str(resolve_path(path)))
+
+
+def same_path(a: Path, b: Path) -> bool:
+    """Whether ``a`` and ``b`` name the same file or directory (links followed, case aside)."""
+    return _norm(a) == _norm(b)
 
 
 def within(path: Path, root: Path) -> bool:

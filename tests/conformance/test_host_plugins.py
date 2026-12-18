@@ -10,14 +10,17 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from tsw.guard.actions import Decision, HookEvent
+from tsw.guard.actions import Decision, HookEvent, ToolCall
+from tsw.guard.rules import Rules
 from tsw.home import Home
 from tsw.host import render
+from tsw.host.guard import run_hook
 from tsw.plugins import registry
 from tsw.plugins.api import PLUGIN_API, HostIntegration, SessionAdapter
 
@@ -141,3 +144,37 @@ def test_a_home_renders_for_each_host(tmp_path: Path) -> None:
         (home.root / "roles").mkdir(parents=True)
         written = registry.host_integrations(_env())[name].render_instructions(home)
         assert written and all(p.is_file() for p in written)
+
+
+def test_a_plugin_api_1_codec_that_asks_for_command_checks_still_works(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``ToolCall.check_command`` is ignored since decision 0008 but kept in its place: a
+    plugin_api 1 codec passing it by keyword or by position still builds its calls, and the
+    core allows the command without reading it (DN049 §7, compatibility.md)."""
+    keyword = ToolCall(
+        kind="run", tool="shell", command="git push", shell="bash", check_command=True
+    )
+    positional = ToolCall("run", "shell", None, (), (), None, "git push", "bash", True)
+    assert keyword == positional and positional.check_command and positional.name is None
+    monkeypatch.setenv("TSW_PLUGINS", FAKE)
+    looked_up: list[str] = []
+
+    def identity(self: Rules) -> None:
+        looked_up.append("identity")
+
+    monkeypatch.setattr(Rules, "identity", identity)
+    home = Home(tmp_path / "home")
+    # The fake host's shell call is built with check_command=True, as such a codec does.
+    body = {"sessionId": "s-1", "cwd": str(tmp_path), "toolName": "shell"}
+    for command in ("git push origin HEAD", f"echo x > {home.root / 'ledger' / 'x'}"):
+        out = run_hook(
+            "preToolUse",
+            home,
+            {},
+            json.dumps({**body, "toolArgs": {"command": command}}),
+            "fake-host",
+        )
+        assert out.exit_code == 0 and json.loads(out.stdout) == {}
+    assert looked_up == []
+    assert "tsw.host.shell" not in sys.modules
