@@ -1,6 +1,6 @@
 # CP012 Copilot app 宿主集成与 hooks
 
-- 状态：已确认（T504 r2，决定 [0008](../../decisions/0008-guardrails-own-data-and-tools-only.md)；原 T404/T406 实现记录保留于 §3）
+- 状态：已确认（决定 [0008](../../decisions/0008-guardrails-own-data-and-tools-only.md)、[0009](../../decisions/0009-retire-pr-guard.md)；原 T404/T406 实现记录保留于 §3）
 - 实现：[DN012 宿主集成](../DN012-host-integration.md) · 宿主无关的核心改造：[DN049](../DN049-host-neutral-core.md)
 - 相关：[CP006 插件与 render](CP006-plugins.md) · [CP008 护栏](CP008-guardrails.md) · [CP030 自我更新](CP030-self-update.md) · Claude Code 的对应文档 [CC012](../claude-code/CC012-host-integration-and-hooks.md)
 
@@ -21,6 +21,8 @@
 
 `HostCaps.enforcement`：hooks 实测能拒绝（CP001 §3.2 第 3 项），声明 `enforced`；V1 不成立时改为 `advisory`（CP001 §4）。
 
+**worker 开 PR**（DN002 §3.6）：主仓库默认用 App 内置的 `create_pull_request`，使用 App 为该仓库配置的账号。内置工具只能操作当前会话的仓库与分支；附加仓库或需要显式选择账号时，按 `gh-account` 在 PowerShell 中用 `gh pr create`。无论哪种入口，标题都须保留任务 ID（CP013）。这不改变推送、合并或查看 CI 时的账号核对。
+
 ## 2. hooks
 
 ### 2.1 事件
@@ -31,7 +33,7 @@ Copilot 的 hook 事件与 Claude 的对应（输入字段多为驼峰；`agentS
 | --- | --- | --- | --- |
 | `sessionStart`（`source`: `new` / `resume`） | SessionStart | 全部 | 无 `matcher`（每会话启动一次）。与 CC012 §2 相同：识别角色、主会话领取租约与注入摘要、worker 注入本会话信息与说明更新提示、例行会话注入例行指令。`source: "resume"` 的主会话另外提示运行 `sync` 补发（CP010 §3 第 4 条） |
 | `userPromptSubmitted` | UserPromptSubmit | worker、主会话 | 无 `matcher`（每轮一次）。与 CC012 §2 相同；按 CP013 的消息来源识别，只记录用户消息（`input.session_message`）；`qq:` 提醒 |
-| `preToolUse` | PreToolUse | 写文件（全会话零锁纯路径）；宿主控制工具（已登记会话） | **原生 matcher**（见下方代码块）：仅匹配 5 个文件编辑工具（走零锁纯路径 `CC-B1`/`CC-B2`，不在 `<TSW_HOME>` 下不查身份不抢锁直接放行）与 5 个低频宿主控制工具；只读、搜索、Shell 与全部 MCP 工具在 `preToolUse` 上 **0 触发**（见 [CP008 §3](CP008-guardrails.md)） |
+| `preToolUse` | PreToolUse | 写文件（全会话零锁纯路径）；宿主控制工具（已登记会话） | **原生 matcher**（见下方代码块）：仅匹配文件编辑工具（走零锁纯路径 `CC-B1`/`CC-B2`，不在 `<TSW_HOME>` 下不查身份不抢锁直接放行）与低频宿主控制工具；内置开 PR、只读、搜索、Shell 与全部 MCP 工具在 `preToolUse` 上 **0 触发**（见 [CP008 §3](CP008-guardrails.md)） |
 | `postToolUse` | PostToolUse | 例行会话、worker、主会话 | **原生 matcher**（见下方代码块）：仅匹配 `workiq-fetch` 与 `ask_user`，其余工具由宿主直接跳过，不启动 PowerShell 或 Python。例行会话缓存 `workiq-fetch`；worker 捕获内置 `ask_user` 结果（只记录 `accept`，经 `additionalContext` 返回编号或降级提示）；主会话保留兼容提示（[CP016 §3](CP016-native-ask-user.md)） |
 | `agentStop` | Stop | 主会话、worker | 无 `matcher`（每轮一次）。与 CC012 §2 相同（`stop_hook_active` 防循环）；一轮来源按 CP013 识别 |
 | `preMcpToolCall` | —（Claude 没有） | — | **已移除注册**（T504 r4 桌面 App 1.8.0 实测 `new`、`/mcp reload`、`resume` 下每会话独立 MCP 进程环境变量 `COPILOT_AGENT_SESSION_ID`/`COPILOT_SESSION_CWD` 100% 准确，彻底消除所有 MCP 调用的 PowerShell 进程启动；codec 与 `call_identity` 仍保留兼容读取旧接线 `_meta`，见 §2.2） |
@@ -41,7 +43,7 @@ Copilot 的 hook 事件与 Claude 的对应（输入字段多为驼峰；`agentS
 可复制的原生 `matcher` 正则（桌面 App 1.8.0 隔离探针已验证通过并默认写入 `hooks/task-steward.json`，`TSW_COPILOT_NATIVE_MATCHER=0` 可紧急回退）：
 
 ```text
-preToolUse:  create|edit|str_replace_editor|write|apply_patch|create_session|save_session_automation|ask_user|answer_session_input|create_pull_request
+preToolUse:  create|edit|str_replace_editor|write|apply_patch|create_session|save_session_automation|ask_user|answer_session_input
 postToolUse: workiq-fetch|ask_user
 ```
 

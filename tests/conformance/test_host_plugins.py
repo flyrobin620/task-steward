@@ -144,6 +144,28 @@ def test_a_home_renders_for_each_host(tmp_path: Path) -> None:
         (home.root / "roles").mkdir(parents=True)
         written = registry.host_integrations(_env())[name].render_instructions(home)
         assert written and all(p.is_file() for p in written)
+        worker = (home.root / "roles" / "worker.md").read_text(encoding="utf-8")
+        assert "每个 PR 标题都以任务 ID 开头" in worker and "feat(T509)" in worker
+        assert (
+            worker.index("总结改动")
+            < worker.index("需要确认的要点")
+            < worker.index("优先展示 Markdown")
+            < worker.index("再请用户确认")
+        )
+
+
+def test_a_plugin_api_1_pull_request_call_needs_no_identity(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unexpected_lookup(self: Rules) -> None:
+        pytest.fail("A legacy PR call must not read the session identity")
+
+    monkeypatch.setattr(Rules, "identity", unexpected_lookup)
+    call = ToolCall("create_pr", "legacy-pr")
+    assert not call.writes
+    hook = HookEvent(kind="pre_tool", name="preToolUse", cwd=tmp_path, tool=call)
+    host = registry.host_integrations(_env())["fake-host"]
+    assert Rules(Home(tmp_path), {}, host).run(hook) is None
 
 
 def test_a_plugin_api_1_codec_that_asks_for_command_checks_still_works(

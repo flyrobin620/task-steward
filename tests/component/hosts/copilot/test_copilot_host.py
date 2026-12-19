@@ -160,7 +160,8 @@ def test_render_writes_the_apps_instructions_in_its_words(home: Home) -> None:
         assert "http://127.0.0.1:47800" not in text
         assert "右键选 Open link" not in text
     assert "只给 Dashboard 的 http 链接" not in worker
-    assert "CC-B14" in worker and "create_pull_request" in worker
+    assert "CC-B14" not in worker and "主仓库默认用内置 `create_pull_request`" in worker
+    assert "附加仓库明确指定 `-R <host>/<owner>/<name>`" in worker
     # The reference wiring names this data directory and the product's launcher.
     hooks_ref = json.loads((root / install.REF_HOOKS).read_text(encoding="utf-8"))
     line = hooks_ref["hooks"]["preToolUse"][0]["powershell"]
@@ -790,7 +791,7 @@ def test_native_ask_user_orchestrator_guidance_and_cc_b13_cc_b11_guards(
     assert "CC-B13" in agents_text and "原生 `ask_user`" in agents_text
 
 
-# -------------------------------------------- stage_file & CC-B14 (CP029, CP008, T439)
+# -------------------------------------------- stage_file & host-owned tools (CP029, CP008)
 
 
 def test_stage_file_syncs_work_and_worktree_files_with_assets_and_blocks_escapes(
@@ -994,7 +995,7 @@ def test_stage_file_syncs_work_and_worktree_files_with_assets_and_blocks_escapes
     assert held_target.read_text(encoding="utf-8") == "# Updated while open\n"
 
 
-def test_guard_leaves_session_files_to_the_app_and_denies_create_pull_request(
+def test_guard_leaves_session_files_and_pull_requests_to_the_app(
     home: Home, copilot_env: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repo = checkout(tmp_path)
@@ -1049,23 +1050,9 @@ def test_guard_leaves_session_files_to_the_app_and_denies_create_pull_request(
         ("tsw-whoami", {}),
         ("workiq-fetch", {}),
         ("save_session_automation", {"clear": True}),
+        ("create_pull_request", {"title": "fix: demo"}),
     ):
         assert pre(name, args) == {}, name
     denied = pre("edit", {"path": str(home.root / "config" / "task-steward.json")})
     assert denied["permissionDecisionReason"].startswith("CC-B1 ")
     assert looked_up == []
-    # The host control tools need the session: CC-B14 looks it up.
-    monkeypatch.setattr(Rules, "identity", real_identity)
-    monkeypatch.setattr(Ledger, "view", real_view)
-
-    # CC-B14: built-in create_pull_request is denied for worker and routine sessions.
-    denied_pr = pre("create_pull_request", {"title": "fix: demo"})
-    assert denied_pr["permissionDecision"] == "deny"
-    assert "CC-B14" in denied_pr["permissionDecisionReason"]
-    assert "gh pr create" in denied_pr["permissionDecisionReason"]
-
-    started = h.run("routine_start", user_turn=True)
-    h.run("routine_bind", generation=started["events"][0]["data"]["generation"], session_id="r-1")
-    routine_pr = pre("create_pull_request", {"title": "x"}, sid="r-1", cwd=home.root)
-    assert routine_pr["permissionDecision"] == "deny"
-    assert routine_pr["permissionDecisionReason"].startswith("CC-B14")  # CP008 §3.2

@@ -348,7 +348,6 @@ CALLS = {
     "timer": ToolCall(kind="timer", tool="save_session_automation", prompt="run"),
     "ask_user": ToolCall(kind="ask_user", tool="ask_user"),
     "answer_peer_input": ToolCall(kind="answer_peer_input", tool="answer_session_input"),
-    "create_pr": ToolCall(kind="create_pr", tool="create_pull_request"),
 }
 ROLES: dict[str, dict[str, Any]] = {
     "orchestrator": {"role": "orchestrator"},
@@ -362,14 +361,14 @@ ROLES: dict[str, dict[str, Any]] = {
 }
 # CP008 §3.2 on a host that marks its timers (Copilot): the rule each role meets, None to allow.
 MATRIX = {
-    "orchestrator": ("CC-B9", None, "CC-B15", "CC-B13", None),
-    "worker": (None, "CC-B8", None, "CC-B13", "CC-B14"),
-    "routine": ("CC-B11", None, "CC-B11", "CC-B13", "CC-B14"),
-    "revoked": ("CC-B10", "CC-B10", None, "CC-B13", "CC-B14"),
-    "pending worker": ("CC-B10", "CC-B10", None, None, "CC-B14"),
-    "pending routine": ("CC-B10", "CC-B10", None, None, "CC-B14"),
-    "spare": ("CC-B10", "CC-B10", None, None, "CC-B14"),
-    "none": (None, None, None, None, None),
+    "orchestrator": ("CC-B9", None, "CC-B15", "CC-B13"),
+    "worker": (None, "CC-B8", None, "CC-B13"),
+    "routine": ("CC-B11", None, "CC-B11", "CC-B13"),
+    "revoked": ("CC-B10", "CC-B10", None, "CC-B13"),
+    "pending worker": ("CC-B10", "CC-B10", None, None),
+    "pending routine": ("CC-B10", "CC-B10", None, None),
+    "spare": ("CC-B10", "CC-B10", None, None),
+    "none": (None, None, None, None),
 }
 
 

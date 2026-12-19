@@ -180,8 +180,8 @@ def test_switching_a_guardrail_off_is_a_permission_change(home: Home) -> None:
     changed = confedit.read_text(home)
     refused: list[Any] = [
         *(["CC-B1", rule] for rule in ("CC-B8", "CC-B9", "CC-B10", "CC-B11")),
-        *([rule] for rule in ("CC-B13", "CC-B14", "CC-B15")),
-        *([f"CC-B{n}"] for n in (3, 4, 5, 6, 7, 12)),
+        *([rule] for rule in ("CC-B13", "CC-B15")),
+        *([f"CC-B{n}"] for n in (3, 4, 5, 6, 7, 12, 14)),
         ["CC-B99"],
         "CC-B1",
     ]

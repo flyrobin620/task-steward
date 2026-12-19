@@ -377,12 +377,12 @@ Copilot 宿主启用内置 `ask_user` 选择框（[CP016](copilot/CP016-native-a
 
 ## 10. 会话文件目录与内置 PR 工具拦截（T439）
 
-状态：已确认（M-T439-1）。为支持 Copilot 宿主把面向用户查看的展示文件同步到本会话 `files/`（[CP029](copilot/CP029-outputs-in-work-dir.md)）并防止内置 PR 工具覆盖 worker 会话标题（[CP008 §3](copilot/CP008-guardrails.md#3-解析copilot-的工具与-hook-输入)），核心增加两项最小、宿主无关的能力扩展；Claude Code 宿主的缺省取值使它的行为、MCP `tools/list` 与 golden 快照逐字节不变：
+本会话 `files/` 的展示文件同步沿用 T439 的决定（M-T439-1）。内置 PR 工具不再拦截，旧插件的中性动作保持可读：
 
 | 项 | 核心改动 | 缺省（Claude Code） | Copilot | 详见 |
 | --- | --- | --- | --- | --- |
 | 本会话展示文件目录与确定性同步工具（`stage_file`） | `HostCaps.session_files: bool = False` 与 `HostIntegration.session_files_dir(session_id, env) -> Path | None`；MCP 工具 `stage_file` 仅在配置宿主 `session_files=True` 时于 `tools/list` 列出，负责安全复制（含 worktree 镜像到 `work/<任务>/<attempt>/` 与相对图片资源复制）并格式化双链接；护栏 `Rules` 对 worker 放行本会话 `session_files_dir` 内的写入（逐级防符号链接逃逸与跨会话写入） | `session_files=False`、`session_files_dir` 返回 `None`；`tools/list` 不含 `stage_file`，护栏与 golden 不变 | `session_files=True`、`session_files_dir` 返回 `<COPILOT_HOME>/session-state/<会话 ID>/files` | CP029 §2、CP008 §3 |
-| 拒绝内置开 PR 工具覆盖会话标题（CC-B14） | `ToolCall.kind` 增加 `create_pr`（纳入 `ToolCall.writes`）；`Rules.on_pre_tool` 对 worker 拒绝 `create_pr`，引导改用命令行 `gh pr create`（受 CC-B5 与 `gh-account` 约束且不触发宿主改名） | `ClaudeCodeHookCodec` 永不产出 `create_pr`，行为完全不变 | `preToolUse` 映射 `create_pull_request` 为 `create_pr` 并拒绝 | CP008 §3、CP013 |
+| 内置开 PR 工具（CC-B14 已退役） | `plugin_api=1` 保留已弃用的 `ToolCall.kind="create_pr"`，不计入 `writes`，和 `other` 一样不查身份、无条件通过 tsw 护栏 | 不产生 `create_pr` | 不挂钩；旧接线或批量输入中的 `create_pull_request` 归 `other` | CP008 §3、DN008 §10 |
 
 ## 11. 原地 MCP 重载能力（T451）
 

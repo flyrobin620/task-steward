@@ -169,9 +169,10 @@ def test_pre_tool_use_line_starts_python_only_for_hooked_tools(home: Home, tmp_p
         return marker.exists()
 
     base = {"sessionId": "s-1", "cwd": str(home.root)}
-    for name in ("view", "grep", "glob", "powershell", "tsw-whoami", "workiq-fetch"):
+    skipped = ("view", "grep", "glob", "powershell", "tsw-whoami", "workiq-fetch")
+    for name in (*skipped, "create_pull_request"):
         assert not started({**base, "toolName": name, "toolArgs": {"path": "create"}}), name
-    for name in ("edit", "create", "apply_patch", "create_session", "create_pull_request"):
+    for name in ("edit", "create", "apply_patch", "create_session", "answer_session_input"):
         assert started({**base, "toolName": name, "toolArgs": {}}), name
     batch = {**base, "toolCalls": [{"id": "c1", "name": "view", "args": {}}]}
     assert started(batch)
@@ -220,7 +221,7 @@ def test_post_tool_use_line_captures_ask_user_and_pre_tool_use_denies_cc_b13(hom
     assert denied["permissionDecision"] == "deny" and "CC-B13" in denied["permissionDecisionReason"]
 
 
-def test_surface_cc_b14_session_files_guard_and_mcp_stage_file(home: Home, tmp_path: Path) -> None:
+def test_surface_pull_requests_session_files_and_mcp_stage_file(home: Home, tmp_path: Path) -> None:
     # Set up a Copilot data directory with a real bound worker and a work file to stage.
     copilot_dir = tmp_path / "cp-surface"
     origin, repo = tmp_path / "origin.git", tmp_path / "repo"
@@ -266,8 +267,7 @@ def test_surface_cc_b14_session_files_guard_and_mcp_stage_file(home: Home, tmp_p
     work_dir.mkdir(parents=True, exist_ok=True)
     (work_dir / "result.md").write_text("# Surface\n", encoding="utf-8")
 
-    # 1. Surface preToolUse via real PowerShell hook: CC-B14 denies create_pull_request,
-    # own session files/ write is allowed, cross-session write is denied.
+    # 1. The real PowerShell hook leaves PRs and session files to the app.
     pre = install.powershell_line("preToolUse", home.root, sys.executable)
     env_run = {**os.environ, "COPILOT_HOME": str(copilot_dir)}
 
@@ -285,7 +285,7 @@ def test_surface_cc_b14_session_files_guard_and_mcp_stage_file(home: Home, tmp_p
         assert proc.returncode == 0, proc.stderr
         return json.loads(proc.stdout)
 
-    pr_denied = run_pre(
+    pr = run_pre(
         {
             "sessionId": sid,
             "cwd": str(wt),
@@ -294,8 +294,16 @@ def test_surface_cc_b14_session_files_guard_and_mcp_stage_file(home: Home, tmp_p
             "toolArgs": {"title": "fix: x"},
         }
     )
-    assert pr_denied["permissionDecision"] == "deny"
-    assert "CC-B14" in pr_denied["permissionDecisionReason"]
+    assert pr == {}
+    batch = {
+        "sessionId": sid,
+        "cwd": str(wt),
+        "toolCalls": [
+            {"id": "c_pr", "name": "create_pull_request", "args": {}},
+            {"id": "c_peer", "name": "answer_session_input", "args": {}},
+        ],
+    }
+    assert "CC-B13" in run_pre(batch)["permissionDecisionReason"]
 
     own_file = copilot_dir / "session-state" / sid / "files" / "note.md"
     assert (

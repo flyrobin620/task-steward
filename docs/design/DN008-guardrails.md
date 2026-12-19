@@ -1,7 +1,7 @@
 # DN008 校验原则：只为防错的确定性护栏
 
 - 状态：已确认（T504 r2，决定 [0008](../decisions/0008-guardrails-own-data-and-tools-only.md)；核心原则：**tsw 只保护自己的数据和工具**；T242 r2 奠定防错边界；T332 §2、§9 workdeck 在安全边界之内，经它发来的消息按用户本人的话处理）
-- 日期：2026-11-08（2026-12-18 按 T504 r2 修订）
+- 日期：2026-11-08（2026-12-18 按 T504 r2 修订；2026-12-19 按决定 [0009](../decisions/0009-retire-pr-guard.md) 退役 CC-B14）
 - 相关：[DN001 总体架构](DN001-architecture.md) · [DN002 任务状态机](DN002-task-state-machine.md) · [DN006 插件层](DN006-plugin-layer.md) · Claude Code 实现：[CC008 护栏](claude-code/CC008-guardrails.md) · Copilot 实现：[CP008 护栏](copilot/CP008-guardrails.md)
 
 ## 1. 背景
@@ -32,7 +32,7 @@ DN001–DN007 把 tsw 的 hooks、角色解析、用户来源核实与账本摘�
 2. **核心原则：tsw 只保护自己的数据和工具（T504 r2）。** tsw 的护栏边界严格收口于三件事：
    - **tsw 自己的数据**：数据目录中的自有目录（`ledger/`、`runs/`、`todo/`、`config/`、`outbox/`、`legacy/`、`views/`、`cache/`、`locks/`、`roles/`）与 tsw 生成的宿主配置文件；
    - **tsw 自己的工具与状态机**：MCP 工具按角色/租约/版本/任务范围与状态机守卫（`G-*`）把关，CLI 自身按会话环境拒绝写命令；
-   - **破坏 tsw 流程与来源不变量的少数宿主控制工具**：仅拦截那些宿主自身无法防、但会直接破坏 tsw 状态机或 G-USER 来源边界的特定宿主内置工具（如未落账建会话、代答子会话提问框、主会话阻塞式弹窗、worker 内置建 PR 覆写标题、未标记定时提示）。
+   - **破坏 tsw 流程与来源不变量的少数宿主控制工具**：仅拦截那些宿主自身无法防、但会直接破坏 tsw 状态机或 G-USER 来源边界的特定宿主内置工具（如未落账建会话、代答子会话提问框、主会话阻塞式弹窗、未标记定时提示）。
 3. **tsw 的校验只防 C 类错误，且尊重用户显式权限选择。** 它们是护栏（guardrail）：在诚实的 agent 触碰 tsw 领地或踩到已知宿主协议坑时拦下它，并告诉它怎样做对。业务文件的读写、临时目录访问、任意 Shell 命令（含远端 `git`/`gh` 命令）以及用户开启 `bypassPermissions` 后承担的一般风险，**一律交还宿主与用户**。
 4. **注入内容（D）不是 tsw 的问题。** agent 在工作中读到的不可信数据，按数据处理是宿主与 agent 本身的职责；tsw 不扫描、不过滤，也不为此设检查。
 5. **workdeck 在边界之内**（用户 2026-11-21 认定，T327 M-T327-5，T332）。workdeck 是用户自己安装的远程门户：门户经 Entra 认证用户，只放行该 devbox 的 owner，本机的 daemon 以用户身份运行，把门户发来的消息投递到用户的会话。用户原话：
@@ -48,7 +48,7 @@ DN001–DN007 把 tsw 的 hooks、角色解析、用户来源核实与账本摘�
 | 类别 | 例子 | 把关点 |
 | --- | --- | --- |
 | 误改 tsw 自有数据 | 用文件编辑工具直接改 `ledger/`、`config/`、`cache/state.sqlite`，把报告直接写进 `runs/` 绕过 `submit`，或编辑 tsw 在数据目录根目录生成的宿主说明/skill/设置文件 | 文件编辑工具的零锁纯路径 `preToolUse`（`CC-B1`、`CC-B2`）+ 账本摘要链（`reduce_to` 验尾部与增量，`ledger audit` 验全链） |
-| 走错 tsw 流程步骤 | delegated 模式下没调 `attempt_start` 就建会话；没评审就 `submit`；用命令行绕过 MCP 写账本 | 极窄宿主工具 `preToolUse`（`CC-B9`、`CC-B14`、`CC-B15`）+ MCP/CLI 自身守卫与 `G-SUBMIT` |
+| 走错 tsw 流程步骤 | delegated 模式下没调 `attempt_start` 就建会话；没评审就 `submit`；用命令行绕过 MCP 写账本 | 极窄宿主工具 `preToolUse`（`CC-B9`、`CC-B15`）+ MCP/CLI 自身守卫与 `G-SUBMIT` |
 | 误认用户来源 | 把定时提示、跨会话消息、主会话代答（`answer_session_input`）当成用户答复 | `userPromptSubmitted` / `postToolUse` 来源过滤 + `CC-B8`、`CC-B13` + `G-USER` / `G-CHANGE` |
 | 状态漂移与对象错误 | 两个主会话同时派发；已被替换的会话继续调写工具；基于旧版本做决定；操作别的任务；提交或合并的 HEAD 不是最后评审的 HEAD | MCP 角色与任务范围校验、`G-LEASE`、`expected_version`、`command_id`、`G-SUBMIT` |
 
@@ -117,6 +117,7 @@ DN001–DN007 把 tsw 的 hooks、角色解析、用户来源核实与账本摘�
 
 ## 10. 不由 tsw 校验的内容
 
+- **开 PR 的工具和标题**：关联 PR 可能改变会话的显示标题，不改变任务绑定、状态机或用户消息来源。`CC-B14` 退役，编号不复用。worker 按 [DN002 §3.6](DN002-task-state-machine.md) 在 PR 标题中保留任务 ID；这是交付约定，不在 hook 中检查，也不扩大任务书的交付授权。
 - **业务仓库与外部路径的任意文件读写**：是否允许写主仓库检出、临时目录、其他项目或系统路径，交给宿主的权限模式、沙箱与用户选择；tsw 仅在 `preToolUse` 中保护 `<TSW_HOME>` 下自己的自有目录与生成文件（§2 第 2 条）。
 - **任意 Shell 命令执行（含远端** `git push` **/** `gh pr create` **/** `gh pr merge` **的命令行事前解析）**：tsw 不再对 `Bash` / `PowerShell` 挂 `preToolUse`，不再解析重定向、文件 cmdlet、子命令参数或可执行文件求哈希；仓库交付授权由任务书、GitHub 分支保护/账号隔离与 `G-SUBMIT` 后置核验把关。
 - **Dashboard 令牌存储的读取**：`tsw-dashboard-secret` 目录中仅保存令牌的 SHA-256 摘要，不存明文令牌（DN022 §1），读到也无法登录；不为它对只读/搜索/MCP 工具挂 `preToolUse`。tsw 自身凭证防泄漏靠“磁盘不存明文令牌”（如 Dashboard 哈希存储、workdeck Entra 令牌仅驻内存）实现。

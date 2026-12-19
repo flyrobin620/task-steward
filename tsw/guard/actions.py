@@ -22,7 +22,7 @@ ToolKind = Literal[
     "mcp",
     "ask_user",
     "answer_peer_input",
-    "create_pr",
+    "create_pr",  # Deprecated; accepted from plugin_api 1 codecs (decision 0009).
     "other",
 ]
 AskOutcome = Literal["accept", "decline", "cancel", "other"]
@@ -39,7 +39,7 @@ class ToolCall:
     scheduled ``prompt``; ``mcp``: ``server`` and ``mcp_tool``; ``ask_user``: the host's native
     interactive question box (``ask_outcome`` and ``ask_text`` on post-tool, DN049 §9);
     ``answer_peer_input``: answering another session's open question box (refused by CC-B13);
-    ``create_pr``: the host's built-in pull request tool (CC-B14); ``other``: anything else.
+    ``create_pr``: a legacy pull request call, treated like ``other`` (anything else).
     ``tool`` is the host's own name, kept for messages and for host-specific checks such as the
     routine session's fetch tools.
     """
@@ -72,10 +72,9 @@ class ToolCall:
     @property
     def writes(self) -> bool:
         """A hooked host control call a session that may not act yet (pending, revoked, an
-        unclaimed spare) is refused: creating a session or setting a timer (CC008 CC-B10),
-        opening a pull request (CP008 CC-B14). File edits are checked by path alone (CC-B1,
-        CC-B2) and shell commands are not hooked (DN008 §10)."""
-        return self.kind in ("start_session", "timer", "create_pr")
+        unclaimed spare) is refused: creating a session or setting a timer (CC008 CC-B10).
+        File edits are checked by path alone (CC-B1, CC-B2)."""
+        return self.kind in ("start_session", "timer")
 
 
 HookKind = Literal["session_start", "prompt", "pre_tool", "post_tool", "stop", "other"]

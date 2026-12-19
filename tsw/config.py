@@ -52,10 +52,10 @@ REMOVED_WITH_WARNING = ("roles.comparison",)
 # The hooks' guardrails (CC008 §3, CP008 §3) as ``guardrails.disabled`` sees them (DN003 §3.5c,
 # DN008 §5 rule 4): the user may switch off the two that guard tsw's own files; the others guard
 # the state machine or where the user's words come from and stay on. Retired numbers are never
-# reused (decision 0008).
+# reused (decisions 0008 and 0009).
 GUARDRAILS_DISABLEABLE = ("CC-B1", "CC-B2")
-GUARDRAILS_ALWAYS_ON = ("CC-B8", "CC-B9", "CC-B10", "CC-B11", "CC-B13", "CC-B14", "CC-B15")
-GUARDRAILS_RETIRED = ("CC-B3", "CC-B4", "CC-B5", "CC-B6", "CC-B7", "CC-B12")
+GUARDRAILS_ALWAYS_ON = ("CC-B8", "CC-B9", "CC-B10", "CC-B11", "CC-B13", "CC-B15")
+GUARDRAILS_RETIRED = ("CC-B3", "CC-B4", "CC-B5", "CC-B6", "CC-B7", "CC-B12", "CC-B14")
 # Default fields that a configuration may delete with ``null`` (DN003 §5a); every other default
 # field must be present in the effective configuration.
 OPTIONAL = ("roles.reviewer.fallback_session", "input.decision_digest.channel")
@@ -731,9 +731,7 @@ def _validate_guardrails(values: dict[str, Any], problems: list[str]) -> None:
                 f"只能关闭 {allowed}"
             )
         elif rule in GUARDRAILS_RETIRED:
-            problems.append(
-                f"guardrails.disabled: {rule} 已退役（决定 0008），不需要关闭；只能关闭 {allowed}"
-            )
+            problems.append(f"guardrails.disabled: {rule} 已退役，不需要关闭；只能关闭 {allowed}")
         else:
             problems.append(f"guardrails.disabled: 未知的护栏规则 {rule!r}；只能关闭 {allowed}")
 

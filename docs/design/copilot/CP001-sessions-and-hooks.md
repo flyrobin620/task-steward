@@ -214,6 +214,6 @@ GitHub Copilot app 1.6.2，2026-12-07：
 - `gate` 的检查与分片、`live` 的 tsw 与 git 子进程不继承 `CLAUDE*`、`ANTHROPIC*`、`CODEX*`、`COPILOT*` 或 `GIT_CONFIG_*`。运行显式给出的测试环境最后生效。不要从父进程删除 `COPILOT_HOME`：真正接线与拆线必须用同一个用户配置目录。
 - **A4（App）**：T001 的 `input.escalated`（会话内提问）、`input.session_message`（`actor.via=postToolUse`、原文“只要 int”）、`input.resolved` 依次发生；核对同一绑定会话、问题号及答复引用的 `M-…`。槽位还要求同一 worker 的表单投递回执。脚本代选只验证测试任务，不代表真实用户授权。
 - **隔离探针**：`python tools/live.py copilot-e2e prepare` 后运行 `python tools/live.py copilot-e2e probe <运行>`，无需接线或调用模型。需要 Node.js 和本机 Copilot 随附的运行时与 SDK（可用 `TSW_LIVE_COPILOT_RUNTIME` 指定 `copilot-runtime.exe`）。探针在运行目录内使用独立数据目录、账本和 `COPILOT_HOME`，不污染 A4；`run --yes` 在接线前自动运行。`probe.json` 只对本次运行的构建有效，`rebuild` 后重跑，缺少证据不能通过 `verify`。
-  - **P1（CP008、CP016）**：向分支构建生成的 PowerShell `preToolUse` 注入模拟请求，核对 CC-B13 拒绝代答、CC-B14 拒绝 worker 内置建 PR、CC-B15 拒绝主会话原生表单且允许 worker 表单。不会实际执行被拒动作。主会话通过真实 MCP 调用 `present_question`，核对立即返回原选项、不产生待答请求。
+  - **P1（CP008、CP016）**：向分支构建生成的 PowerShell `preToolUse` 注入模拟请求，核对 CC-B13 拒绝代答、CC-B15 拒绝主会话原生表单，worker 表单与内置开 PR 调用均放行。不实际创建 PR。主会话通过真实 MCP 调用 `present_question`，核对立即返回原选项、不产生待答请求。
   - **P2（CP029）**：真实 `stage_file` 同步 worker 平铺文件、主会话两个任务及同任务 `work` / `runs` 的同名文档和相对图片，全部写完再比对路径、双链接与内容。不代替 App 或门户点击观察。
   - **P3（CP030）**：在隔离 worker 已用 `tsw-ask_user` 落账时，对主会话执行 `/mcp reload` 对应的 `session.mcp.reload`，核对主会话身份与构建不变、`whoami.runtime.started_at` 更新，同时 worker 的会话、任务与 MCP 启动时间不变。向隔离 `postToolUse` 注入表单结果，worker 用返回的消息号登记答复，P1 复核账本中只有 worker 的问题且引用正确。这不是 A4 的真实 App 表单证据。验证运行时而非输入框，不要求已有会话重载 hooks。

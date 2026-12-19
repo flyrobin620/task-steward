@@ -122,7 +122,6 @@ PRE_TOOL_TOOLS = (
     "save_session_automation",
     "ask_user",
     "answer_session_input",
-    "create_pull_request",
 )
 POST_TOOL_TOOLS = ("workiq-fetch", "ask_user")
 MATCHERS = {"preToolUse": "|".join(PRE_TOOL_TOOLS), "postToolUse": "|".join(POST_TOOL_TOOLS)}
