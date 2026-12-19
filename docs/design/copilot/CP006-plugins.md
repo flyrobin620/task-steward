@@ -12,7 +12,7 @@ tsw 在 GitHub Copilot app 中通过**用户级配置**提供 MCP 注册与 hook
 
 | 生成 / 写入的文件 | 内容 |
 | --- | --- |
-| `copilot/plugin/hooks.json` → `<COPILOT_HOME>/hooks/task-steward.json` | CP012 §2.1 注册的事件；在桌面 App 1.8.0 隔离探针通过后，对 `preToolUse` 与 `postToolUse` 启用原生 `matcher`，并采用 `exec`/`args` 直启精简 Python 入口；探针未通过的项保留内联 PowerShell 兜底包装（异常或空输出一律打印 `{}` 并退出 0，防 App fail-closed 误拦） |
+| `copilot/plugin/hooks.json` → `<COPILOT_HOME>/hooks/task-steward.json` | CP012 §2.1 注册的事件；`preToolUse` 与 `postToolUse` 已在桌面 App 1.8.0 实测通过并默认启用原生 `matcher`（`TSW_COPILOT_NATIVE_MATCHER=0` 可回退）；因桌面 App 1.8.0 对 `exec`/`args` 启动失败与非零退出为 fail-closed，继续保留内联 PowerShell 故障放行兜底包装（异常或空输出一律打印 `{}` 并退出 0） |
 | `copilot/plugin/mcp.json` → `<COPILOT_HOME>/mcp-config.json`（仅 `mcpServers.tsw`） | MCP server `tsw`：`<python> -X utf8 <检出>/plugin/bin/tsw_launch.py mcp`，环境 `TSW_HOST=copilot`、`TSW_REPO=<检出>`、`TSW_HOME=<数据目录>`；用户的其他 MCP 服务器原样保留，改动前先备份 |
 
 - **安装与更新**：`tsw setup install` 的用户设置步骤与 `tsw host render` 后的 `update_plugin` 把参考副本同步进 `<COPILOT_HOME>`（缺省 `~/.copilot`）；卸载只移除 `hooks/task-steward.json` 与 `mcpServers.tsw`（DN009 §7）。不写 App 的任何权限设置（CP008 §4）。

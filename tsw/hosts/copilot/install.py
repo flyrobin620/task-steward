@@ -11,13 +11,13 @@ personal hooks directory and MCP configuration are the documented places.
 - ``hooks/task-steward.json`` is tsw's own file: every hook runs one PowerShell line that starts
   ``tsw_launch.py guard <event> --host copilot`` with the hook input and prints its answer; when
   Python is missing, fails or prints nothing it prints ``{}`` (allow) and exits 0, because the
-  app's ``preToolUse`` stops the tool when a hook fails (CP008 §2). The line skips, without
-  starting Python, the calls tsw has nothing to say about: ``preToolUse`` and ``postToolUse``
-  for any tool but the few tsw decides on (decision 0008; a ``preToolUse`` batch, ``toolCalls``,
-  always goes on), and ``preMcpToolCall`` to other servers. The app's own ``matcher``, which
-  would start no hook at all for the other tools (CP012 §2.1), stays off (``native_matcher``)
-  until the desktop app 1.8.0 probe confirms it for single calls and parallel batches alike
-  (CP008 §5).
+  app's ``preToolUse`` stops the tool when a hook fails (CP008 §2, confirmed fail-closed on
+  Desktop App 1.8.0 for ``exec``/``args`` missing executable and non-zero exit). ``preToolUse``
+  and ``postToolUse`` emit the app's native ``matcher`` by default (verified on Desktop App 1.8.0:
+  unmatched read/search/shell/MCP tools start no process and parallel calls dispatch individually,
+  CP008 §5); set ``TSW_COPILOT_NATIVE_MATCHER=0`` to omit ``matcher`` as an emergency rollback.
+  The PowerShell line also keeps the same filter as a fallback for runtimes that ignore
+  ``matcher`` (and passes ``toolCalls`` batches and ``preMcpToolCall`` for ``tsw``).
 - ``mcp-config.json`` gets the server ``tsw`` (``TSW_HOST=copilot``); the user's other servers
   stay as they are, and the file is backed up before tsw changes it.
 
@@ -62,40 +62,19 @@ HOOK_EVENTS = (
     "agentStop",
 )
 HOOK_TIMEOUT_SECONDS = 20  # CP008 §2: the app allows the tool when a hook times out
-# Opt-in switch for emitting the app's native ``matcher`` on ``preToolUse`` and ``postToolUse``
-# (CP008 §5, AGENTS.md §4 step 5): off by default until the isolated desktop app 1.8.0 probe
-# verifies single calls and parallel ``toolCalls`` batches.
+# Native ``matcher`` on ``preToolUse`` and ``postToolUse`` is enabled by default after the
+# Desktop App 1.8.0 probe confirmed 0 process spawns for unmatched tools and individual toolName
+# dispatch on parallel calls (CP008 §5). Set ``TSW_COPILOT_NATIVE_MATCHER=0`` to opt out.
 NATIVE_MATCHER_ENV = "TSW_COPILOT_NATIVE_MATCHER"
+_FALSE_VALUES = frozenset({"0", "false", "no", "off"})
 
 
 def native_matcher_enabled(env: Mapping[str, str] | None = None) -> bool:
-    """Whether native ``matcher`` emission is enabled via ``TSW_COPILOT_NATIVE_MATCHER``."""
+    """Whether native ``matcher`` emission is enabled (True by default; set
+    ``TSW_COPILOT_NATIVE_MATCHER=0`` to fall back to PowerShell-only filtering)."""
     source = os.environ if env is None else env
-    return source.get(NATIVE_MATCHER_ENV, "").strip().lower() in ("1", "true", "yes", "on")
-
-
-def _reference_native_matcher(root: Path) -> bool:
-    """Whether the data directory's rendered reference hooks file enabled native matchers."""
-    data, _ = _read_json(root / REF_HOOKS)
-    hooks: Any = (data or {}).get("hooks")
-    if not isinstance(hooks, dict):
-        return False
-    entries: Any = cast("dict[str, Any]", hooks).get("preToolUse")
-    if not isinstance(entries, list) or not entries:
-        return False
-    first: Any = cast("list[Any]", entries)[0]
-    return isinstance(first, dict) and bool(cast("dict[str, Any]", first).get("matcher"))
-
-
-def native_matcher_for(root: Path | None, env: Mapping[str, str] | None = None) -> bool:
-    """Effective native-matcher choice: explicit ``TSW_COPILOT_NATIVE_MATCHER`` in ``env``
-    takes precedence (``1`` enables, ``0`` disables); when unset, inherit from the data
-    directory's rendered reference copy so desktop sessions that did not inherit the install
-    terminal's environment do not report enabled matchers as drifted."""
-    source = os.environ if env is None else env
-    if NATIVE_MATCHER_ENV in source and source[NATIVE_MATCHER_ENV].strip() != "":
-        return native_matcher_enabled(source)
-    return _reference_native_matcher(root) if root is not None else False
+    raw = source.get(NATIVE_MATCHER_ENV, "").strip().lower()
+    return raw not in _FALSE_VALUES
 
 
 # The tools the tool hooks run for (CP008 §3.1, CP012 §2.1): the file edit tools (CC-B1, CC-B2)
@@ -210,12 +189,11 @@ def hook_entry(
     python: str,
     checkout: Path | None = None,
     *,
-    native_matcher: bool = False,
+    native_matcher: bool = True,
 ) -> dict[str, Any]:
-    """One event's hook; with ``native_matcher``, the app's own ``matcher`` for the events that
-    filter tools (CP012 §2.1). Off until the desktop app 1.8.0 probe confirms it for single calls
-    and parallel ``toolCalls`` batches (CP008 §5, AGENTS.md §4 step 5): the PowerShell filter
-    does the same work meanwhile."""
+    """One event's hook; with ``native_matcher`` (default True, CP008 §5), emits the app's own
+    ``matcher`` for tool events while keeping the PowerShell filter as a fallback for runtimes
+    that ignore ``matcher`` and keeping the inline wrapper for fail-open safety."""
     entry: dict[str, Any] = {"type": "command"}
     if native_matcher and event in MATCHERS:
         entry["matcher"] = MATCHERS[event]
@@ -231,7 +209,7 @@ def hook_entry(
 
 
 def hooks_config(
-    home: Path, python: str, checkout: Path | None = None, *, native_matcher: bool = False
+    home: Path, python: str, checkout: Path | None = None, *, native_matcher: bool = True
 ) -> dict[str, Any]:
     """tsw's personal hooks file (CP012 §2.1); ``native_matcher`` as :func:`hook_entry`."""
     return {
@@ -264,7 +242,7 @@ def write_reference(root: Path, env: Mapping[str, str] | None = None) -> list[Pa
     installed wiring of this data directory runs (else the reference's, else this one)."""
     source = os.environ if env is None else env
     chosen = python_for(root, source)
-    native = native_matcher_for(root, source)
+    native = native_matcher_enabled(source)
     hooks = root / REF_HOOKS
     mcp = root / REF_MCP
     atomic_write(hooks, _dump(hooks_config(root, chosen, native_matcher=native)))
@@ -327,7 +305,7 @@ def _installed_home(env: Mapping[str, str]) -> Path | None:
 def wiring_state(env: Mapping[str, str], home: Path, python: str) -> dict[str, Any]:
     """Whether the app's copy of tsw's hooks and MCP server is what ``home`` and ``python``
     need: the differences, by piece."""
-    wanted_hooks = hooks_config(home, python, native_matcher=native_matcher_for(home, env))
+    wanted_hooks = hooks_config(home, python, native_matcher=native_matcher_enabled(env))
     wanted_server = mcp_server(home, python)
     hooks, _ = _read_json(hooks_path(env))
     mcp, readable = _read_json(mcp_path(env))
@@ -373,7 +351,7 @@ def write_wiring(
     hooks_backup = _backup(hooks, backups) if backups is not None else None
     servers = _servers(data)
     servers[MCP_SERVER] = mcp_server(home, python, checkout)
-    native = native_matcher_for(home, env)
+    native = native_matcher_enabled(env)
     atomic_write(hooks, _dump(hooks_config(home, python, checkout, native_matcher=native)))
     try:
         atomic_write(path, _dump({**data, "mcpServers": servers}))
@@ -604,15 +582,10 @@ def read_settings(env: Mapping[str, str]) -> tuple[dict[str, Any] | None, bool]:
     if data is None:
         return None, existed
     hooks, _ = _read_json(hooks_path(env))
-    explicit = (
-        native_matcher_enabled(env)
-        if NATIVE_MATCHER_ENV in env and env[NATIVE_MATCHER_ENV].strip() != ""
-        else None
-    )
     return {
         "hooks": hooks,
         "mcpServers": _servers(data),
-        "native_matcher": explicit,
+        "native_matcher": native_matcher_enabled(env),
     }, existed
 
 
@@ -626,13 +599,12 @@ def settings_diff(
     diff: list[dict[str, Any]] = []
     # The setup screens show each change as ``key：before → after`` (tsw/setup/interactive.py):
     # states, not the files' contents.
-    explicit = data.get("native_matcher")
-    if explicit is not None:
-        native = bool(explicit)
+    if "native_matcher" in data and data["native_matcher"] is not None:
+        native = bool(data["native_matcher"])
     elif NATIVE_MATCHER_ENV in values and values[NATIVE_MATCHER_ENV].strip() != "":
         native = native_matcher_enabled(values)
     else:
-        native = native_matcher_for(Path(home))
+        native = native_matcher_enabled()
     hooks: Any = data.get("hooks")
     if hooks != hooks_config(Path(home), python, native_matcher=native):
         before = "missing" if hooks is None else "outdated"
@@ -691,13 +663,12 @@ def remove_user_settings(
 
 def manual_settings_text(env_values: Mapping[str, str], rules: Sequence[str]) -> str:
     del rules
-    home_raw = env_values.get("TSW_HOME")
-    home = Path(home_raw or "<数据目录>")
+    home = Path(env_values.get("TSW_HOME") or "<数据目录>")
     python = env_values.get("TSW_PYTHON") or "<python>"
     native = (
         native_matcher_enabled(env_values)
         if NATIVE_MATCHER_ENV in env_values and env_values[NATIVE_MATCHER_ENV].strip() != ""
-        else native_matcher_for(Path(home_raw) if home_raw else None)
+        else native_matcher_enabled()
     )
     return "\n".join(
         [

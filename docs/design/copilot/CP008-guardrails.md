@@ -68,10 +68,11 @@ create|edit|str_replace_editor|write|apply_patch|create_session|save_session_aut
 
 `T406` 与 `T423` 在 `tsw/hosts/copilot/hooks.py`（`CopilotHookCodec`）落地的既有实现包括：单条与 `toolCalls[]` 批量分派（沿用核心入口解析的 `home`/`env`，T423 F-T406-1）、`tsw-main-*` 接班会话核对 `control.host_project`（T423 F-T406-8）、`HostCaps.timer_marked` 支撑 `CC-B8`（T423 F-T406-3）、App 注入块包装名转换（`<cross_session_message` / `<system_notification` / `<session_automation`）及首条 `<user_message>` 提取、`integration.is_generated` 支撑 `CC-B2`。
 
-按 `T504 r2` 实施本版瘦身设计前，需在隔离桌面槽位完成以下 2 项前置验证（未通过时保持兼容回退，不盲切）：
+按 `T504 r4`（2026-12-19）在真实桌面 App `1.8.0` 隔离探针中的实测结果如下：
 
-1. **桌面 App 1.8.0 原生** `matcher` **与并行调用形态**：验证 `preToolUse` 与 `postToolUse` 的 `matcher` 在桌面 App 内嵌运行时生效、未命中工具零进程启动，并核实并行工具调用时桌面端下发的是单条 `toolName` 还是无顶层 `toolName` 的批量 `toolCalls[]`（若存在批量载荷绕过 `matcher` 的情况，则对受影响事件保留轻量入口过滤，待运行时修复后再切原生 `matcher`）。
-2. `exec`/`args` **无壳直启与故障放行前提**：在桌面 App 1.8.0 实测 `exec` + `args` 直启精简 Python 入口（`T498` 已在独立 CLI `1.0.128` 验证），并以**解释器缺失或检出移走等启动失败场景仍能满足 DN008 §8 故障放行**作为切换直启的验收条件；若桌面 App 对 `exec` 启动失败为 fail-closed 且无法放行，则保留不依赖该解释器的内联薄壳兜底回退（见 [CP006 §1](CP006-plugins.md)）。
+1. **桌面 App 1.8.0 原生** `matcher` **与并行调用形态（已通过，默认开启）**：在 3 个真实桌面会话共 30+ 次 `preToolUse` 与 `postToolUse` 派发中（含并行 2×`view` 与并行 `view`+`powershell`），App 1.8.0 100% 按逐条单发 `{toolName}` 载荷派发（`has_toolCalls=False`），未命中工具（`view`/`powershell`/`read_powershell`/`tsw-*`/`send_session_message` 等）均为 **0 进程启动**，命中工具（如 `ask_user`、`view` 探针）精准触发。因此默认写入原生 `matcher`（`TSW_COPILOT_NATIVE_MATCHER=0` 保留紧急回退），PowerShell 包装层仍保留同名过滤兼容旧运行时。
+2. `exec`/`args` **无壳直启与故障放行前提（实测 fail-closed，保留 PowerShell 兜底壳）**：桌面 App 1.8.0 支持 `exec` + `args` 直启有效 Python，但实测 `exec` 指向缺失可执行文件或返回退出码 2 时，App 均**直接阻断工具（fail-closed）**，不满足 DN008 §8 故障放行红线。因此继续保留不依赖解释器的内联 PowerShell 兜底壳（配合默认开启的原生 `matcher`，95%+ 日常工具调用已 0 进程启动，见 [CP006 §1](CP006-plugins.md)）。
+3. `preMcpToolCall` **移除复核（暂保留）**：跨 `resume` 与 `/mcp reload` 的 MCP 进程环境变量隔离复核尚未完成，本轮继续保留 `preMcpToolCall` 注入 `_meta`。
 
 ## 附录 A：备选方案与 T502 终止存档（P-5）
 

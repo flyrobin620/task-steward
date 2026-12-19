@@ -194,24 +194,24 @@ def test_every_hook_falls_back_to_allow_without_python() -> None:
     # Hooks tsw has nothing to say about skip Python altogether.
     assert "workiq-fetch" in config["hooks"]["postToolUse"][0]["powershell"]
     assert '"serverName"' in config["hooks"]["preMcpToolCall"][0]["powershell"]
-    # By default the wrapper alone filters the tools: the app's own matcher waits for the
-    # desktop app 1.8.0 probe (CP008 §5), and the wiring is otherwise the same.
-    assert all("matcher" not in entries[0] for entries in config["hooks"].values())
-    assert "toolCalls" in config["hooks"]["preToolUse"][0]["powershell"]
-    native = install.hooks_config(
-        Path("C:\\home"), "C:\\py\\python.exe", Path("C:\\co"), native_matcher=True
-    )
-    assert native["hooks"]["preToolUse"][0]["matcher"] == (
+    # Native matchers are on by default after the Desktop App 1.8.0 probe (CP008 §5); passing
+    # native_matcher=False omits them while keeping the PowerShell filter and wiring identical.
+    assert config["hooks"]["preToolUse"][0]["matcher"] == (
         "create|edit|str_replace_editor|write|apply_patch|create_session|"
         "save_session_automation|ask_user|answer_session_input|create_pull_request"
     )
-    assert native["hooks"]["postToolUse"][0]["matcher"] == "workiq-fetch|ask_user"
-    for event in install.MATCHERS:
-        assert native["hooks"][event][0]["matcher"] == install.MATCHERS[event]
-        without = {k: v for k, v in native["hooks"][event][0].items() if k != "matcher"}
-        assert without == config["hooks"][event][0]
+    assert config["hooks"]["postToolUse"][0]["matcher"] == "workiq-fetch|ask_user"
+    assert "toolCalls" in config["hooks"]["preToolUse"][0]["powershell"]
     unfiltered = ("sessionStart", "userPromptSubmitted", "preMcpToolCall", "agentStop")
-    assert all("matcher" not in native["hooks"][event][0] for event in unfiltered)
+    assert all("matcher" not in config["hooks"][event][0] for event in unfiltered)
+    without_matcher = install.hooks_config(
+        Path("C:\\home"), "C:\\py\\python.exe", Path("C:\\co"), native_matcher=False
+    )
+    assert all("matcher" not in entries[0] for entries in without_matcher["hooks"].values())
+    for event in install.MATCHERS:
+        assert config["hooks"][event][0]["matcher"] == install.MATCHERS[event]
+        stripped = {k: v for k, v in config["hooks"][event][0].items() if k != "matcher"}
+        assert stripped == without_matcher["hooks"][event][0]
 
 
 @pytest.mark.parametrize(
@@ -457,62 +457,51 @@ def test_the_apps_message_source_reference_is_not_the_users_words() -> None:
 def test_native_matcher_env_flows_through_reference_wiring_state_diff_and_manual(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """F8/F14/F15: TSW_COPILOT_NATIVE_MATCHER=1 toggles matcher consistently across render,
-    write, wiring_state, read_settings/settings_diff and manual_settings_text, and a desktop
-    session without that env var inherits the rendered reference choice without false drift."""
+    """Native matcher is on by default (CP008 §5) and TSW_COPILOT_NATIVE_MATCHER=0 disables it
+    consistently across render, write, wiring_state, read_settings/settings_diff and manual text;
+    child_env preserves the variable for live probes (F18) while pytest isolates it (F15)."""
+    from tools.checks import repo as repo_checks  # noqa: PLC0415
+
     monkeypatch.delenv(install.NATIVE_MATCHER_ENV, raising=False)
     home = tmp_path / "home"
     home.mkdir()
     copilot_home = tmp_path / "copilot"
     base_env = {"COPILOT_HOME": str(copilot_home)}
-    on_env = {**base_env, install.NATIVE_MATCHER_ENV: "1"}
     off_env = {**base_env, install.NATIVE_MATCHER_ENV: "0"}
     python = "py.exe"
     values = {"TSW_HOME": str(home), "TSW_PYTHON": python}
 
-    # Default off: write_reference, write_wiring, wiring_state, read_settings/settings_diff agree.
+    # Default on: write_reference, write_wiring, wiring_state, read_settings/settings_diff agree.
     install.write_reference(home, base_env)
-    ref_off = json.loads((home / install.REF_HOOKS).read_text(encoding="utf-8"))
-    assert "matcher" not in ref_off["hooks"]["preToolUse"][0]
-    install.write_wiring(base_env, home, python)
-    assert install.wiring_state(base_env, home, python)["diff"] == []
-    data_off, _ = install.read_settings(base_env)
-    assert data_off is not None and install.settings_diff(data_off, values, ()) == []
-    assert '"matcher"' not in install.manual_settings_text(values, ())
-
-    # Flipping env on detects drift until re-wired, then matches across every check.
-    assert install.wiring_state(on_env, home, python)["diff"][0]["key"] == "hooks"
-    data_drift, _ = install.read_settings(on_env)
-    assert data_drift is not None and install.settings_diff(data_drift, values, ()) != []
-
-    install.write_reference(home, on_env)
     ref_on = json.loads((home / install.REF_HOOKS).read_text(encoding="utf-8"))
     assert ref_on["hooks"]["preToolUse"][0]["matcher"] == install.MATCHERS["preToolUse"]
     assert ref_on["hooks"]["postToolUse"][0]["matcher"] == install.MATCHERS["postToolUse"]
-    install.write_wiring(on_env, home, python)
-    assert install.wiring_state(on_env, home, python)["diff"] == []
-    data_on, _ = install.read_settings(on_env)
-    assert data_on is not None and install.settings_diff(data_on, values, ()) == []
-    manual_on = install.manual_settings_text({**values, install.NATIVE_MATCHER_ENV: "1"}, ())
-    assert install.MATCHERS["preToolUse"] in manual_on
-
-    # F14: a desktop session without TSW_COPILOT_NATIVE_MATCHER inherits the reference copy's
-    # enabled state: no false drift, session_hint stays None, re-rendering preserves matchers.
+    install.write_wiring(base_env, home, python)
     assert install.wiring_state(base_env, home, python)["diff"] == []
     assert install.session_hint(base_env) is None
-    data_desktop, _ = install.read_settings(base_env)
-    assert data_desktop is not None and install.settings_diff(data_desktop, values, ()) == []
-    install.write_reference(home, base_env)
-    ref_still_on = json.loads((home / install.REF_HOOKS).read_text(encoding="utf-8"))
-    assert ref_still_on["hooks"]["preToolUse"][0]["matcher"] == install.MATCHERS["preToolUse"]
+    data_on, _ = install.read_settings(base_env)
+    assert data_on is not None and install.settings_diff(data_on, values, ()) == []
+    assert install.MATCHERS["preToolUse"] in install.manual_settings_text(values, ())
 
-    # Explicit 0 overrides the reference copy and turns native matchers back off cleanly.
+    # Opting out via TSW_COPILOT_NATIVE_MATCHER=0 detects drift until re-wired, then agrees.
     assert install.wiring_state(off_env, home, python)["diff"][0]["key"] == "hooks"
+    data_drift, _ = install.read_settings(off_env)
+    assert data_drift is not None and install.settings_diff(data_drift, values, ()) != []
+
     install.write_reference(home, off_env)
+    ref_off = json.loads((home / install.REF_HOOKS).read_text(encoding="utf-8"))
+    assert "matcher" not in ref_off["hooks"]["preToolUse"][0]
     install.write_wiring(off_env, home, python)
-    assert install.wiring_state(base_env, home, python)["diff"] == []
-    ref_back_off = json.loads((home / install.REF_HOOKS).read_text(encoding="utf-8"))
-    assert "matcher" not in ref_back_off["hooks"]["preToolUse"][0]
+    assert install.wiring_state(off_env, home, python)["diff"] == []
+    data_off, _ = install.read_settings(off_env)
+    assert data_off is not None and install.settings_diff(data_off, values, ()) == []
+    assert '"matcher"' not in install.manual_settings_text(
+        {**values, install.NATIVE_MATCHER_ENV: "0"}, ()
+    )
+
+    # F18: shared child_env preserves TSW_COPILOT_NATIVE_MATCHER for live probe drivers.
+    monkeypatch.setenv(install.NATIVE_MATCHER_ENV, "0")
+    assert repo_checks.child_env().get(install.NATIVE_MATCHER_ENV) == "0"
 
 
 def test_copilot_decode_preserves_lowercase_and_forward_slash_unc_paths() -> None:
