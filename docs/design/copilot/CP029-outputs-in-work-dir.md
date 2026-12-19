@@ -1,7 +1,7 @@
 # CP029 Copilot app 中给用户看的文件链接
 
 - 状态：已确认（T452，M-T452-5；前版 T439 平铺前缀与 T424 方案及备选均已移至附录 A）
-- 实现：[DN029 执行目录中的产出](../DN029-outputs-in-work-dir.md) 第 8 项（会话消息中的文件链接）· 宿主无关核心扩展：[DN049 §10](../DN049-host-neutral-core.md#10-会话文件目录与内置-pr-工具拦截t439)
+- 实现：[DN029 执行目录中的产出](../DN029-outputs-in-work-dir.md) 第 8 项（会话消息中的文件链接）· 宿主无关核心扩展：[DN049 §10](../DN049-host-neutral-core.md#10-会话文件目录与旧版-pr-动作兼容)
 - 相关：[CP001 §5](CP001-sessions-and-hooks.md#5-版本基线与待验证项的实测t406) 的 V4 · [CP006 §6](CP006-plugins.md#6-第-3-步的实现记录t406) 第 9 条 · [CP008 §3](CP008-guardrails.md#3-解析copilot-的工具与-hook-输入) · workdeck DN005 §11.5、workdeck DN015 §17
 
 本文写 GitHub Copilot app 上的主会话与 worker 怎样给用户看报告、设计文档与图片，使同一条消息在本机 Copilot app 与 workdeck 门户（含手机/经网关）中均能直接左键点开查看，且主会话同时展示多个任务报告时同名相对图片与样式互不覆盖；不再依赖 Dashboard 的 `http://127.0.0.1:...` 链接（避免在 App 内置浏览器中报“需要令牌”），不改动 Claude Code 宿主与 `workdeck`。Claude app 上的做法不变（DN029 第 8 项：每个文件一个相对会话目录的链接）。

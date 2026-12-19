@@ -200,7 +200,7 @@ def test_every_hook_falls_back_to_allow_without_python() -> None:
     # native_matcher=False omits them while keeping the PowerShell filter and wiring identical.
     assert config["hooks"]["preToolUse"][0]["matcher"] == (
         "create|edit|str_replace_editor|write|apply_patch|create_session|"
-        "save_session_automation|ask_user|answer_session_input|create_pull_request"
+        "save_session_automation|ask_user|answer_session_input"
     )
     assert config["hooks"]["postToolUse"][0]["matcher"] == "workiq-fetch|ask_user"
     assert "toolCalls" in config["hooks"]["preToolUse"][0]["powershell"]
@@ -612,9 +612,9 @@ def test_file_links_use_stage_file_and_two_direct_links() -> None:
     assert "http://127.0.0.1:47800" not in links
     assert "右键选 Open link" not in links
     assert "tsw dashboard status --json --home <数据目录>" not in links
-    # Worker PR and rename rules (CP008 CC-B14, CP013).
-    assert "create_pull_request" in texts["worker-3"] and "CC-B14" in texts["worker-3"]
-    assert "gh pr create" in texts["worker-3"]
+    # Worker PR and rename rules (CP012, CP013).
+    assert "主仓库默认用内置 `create_pull_request`" in texts["worker-3"]
+    assert "附加仓库或需要显式选择账号" in texts["worker-3"] and "gh pr create" in texts["worker-3"]
     assert "force: true" in texts["worker-1"]
     assert "force: true" in texts["orchestrate-11"]
     assert "force 为 true" in texts["orchestrate-18"]
@@ -685,7 +685,7 @@ def test_session_files_dir_and_create_pr_tool_mapping(tmp_path: Path) -> None:
         assert host.session_files_dir(bad, env) is None
 
     pr_call = hooks.tool_call("create_pull_request", {"title": "fix: demo"})
-    assert pr_call.kind == "create_pr" and pr_call.writes
+    assert pr_call.kind == "other" and not pr_call.writes
 
     # Asset extraction ignores external URLs, anchors, absolute paths and data URIs.
     md = (

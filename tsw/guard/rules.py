@@ -124,7 +124,7 @@ TSW_OWNED = (
 # The host control tools PreToolUse still decides on (CC008 §3, CP008 §3): only these need to
 # know who the session is. File edits are judged by their path alone (CC-B1, CC-B2) and every
 # other tool is allowed without reading the ledger (DN008 §5 rule 2, decision 0008).
-CONTROL_TOOLS = frozenset({"start_session", "timer", "ask_user", "answer_peer_input", "create_pr"})
+CONTROL_TOOLS = frozenset({"start_session", "timer", "ask_user", "answer_peer_input"})
 
 
 def deny(event: str, reason: str) -> Decision:
@@ -201,16 +201,6 @@ def disabled_rules(config: EffectiveConfig) -> frozenset[str]:
     if not isinstance(listed, list):
         return frozenset()
     return frozenset(r for r in cast("list[Any]", listed) if r in GUARDRAILS_DISABLEABLE)
-
-
-def create_pr_denied(who: str, todo: str) -> Decision:
-    """CC-B14 (CP008 §3.2): the host's built-in pull request tool, for every managed session but
-    the main session. It names the session after the pull request (the task ID is lost) and
-    skips the gh-account choice."""
-    return deny(
-        "PreToolUse",
-        f"CC-B14 {who}不调用内置 create_pull_request（会自动覆盖会话标题并绕过账号选择）：{todo}",
-    )
 
 
 def worker_start_text(who: Identity, home: Home) -> str:
@@ -364,11 +354,6 @@ class Rules:
             return who
         return self.identity()
 
-    def _creates_pr(self) -> bool:
-        """The host's built-in pull request tool (CC-B14)."""
-        call = self.hook.tool
-        return call is not None and call.kind == "create_pr"
-
     def _writes(self) -> bool:
         """A host control call a session that may not act yet (pending, revoked, an unclaimed
         spare) is refused (CC-B10)."""
@@ -424,8 +409,6 @@ class Rules:
                         "先调用 whoami：role 为 routine 时调用 routine_board 开始；仍未绑定"
                         "（pending）时结束这一轮，主会话完成绑定后会发消息通知你。",
                     )
-                if event == "pre_tool" and self._creates_pr():
-                    return create_pr_denied("例行会话", "等主会话完成绑定；例行会话不开 PR")
                 if event == "pre_tool" and self._writes():
                     return deny("PreToolUse", "CC-B10 例行会话还没有绑定：等主会话完成绑定后再操作")
                 return None
@@ -437,11 +420,6 @@ class Rules:
                     "按任务书开始工作；phase 为 standby 时是预启动的待命会话，可以先阅读任务书，"
                     "但不开始工作，结束这一轮，等主会话派发后发来的消息；仍未绑定（pending）时"
                     "结束这一轮，主会话完成绑定后会发消息通知你。",
-                )
-            if who.pending and event == "pre_tool" and self._creates_pr():
-                return create_pr_denied(
-                    "还没有绑定的会话",
-                    "等主会话完成绑定、whoami 返回 worker 后，用 PowerShell 运行 gh pr create",
                 )
             if who.pending and event == "pre_tool" and self._writes():
                 return deny(
@@ -464,8 +442,6 @@ class Rules:
                 "就绪”后结束这一轮。之后的第一条消息决定用途（见本会话的提示语）。",
             )
         if event == "pre_tool":
-            if self._creates_pr():
-                return create_pr_denied("备用会话", "现在只回复“备用会话就绪”，等第一条消息")
             if self._writes():
                 # CC-B10: nothing is done before the session is claimed.
                 return deny(
@@ -651,10 +627,6 @@ class Rules:
                 f"请用 {w('send_message')}（带 interrupt: true）打断等待并送达结果",
             )
         if who.role == "revoked":
-            if call.kind == "create_pr":
-                return create_pr_denied(
-                    f"本会话绑定的 {_bound_name(who)} 已{who.phase}，", "请回到主会话"
-                )
             if call.writes:
                 return deny(
                     "PreToolUse",
@@ -662,8 +634,6 @@ class Rules:
                     "；请回到主会话",
                 )
             return None
-        if who.role == "routine" and call.kind == "create_pr":
-            return create_pr_denied("例行会话", "其余事项发消息交主会话")
         if who.role == "routine" and call.kind in ("start_session", "ask_user"):
             # CC-B11 (CC008 §3, CP008 §3): the routine session runs the routine board and nothing
             # else, including never prompting the user with a native question box. Its own timer
@@ -672,14 +642,6 @@ class Rules:
                 "PreToolUse",
                 "CC-B11 例行会话只执行例行表（routine_board）中的例行项：不建会话、"
                 "不向用户弹提问框；其余事项发消息交主会话。确属需要时请用户自己执行",
-            )
-        if who.role == "worker" and call.kind == "create_pr":
-            # CC-B14 (CP008 §3, DN049 §10): built-in create_pull_request overwrites the worker
-            # session title with the PR title and skips the gh-account choice.
-            return create_pr_denied(
-                "worker ",
-                "请用 PowerShell 运行 gh pr create（按 gh-account 核对账号，按任务书的交付授权，"
-                "保持会话标题不变）",
             )
         if call.kind == "timer" and who.role in ("worker", "orchestrator", "routine"):
             # A scheduled prompt reaches the session like a user's message. Untagged, a worker's

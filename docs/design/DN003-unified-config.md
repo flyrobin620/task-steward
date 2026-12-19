@@ -277,7 +277,7 @@
 
 ### 3.4 `repositories` 与 `accounts`
 
-结构沿用 orchestrator-agent 的 `config/repositories.json` 与 `config/accounts.json`，合并为两个小节（账号只记录名称与认证目录引用，凭据本身不进数据目录），并新增 `aliases`（原 `repositories.md` 中的缩写表）。导入时自动转换（DN005 §4.4）。`delivery.push` / `create_pr` / `merge` 是该仓库的默认交付授权，具体任务仍以用户当次指令为准。`merge`（默认关闭）为 `true` 时，该仓库的任务（不看任务类型）由 worker 在门禁、评审与意见都解决后自行合并 PR，等主分支上合并提交的 CI 通过后再提交（DN002 §3.6）；此时必须写明 `repository`（`owner/name`），hooks 据此只放行合并本仓库的 PR。一个任务登记了附加仓库时（DN039 §1），每个仓库按自己的 `delivery` 授权，不互相继承。三者都是权限类键（§7.2）。`self_review`（`required` / `off`，可选）对该仓库的任务覆盖 `review.self_review`（DN004 §9），同样是权限类键。
+结构沿用 orchestrator-agent 的 `config/repositories.json` 与 `config/accounts.json`，合并为两个小节（账号只记录名称与认证目录引用，凭据本身不进数据目录），并新增 `aliases`（原 `repositories.md` 中的缩写表）。导入时自动转换（DN005 §4.4）。`delivery.push` / `create_pr` / `merge` 是该仓库的默认交付授权，具体任务仍以用户当次指令为准。`merge`（默认关闭）为 `true` 时，该仓库的任务（不看任务类型）由 worker 在门禁、评审与意见都解决后自行合并 PR，等主分支上合并提交的 CI 通过后再提交（DN002 §3.6）；此时必须写明 `repository`（`owner/name`），供 worker 明确指定合并目标。一个任务登记了附加仓库时（DN039 §1），每个仓库按自己的 `delivery` 授权，不互相继承。三者都是权限类键（§7.2）。`self_review`（`required` / `off`，可选）对该仓库的任务覆盖 `review.self_review`（DN004 §9），同样是权限类键。
 
 `scheduling.max_code_tasks`（正整数，可选）是该仓库同时执行的 code 任务上限（DN040、G-CAP）：状态为 `dispatching`、`in_progress`、`waiting_user` 的 code 任务计入它登记的每个仓库（主仓库与附加仓库），达到上限时 tsw 拒绝派发（`code_cap`），任务留在就绪；research 与 design 任务、已提交的任务、待命会话不计。**没有配置时为 2**（用户 2026-12-02：“每个repo可以有自己的max coding tasks，默认是2，可以改”）：这是有意改变升级前的行为（此前不限制），不按“新增字段保持旧行为”处理；已经在执行的任务不受影响，只是同一仓库在数量降到上限以下之前不派发新的 code 任务。不是权限类键，主会话可以直接修改（§7.2）。
 
@@ -315,7 +315,7 @@
 
 ### 3.5c `guardrails.disabled`
 
-用户长期关闭的护栏规则编号列表（DN008 §5 第 4 条，决定 0008），默认 `[]`。只能列出可关闭的规则：`CC-B1`（数据目录中 tsw 自有目录的编辑）与 `CC-B2`（数据目录根目录由 render 生成的宿主文件的编辑）。`CC-B8`、`CC-B9`、`CC-B10`、`CC-B11`、`CC-B13`、`CC-B14`、`CC-B15` 护着状态机或用户来源，不可关闭；已退役的编号（`CC-B3`–`CC-B7`、`CC-B12`）与未知编号同样被校验拒绝（§4）。
+用户长期关闭的护栏规则编号列表（DN008 §5 第 4 条），默认 `[]`。只能列出可关闭的规则：`CC-B1`（数据目录中 tsw 自有目录的编辑）与 `CC-B2`（数据目录根目录由 render 生成的宿主文件的编辑）。`CC-B8`、`CC-B9`、`CC-B10`、`CC-B11`、`CC-B13`、`CC-B15` 护着状态机或用户来源，不可关闭；已退役的编号（`CC-B3`–`CC-B7`、`CC-B12`、`CC-B14`）不再复用，写入时明确报已退役；未知编号也被拒绝（§4）。
 
 - 它是权限类键（§7.2）：主会话按用户原话 `config_change`。
 - 关闭后 hooks 对相应路径直接放行；tsw 自己的工具与状态机守卫不受影响（DN008 §6）。

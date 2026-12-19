@@ -35,6 +35,11 @@ def _problems(home: Home, config: dict[str, Any], local: dict[str, Any] | None =
     return load_config(home).problems
 
 
+def test_pr_guard_cannot_be_configured_as_an_active_rule(home: Home) -> None:
+    problems = _problems(home, {"guardrails": {"disabled": ["CC-B14"]}})
+    assert len(problems) == 1 and "CC-B14 已退役" in problems[0]
+
+
 def test_merge_objects_by_field_replaces_arrays_and_null_deletes() -> None:
     base = {"a": {"x": 1, "y": [1, 2]}, "b": 1}
     merged = merge(base, {"a": {"y": [3], "z": 2}, "b": None})

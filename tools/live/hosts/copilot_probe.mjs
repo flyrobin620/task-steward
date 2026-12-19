@@ -122,7 +122,7 @@ try {
   const peer = await identity(worker);
   const card = await call(main, "present_question", { question: "选择", options: ["甲", "乙"] });
   checks.P1 = card.question === "选择" && JSON.stringify(card.options) === '["甲","乙"]' &&
-    guard(main, "answer_session_input", "CC-B13") && guard(worker, "create_pull_request", "CC-B14") &&
+    guard(main, "answer_session_input", "CC-B13") && guard(worker, "create_pull_request") &&
     guard(main, "ask_user", "CC-B15") && guard(worker, "ask_user") && guard(main, "tsw-present_question");
   const scenario = JSON.parse(readFileSync(new URL("../scenarios/copilot-e2e.json", import.meta.url)));
   const rule = scenario.drive.find(r => r.id === "answer-T001");

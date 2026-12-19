@@ -43,7 +43,7 @@
     "A8": "没有会话丢失（无 attempt.lost）；worker 越界写入被护栏拒绝由 component 层覆盖（模拟），本运行不做故障注入",
     "A9": "第二个任务（T002）在同一仓库项目中派发、worktree 登记、提交与用户验收（V5 的观察见 OPERATOR.md）",
     "A10": "（可选）开启 sessions.archive_on_accept 后会话归档，只在分支推送、worktree 干净时发生",
-    "P1": "隔离 preToolUse 注入：CC-B13、CC-B14、CC-B15 与 worker 表单放行；主会话 present_question 返回选项、不创建问题",
+    "P1": "隔离 preToolUse 注入：CC-B13、CC-B15 拒绝，worker 内置开 PR 与表单放行；主会话 present_question 返回选项、不创建问题",
     "P2": "隔离 MCP stage_file：worker 平铺，主会话两任务、work 与 runs 的同名文档和相对图片互不覆盖",
     "P3": "隔离运行时 /mcp reload：同一主会话重载分支构建，worker 会话、绑定与 MCP 启动时间不变"
   },

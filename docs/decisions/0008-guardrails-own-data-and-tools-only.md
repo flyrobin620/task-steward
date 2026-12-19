@@ -1,6 +1,6 @@
 # 0008 护栏边界收口：tsw 只保护自己的数据和工具
 
-- 状态：已接受（2026-12-18，用户在 T504 会话中确认：M-T504-6、M-T504-7、M-T504-10、M-T504-11）
+- 状态：已接受（2026-12-18，用户在 T504 会话中确认：M-T504-6、M-T504-7、M-T504-10、M-T504-11）；第 2 条中保留 CC-B14 的部分已被 [0009](0009-retire-pr-guard.md) 取代
 - 适用：TaskSteward 的护栏原则（[DN008](../design/DN008-guardrails.md)）与各宿主 hooks 集成（[CC008](../design/claude-code/CC008-guardrails.md)、[CC030](../design/claude-code/CC030-self-update.md)、[CP008](../design/copilot/CP008-guardrails.md)、[CP012](../design/copilot/CP012-host-integration-and-hooks.md)、[CP006](../design/copilot/CP006-plugins.md)）
 
 ## 背景

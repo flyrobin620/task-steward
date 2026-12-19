@@ -37,7 +37,7 @@
 - 自评审覆盖任务的全部仓库（T387，[DN039 §2](DN039-multiple-repositories.md)）：一轮 `review_run` 评审主仓库与每个有 worktree 的附加仓库各自的 `base..head`，评审轮次按仓库记录 HEAD；没有 worktree 或没有本任务提交的附加仓库不评审，请求写明原因。附加仓库的 PR 同样在自评审定稿之后合并，合并的 PR head 等于最后一轮评审记录的该仓库 HEAD；仓库自己要求的评审照常执行。T381 时自评审只覆盖主仓库（F-T381-1）。
 - `submit` 可带 `extra_merges`：每个已合并的附加仓库一条，字段与 `merge` 相同（`pr`、`merge_commit`、`merged_head`、`ci`、`live`），另加 `repo`。tsw 检查 `repo` 是本任务的附加仓库且有 `delivery.merge`、不重复、字段完整，`ci` 与主仓库的规则相同（运行的提交等于合并提交、结论为 `success`、带链接）；`merged_head` 不与提交 HEAD 比较（它属于另一个仓库），而是必须等于本周期最后一轮评审记录的该仓库 HEAD，最后一轮没有评审这个仓库时拒绝（DN039 §2）；本版本之前开始的轮次没有按仓库的记录，自评审关闭时也没有评审，这两种情形不比较。附加仓库不要求都有合并记录：没有改动或没有授权的不写。主仓库没有改动、但授权 worker 合并时，照常用 `merge_skipped` 写明原因。主会话在 `verifying` 中按 DN002 §3.6 一并核对 `extra_merges` 的证据（G-ACCEPT）。
 
-**护栏**（Claude Code 见 [CC008](claude-code/CC008-guardrails.md) CC-B3–CC-B7）：按任务的全部仓库（主仓库与附加仓库）判断。合并必须连同 host 明确指向其中一个仓库，且该仓库有 `delivery.merge` 并写明 `repository`；指向未登记的仓库、没有合并授权的仓库，或一条命令指向不同的仓库（含多个 `--hostname`），都拒绝。推送与开 PR 按命令所在的仓库判断：在某个附加仓库的 worktree 中运行（含 `cd`、`git -C`）用该仓库的授权，`gh pr create -R` 指向某个登记的仓库时用该仓库的授权，多个 `-R` 中至少一个指向登记的仓库、且它们指向不同的目标（含登记与未登记的混用）时拒绝，其余按主仓库判断（与此前相同）。写进任何一个登记仓库的主检出都按 CC-B3 拦下。用户设置中的 auto 模式规则“TaskSteward Worker Merge”的说明随之写明覆盖附加仓库中的 PR（CC008 §6），用户按 `tsw host install-hint` 更新。
+**交付目标**：同一 worker 在每个附加仓库的 worktree 中按 `gh-account` 核对该仓库的账号，用 `gh pr create -R <host>/<owner>/<name>` 开 PR，标题规则同主仓库（DN002 §3.6）。合并也必须连同 host 明确指向已登记且有 `delivery.merge` 授权的目标仓库。tsw 不在 hook 中解析交付命令（DN008 §10）；提交时按仓库核对合并记录。
 
 考虑过的其他做法见附录 A。
 

@@ -195,6 +195,13 @@
       "kind": "change",
       "zh": "Copilot 桌面端 1.8.0 默认开启原生 matcher 并移除 preMcpToolCall，读、搜、Shell 与 MCP 零 hook 进程",
       "en": "Enables native preToolUse/postToolUse matchers and removes preMcpToolCall on Copilot Desktop 1.8.0, eliminating hook spawns for read, search, shell and MCP"
+    },
+    {
+      "n": 29,
+      "date": "2026-12-19",
+      "kind": "change",
+      "zh": "Copilot 可用内置工具开 PR，worker 在 PR 标题中保留任务号，请你评审文档时先总结改动和要点，优先展示 Markdown",
+      "en": "Copilot can open PRs natively; workers include the task ID in PR titles and summarize document changes before requesting approval, preferring Markdown"
     }
   ]
 }
