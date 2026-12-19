@@ -78,6 +78,6 @@ MCP 注册带 `TSW_HOST=copilot`，由 Copilot 插件的 `call_identity` 解析�
 ## 3. 实现记录
 
 - `tsw/hosts/copilot/__init__.py`：`Copilot`（宿主集成）、`CopilotApp`（会话适配器）、`register()`；`call_identity` 先读 `_meta` 的 `tsw/sessionId` 与 `tsw/cwd`，没有时读 MCP 进程环境的 `COPILOT_AGENT_SESSION_ID` 与 `COPILOT_SESSION_CWD`，都去掉 `\\?\` 前缀。`HostCaps`：`enforced`（CP001 §4 V1 的实测见 CP001 §5），`dashboard_delivery` 为 true（`session_inbox()` 为 `tsw.hosts.copilot.session_inbox`，§2.4），`update_on_app_close` 为 false（`app_process()` 为 None），`mcp_reload` 为 true（支持 `/mcp reload` 原地重载 MCP，见 [CP030](CP030-self-update.md)），`turns()` 不读 App 的记录（一轮的来源由 hook 记下的包装决定，CC008 CC-S6 的退路）。
-- T406 既有实现基线（待 T504 r2 探针与实现任务切换至 §2.1 目标设计）：当前主分支注册 `sessionStart`、`userPromptSubmitted`、`preToolUse`、`preMcpToolCall`、`postToolUse`、`agentStop` 六事件，其中 `preMcpToolCall` 与 `postToolUse` 在 PowerShell 层做正则过滤（CP006 §6 第 4 条记录其历史状态与 T504 r2 升级目标）。`sessionStart` 的首条提示取自输入的 `initialPrompt`，绑定标记在其中时按 DN049 §3.3 关联。
+- 历史与现行接线（T406 → T504 r4）：注册 `sessionStart`、`userPromptSubmitted`、`preToolUse`、`preMcpToolCall`、`postToolUse`、`agentStop` 六事件；`T504 r4` 已在桌面 App 1.8.0 实测通过后为 `preToolUse` 与 `postToolUse` 默认启用原生 `matcher`（并保留 PowerShell 兼容过滤与故障放行包装，因 `exec`/`args` 实测为 fail-closed，见 CP008 §5 与 CP006 §6 第 4 条），`preMcpToolCall` 暂保留。`sessionStart` 的首条提示取自输入的 `initialPrompt`，绑定标记在其中时按 DN049 §3.3 关联。
 - `apply_user_settings` 写的是 tsw 的 hooks 文件与 MCP 服务器（CP006 §6 第 1、2 条），不是 App 的设置；`auto_mode_rules()` 为空。
 - T423（DN049 §8）：`HookCodec.local` 带核心入口已解析的数据目录与环境，批量 `preToolUse` 用它们逐个进入核心入口（CP008 §5 第 1 条）。

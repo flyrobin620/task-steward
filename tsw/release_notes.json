@@ -194,7 +194,7 @@
       "date": "2026-12-19",
       "kind": "change",
       "zh": "Copilot 桌面端 1.8.0 实测通过后默认开启 preToolUse/postToolUse 原生 matcher，读、搜、Shell 零进程启动",
-      "en": "Enables native preToolUse/postToolUse matchers on Copilot Desktop 1.8.0 by default so read, search, shell and MCP calls start no hook process"
+      "en": "Enables native preToolUse/postToolUse matchers on Copilot Desktop 1.8.0 by default so read, search and shell calls start no pre/post tool hook"
     }
   ]
 }

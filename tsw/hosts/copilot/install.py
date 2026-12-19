@@ -77,6 +77,36 @@ def native_matcher_enabled(env: Mapping[str, str] | None = None) -> bool:
     return raw not in _FALSE_VALUES
 
 
+def _reference_native_matcher(root: Path) -> bool:
+    """Whether the rendered reference hooks file opted out of native matchers.
+
+    Default True: a missing file or an older reference copy without the explicit opt-out marker
+    (such as PR #168's default-off file) upgrades cleanly to native matchers, while an explicit
+    ``TSW_COPILOT_NATIVE_MATCHER=0`` rollback persists across desktop sessions that do not
+    inherit the install terminal's environment."""
+    data, _ = _read_json(root / REF_HOOKS)
+    hooks: Any = (data or {}).get("hooks")
+    if not isinstance(hooks, dict):
+        return True
+    entries: Any = cast("dict[str, Any]", hooks).get("preToolUse")
+    if not isinstance(entries, list) or not entries:
+        return True
+    first: Any = cast("list[Any]", entries)[0]
+    if not isinstance(first, dict):
+        return True
+    return cast("dict[str, Any]", first).get("comment") != COMMENT_NO_MATCHER
+
+
+def native_matcher_for(root: Path | None, env: Mapping[str, str] | None = None) -> bool:
+    """Effective native-matcher choice: explicit ``TSW_COPILOT_NATIVE_MATCHER`` in ``env``
+    takes precedence (``0`` disables, ``1`` enables); when unset, inherit an explicit rollback
+    from the data directory's rendered reference copy, else default True (CP008 §5)."""
+    source = os.environ if env is None else env
+    if NATIVE_MATCHER_ENV in source and source[NATIVE_MATCHER_ENV].strip() != "":
+        return native_matcher_enabled(source)
+    return _reference_native_matcher(root) if root is not None else True
+
+
 # The tools the tool hooks run for (CP008 §3.1, CP012 §2.1): the file edit tools (CC-B1, CC-B2)
 # and the host control tools PreToolUse decides on; after a tool, the routine session's fetch
 # and a worker's native question box. The PowerShell line filters on them (``HOOK_FILTERS``);
@@ -104,6 +134,9 @@ HOOK_FILTERS = {
     "preMcpToolCall": rf'"serverName"\s*:\s*"{MCP_SERVER}"',
 }
 COMMENT = "TaskSteward (tsw host render / tsw setup install); edits are overwritten"
+COMMENT_NO_MATCHER = (
+    "TaskSteward (tsw host render / tsw setup install; native matcher off); edits are overwritten"
+)
 # The app's executable and the lowest version this host is designed for (CP001 §3.1).
 APP_EXE = Path("Programs") / "GitHub Copilot" / "github.exe"
 APP_NAMES = ("github.exe", "github")
@@ -197,12 +230,13 @@ def hook_entry(
     entry: dict[str, Any] = {"type": "command"}
     if native_matcher and event in MATCHERS:
         entry["matcher"] = MATCHERS[event]
+    comment = COMMENT if (native_matcher or event not in MATCHERS) else COMMENT_NO_MATCHER
     entry.update(
         {
             "powershell": powershell_line(event, home, python, checkout),
             "bash": bash_line(event, home, python, checkout),
             "timeoutSec": HOOK_TIMEOUT_SECONDS,
-            "comment": COMMENT,
+            "comment": comment,
         }
     )
     return entry
@@ -242,7 +276,7 @@ def write_reference(root: Path, env: Mapping[str, str] | None = None) -> list[Pa
     installed wiring of this data directory runs (else the reference's, else this one)."""
     source = os.environ if env is None else env
     chosen = python_for(root, source)
-    native = native_matcher_enabled(source)
+    native = native_matcher_for(root, source)
     hooks = root / REF_HOOKS
     mcp = root / REF_MCP
     atomic_write(hooks, _dump(hooks_config(root, chosen, native_matcher=native)))
@@ -305,7 +339,7 @@ def _installed_home(env: Mapping[str, str]) -> Path | None:
 def wiring_state(env: Mapping[str, str], home: Path, python: str) -> dict[str, Any]:
     """Whether the app's copy of tsw's hooks and MCP server is what ``home`` and ``python``
     need: the differences, by piece."""
-    wanted_hooks = hooks_config(home, python, native_matcher=native_matcher_enabled(env))
+    wanted_hooks = hooks_config(home, python, native_matcher=native_matcher_for(home, env))
     wanted_server = mcp_server(home, python)
     hooks, _ = _read_json(hooks_path(env))
     mcp, readable = _read_json(mcp_path(env))
@@ -351,7 +385,7 @@ def write_wiring(
     hooks_backup = _backup(hooks, backups) if backups is not None else None
     servers = _servers(data)
     servers[MCP_SERVER] = mcp_server(home, python, checkout)
-    native = native_matcher_enabled(env)
+    native = native_matcher_for(home, env)
     atomic_write(hooks, _dump(hooks_config(home, python, checkout, native_matcher=native)))
     try:
         atomic_write(path, _dump({**data, "mcpServers": servers}))
@@ -582,10 +616,15 @@ def read_settings(env: Mapping[str, str]) -> tuple[dict[str, Any] | None, bool]:
     if data is None:
         return None, existed
     hooks, _ = _read_json(hooks_path(env))
+    explicit = (
+        native_matcher_enabled(env)
+        if NATIVE_MATCHER_ENV in env and env[NATIVE_MATCHER_ENV].strip() != ""
+        else None
+    )
     return {
         "hooks": hooks,
         "mcpServers": _servers(data),
-        "native_matcher": native_matcher_enabled(env),
+        "native_matcher": explicit,
     }, existed
 
 
@@ -599,12 +638,13 @@ def settings_diff(
     diff: list[dict[str, Any]] = []
     # The setup screens show each change as ``key：before → after`` (tsw/setup/interactive.py):
     # states, not the files' contents.
-    if "native_matcher" in data and data["native_matcher"] is not None:
-        native = bool(data["native_matcher"])
+    explicit = data.get("native_matcher")
+    if explicit is not None:
+        native = bool(explicit)
     elif NATIVE_MATCHER_ENV in values and values[NATIVE_MATCHER_ENV].strip() != "":
         native = native_matcher_enabled(values)
     else:
-        native = native_matcher_enabled()
+        native = native_matcher_for(Path(home))
     hooks: Any = data.get("hooks")
     if hooks != hooks_config(Path(home), python, native_matcher=native):
         before = "missing" if hooks is None else "outdated"
@@ -637,6 +677,10 @@ def apply_user_settings(
     del rules
     home, python = Path(values["TSW_HOME"]), values["TSW_PYTHON"]
     report = write_wiring(env, home, python, backups)
+    # Keep the rendered reference copy aligned with an explicit matcher switch even when
+    # ``setup install`` skips re-rendering on the same commit (F17).
+    if (home / REF_HOOKS).is_file():
+        write_reference(home, env)
     return {
         "file": report["mcp"],
         "changed": ["hooks", f"mcpServers.{MCP_SERVER}"],
@@ -663,12 +707,13 @@ def remove_user_settings(
 
 def manual_settings_text(env_values: Mapping[str, str], rules: Sequence[str]) -> str:
     del rules
-    home = Path(env_values.get("TSW_HOME") or "<数据目录>")
+    home_raw = env_values.get("TSW_HOME")
+    home = Path(home_raw or "<数据目录>")
     python = env_values.get("TSW_PYTHON") or "<python>"
     native = (
         native_matcher_enabled(env_values)
         if NATIVE_MATCHER_ENV in env_values and env_values[NATIVE_MATCHER_ENV].strip() != ""
-        else native_matcher_enabled()
+        else native_matcher_for(Path(home_raw) if home_raw else None)
     )
     return "\n".join(
         [

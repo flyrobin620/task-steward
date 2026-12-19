@@ -22,7 +22,7 @@
 
 ### 3.1 原生 `matcher` 过滤
 
-按官方 Copilot hooks reference，`preToolUse` 原生支持按 `toolName` 全匹配正则的 `matcher` 字段（`^(?:PATTERN)$`）。tsw 注册的 `preToolUse` 仅匹配以下 10 个工具名（落地前须在桌面 App 1.8.0 隔离槽位实测确认单条与并行调用行为，见 §5）：
+按官方 Copilot hooks reference，`preToolUse` 原生支持按 `toolName` 全匹配正则的 `matcher` 字段（`^(?:PATTERN)$`）。tsw 注册的 `preToolUse` 仅匹配以下 10 个工具名（已在桌面 App 1.8.0 隔离探针中验证通过并默认开启，见 §5）：
 
 ```text
 create|edit|str_replace_editor|write|apply_patch|create_session|save_session_automation|ask_user|answer_session_input|create_pull_request
@@ -64,7 +64,7 @@ create|edit|str_replace_editor|write|apply_patch|create_session|save_session_aut
 - **没有 auto 模式规则**：tsw 不写 App 权限设置；被 tsw 规则放行的动作是否还需批准由 App 与用户决定，tsw 不在 `preToolUse` 中返回 `allow` 去越过 App 的批准。
 - `permissionRequest` hook 不注册：tsw 不替用户批准。
 
-## 5. 历史实现记录（T406 / T423）与 T504 r2 演进前置验证
+## 5. 历史实现记录（T406 / T423）与 T504 r4 桌面 App 1.8.0 实测结果
 
 `T406` 与 `T423` 在 `tsw/hosts/copilot/hooks.py`（`CopilotHookCodec`）落地的既有实现包括：单条与 `toolCalls[]` 批量分派（沿用核心入口解析的 `home`/`env`，T423 F-T406-1）、`tsw-main-*` 接班会话核对 `control.host_project`（T423 F-T406-8）、`HostCaps.timer_marked` 支撑 `CC-B8`（T423 F-T406-3）、App 注入块包装名转换（`<cross_session_message` / `<system_notification` / `<session_automation`）及首条 `<user_message>` 提取、`integration.is_generated` 支撑 `CC-B2`。
 
@@ -76,4 +76,4 @@ create|edit|str_replace_editor|write|apply_patch|create_session|save_session_aut
 
 ## 附录 A：备选方案与 T502 终止存档（P-5）
 
-见 [DN008](../DN008-guardrails.md) 附录 A。Copilot 宿主不再推进 `T502`（`.NET 10 Native AOT` + `DN052` 双只读快照）：启用原生 `matcher` 且文件写护栏改用零锁纯路径后，日常只读、搜索、Shell 与普通 MCP 工具在 `preToolUse` 上为 0 触发（`postToolUse` 仅保留 `workiq-fetch` 与 `ask_user`，见 [CP012 §2.1](CP012-host-integration-and-hooks.md)）、业务文件编辑零锁零 SQLite，单次极少数宿主工具触发仅需纯 Python `exec/args` 即可满足体验，不再引入 C#/.NET 10 工具链、双语言等价规则维护与三锁离线排空协议。
+见 [DN008](../DN008-guardrails.md) 附录 A。Copilot 宿主不再推进 `T502`（`.NET 10 Native AOT` + `DN052` 双只读快照）：启用原生 `matcher` 且文件写护栏改用零锁纯路径后，日常只读、搜索、Shell 与普通 MCP 工具在 `preToolUse` 上为 0 触发（`postToolUse` 仅保留 `workiq-fetch` 与 `ask_user`，见 [CP012 §2.1](CP012-host-integration-and-hooks.md)）、业务文件编辑零锁零 SQLite，极少数命中的写文件与宿主控制工具继续沿用保留故障放行的内联 PowerShell 兜底壳即可满足体验（§5 实测 `exec`/`args` 为 fail-closed），不再引入 C#/.NET 10 工具链、双语言等价规则维护与三锁离线排空协议。
