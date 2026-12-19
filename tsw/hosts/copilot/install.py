@@ -17,7 +17,9 @@ personal hooks directory and MCP configuration are the documented places.
   unmatched read/search/shell/MCP tools start no process and parallel calls dispatch individually,
   CP008 §5); set ``TSW_COPILOT_NATIVE_MATCHER=0`` to omit ``matcher`` as an emergency rollback.
   The PowerShell line also keeps the same filter as a fallback for runtimes that ignore
-  ``matcher`` (and passes ``toolCalls`` batches and ``preMcpToolCall`` for ``tsw``).
+  ``matcher`` (and passes ``toolCalls`` batches). ``preMcpToolCall`` is no longer registered
+  after Desktop App 1.8.0 verified per-session MCP process env across new, ``/mcp reload`` and
+  resume (CP012 §2.1); the codec still handles it for older wirings during upgrade.
 - ``mcp-config.json`` gets the server ``tsw`` (``TSW_HOST=copilot``); the user's other servers
   stay as they are, and the file is backed up before tsw changes it.
 
@@ -57,7 +59,6 @@ HOOK_EVENTS = (
     "sessionStart",
     "userPromptSubmitted",
     "preToolUse",
-    "preMcpToolCall",
     "postToolUse",
     "agentStop",
 )

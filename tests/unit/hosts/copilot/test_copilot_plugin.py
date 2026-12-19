@@ -191,9 +191,11 @@ def test_every_hook_falls_back_to_allow_without_python() -> None:
         assert "catch { [Console]::Out.Write('{}') }; exit 0" in line
         assert "$env:TSW_HOME = 'C:\\home'" in line
         assert entries[0]["timeoutSec"] == install.HOOK_TIMEOUT_SECONDS
-    # Hooks tsw has nothing to say about skip Python altogether.
+    # Hooks tsw has nothing to say about skip Python altogether; preMcpToolCall is no longer
+    # registered after Desktop App 1.8.0 verified per-session MCP process env (CP012 §2.1).
     assert "workiq-fetch" in config["hooks"]["postToolUse"][0]["powershell"]
-    assert '"serverName"' in config["hooks"]["preMcpToolCall"][0]["powershell"]
+    assert "preMcpToolCall" not in config["hooks"]
+    assert '"serverName"' in install.powershell_line("preMcpToolCall", Path("C:\\home"), "py.exe")
     # Native matchers are on by default after the Desktop App 1.8.0 probe (CP008 §5); passing
     # native_matcher=False omits them while keeping the PowerShell filter and wiring identical.
     assert config["hooks"]["preToolUse"][0]["matcher"] == (
@@ -202,7 +204,7 @@ def test_every_hook_falls_back_to_allow_without_python() -> None:
     )
     assert config["hooks"]["postToolUse"][0]["matcher"] == "workiq-fetch|ask_user"
     assert "toolCalls" in config["hooks"]["preToolUse"][0]["powershell"]
-    unfiltered = ("sessionStart", "userPromptSubmitted", "preMcpToolCall", "agentStop")
+    unfiltered = ("sessionStart", "userPromptSubmitted", "agentStop")
     assert all("matcher" not in config["hooks"][event][0] for event in unfiltered)
     without_matcher = install.hooks_config(
         Path("C:\\home"), "C:\\py\\python.exe", Path("C:\\co"), native_matcher=False

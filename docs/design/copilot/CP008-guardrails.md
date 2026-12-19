@@ -72,7 +72,7 @@ create|edit|str_replace_editor|write|apply_patch|create_session|save_session_aut
 
 1. **桌面 App 1.8.0 原生** `matcher` **与并行调用形态（已通过，默认开启）**：在 3 个真实桌面会话共 30+ 次 `preToolUse` 与 `postToolUse` 派发中（含并行 2×`view` 与并行 `view`+`powershell`），App 1.8.0 100% 按逐条单发 `{toolName}` 载荷派发（`has_toolCalls=False`），未命中工具（`view`/`powershell`/`read_powershell`/`tsw-*`/`send_session_message` 等）均为 **0 进程启动**，命中工具（如 `ask_user`、`view` 探针）精准触发。因此默认写入原生 `matcher`（`TSW_COPILOT_NATIVE_MATCHER=0` 保留紧急回退），PowerShell 包装层仍保留同名过滤兼容旧运行时。
 2. `exec`/`args` **无壳直启与故障放行前提（实测 fail-closed，保留 PowerShell 兜底壳）**：桌面 App 1.8.0 支持 `exec` + `args` 直启有效 Python，但实测 `exec` 指向缺失可执行文件或返回退出码 2 时，App 均**直接阻断工具（fail-closed）**，不满足 DN008 §8 故障放行红线。因此继续保留不依赖解释器的内联 PowerShell 兜底壳（配合默认开启的原生 `matcher`，95%+ 日常工具调用已 0 进程启动，见 [CP006 §1](CP006-plugins.md)）。
-3. `preMcpToolCall` **移除复核（暂保留）**：跨 `resume` 与 `/mcp reload` 的 MCP 进程环境变量隔离复核尚未完成，本轮继续保留 `preMcpToolCall` 注入 `_meta`。
+3. `preMcpToolCall` **移除复核（已通过，已移除注册）**：在真实桌面 App `1.8.0` 上经独立只读 MCP 探针实测，新建会话（`new`，`pid=272`）、原地重载（`/mcp reload`，新进程 `pid=67892`）与会话恢复（`resume`，新进程 `pid=64292`）3 种边界下，未注入任何 `_meta` 时进程环境变量 `COPILOT_AGENT_SESSION_ID` 与 `COPILOT_SESSION_CWD` 均 100% 存在且准确一致。因此新生成的 `hooks/task-steward.json` 已移除 `preMcpToolCall` 注册（彻底消除所有 MCP 调用的 PowerShell 进程启动）；codec 与 `call_identity` 仍保留对 `_meta` 的兼容读取，保障旧接线平滑升级。
 
 ## 附录 A：备选方案与 T502 终止存档（P-5）
 
