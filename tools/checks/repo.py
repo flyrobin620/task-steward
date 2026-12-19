@@ -22,11 +22,7 @@ STRIP_PREFIXES = ("CLAUDE", "ANTHROPIC", "CODEX", "COPILOT", "GIT_CONFIG_")
 
 def child_env() -> dict[str, str]:
     """Do not let host identity or injected git settings reach an isolated child."""
-    return {
-        k: v
-        for k, v in os.environ.items()
-        if not k.upper().startswith(STRIP_PREFIXES) and k != "TSW_COPILOT_NATIVE_MATCHER"
-    }
+    return {k: v for k, v in os.environ.items() if not k.upper().startswith(STRIP_PREFIXES)}
 
 
 def tracked_files(root: Path) -> list[Path]:

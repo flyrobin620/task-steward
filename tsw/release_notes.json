@@ -188,6 +188,13 @@
       "kind": "change",
       "zh": "仅在文件编辑上对自身数据目录做零锁路径保护并保留少数会话工具护栏；不再解析业务 Shell，单条只读与搜索跳过 Python",
       "en": "Guards only own data folder (lock-free path check) and key session tools; business shell parsing removed and single read/search calls skip Python"
+    },
+    {
+      "n": 28,
+      "date": "2026-12-19",
+      "kind": "change",
+      "zh": "Copilot 桌面端 1.8.0 默认开启原生 matcher 并移除 preMcpToolCall，读、搜、Shell 与 MCP 零 hook 进程",
+      "en": "Enables native preToolUse/postToolUse matchers and removes preMcpToolCall on Copilot Desktop 1.8.0, eliminating hook spawns for read, search, shell and MCP"
     }
   ]
 }

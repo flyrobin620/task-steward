@@ -152,15 +152,15 @@ def test_hooks_with_nothing_to_say_skip_python(home: Home, tmp_path: Path) -> No
 
 
 def test_pre_tool_use_line_starts_python_only_for_hooked_tools(home: Home, tmp_path: Path) -> None:
-    """The default wiring has no ``matcher`` (CP008 §5): the PowerShell line itself starts no
-    Python for read, search, shell or MCP calls, and always starts it for the hooked tools and
-    for a parallel ``toolCalls`` batch."""
+    """The default wiring emits native ``matcher`` (CP008 §5) AND keeps the PowerShell fallback
+    filter so runtimes without ``matcher`` still start no Python for read, search, shell or MCP
+    calls while always passing hooked tools and ``toolCalls`` batches."""
     copilot_home(home)
     marker = tmp_path / "started.txt"
     stand_in = tmp_path / "python.cmd"  # stands in for Python: records that it was started
     stand_in.write_bytes(f'@echo started>>"{marker}"\r\n@echo {{}}\r\n'.encode())
     entry = install.hooks_config(home.root, str(stand_in))["hooks"]["preToolUse"][0]
-    assert "matcher" not in entry
+    assert entry["matcher"] == install.MATCHERS["preToolUse"]
 
     def started(body: dict[str, Any]) -> bool:
         marker.unlink(missing_ok=True)

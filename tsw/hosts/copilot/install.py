@@ -11,13 +11,15 @@ personal hooks directory and MCP configuration are the documented places.
 - ``hooks/task-steward.json`` is tsw's own file: every hook runs one PowerShell line that starts
   ``tsw_launch.py guard <event> --host copilot`` with the hook input and prints its answer; when
   Python is missing, fails or prints nothing it prints ``{}`` (allow) and exits 0, because the
-  app's ``preToolUse`` stops the tool when a hook fails (CP008 §2). The line skips, without
-  starting Python, the calls tsw has nothing to say about: ``preToolUse`` and ``postToolUse``
-  for any tool but the few tsw decides on (decision 0008; a ``preToolUse`` batch, ``toolCalls``,
-  always goes on), and ``preMcpToolCall`` to other servers. The app's own ``matcher``, which
-  would start no hook at all for the other tools (CP012 §2.1), stays off (``native_matcher``)
-  until the desktop app 1.8.0 probe confirms it for single calls and parallel batches alike
-  (CP008 §5).
+  app's ``preToolUse`` stops the tool when a hook fails (CP008 §2, confirmed fail-closed on
+  Desktop App 1.8.0 for ``exec``/``args`` missing executable and non-zero exit). ``preToolUse``
+  and ``postToolUse`` emit the app's native ``matcher`` by default (verified on Desktop App 1.8.0:
+  unmatched read/search/shell/MCP tools start no process and parallel calls dispatch individually,
+  CP008 §5); set ``TSW_COPILOT_NATIVE_MATCHER=0`` to omit ``matcher`` as an emergency rollback.
+  The PowerShell line also keeps the same filter as a fallback for runtimes that ignore
+  ``matcher`` (and passes ``toolCalls`` batches). ``preMcpToolCall`` is no longer registered
+  after Desktop App 1.8.0 verified per-session MCP process env across new, ``/mcp reload`` and
+  resume (CP012 §2.1); the codec still handles it for older wirings during upgrade.
 - ``mcp-config.json`` gets the server ``tsw`` (``TSW_HOST=copilot``); the user's other servers
   stay as they are, and the file is backed up before tsw changes it.
 
@@ -57,45 +59,53 @@ HOOK_EVENTS = (
     "sessionStart",
     "userPromptSubmitted",
     "preToolUse",
-    "preMcpToolCall",
     "postToolUse",
     "agentStop",
 )
 HOOK_TIMEOUT_SECONDS = 20  # CP008 §2: the app allows the tool when a hook times out
-# Opt-in switch for emitting the app's native ``matcher`` on ``preToolUse`` and ``postToolUse``
-# (CP008 §5, AGENTS.md §4 step 5): off by default until the isolated desktop app 1.8.0 probe
-# verifies single calls and parallel ``toolCalls`` batches.
+# Native ``matcher`` on ``preToolUse`` and ``postToolUse`` is enabled by default after the
+# Desktop App 1.8.0 probe confirmed 0 process spawns for unmatched tools and individual toolName
+# dispatch on parallel calls (CP008 §5). Set ``TSW_COPILOT_NATIVE_MATCHER=0`` to opt out.
 NATIVE_MATCHER_ENV = "TSW_COPILOT_NATIVE_MATCHER"
+_FALSE_VALUES = frozenset({"0", "false", "no", "off"})
 
 
 def native_matcher_enabled(env: Mapping[str, str] | None = None) -> bool:
-    """Whether native ``matcher`` emission is enabled via ``TSW_COPILOT_NATIVE_MATCHER``."""
+    """Whether native ``matcher`` emission is enabled (True by default; set
+    ``TSW_COPILOT_NATIVE_MATCHER=0`` to fall back to PowerShell-only filtering)."""
     source = os.environ if env is None else env
-    return source.get(NATIVE_MATCHER_ENV, "").strip().lower() in ("1", "true", "yes", "on")
+    raw = source.get(NATIVE_MATCHER_ENV, "").strip().lower()
+    return raw not in _FALSE_VALUES
 
 
 def _reference_native_matcher(root: Path) -> bool:
-    """Whether the data directory's rendered reference hooks file enabled native matchers."""
+    """Whether the rendered reference hooks file opted out of native matchers.
+
+    Default True: a missing file or an older reference copy without the explicit opt-out marker
+    (such as PR #168's default-off file) upgrades cleanly to native matchers, while an explicit
+    ``TSW_COPILOT_NATIVE_MATCHER=0`` rollback persists across desktop sessions that do not
+    inherit the install terminal's environment."""
     data, _ = _read_json(root / REF_HOOKS)
     hooks: Any = (data or {}).get("hooks")
     if not isinstance(hooks, dict):
-        return False
+        return True
     entries: Any = cast("dict[str, Any]", hooks).get("preToolUse")
     if not isinstance(entries, list) or not entries:
-        return False
+        return True
     first: Any = cast("list[Any]", entries)[0]
-    return isinstance(first, dict) and bool(cast("dict[str, Any]", first).get("matcher"))
+    if not isinstance(first, dict):
+        return True
+    return cast("dict[str, Any]", first).get("comment") != COMMENT_NO_MATCHER
 
 
 def native_matcher_for(root: Path | None, env: Mapping[str, str] | None = None) -> bool:
     """Effective native-matcher choice: explicit ``TSW_COPILOT_NATIVE_MATCHER`` in ``env``
-    takes precedence (``1`` enables, ``0`` disables); when unset, inherit from the data
-    directory's rendered reference copy so desktop sessions that did not inherit the install
-    terminal's environment do not report enabled matchers as drifted."""
+    takes precedence (``0`` disables, ``1`` enables); when unset, inherit an explicit rollback
+    from the data directory's rendered reference copy, else default True (CP008 §5)."""
     source = os.environ if env is None else env
     if NATIVE_MATCHER_ENV in source and source[NATIVE_MATCHER_ENV].strip() != "":
         return native_matcher_enabled(source)
-    return _reference_native_matcher(root) if root is not None else False
+    return _reference_native_matcher(root) if root is not None else True
 
 
 # The tools the tool hooks run for (CP008 §3.1, CP012 §2.1): the file edit tools (CC-B1, CC-B2)
@@ -125,6 +135,9 @@ HOOK_FILTERS = {
     "preMcpToolCall": rf'"serverName"\s*:\s*"{MCP_SERVER}"',
 }
 COMMENT = "TaskSteward (tsw host render / tsw setup install); edits are overwritten"
+COMMENT_NO_MATCHER = (
+    "TaskSteward (tsw host render / tsw setup install; native matcher off); edits are overwritten"
+)
 # The app's executable and the lowest version this host is designed for (CP001 §3.1).
 APP_EXE = Path("Programs") / "GitHub Copilot" / "github.exe"
 APP_NAMES = ("github.exe", "github")
@@ -210,28 +223,28 @@ def hook_entry(
     python: str,
     checkout: Path | None = None,
     *,
-    native_matcher: bool = False,
+    native_matcher: bool = True,
 ) -> dict[str, Any]:
-    """One event's hook; with ``native_matcher``, the app's own ``matcher`` for the events that
-    filter tools (CP012 §2.1). Off until the desktop app 1.8.0 probe confirms it for single calls
-    and parallel ``toolCalls`` batches (CP008 §5, AGENTS.md §4 step 5): the PowerShell filter
-    does the same work meanwhile."""
+    """One event's hook; with ``native_matcher`` (default True, CP008 §5), emits the app's own
+    ``matcher`` for tool events while keeping the PowerShell filter as a fallback for runtimes
+    that ignore ``matcher`` and keeping the inline wrapper for fail-open safety."""
     entry: dict[str, Any] = {"type": "command"}
     if native_matcher and event in MATCHERS:
         entry["matcher"] = MATCHERS[event]
+    comment = COMMENT if (native_matcher or event not in MATCHERS) else COMMENT_NO_MATCHER
     entry.update(
         {
             "powershell": powershell_line(event, home, python, checkout),
             "bash": bash_line(event, home, python, checkout),
             "timeoutSec": HOOK_TIMEOUT_SECONDS,
-            "comment": COMMENT,
+            "comment": comment,
         }
     )
     return entry
 
 
 def hooks_config(
-    home: Path, python: str, checkout: Path | None = None, *, native_matcher: bool = False
+    home: Path, python: str, checkout: Path | None = None, *, native_matcher: bool = True
 ) -> dict[str, Any]:
     """tsw's personal hooks file (CP012 §2.1); ``native_matcher`` as :func:`hook_entry`."""
     return {
@@ -665,6 +678,10 @@ def apply_user_settings(
     del rules
     home, python = Path(values["TSW_HOME"]), values["TSW_PYTHON"]
     report = write_wiring(env, home, python, backups)
+    # Keep the rendered reference copy aligned with an explicit matcher switch even when
+    # ``setup install`` skips re-rendering on the same commit (F17).
+    if (home / REF_HOOKS).is_file():
+        write_reference(home, env)
     return {
         "file": report["mcp"],
         "changed": ["hooks", f"mcpServers.{MCP_SERVER}"],
