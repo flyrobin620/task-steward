@@ -17,7 +17,7 @@
         "session_title": "[待命] T001 任务 T001",
         "title_base": "T001 任务 T001",
         "workdir": "work/T001/a1",
-        "worker_instructions_sha256": "90eb3ee91a57a3afc8dbbbb0dff8921ab3b8c09ac010f026bdc6deea0b9938a5"
+        "worker_instructions_sha256": "e9f5a48cccfb4861d4bd4ac26bc1b70f2d26a8efffd92b1a37be08c05f6a1941"
       },
       "sequence": 4,
       "task_id": "T001",
