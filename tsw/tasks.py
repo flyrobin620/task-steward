@@ -47,6 +47,7 @@ class TaskSpec:
     notes: Sequence[str] = field(default_factory=lambda: ())
     # Repositories besides ``repo`` the task works in (DN039 §1, T381): configured IDs.
     extra_repos: Sequence[str] = field(default_factory=lambda: ())
+    reviewer: Mapping[str, str] = field(default_factory=dict[str, str])
 
     def to_input(self) -> dict[str, Any]:
         return {
@@ -58,6 +59,7 @@ class TaskSpec:
             "acceptance": list(self.acceptance),
             "notes": list(self.notes),
             **({"extra_repos": list(self.extra_repos)} if self.extra_repos else {}),
+            **({"reviewer": dict(self.reviewer)} if self.reviewer else {}),
         }
 
 
@@ -161,6 +163,7 @@ def registration(
             "spec_path": spec_path,
             "spec_sha256": spec_sha,
             **({"extra_repos": list(spec.extra_repos)} if spec.extra_repos else {}),
+            **({"reviewer": dict(spec.reviewer)} if spec.reviewer else {}),
             **(extra or {}),
         },
     )

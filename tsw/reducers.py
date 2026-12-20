@@ -30,8 +30,8 @@ def _task_registered(conn: sqlite3.Connection, event: Event) -> None:
     conn.execute(
         "INSERT INTO tasks(task_id, title, repo, kind, status, revision, version, spec_path, "
         "spec_sha256, registered_seq, last_activity, source_seq, goal, acceptance, "
-        "business_changed_at, extra_repos) "
-        "VALUES(?, ?, ?, ?, 'intake', ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "business_changed_at, extra_repos, reviewer) "
+        "VALUES(?, ?, ?, ?, 'intake', ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             event.task_id,
             data["title"],
@@ -48,6 +48,7 @@ def _task_registered(conn: sqlite3.Connection, event: Event) -> None:
             event.time,
             # The task's extra repositories (DN039 §1, T381); none before T381.
             json.dumps(data.get("extra_repos") or [], ensure_ascii=False),
+            json.dumps(data.get("reviewer", {}), sort_keys=True),
         ),
     )
 

@@ -206,6 +206,13 @@
     {
       "n": 30,
       "date": "2026-12-20",
+      "kind": "feature",
+      "zh": "创建任务时可单独指定评审器、模型和推理强度，切换全局默认不再影响已开始的评审和提交",
+      "en": "Choose a reviewer, model and reasoning effort per task without changes to global defaults invalidating ongoing or completed reviews"
+    },
+    {
+      "n": 31,
+      "date": "2026-12-20",
       "kind": "change",
       "zh": "请你评审文档时，worker 在每个改动点的说明后展示原文差异，附上完整的 .diff 文件后再请你确认",
       "en": "When requesting a document review, workers pair each change summary with its original diff and attach the full .diff file before asking for approval"

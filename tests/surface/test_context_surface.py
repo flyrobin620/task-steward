@@ -23,6 +23,60 @@ SOURCE = {
 }
 
 
+@pytest.mark.use_case("UC-REVIEW-006")
+def test_task_reviewer_sources_over_stdio_and_cli(started: tuple[Path, Path]) -> None:
+    home, _ = started
+    args = [
+        "--title",
+        "t",
+        "--repo",
+        "demo",
+        "--kind",
+        "research",
+        "--goal",
+        "g",
+        "--acceptance",
+        "a",
+    ]
+    for bad in ("bad", "null", '{"session":"unknown"}'):
+        assert run_json("task", "register", *args, "--reviewer", bad)[0] == 3
+    code, task = run_json("task", "register", *args, "--reviewer", '{"effort":"high"}')
+    assert code == 0 and task["task_id"] == "T002"
+    choice = {"session": "copilot-cli", "model": "gemini-4-neon"}
+    replies = mcp(
+        home,
+        "orch-1",
+        INIT,
+        LIST,
+        call(2, "task_read", task_id="T002"),
+        call(
+            3,
+            "task_register",
+            title="t",
+            repo="demo",
+            kind="research",
+            goal="g",
+            acceptance=["a"],
+            reviewer=choice,
+        ),
+        call(4, "task_read", task_id="T003"),
+        call(5, "context_task", task_id="T003"),
+        call(6, "task_read", task_id="T001"),
+    )
+    assert result(replies[2])["reviewer"] == {
+        "session": "codex-app-server",
+        "model": "gpt-6-astra",
+        "effort": "high",
+        "override": {"effort": "high"},
+        "sources": {"session": "roles.reviewer", "model": "roles.reviewer", "effort": "task"},
+    }
+    assert result(replies[3])["events"][0]["data"]["reviewer"] == choice
+    selected = result(replies[4])["reviewer"]
+    assert selected == result(replies[5])["reviewer"]
+    assert selected["override"] == choice and selected["effort"] == "medium"
+    assert set(result(replies[6])["reviewer"]["sources"].values()) == {"roles.reviewer"}
+
+
 @pytest.mark.use_case("UC-CONTEXT-001")
 @pytest.mark.use_case("UC-CONTEXT-002")
 @pytest.mark.use_case("UC-CONTEXT-004")

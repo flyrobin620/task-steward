@@ -549,6 +549,20 @@
       "omittedTiers": {}
     },
     {
+      "id": "UC-REVIEW-006",
+      "title": "创建或更新任务时指定评审器，按开轮记录重试和核验（DN003 §3.1、DN004 §3.2）",
+      "actor": "主会话 / worker / tsw CLI",
+      "acceptance": "task_register 与 tsw task register --reviewer 接受部分或全部 session、model、effort，task_update 整体替换，省略保留、空对象清除，拒绝非法字段、未加载或未实现的评审器，不改变自评审开关。投影重建保留覆盖，旧任务默认无覆盖。task_read、context_task 和任务书显示生效值与来源。并行任务按各自覆盖与开轮时默认调用评审器，重试保留本轮值，G-SUBMIT 与 G-ACCEPT 不因全局切换否定有效评审。",
+      "surfaces": ["cli", "mcp"],
+      "component": "review",
+      "status": "active",
+      "claims": [],
+      "requiredTiers": ["unit", "component", "surface", "conformance"],
+      "omittedTiers": {
+        "live": "真实评审器的只读调用与增量评审由 UC-REVIEW-002 的 reviewer 场景覆盖；任务间的选择和切换由核心处理"
+      }
+    },
+    {
       "id": "UC-JUDGE-001",
       "title": "主会话判断与交给人类（T11、T12、DN016 §6）",
       "actor": "主会话 / 用户",

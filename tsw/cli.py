@@ -77,6 +77,7 @@ from tsw.plugins.registry import host as registry_host
 from tsw.plugins.words import w
 from tsw.review import change as reviewer_change
 from tsw.review import models as reviewer_models
+from tsw.review import selection
 from tsw.review import threads as review_threads
 from tsw.review.jobs import Jobs
 from tsw.review.run import run_round
@@ -161,6 +162,11 @@ def _cmd_home(args: argparse.Namespace) -> dict[str, Any]:
 
 
 def _cmd_task_register(args: argparse.Namespace) -> dict[str, Any]:
+    ledger, config = _writer(args)
+    try:
+        reviewer = json.loads(args.reviewer)
+    except json.JSONDecodeError as exc:
+        raise TswError(ErrorCode.REJECTED, "--reviewer 必须是 JSON 对象") from exc
     spec = TaskSpec(
         task_id=args.task_id,
         title=args.title,
@@ -168,8 +174,9 @@ def _cmd_task_register(args: argparse.Namespace) -> dict[str, Any]:
         kind=args.kind,
         goal=args.goal,
         acceptance=args.acceptance or [],
+        reviewer=selection.validate(config, reviewer),
     )
-    result = _writer(args)[0].commit(register(spec, actor=CLI_ACTOR, command_id=args.command_id))
+    result = ledger.commit(register(spec, actor=CLI_ACTOR, command_id=args.command_id))
     event = result.events[0]
     return {"task_id": event.task_id, "sequence": event.sequence, "duplicate": result.duplicate}
 
@@ -1182,6 +1189,9 @@ def build_parser() -> argparse.ArgumentParser:
     reg.add_argument("--kind", required=True, choices=sorted(KINDS))
     reg.add_argument("--goal", required=True)
     reg.add_argument("--acceptance", action="append", help="验收项，可重复")
+    reg.add_argument(
+        "--reviewer", default="{}", help="任务评审器 JSON 对象：session、model、effort"
+    )
     reg.add_argument("--command-id")
     nt = add(task, "note", _cmd_task_note, "记录任务备注")
     nt.add_argument("task_id")

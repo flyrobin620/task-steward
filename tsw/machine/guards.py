@@ -20,6 +20,7 @@ from tsw.machine.model import (
     row_dict,
 )
 from tsw.plugins.catalog import SESSIONS
+from tsw.review import selection
 
 USER_CHANNELS = ("main-session", "in-session", "teams-chat", "hub-portal")
 # The user's own operations outside any session (DN021): only the ``user`` caller, which
@@ -499,16 +500,13 @@ def g_submit(
             (task_row["task_id"], attempt_id, cycle_no),
         )
     ]
-    reviewers = {
-        str(config.get("roles.reviewer.session")),
-        str(config.get("roles.reviewer.fallback_session") or ""),
-    } - {""}
+    given = selection.overrides(task_row)
     completed = [
         r
         for r in rounds
         if r is not None
         and r["verdict"] in ("pass", "changes_requested")
-        and loads(r["reviewer"], {}).get("session") in reviewers
+        and selection.matches(loads(r["reviewer"], {}), given)
     ]
     if not completed:
         raise rejected(

@@ -15,6 +15,7 @@ from tsw.errors import TswError
 from tsw.home import Home
 from tsw.machine import guards
 from tsw.projection import SCHEMA_SQL
+from tsw.review import selection
 
 
 @pytest.fixture
@@ -288,6 +289,66 @@ def test_g_accept_items() -> None:
     )
 
 
+@pytest.mark.use_case("UC-REVIEW-006")
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        None,
+        [],
+        {"session": "claude-app"},
+        {"session": "codex-exec"},
+        {"session": "claude-headless", "model": "gpt-6-astra"},
+        {"model": "--not-a-model"},
+        {"model": ""},
+        {"effort": "extreme"},
+        {"effort": True},
+        {"self_review": "off"},
+        {"executable": "other"},
+        {"fallback_session": "copilot-cli"},
+    ],
+)
+def test_invalid_task_reviewer(home: Home, invalid: Any) -> None:
+    config = _config(home)
+    with pytest.raises(TswError):
+        selection.validate(config, invalid)
+
+
+@pytest.mark.use_case("UC-REVIEW-006")
+def test_task_reviewer_must_be_loaded_and_cannot_expand_its_scope(home: Home) -> None:
+    config = _config(home, plugins={"sessions": ["claude-app", "codex-app-server", "codex-exec"]})
+    with pytest.raises(TswError, match=r"plugins\.sessions"):
+        selection.validate(config, {"session": "copilot-cli"})
+    row = {"reviewer": '{"effort":"high"}'}
+    for request in (
+        {"session": "codex-exec"},
+        {"session": "codex-app-server", "effort": "low"},
+        {"session": "codex-app-server", "model": "another"},
+    ):
+        with pytest.raises(TswError, match="配置不符"):
+            selection.start(config, row, request)
+    chosen = selection.start(config, row, {"session": "codex-app-server"})
+    assert chosen["allowed_sessions"] == ["codex-app-server"]
+    assert chosen["effort"] == "high"
+
+
+@pytest.mark.use_case("UC-REVIEW-006")
+def test_default_round_cannot_change_the_model_or_effort(home: Home) -> None:
+    config = _config(home)
+    row = {"reviewer": "{}"}
+    for session in ("codex-app-server", "codex-exec"):
+        for change in ({"model": "another"}, {"model": 42}, {"effort": "low"}):
+            with pytest.raises(TswError, match="配置不符"):
+                selection.start(config, row, {"session": session, **change})
+        selected = selection.start(config, row, {"session": session})
+        assert selected["session"] == session and selected["model"] == "gpt-6-astra"
+    with pytest.raises(TswError, match=r"^reviewer\.model:"):
+        selection.validate(config, {"session": "claude-headless"})
+    incompatible = _config(home, roles={"reviewer": {"fallback_session": "claude-headless"}})
+    with pytest.raises(TswError, match="Claude"):
+        selection.start(incompatible, row, {"session": "claude-headless"})
+
+
+@pytest.mark.use_case("UC-REVIEW-006")
 @pytest.mark.transition("G-SUBMIT")
 def test_g_submit(conn: sqlite3.Connection, home: Home, tmp_path: Path) -> None:
     config = _config(home)
@@ -318,6 +379,17 @@ def test_g_submit(conn: sqlite3.Connection, home: Home, tmp_path: Path) -> None:
     )  # fix not verified
     conn.execute("UPDATE findings SET verification = 'test ok'")
     guards.g_submit(conn, config, row, "a1", "h1")
+    changed = _config(home, roles={"reviewer": {"session": "copilot-cli"}})
+    assert guards.g_submit(conn, changed, row, "a1", "h1")["rounds"] == [1]
+    row["reviewer"] = '{"effort":"high"}'
+    with pytest.raises(TswError, match="没有由配置"):
+        guards.g_submit(conn, changed, row, "a1", "h1")  # no snapshot on a legacy round
+    evidence = {"session": "codex-app-server", "allowed_sessions": ["codex-app-server"]}
+    for extra in ({"effort": "low"}, {"effort": "high", "allowed_sessions": ["copilot-cli"]}):
+        conn.execute("UPDATE review_rounds SET reviewer = ?", (json.dumps({**evidence, **extra}),))
+        with pytest.raises(TswError, match="没有由配置"):
+            guards.g_submit(conn, changed, row, "a1", "h1")
+    row["reviewer"] = "{}"
     conn.execute("UPDATE review_rounds SET reviewer = ?", (json.dumps({"session": "claude-app"}),))
     assert (
         _reason(lambda: guards.g_submit(conn, config, row, "a1", "h1")) == "g_submit"
