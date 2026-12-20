@@ -49,19 +49,13 @@ from tsw.machine.model import last_round_number, loads, review_cycle, row_dict
 from tsw.machine.runner import run_tool
 from tsw.machine.worker import CATEGORIES, VERDICTS, validate_result
 from tsw.plugins.catalog import SESSIONS
-from tsw.review import claude, copilot
-from tsw.review.codex import ReviewRun, extract_json, resolve_executable, run_review
+from tsw.review import claude, copilot, selection
+from tsw.review.codex import ReviewRun, extract_json, resolve_executable
+from tsw.review.selection import REVIEWERS, Reviewer
 from tsw.storage.fs import FsStorage
 from tsw.winproc import no_window
 from tsw.workspace import plan
 
-Reviewer = Callable[..., ReviewRun]
-# Reviewers tsw starts and waits for (DN004 §3.1), implemented in this version.
-REVIEWERS: dict[str, Reviewer] = {
-    "codex-app-server": run_review,
-    "claude-headless": claude.run_review,
-    "copilot-cli": copilot.run_review,
-}
 # Reviewers that cannot run commands: tsw writes the round's diff for them (DN004 §3.1).
 NO_SHELL = frozenset({"claude-headless", "copilot-cli"})
 EXECUTABLES: dict[str, Callable[[str | None], str]] = {
@@ -127,6 +121,9 @@ class Context:
     executable: str | None
     session: str
     model: str
+    effort: str
+    cycle: int
+    open_round: int | None
     job_id: str | None = None
     cancelled: Callable[[], bool] | None = None
 
@@ -164,8 +161,8 @@ def prepare(
             row_dict(
                 conn.execute(
                     "SELECT round, reviewer FROM review_rounds WHERE task_id = ? AND attempt = ? "
-                    "AND verdict IS NULL ORDER BY round DESC LIMIT 1",
-                    (who.task_id, who.attempt),
+                    "AND cycle = ? AND verdict IS NULL ORDER BY round DESC LIMIT 1",
+                    (who.task_id, who.attempt, row["cycle"]),
                 ).fetchone()
             )
             if row is not None and row["substate"] == "reviewing"
@@ -173,32 +170,29 @@ def prepare(
         )
     assert row is not None
     configured = str(config.get("roles.reviewer.session"))
-    model = str(config.get("roles.reviewer.model"))
-    session = configured
-    configured_executable = config.get("roles.reviewer.executable")
-    executable_setting = configured_executable
+    given = selection.overrides(row)
+    choice = selection.effective(config, given)
     if opened is not None:
         # An open round is finished (retried or answered) by the reviewer and model that opened
         # it, even when the configuration has changed since.
         recorded = loads(opened["reviewer"], {})
-        session = str(recorded.get("session") or configured)
-        if session in REMOVED:
-            # The reviewer that opened it no longer exists: the configured one retries it.
-            session = configured
-        else:
-            model = str(recorded.get("model") or model)
-        if session != configured:
-            # The configured command line now belongs to another reviewer: the round keeps the
-            # one it was first called with, else the reviewer's own default command.
-            earlier = _read_meta(
-                home.root / "runs" / str(who.task_id) / str(who.attempt) / "review",
-                int(opened["round"]),
-            )
-            kept = (earlier or {}).get("executable")
-            executable_setting = kept if isinstance(kept, str) and kept else None
+        if recorded.get("session") not in REMOVED:
+            for key in selection.FIELDS:
+                if recorded.get(key):
+                    choice[key] = recorded[key]
     else:
         # A new round: the user's choice not to self-review comes before any reviewer check.
         guards.require_self_review(config, row)
+        selection.validate(config, given)
+    session = choice["session"]
+    executable_setting = config.get("roles.reviewer.executable") if session == configured else None
+    if opened is not None and session != configured:
+        earlier = _read_meta(
+            home.root / "runs" / str(who.task_id) / str(who.attempt) / "review",
+            int(opened["round"]),
+        )
+        kept = (earlier or {}).get("executable")
+        executable_setting = kept if isinstance(kept, str) and kept else None
     reviewer = REVIEWERS.get(session)
     if reviewer is None:
         raise TswError(
@@ -217,7 +211,10 @@ def prepare(
         reviewer=reviewer,
         executable=executable,
         session=session,
-        model=model,
+        model=choice["model"],
+        effort=choice["effort"],
+        cycle=row["cycle"],
+        open_round=opened["round"] if opened else None,
     )
 
 
@@ -353,6 +350,8 @@ def run_locked(
                     if scope.get("base"):
                         earlier_bases[str(repo)] = str(scope["base"])
     assert row is not None and attempt is not None
+    if ctx.cycle != row["cycle"] or ctx.open_round != (retry["round"] if retry else None):
+        raise rejected("评审周期或轮次已改变", reason="stale_round")
     if retry is None:
         guards.require_self_review(ctx.config, row)
     workdir = _workdir(ctx, row, attempt)
@@ -441,9 +440,9 @@ def run_locked(
                 "task_id": task_id,
                 "head": head,
                 **({"base": base} if base else {}),
-                "reviewer": {"session": ctx.session, "model": ctx.model},
+                "reviewer": {"session": ctx.session, "model": ctx.model, "effort": ctx.effort},
                 **ctx.command("start"),
-                **({"expected_version": row["version"]} if expected is not None else {}),
+                "expected_version": row["version"],
                 **recorded,
             },
         )
@@ -705,9 +704,8 @@ def _review(
     incremental = caps is not None and caps.incremental
     # A thread is only ever continued by the reviewer that started it: after the reviewer was
     # changed, the next round starts afresh.
-    same_reviewer = (
-        previous is not None and loads(previous.get("reviewer"), {}).get("session") == ctx.session
-    )
+    prior = loads(previous.get("reviewer"), {}) if previous else {}
+    same_reviewer = prior.get("session") == ctx.session and prior.get("model") == ctx.model
     if (
         previous is not None
         and incremental
@@ -770,6 +768,8 @@ def _review(
         base=base,
         notes=notes,
         previous=carried,
+        model=ctx.model,
+        effort=ctx.effort,
         superseded=superseded,
         resumed=resume is not None,
         diffs=diffs,
@@ -784,7 +784,7 @@ def _review(
         "base": base,
         "session": ctx.session,
         "model": ctx.model,
-        "effort": ctx.config.get("roles.reviewer.effort"),
+        "effort": ctx.effort,
         "thread_id": None,
         "model_used": None,
         "executable": ctx.executable,
@@ -1014,7 +1014,7 @@ def _call(
             prompt,
             cwd=workdir,
             model=ctx.model,
-            effort=str(ctx.config.get("roles.reviewer.effort")),
+            effort=ctx.effort,
             timeout_seconds=int(ctx.config.get("roles.reviewer.timeout_seconds")),
             executable=ctx.executable,
             resume_thread=resume,
@@ -1090,6 +1090,8 @@ def render_request(
     base: str | None,
     notes: str | None,
     previous: Mapping[str, Any] | None,
+    model: str | None = None,
+    effort: str | None = None,
     superseded: bool = False,
     resumed: bool | None = None,
     diffs: Mapping[str, str] | None = None,
@@ -1111,8 +1113,8 @@ def render_request(
     diffs = diffs or {}
     extras = extras or []
     skipped = skipped or {}
-    model = config.get("roles.reviewer.model")
-    effort = config.get("roles.reviewer.effort")
+    model = model or config.get("roles.reviewer.model")
+    effort = effort or config.get("roles.reviewer.effort")
     kind = str(task["kind"])
     lines: list[str] = []
     if previous is not None and resumed:

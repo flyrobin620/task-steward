@@ -35,6 +35,7 @@ from tsw.machine.model import (
     review_cycle,
     task,
 )
+from tsw.review import selection
 
 CATEGORIES = (
     "correctness",
@@ -139,16 +140,7 @@ def review_start(inp: Mapping[str, Any], env: ToolEnv) -> Command:
                 rounds=cycle["rounds"],
                 budget=budget,
             )
-        allowed = {
-            str(env.config.get("roles.reviewer.session")),
-            str(env.config.get("roles.reviewer.fallback_session") or ""),
-        } - {""}
-        if reviewer.get("session") not in allowed:
-            raise rejected(
-                "评审器必须是配置中的评审会话适配器",
-                reason="reviewer_not_configured",
-                allowed=sorted(allowed),
-            )
+        selected = selection.start(env.config, row, reviewer)
         return [
             EventDraft(
                 type="review.started",
@@ -162,10 +154,7 @@ def review_start(inp: Mapping[str, Any], env: ToolEnv) -> Command:
                     "round": last_round_number(ctx.conn, task_id, attempt_id) + 1,
                     "head": head,
                     "base": opt_text(inp, "base"),
-                    "reviewer": {
-                        "session": reviewer.get("session"),
-                        "model": reviewer.get("model"),
-                    },
+                    "reviewer": selected,
                     **repos,
                 },
             )

@@ -57,7 +57,7 @@ worker 完成任务成果后，**由 worker 自己**启动配置的只读评审�
 
 ## 3. 评审器调用
 
-评审器不是单独的插件类型，而是由 `roles.reviewer.session` 选用一个能做评审的会话适配器（`oneshot`、`direct`、`read_only_enforced`，DN013 §4），可以与主会话、worker 使用的适配器不同。评审包渲染、输出 schema 校验、轮次计数与增量范围属于 tsw 核心。
+评审器不是单独的插件类型，而是按任务指定的 `reviewer` 与全局默认 `roles.reviewer`（DN003 §3.1）选用一个能做评审的会话适配器（`oneshot`、`direct`、`read_only_enforced`，DN013 §4），可以与主会话、worker 使用的适配器不同。评审包渲染、输出 schema 校验、轮次计数与增量范围属于 tsw 核心。
 
 **评审器由 tsw 启动，结果由 tsw 读回并记账，不经过 worker**。异步的是 worker 与 tsw 之间的请求；tsw 对评审器的调用仍是同步、直接的。用户（T331，2026-11-21）：“评审器由 tsw 自己启动并读回结果，然后记账，结果不经过 worker 的手。>> 核心点在这里。reviewer是由tsw启动的。”因此不提供由 worker 启动评审器、再把结果交回的方式（T325 的 `claude-subagent` 已删除，附录 A）。worker 仍能影响评审的输入（范围起点、`notes`、代码中的注释），评审器从请求与它自己读到的文件判断。
 
@@ -81,10 +81,14 @@ worker 完成任务成果后，**由 worker 自己**启动配置的只读评审�
 - `review_run`（MCP，worker）的后台进程与 `tsw review run`（命令行）共用一套执行逻辑。开轮之前先检查能检查的：调用者是 live 且目录一致的 worker；自评审未关闭（§9）；同步评审器的命令存在；Git 执行目录中 `head`、`base` 必须是真实提交（只把解析出的提交 ID 交给 git，选项形式的输入直接拒绝）；没有给 `base` 时取 `repositories.<repo>.base_ref`、`origin/HEAD`、`main` 等与 HEAD 的分叉点，取不到就要求显式指定。同一 attempt 同时只运行一轮（`locks/` 中的文件锁）。
 - 开轮（`review_start`）后渲染 `runs/Txxx/aN/review/rK-request.md`（需要时连同 `rK-diff.patch`），调用评审器，结果写入 `rK.json`、调用信息写入 `rK-run.json`（范围、线程或会话 ID、请求与实际的模型、effort、是否续用），然后记录 `review_complete`。评审器报错、启动失败、超时、输出不是 JSON、不满足契约，或 `reviewed_head` 与本轮 HEAD 不一致（Git 缩写须解析为同一提交，非 Git 成果标识须完全相同）时，保存原始输出 `rK-raw.txt` 并记录 `review_fail`；开轮后的任何异常都以失败收尾。E02 重试沿用本轮落账的范围（MCP 显式重试见 §3.4，命令行再次运行即重试）；落账的范围同样要是执行目录中的完整提交（轮次可能是直接用 `review_start` 开的），否则不调用评审器、记录失败。
 - 每轮请求都带当前 revision 的目标与验收原文；需求变更（E07）开启新周期后不续用旧线程，按新需求完整评审。
-- 正在进行的一轮（`reviewing`）由开轮时的评审器完成：重试沿用开轮时记录的评审会话适配器与模型，即使配置已经改了；新的一轮才用新的配置。例外：开轮时的评审器在本版本已删除（T325 版本开启、仍在等子代理结果的 `claude-subagent` 轮次）时，重试改用当前配置的评审器与模型，`rK-run.json` 记下实际使用的评审器。新一轮开始前先检查自评审是否关闭（§9），关闭时不再检查评审器。
+- 新一轮先检查自评审是否关闭（§9），关闭时不再检查评审器。同步 CLI 与异步 MCP 按同一规则解析：任务指定字段优先，其余取开轮时的全局默认；请求、实际调用和运行记录使用同一组值。适配器或模型改变时不续用上轮线程，重新评审完整范围。
+- `review_start` 从任务与配置自行确定允许的评审器，不能由调用者扩大范围。任务有覆盖时只认合并后的适配器、模型和强度，不能用全局回退替代；无覆盖时保留原来的主选和回退规则。`review.started` 的 `reviewer` 记录所选 `session`、`model`、`effort` 以及开轮时允许的会话适配器集合。E02 重试沿用本轮三项值，不重读默认值改选。旧轮次缺强度时沿用原规则；已删除的 `claude-subagent` 开启的未完成旧轮次仍由当前配置的评审器重试，`rK-run.json` 记录实际调用。
+- 提交和主会话复核时，按本轮记录的允许集合及本任务显式指定的字段核对评审，不与提交时的全局默认比较。升级前没有集合的旧轮次仅在任务没有覆盖时按旧开轮已校验的评审器记录核对，不能凭空补出缺失的评审。当前周期、最后一轮、HEAD、阻断项和 `finalize` 等要求不变（DN002 §4）。
 - 默认评审器 `codex-app-server` 的进程与线程管理见 [CX004 §4](codex/CX004-reviewer.md)，`claude-headless` 见 [CC004](claude-code/CC004-reviewer.md)，`copilot-cli` 见 [CP004](copilot/CP004-reviewer.md)。
 - `codex-exec` 尚未实现：配置为评审会话时 `review_run` 返回 `UNSUPPORTED`，不落账新的一轮。
 - `claude-subagent` 已删除（T331）：配置中出现它时配置校验失败，错误信息给出改法（`roles.reviewer.session` 与 `plugins.sessions` 中改为 `claude-headless`，模型可沿用别名）；`review_run` 不再接受交回的结果（`round`、`result`、`error`、`agent_id` 参数与对应的命令行选项删除，[决定 0004](../decisions/0004-remove-claude-subagent-reviewer.md)）。
+
+例如，甲没有覆盖，在默认的 A 上完成评审并定稿。乙指定 B，随后用户又把全局默认切到 B。甲仍可凭 A 的这一轮提交；甲若改了 HEAD 需要开新轮，才按 B 评审。乙始终用它指定的字段，两者不用轮流修改全局配置。
 
 ### 3.3 只读与隔离
 
@@ -238,7 +242,7 @@ worker 的 `result.md` / `result.html` 增加“自评审”一节：
 
 ## 8. 成本与时间
 
-- 每轮评审是一次 `medium` 推理的一次性线程。增量轮次复用线程，只审 diff，成本通常明显低于首轮。
+- 每轮按本轮生效的推理强度（默认 `medium`）调用评审器。增量轮次复用线程，只审 diff，成本通常明显低于首轮。
 - 每个提交周期最坏情况的调用次数为“本周期有效预算 × (`retry_limit` + 1)”。默认配置下，不经任何追加时为 3 轮 × 最多 3 次尝试；主会话追加受 `orchestrator_extension_limit` 限制，用户追加由用户逐次批准。主控退回（T17）或需求变更会开启新周期，轮次编号继续递增。
 - 评审等待期间 worker 子会话保持工作（Stop hook 提示不要结束 turn），不会触发主会话唤醒。
 
@@ -259,6 +263,7 @@ worker 的 `result.md` / `result.html` 增加“自评审”一节：
 
 | 事项 | 采用 | 备选与不采用的原因 |
 | --- | --- | --- |
+| 按任务选择评审器（T510） | 任务保存显式覆盖，每轮保存开轮时的选择 | 登记时冻结全部默认值会让未指定字段不再跟随配置；提交时重新读取全局默认会误拒已完成的评审；临时改写全局再还原不能隔离并发任务。 |
 | 长评审与宿主请求时限（T481） | tsw 后台执行，MCP 启动与续查分开 | 只让 worker 改用同步 CLI 不能解决 MCP 调用方的超时；延长客户端超时依赖宿主；让 worker 自行运行模型再回填违反 §3。 |
 | 没有 Codex 时的 Claude 评审器（§3.1，T331） | `claude-headless`：tsw 以 `claude -p` 启动只读进程，读回结果并记账（[CC004](claude-code/CC004-reviewer.md)） | `claude-subagent`（T325 实现，T331 删除，存档于 [CC004 附录 A](claude-code/CC004-reviewer.md)）：worker 用 Agent 工具启动插件提供的只读子代理，再把子代理的最终消息交回 `review_run`。当时用户在 T308 会话中选择子代理（M-T308-10：“claude 自己的reviewer用subagent做就可以了，不用专门用claude headless或者cli”）。删除的原因：结果经 worker 转交，worker 可以改写或伪造；tsw 也拿不到子代理实际使用的模型。用户 2026-11-21：“评审器由 tsw 自己启动并读回结果，然后记账，结果不经过 worker 的手。>> 核心点在这里。reviewer是由tsw启动的。所以codex和copilot-cli就都是对的。所以正确的改法其实是换回claude-headless， 由tsw启动，就行了？”“F-T325-3 转任务，删掉 claude-subagent” |
 | 子代理结果的取回（T325，随 `claude-subagent` 删除） | worker 把子代理最终消息原文交回 `review_run` | 插件的 SubagentStop hook 从子代理记录中直接取结果：要解析宿主内部的子代理记录格式。两者都随子代理方式一起不再适用 |

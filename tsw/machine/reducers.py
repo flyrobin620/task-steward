@@ -160,6 +160,8 @@ def requirement_changed(conn: sqlite3.Connection, event: Event) -> None:
     )
     if "extra_repos" in data:  # the orchestrator changed them (DN039 §1, T381)
         _set(conn, task_id, extra_repos=dumps(data["extra_repos"]))
+    if "reviewer" in data:
+        _set(conn, task_id, reviewer=dumps(data["reviewer"]))
     status = _status(conn, task_id)
     if tid in ("T17", "T28") or (tid is None and status == "in_progress"):
         # E07 inside in_progress; T17 from verifying; T28 from done (DN034 §2)

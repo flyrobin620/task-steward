@@ -71,7 +71,7 @@
 
 | ID | 从 | 到 | 事件 | 触发者 | 守卫条件 | 副作用 |
 | --- | --- | --- | --- | --- | --- | --- |
-| T01 | （新建） | intake | `task.registered` | O | 任务书含仓库（可另有附加仓库，DN039 §1）、类型、目标、验收；ID 未使用过 | 写入 `todo/Txxx.md` 与 TODO 索引，`revision=1` |
+| T01 | （新建） | intake | `task.registered` | O | 任务书含仓库（可另有附加仓库，DN039 §1）、类型、目标、验收；ID 未使用过；可选的 `reviewer` 通过 DN003 §3.1 校验 | 写入 `todo/Txxx.md` 与 TODO 索引，`revision=1`；只记录任务指定的评审字段 |
 | T02 | intake | intake | `input.requested` / `input.resolved` | O / U | 目标、范围或验收有疑问，需要用户取舍 | 记录问题与答复来源；答复后主会话继续受理 |
 | T03 | intake | waiting_dependency | `task.planned` | O | G-PLAN；无未答问题；至少一个依赖不满足 G-DEP | 记录依赖与规划理由 |
 | T04 | intake | ready | `task.planned` | O | G-PLAN；无未答问题；全部依赖满足 G-DEP | 同上 |
@@ -117,6 +117,8 @@
 `triaging` 中 worker 决定 `finalize`（每个阻断项都已按 G-SUBMIT 处置，且终版 HEAD 已评审）后，直接经 T13 离开 `in_progress`。用户关闭了自评审（DN004 §9）时，worker 从 `executing`（或关闭前已进入的 `triaging`、`revising`）直接经 T13 提交，不经过 E01–E06。定稿后若 HEAD 又有变化（例如修正报告链接），需对差异再评审一轮，经 E06 → E01，同样受本周期预算限制。阻断项需要延后、或修复超出本任务范围时，worker 不能自行 defer，而是记录 `review.defer_requested` 交主会话判断：主会话可以批准延后（列入已知问题）、要求继续修复，或交给人类。
 
 **R-ROUND（评审计数）**：每条 `review.started` 事件在同一事件中原子地把轮次编号设为该 attempt 上一轮编号 + 1（首轮为 1），并把本周期轮次计数 + 1；E02 重试只增加本轮重试计数，不增加轮次。
+
+**评审器的生效时点**（DN004 §3.2）：E01、E05 按本任务的覆盖和开轮时的全局默认校验并记录本轮评审器。E02 不重新选，G-SUBMIT 和 G-ACCEPT 也不拿后来的默认值重判。主会话用 `task_update` 改选评审器属于需求变更，沿用原有的 revision 与周期规则（包括 E07、T17），不能把旧轮次带到新要求下。
 
 **评审预算**：所有新评审轮次（E01、E05）都先检查本周期轮次 < 本周期有效预算。有效预算 = `max_rounds` + 主会话追加 + 用户追加，两种追加分别记账：
 
@@ -176,7 +178,7 @@
 | G-WINDOW | 当前 turn 允许在任务目录创建会话：会话适配器声明的创建时机限制（DN010 §3；Claude Code 为用户本人消息所在的 turn，CC010 §3）。只在会话适配器声明 `dispatch_window=true` 时适用（DN013 §3），只约束“创建”，不约束“投递任务书”与续用 |
 | G-ONE-ATTEMPT | 该任务没有其他处于 `standby` / `starting` / `live` / `stopped` 阶段的 attempt |
 | G-PAUSE | 记录了 owner、next_action、resume_condition 和类别 |
-| G-SUBMIT | 以下均针对当前 revision 与当前提交周期：报告的 md 与 html 都存在；本周期至少完成一轮由 `roles.reviewer.session` 指定的只读评审器（默认 Codex `gpt-6-astra` / `medium`）给出的评审；最后一轮评审的 HEAD 等于提交 HEAD；最后的评审决定为 `finalize`；仓库授权 worker 合并的任务（§3.6，不看任务类型）已合并 PR，合并的 head 等于提交 HEAD，合并记录附主分支上合并提交的 CI 结果（运行的提交等于合并提交，结论为 `success`，带运行链接；未完成或失败时拒绝，并写明“等它完成”或“在本任务内修复或 revert”）与 live 说明（结果，或不需要、不能运行的原因），或以 `merge_skipped` 写明由他人合并的原因；未授权时不能带合并记录；附加仓库的合并记录 `extra_merges` 可选，带了就按 DN039 §1 检查（含 `merged_head` 等于最后一轮评审记录的该仓库 HEAD）；每个阻断项都已处置：`fix`（已验证：worker 记录了验证说明，或本周期之后又完成了一轮增量评审）、有据 `reject`、主会话认定不成立（`review.finding_overruled`），或经主会话 / 用户批准延后（`review.defer_approved`，且列入报告“已知问题”）；工作树干净或差异已说明。评审默认为必经环节，主会话不能关闭；只有用户以配置关闭自评审（`review.self_review` 或该仓库的 `self_review` 为 `off`，DN004 §9）时，本条中关于评审的条件（评审轮次、最后评审 HEAD、`finalize`、阻断项处置）不检查，`worker.submitted` 记录评审模式与来源键 |
+| G-SUBMIT | 以下均针对当前 revision 与当前提交周期：报告的 md 与 html 都存在；本周期至少完成一轮由本任务开轮时允许的只读评审器给出的评审（DN004 §3.2）；最后一轮评审的 HEAD 等于提交 HEAD；最后的评审决定为 `finalize`；仓库授权 worker 合并的任务（§3.6，不看任务类型）已合并 PR，合并的 head 等于提交 HEAD，合并记录附主分支上合并提交的 CI 结果（运行的提交等于合并提交，结论为 `success`，带运行链接；未完成或失败时拒绝，并写明“等它完成”或“在本任务内修复或 revert”）与 live 说明（结果，或不需要、不能运行的原因），或以 `merge_skipped` 写明由他人合并的原因；未授权时不能带合并记录；附加仓库的合并记录 `extra_merges` 可选，带了就按 DN039 §1 检查（含 `merged_head` 等于最后一轮评审记录的该仓库 HEAD）；每个阻断项都已处置：`fix`（已验证：worker 记录了验证说明，或本周期之后又完成了一轮增量评审）、有据 `reject`、主会话认定不成立（`review.finding_overruled`），或经主会话 / 用户批准延后（`review.defer_approved`，且列入报告“已知问题”）；工作树干净或差异已说明。评审默认为必经环节，主会话不能关闭；只有用户以配置关闭自评审（`review.self_review` 或该仓库的 `self_review` 为 `off`，DN004 §9）时，本条中关于评审的条件（评审轮次、最后评审 HEAD、`finalize`、阻断项处置）不检查，`worker.submitted` 记录评审模式与来源键 |
 | G-ACCEPT | 当前 revision；验收要求逐项为“已完成 / 用户明确替代”，并附证据；评审证据通过 G-SUBMIT 复核；G-DEP 复核通过；PR 与产出已登记；Git 状态与提交 SHA 已核对；需要集成的仓库已完成集成与组合验证；worker 已合并时，该 PR 已由主会话核验登记，并写明对 worker 所附证据（合并提交、CI 链接、live）的核对（§3.6）；无待答输入 |
 | G-CHANGE | worker 登记需求变更的来源（DN034 §2）：调用者是任务当前 attempt 绑定的 live 会话；引用的每条消息都是宿主记录的 `input.session_message`，属于本任务、来自调用者自己的会话、记录于任务当前 revision；tsw 用记录的原文构造 `VerifiedSource`（渠道 `in-session`，决定对象 `[任务, revision, change]`）。用户经 workdeck 发到该会话的消息与在会话中输入的相同，同样被记录（DN018 §4）；宿主注入的其他消息不被记录，主会话的转述、worker 的推断都不满足 |
 | G-USER | 来源是统一的 `VerifiedSource`（DN014 §1）：渠道、已核实的用户身份、消息引用、用户原话、所答请求（可空）、决定对象（任务、revision、决定类别）。主会话消息、子会话消息、Teams 回复、Portal 提交都可以满足，只要身份核实为用户本人且决定对象与当前 revision 一致；用户在会话外的直接操作（终端的 `tsw task accept` / `reject` / `cancel` 与 Dashboard 应用的按钮，渠道 `user-cli` / `status-app`，DN021）也满足，这两个渠道只能由会话外的 tsw 命令记录；用户经 workdeck 门户发到会话的消息与用户在该会话中输入的话相同（DN018 §4、DN008 §9 第 7 条）：主会话中记渠道 `main-session` 并注 `via: workdeck`，worker 会话中由宿主照常记录；用户经 Dashboard「新建任务」发到主会话的请求同样，注 `via: dashboard`（DN038）；主会话代答、worker 回执、主控自评、超时，以及其他会话转述的“用户说”都不满足 |
@@ -270,6 +272,8 @@ attempt 是一次执行尝试 `Txxx-aN`，绑定一个子会话和一个执行�
 | 配置 / 维护 | `config.changed`（DN003 §7） `maintenance.performed`（DN015 §7）；不属于任何任务，不改变任务状态 |
 
 集成事件只记录 `verifying` 内部的进展，不改变任务状态；冲突交给 worker 时经 T17。
+
+`task.registered.reviewer` 缺省表示没有覆盖；`task.requirement_changed` 中缺省表示保留，给出对象则整体替换，`{}` 清除。旧账本不补写。投影从事件还原覆盖，不把归约时的全局值写成历史事实（DN007 §3.1、§3.4）。
 
 ## 8. 不变量
 

@@ -195,6 +195,20 @@
 
 **评审规则**：自评审默认是必经环节，只有用户能用 `review.self_review` 或 `repositories.<id>.self_review` 关闭（§3.2，DN004 §9），主会话与 worker 都不能为某个任务跳过。自评审开启时，提交 HEAD 必须等于最后评审 HEAD（DN002 G-SUBMIT），这一条没有开关。配置中出现 `review.required`、`review.require_final_head_reviewed`、`review.on_unavailable` 时报错（关闭自评审用 `review.self_review`）。评审器不可用、预算用完等情形由 worker 在自己的会话中问用户，超时转交主会话判断（DN016 §1）。
 
+**任务指定评审器**（T510）。`roles.reviewer` 是全局默认。主会话在 `task_register` 中可为这个任务的 worker 给出 `reviewer`，命令行 `tsw task register --reviewer '<JSON 对象>'` 同义。只指定需要覆盖的字段；不传或传 `{}` 不覆盖。以交叉评审为例：
+
+| worker | 登记时的 `reviewer` |
+| --- | --- |
+| Neon | `{"session":"codex-app-server","model":"gpt-6.3-astra","effort":"high"}` |
+| Astra | `{"session":"copilot-cli","model":"gemini-4-neon","effort":"high"}` |
+
+这是主会话按适用偏好作出的选择，不是核心按模型名硬编码的映射。任务指定值跨 attempt 保留，不改全局文件、不走 `config_change`，也不需要为每次创建重复授权全局修改。全局键的权限与来源校验（§7.2）不变。
+
+- 只接受 `session`、`model`、`effort` 三个字符串字段。缺的字段逐项取当时的全局值，例如 `{"effort":"high"}` 只提高推理强度。登记或修改覆盖时和开新轮时检查合并结果：适配器必须在 `plugins.sessions` 中、符合 §4 的只读能力且已有评审实现（DN004 §3.1）；模型 ID、Claude 别名与强度沿用 §4 和上表。未知键、空值、类型错误和非法组合均拒绝。不在登记时联网探测模型，实际不可用时按 DN004 §3.1 报错。
+- 任务不能指定命令、超时、回退、自评审开关或评审预算。超时沿用全局；`executable` 只供全局指定的适配器使用，任务选用另一适配器时走它自己的默认命令。自评审是否开启仍只看用户配置（DN004 §9）。
+- 未结束任务可由主会话用 `task_update` 替换整个覆盖对象，`{}` 恢复全局默认，省略则不动。沿用完整目标、验收、`user_source` 与 revision 变更流程，不改目标文字时照抄原文。worker 自己的 `requirement_change` 不改评审器。已验收、取消或归档后不能修改。
+- `task_read`、`context_task` 给出任务覆盖与按当前默认解析的 `session`、`model`、`effort`，标明哪些字段来自任务、哪些来自全局。`brief.md` 展示生成当时的值与来源，关闭时仍明确写明不运行。改全局不重写已发出的任务书；已开轮次以账本为准（DN004 §3.2）。
+
 ### 3.1a `plugins` 与 `input`
 
 `plugins` 声明加载哪些插件实现（DN012–DN015），每个实现自带配置 schema，校验时一并检查。三个角色各自用 `roles.*.session` 从已加载的会话适配器中选择，可以互不相同。组合示例见 DN006 §6。

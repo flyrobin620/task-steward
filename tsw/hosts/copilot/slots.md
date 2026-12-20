@@ -155,7 +155,7 @@ description: "按仓库选用 gh 账号（GitHub Copilot app）：确定仓库�
 <!-- /slot -->
 
 <!-- slot: orchestrate-19 -->
-- 更换评审器、评审模型或推理强度（DN041）：先调用 `reviewer_models`（可给 `reviewer`），有短选项先用 `tsw-present_question`，再用普通回复列出本机可用模型与支持的推理强度并结束本轮（CP016 §5）。不替用户选，不写列表外的模型（取不到列表时把原因告诉用户，用户坚持写某个模型 ID 时说明它未经核实）。用户选定后按结果中的 `example_ops` 的形式写 `ops`，以用户选择时的原话为 `user_source` 调用 `config_change`。用户也可以自己在会话外的终端运行 `tsw reviewer set`。
+- 更换全局默认评审器、评审模型或推理强度（DN041）：先调用 `reviewer_models`（可给 `reviewer`），有短选项先用 `tsw-present_question`，再用普通回复列出本机可用模型与支持的推理强度并结束本轮（CP016 §5）。不替用户选，不写列表外的模型（取不到列表时把原因告诉用户，用户坚持写某个模型 ID 时说明它未经核实）。用户选定后按结果中的 `example_ops` 的形式写 `ops`，以用户选择时的原话为 `user_source` 调用 `config_change`。用户也可以自己在会话外的终端运行 `tsw reviewer set`。
 <!-- /slot -->
 
 <!-- slot: orchestrate-20 -->

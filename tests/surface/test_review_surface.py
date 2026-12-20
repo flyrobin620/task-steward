@@ -43,11 +43,13 @@ def fake_codex(tmp_path: Path, answers: list[Any]) -> tuple[Path, dict[str, str]
     }
 
 
-def bound_worker(home: Home, codex: Path, timeout: int = 1800) -> Path:
+def bound_worker(
+    home: Home, codex: Path, timeout: int = 1800, *, reviewer: dict[str, str] | None = None
+) -> Path:
     h = Harness(
         home, {"roles": {"reviewer": {"executable": str(codex), "timeout_seconds": timeout}}}
     )
-    h.register("T001", kind="research")
+    h.register("T001", kind="research", reviewer=reviewer or {})
     h.plan("T001")
     workdir = home.root / "work" / "T001" / "a1"
     workdir.mkdir(parents=True)
@@ -67,11 +69,12 @@ def bound_worker(home: Home, codex: Path, timeout: int = 1800) -> Path:
     return workdir
 
 
+@pytest.mark.use_case("UC-REVIEW-006")
 def test_a_failed_round_over_mcp_is_retried_from_the_command_line(
     home: Home, tmp_path: Path
 ) -> None:
     codex, fake_env = fake_codex(tmp_path, ["我觉得可以"])
-    workdir = bound_worker(home, codex)
+    workdir = bound_worker(home, codex, reviewer={"model": "gpt-6.3-astra"})
     env = child_env(CLAUDE_CODE_HOST_SESSION_ID="w-1", **fake_env)
     request = {
         "jsonrpc": "2.0",
@@ -96,6 +99,10 @@ def test_a_failed_round_over_mcp_is_retried_from_the_command_line(
     failed = wait_job(started, env, workdir)
     assert (failed["ok"], failed["outcome"], failed["round"]) == (False, "review.failed", 1)
 
+    config_path = home.path("config/task-steward.json")
+    settings = json.loads(config_path.read_text("utf-8"))
+    settings["roles"]["reviewer"]["effort"] = "high"
+    config_path.write_text(json.dumps(settings), encoding="utf-8")
     retried = run_tsw("review", "run", "--json", env=env, cwd=workdir)
     assert retried.returncode == 0, retried.stderr
     out = json.loads(retried.stdout)
@@ -105,7 +112,7 @@ def test_a_failed_round_over_mcp_is_retried_from_the_command_line(
     starts = [c["params"] for c in calls if c.get("method") == "thread/start"]
     turns = [c["params"] for c in calls if c.get("method") == "turn/start"]
     assert {(s["model"], s["sandbox"], s["approvalPolicy"]) for s in starts} == {
-        ("gpt-6-astra", "read-only", "never")
+        ("gpt-6.3-astra", "read-only", "never")
     }
     assert {(t["effort"], t["sandboxPolicy"]["type"]) for t in turns} == {("medium", "readOnly")}
     review = home.root / "runs" / "T001" / "a1" / "review"

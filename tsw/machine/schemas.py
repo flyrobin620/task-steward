@@ -7,11 +7,21 @@ from __future__ import annotations
 
 from typing import Any
 
+from tsw.config import EFFORTS
+
 S: dict[str, Any] = {"type": "string"}
 INT: dict[str, Any] = {"type": "integer"}
 B: dict[str, Any] = {"type": "boolean"}
 OBJ: dict[str, Any] = {"type": "object"}
 STRS: dict[str, Any] = {"type": "array", "items": S}
+TASK_REVIEWER: dict[str, Any] = {
+    "type": "object",
+    "properties": {"session": S, "model": S, "effort": {"enum": list(EFFORTS)}},
+    "additionalProperties": False,
+    "description": (
+        "任务指定的评审器，缺省字段沿用 roles.reviewer；更新时整体替换，{} 清除，省略保留"
+    ),
+}
 SOURCE: dict[str, Any] = {
     "type": "object",
     "description": "VerifiedSource：用户本人的来源（DN014 §1）",
@@ -77,6 +87,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         title=S,
         repo=S,
         kind={"enum": ["research", "design", "code"]},
+        reviewer=TASK_REVIEWER,
         goal=S,
         acceptance=STRS,
         extra_repos={
@@ -110,6 +121,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         goal=S,
         acceptance=STRS,
         user_source=SOURCE,
+        reviewer=TASK_REVIEWER,
         extra_repos={
             **STRS,
             "description": "附加仓库的新的完整列表（DN039 §1，可增可减；不给时不变），须经用户确认",
@@ -292,7 +304,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         task_id=S,
         head=S,
         base=S,
-        reviewer={"type": "object", "properties": {"session": S, "model": S}},
+        reviewer={"type": "object", "properties": {"session": S, "model": S, "effort": S}},
         repos={
             "type": "object",
             "description": "本轮评审的附加仓库（DN039 §2）：{仓库 id: {head, base}}",

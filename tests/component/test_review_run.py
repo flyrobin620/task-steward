@@ -5,12 +5,15 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 from typing import Any
 
 import pytest
 
 from tests.machine_harness import Harness
+from tests.support import slack
 from tsw.errors import ErrorCode, TswError
 from tsw.home import Home
 from tsw.host.identity import SESSION_ENV
@@ -60,21 +63,29 @@ def h(home: Home) -> Harness:
     return Harness(home, {"roles": {"reviewer": {"executable": sys.executable}}})
 
 
-def live_worker(h: Harness, tmp_path: Path, workdir: Path | None = None) -> Path:
-    h.register("T001", kind="code" if workdir else "research")
-    h.plan("T001")
+def live_worker(
+    h: Harness,
+    tmp_path: Path,
+    workdir: Path | None = None,
+    *,
+    task_id: str = "T001",
+    session: str = "w-1",
+    reviewer: dict[str, str] | None = None,
+) -> Path:
+    h.register(task_id, kind="code" if workdir else "research", reviewer=reviewer or {})
+    h.plan(task_id)
     if workdir is None:
-        workdir = h.home.root / "work" / "T001" / "a1"
+        workdir = h.home.root / "work" / task_id / "a1"
         workdir.mkdir(parents=True)
-    h.run("task_dispatch", task_id="T001", workdir=str(workdir), user_turn=True)
-    started = h.run("attempt_start", task_id="T001", purpose="dispatch", user_turn=True)
+    h.run("task_dispatch", task_id=task_id, workdir=str(workdir), user_turn=True)
+    started = h.run("attempt_start", task_id=task_id, purpose="dispatch", user_turn=True)
     h.run(
         "attempt_reconcile",
-        task_id="T001",
+        task_id=task_id,
         attempt="a1",
         generation=started["events"][0]["data"]["generation"],
         outcome="created",
-        session_ref="w-1",
+        session_ref=session,
         brief_delivered=True,
     )
     return workdir
@@ -82,6 +93,139 @@ def live_worker(h: Harness, tmp_path: Path, workdir: Path | None = None) -> Path
 
 def review(h: Harness, workdir: Path, **options: Any) -> dict[str, Any]:
     return review_run.run_round(h.home, {SESSION_ENV: "w-1"}, workdir, machine="m1", **options)
+
+
+@pytest.mark.use_case("UC-REVIEW-006")
+@pytest.mark.transition("G-SUBMIT")
+@pytest.mark.transition("G-ACCEPT")
+def test_parallel_task_reviewers_survive_a_global_switch(
+    h: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    astra = {"session": "codex-app-server", "model": "gpt-6.3-astra", "effort": "high"}
+    neon = {"session": "copilot-cli", "model": "gemini-4-neon", "effort": "high"}
+    first = live_worker(h, tmp_path, reviewer=astra)
+    second = live_worker(h, tmp_path, task_id="T002", session="w-2", reviewer=neon)
+    other = Caller("worker", "w-2", "m1")
+    h.ledger.rebuild()
+    both_open = Barrier(2, timeout=slack(30))
+
+    class ConcurrentReviewer(FakeReviewer):
+        def __call__(self, prompt: str, **options: Any) -> ReviewRun:
+            both_open.wait()
+            return super().__call__(prompt, **options)
+
+    codex = ConcurrentReviewer(result("draft"))
+    copilot = ConcurrentReviewer(result("draft"))
+    monkeypatch.setitem(review_run.REVIEWERS, "codex-app-server", codex)
+    monkeypatch.setitem(review_run.REVIEWERS, "copilot-cli", copilot)
+    monkeypatch.setitem(review_run.EXECUTABLES, "copilot-cli", lambda command: command)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [
+            pool.submit(
+                review_run.run_round,
+                h.home,
+                {SESSION_ENV: session},
+                cwd,
+                machine="m1",
+                head="draft",
+            )
+            for session, cwd in (("w-1", first), ("w-2", second))
+        ]
+        for future in futures:
+            assert future.result()["verdict"] == "pass"
+    for task_id, caller, fake, choice in (
+        ("T001", WORKER, codex, astra),
+        ("T002", other, copilot, neon),
+    ):
+        assert json.loads(h.task(task_id)["reviewer"]) == choice
+        call = fake.calls[0]
+        assert (call["model"], call["effort"]) == (choice["model"], "high")
+        assert call["executable"] == (sys.executable if task_id == "T001" else None)
+        h.run("review_triage", caller, task_id=task_id, round=1, items=[])
+        h.run("review_decide", caller, task_id=task_id, round=1, decision="finalize", head="draft")
+
+    changed = Harness(
+        h.home, {"roles": {"reviewer": {"session": "claude-headless", "model": "sonnet"}}}
+    )
+    changed.ledger.rebuild()
+    for task_id, caller in (("T001", WORKER), ("T002", other)):
+        changed.submit(caller, task_id, "draft")
+        changed.accept(task_id, "draft")
+        assert changed.status(task_id) == "done"
+
+
+@pytest.mark.use_case("UC-REVIEW-006")
+def test_default_review_still_counts_after_global_switch(h: Harness, tmp_path: Path) -> None:
+    live_worker(h, tmp_path)
+    registered = next(e for e in h.ledger.storage.read() if e.type == "task.registered")
+    assert "reviewer" not in registered.data
+    with pytest.raises(TswError, match="配置不符"):
+        h.run(
+            "review_start",
+            WORKER,
+            task_id="T001",
+            head="h1",
+            reviewer={"session": "codex-app-server", "model": "another"},
+        )
+    assert not h.query("SELECT * FROM review_rounds")
+    h.finalize(WORKER, "T001")
+    changed = Harness(h.home, {"roles": {"reviewer": {"session": "copilot-cli"}}})
+    changed.ledger.rebuild()
+    assert json.loads(changed.task("T001")["reviewer"]) == {}
+    changed.submit(WORKER, "T001")
+    changed.accept("T001")
+
+
+@pytest.mark.use_case("UC-REVIEW-006")
+@pytest.mark.transition("E07")
+def test_task_update_replaces_keeps_and_clears_reviewer(h: Harness, tmp_path: Path) -> None:
+    live_worker(h, tmp_path, reviewer={"model": "gpt-6.3-astra"})
+    brief = h.home.path("runs/T001/a1/brief.md")
+    assert "model `gpt-6.3-astra`（任务指定）" in brief.read_text("utf-8")
+    h.run(
+        "review_start", WORKER, task_id="T001", head="h1", reviewer={"session": "codex-app-server"}
+    )
+    for revision, fields, expected in (
+        (1, {"reviewer": {"effort": "high"}}, {"effort": "high"}),
+        (2, {}, {"effort": "high"}),
+        (3, {"reviewer": {}}, {}),
+    ):
+        h.run(
+            "task_update",
+            task_id="T001",
+            goal="g",
+            acceptance=["a"],
+            user_source=h.source("T001", revision, "change"),
+            **fields,
+        )
+        h.ledger.rebuild()
+        row = h.task("T001")
+        assert json.loads(row["reviewer"]) == expected
+        assert row["cycle"] == revision + 1
+        text = brief.read_text("utf-8")
+        assert "model `gpt-6-astra`（全局默认）" in text
+        assert ("effort `high`（任务指定）" in text) == bool(expected)
+
+
+@pytest.mark.use_case("UC-REVIEW-006")
+def test_new_model_does_not_resume_the_old_thread(
+    h: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cwd = live_worker(h, tmp_path)
+    fake = FakeReviewer(result("d1"), result("d2"))
+    monkeypatch.setitem(review_run.REVIEWERS, "codex-app-server", fake)
+    review(h, cwd, head="d1")
+    h.run("review_triage", WORKER, task_id="T001", round=1, items=[])
+    h.run("review_decide", WORKER, task_id="T001", round=1, decision="finalize", head="d1")
+    h.run("self_check_failed", WORKER, task_id="T001", reason="补审")
+    Harness(
+        h.home, {"roles": {"reviewer": {"model": "gpt-6.3-astra", "executable": sys.executable}}}
+    )
+    assert review(h, cwd, head="d2")["verdict"] == "pass"
+    assert h.task("T001")["cycle"] == 1
+    assert fake.calls[1]["resume_thread"] is None
+    assert fake.calls[1]["model"] == "gpt-6.3-astra"
+    assert "第 2 轮评审（新线程）" in fake.calls[1]["prompt"]
 
 
 def test_review_status_does_not_wait_for_a_pending_tool_list_notification(

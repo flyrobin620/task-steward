@@ -202,6 +202,13 @@
       "kind": "change",
       "zh": "Copilot 可用内置工具开 PR，worker 在 PR 标题中保留任务号，请你评审文档时先总结改动和要点，优先展示 Markdown",
       "en": "Copilot can open PRs natively; workers include the task ID in PR titles and summarize document changes before requesting approval, preferring Markdown"
+    },
+    {
+      "n": 30,
+      "date": "2026-12-20",
+      "kind": "feature",
+      "zh": "创建任务时可单独指定评审器、模型和推理强度，切换全局默认不再影响已开始的评审和提交",
+      "en": "Choose a reviewer, model and reasoning effort per task without changes to global defaults invalidating ongoing or completed reviews"
     }
   ]
 }

@@ -28,6 +28,7 @@ from tsw.home import Home
 from tsw.ledger import Ledger
 from tsw.machine import candidates as candidates_mod
 from tsw.preferences import applies, revocations, standing_items
+from tsw.review import selection
 
 from .index import ContextIndex, Facts, Freshness, report_refs, resolve_material, task_facts
 from .text import contains, is_short, pieces, read_text, terms
@@ -70,6 +71,7 @@ class ContextService:
     ) -> None:
         self.home = home
         self.ledger = ledger
+        self.config = config
         self.index = ContextIndex(home, ledger, path=path)
         self.index.tokenizer = str(config.get("context.fts_tokenizer") or "trigram")
         repos = config.get("repositories") or {}
@@ -656,6 +658,7 @@ class ContextService:
                     )
                 },
                 "acceptance": json.loads(row["acceptance"] or "[]"),
+                "reviewer": selection.describe(self.config, row),
                 "submission": json.loads(row["submission"]) if row["submission"] else None,
                 "attempts": [
                     {
