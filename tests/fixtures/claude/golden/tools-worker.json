@@ -1080,6 +1080,9 @@
         },
         "reviewer": {
           "properties": {
+            "effort": {
+              "type": "string"
+            },
             "model": {
               "type": "string"
             },

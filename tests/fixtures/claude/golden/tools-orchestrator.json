@@ -3057,6 +3057,28 @@
         "repo": {
           "type": "string"
         },
+        "reviewer": {
+          "additionalProperties": false,
+          "description": "任务指定的评审器，缺省字段沿用 roles.reviewer；更新时整体替换，{} 清除，省略保留",
+          "properties": {
+            "effort": {
+              "enum": [
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+              ]
+            },
+            "model": {
+              "type": "string"
+            },
+            "session": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
         "task_id": {
           "type": "string"
         },
@@ -3177,6 +3199,28 @@
         },
         "goal": {
           "type": "string"
+        },
+        "reviewer": {
+          "additionalProperties": false,
+          "description": "任务指定的评审器，缺省字段沿用 roles.reviewer；更新时整体替换，{} 清除，省略保留",
+          "properties": {
+            "effort": {
+              "enum": [
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+              ]
+            },
+            "model": {
+              "type": "string"
+            },
+            "session": {
+              "type": "string"
+            }
+          },
+          "type": "object"
         },
         "task_id": {
           "type": "string"

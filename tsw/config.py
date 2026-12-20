@@ -810,30 +810,15 @@ def _validate_plugins(values: dict[str, Any], problems: list[str], warnings: lis
         reviewer = session(role_path)
         if reviewer is None:
             continue
-        caps = SESSIONS[reviewer]
-        missing = [
-            name
-            for name, ok in (
-                ("oneshot", caps.oneshot),
-                ("direct", caps.execution == "direct"),
-                ("read_only_enforced", caps.read_only_enforced),
-            )
-            if not ok
-        ]
-        if missing:
-            problems.append(f"{role_path}: {reviewer} 不能做评审器（缺少 {', '.join(missing)}）")
-            continue
-        if (
-            reviewer == "claude-headless"
-            and role_path == "roles.reviewer.session"
-            and isinstance(reviewer_model, str)
-            and reviewer_model not in CLAUDE_ALIASES
-            and not reviewer_model.startswith("claude-")
-        ):
-            problems.append(
-                f"roles.reviewer.model: {reviewer} 的模型须为 Claude 模型 ID（claude-…）"
-                f"或别名 {'、'.join(CLAUDE_ALIASES)} 之一（CC004 §4）"
-            )
+        problem = reviewer_problem(
+            reviewer,
+            reviewer_model
+            if role_path == "roles.reviewer.session" and isinstance(reviewer_model, str)
+            else None,
+            role_path,
+        )
+        if problem:
+            problems.append(problem)
     worker_model = get(values, "roles.worker.model")
     if (
         isinstance(reviewer_model, str)
@@ -841,6 +826,32 @@ def _validate_plugins(values: dict[str, Any], problems: list[str], warnings: lis
         and same_model(reviewer_model, worker_model)
     ):
         warnings.append("roles.reviewer.model 与 roles.worker.model 相同，评审视角的独立性下降")
+
+
+def reviewer_problem(reviewer: str, model: str | None, role_path: str) -> str | None:
+    caps = SESSIONS[reviewer]
+    missing = [
+        name
+        for name, ok in (
+            ("oneshot", caps.oneshot),
+            ("direct", caps.execution == "direct"),
+            ("read_only_enforced", caps.read_only_enforced),
+        )
+        if not ok
+    ]
+    if missing:
+        return f"{role_path}: {reviewer} 不能做评审器（缺少 {', '.join(missing)}）"
+    if (
+        reviewer == "claude-headless"
+        and model is not None
+        and model not in CLAUDE_ALIASES
+        and not model.startswith("claude-")
+    ):
+        return (
+            f"roles.reviewer.model: {reviewer} 的模型须为 Claude 模型 ID（claude-…）"
+            f"或别名 {'、'.join(CLAUDE_ALIASES)} 之一（CC004 §4）"
+        )
+    return None
 
 
 def _validate_worker_caps(values: dict[str, Any], problems: list[str], worker: str) -> None:

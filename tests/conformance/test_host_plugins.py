@@ -16,6 +16,8 @@ from typing import Any
 
 import pytest
 
+from tsw.config import load_config
+from tsw.errors import TswError
 from tsw.guard.actions import Decision, HookEvent, ToolCall
 from tsw.guard.rules import Rules
 from tsw.home import Home
@@ -23,6 +25,8 @@ from tsw.host import render
 from tsw.host.guard import run_hook
 from tsw.plugins import registry
 from tsw.plugins.api import PLUGIN_API, HostIntegration, SessionAdapter
+from tsw.review import selection
+from tsw.review.run import implemented
 
 pytestmark = pytest.mark.use_case("UC-HOST-015")
 FAKE = "tests.fixtures.fake_host"
@@ -77,6 +81,20 @@ def test_session_adapter_capabilities_are_consistent(name: str) -> None:
         assert adapter.check_worktree({"path": "C:/x"}) == []
     else:
         assert problems  # a receipt from it never carries a worktree
+
+
+@pytest.mark.use_case("UC-REVIEW-006")
+@pytest.mark.parametrize("name", _adapters())
+def test_task_reviewer_requires_a_read_only_implementation(home: Home, name: str) -> None:
+    config = load_config(home).require_valid()
+    caps = registry.session_adapters(_env())[name].capabilities()
+    requested = {"session": name, "model": "sonnet" if name == "claude-headless" else "model-1"}
+    if name not in implemented() or name not in config.get("plugins.sessions"):
+        with pytest.raises(TswError):
+            selection.validate(config, requested)
+    else:
+        assert caps.oneshot and caps.execution == "direct" and caps.read_only_enforced
+        assert selection.validate(config, requested) == requested
 
 
 @pytest.mark.parametrize("name", _hosts())

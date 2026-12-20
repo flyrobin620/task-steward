@@ -50,6 +50,7 @@ from tsw.plugins import registry
 from tsw.plugins.catalog import SESSIONS, SessionCaps
 from tsw.preferences import block as preference_block
 from tsw.preferences import brief_lines, is_ref, supplied_problems
+from tsw.review import selection
 from tsw.roles import record_given, worker_instructions, worker_prompt
 from tsw.tasks import TaskSpec, register, render_spec, validate_spec
 from tsw.workspace import (
@@ -101,6 +102,7 @@ def task_register(inp: Mapping[str, Any], env: ToolEnv) -> Command:
         acceptance=strings(items(inp, "acceptance"), "acceptance"),
         # DN039 §1 (T381): checked against the configuration and recorded by ID.
         extra_repos=guards.check_extra_repos(env.config, repo, extra) if extra else (),
+        reviewer=selection.validate(env.config, inp.get("reviewer", {})),
     )
     return register(spec, actor=env.caller.actor(), command_id=opt_text(inp, "command_id"))
 
@@ -344,6 +346,7 @@ def requirement_change_event(
     extra: Mapping[str, Any] | None = None,
     tell_session: bool = True,
     extra_repos: list[str] | None = None,
+    reviewer: dict[str, str] | None = None,
 ) -> EventDraft:
     """``task.requirement_changed`` at revision+1 (DN034 §1): the task card and the brief of
     the task's current session are rewritten in the same event. Used by the orchestrator's
@@ -389,6 +392,9 @@ def requirement_change_event(
     if extra_repos is not None:
         data["extra_repos"] = extra_repos
         data["previous_extra_repos"] = before
+    if reviewer is not None:
+        data["reviewer"] = reviewer
+        data["previous_reviewer"] = selection.overrides(row)
     current = current_attempt(ctx.conn, task_id)
     # A session prestarted before briefs were written at prestart has none yet: it gets one.
     unwritten = (
@@ -413,6 +419,7 @@ def requirement_change_event(
             "goal": goal,
             "acceptance": dumps(acceptance),
             "extra_repos": dumps(repos_now),
+            "reviewer": dumps(reviewer) if reviewer is not None else row["reviewer"],
         }
         made = [
             ensure(ws)
@@ -485,6 +492,9 @@ def task_update(inp: Mapping[str, Any], env: ToolEnv) -> Command:
                 source=source,
                 transition=transition,
                 extra_repos=repos,
+                reviewer=selection.validate(env.config, inp["reviewer"])
+                if "reviewer" in inp
+                else None,
             )
         ]
 
@@ -610,10 +620,17 @@ def _language_line(config: EffectiveConfig) -> str:
 def _self_review_line(config: EffectiveConfig, row: Mapping[str, Any]) -> str:
     """Whether the worker reviews its work before submitting (DN004 §9)."""
     mode, source = self_review_mode(config, row["repo"])
+    choice = selection.describe(config, row)
+    fields = "、".join(
+        f"{key} `{choice[key]}`（{'任务指定' if key in choice['override'] else '全局默认'}）"
+        for key in selection.FIELDS
+    )
     if mode == "off":
-        return f"- 自评审：关闭（`{source}`）：不运行 `review_run`，成果就绪后直接 `submit`\n"
-    reviewer = config.get("roles.reviewer.session")
-    return f"- 自评审：开启（评审器 `{reviewer}`，`{source}`）\n"
+        return (
+            f"- 自评审：关闭（`{source}`）：不运行 `review_run`，成果就绪后直接 `submit`"
+            f"；未启用的评审器：{fields}\n"
+        )
+    return f"- 自评审：开启（`{source}`）；评审器：{fields}；全局默认以开轮时为准\n"
 
 
 def _brief(  # noqa: PLR0917 - the brief is rendered from exactly these inputs

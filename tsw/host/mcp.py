@@ -55,13 +55,14 @@ from tsw.machine import spares as spares_mod
 from tsw.machine.ask_user import MAX_OPTION_CHARS, MAX_OPTIONS, options, user_channels
 from tsw.machine.base import REGISTRY, Caller, text
 from tsw.machine.config_tools import CONFIG_TOOLS
-from tsw.machine.model import loads, row_dict, task
+from tsw.machine.model import loads, row_dict
 from tsw.machine.runner import run_tool
 from tsw.machine.schemas import SCHEMAS, SOURCE
 from tsw.plugins import registry, words
 from tsw.plugins.api import CallIdentity, HostCaps
 from tsw.plugins.words import w
 from tsw.review import models as reviewer_models
+from tsw.review import selection
 from tsw.review import threads as review_threads
 from tsw.review.jobs import Jobs
 from tsw.review.run import require_no_job, review_guard
@@ -1534,9 +1535,10 @@ class Server:
                 task_id = str(args.get("task_id") or who.task_id)
                 if who.role == "worker" and task_id not in self._readable(conn, who):
                     raise rejected("不在授权读取集合中", reason="read_scope", task_id=task_id)
-                task(conn, task_id)
+                detail = task_row(conn, task_id)
                 return {
-                    **task_row(conn, task_id),
+                    **detail,
+                    "reviewer": selection.describe(config, detail),
                     "preference_candidates": candidates_mod.of_task(conn, task_id),
                     "preference_scan": candidates_mod.scan_status(
                         conn, task_id, lambda since: ledger.storage.read(since=since)

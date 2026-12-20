@@ -401,10 +401,13 @@ def test_a_copilot_run_past_its_time_is_ended(
 
 
 @pytest.mark.use_case("UC-REVIEW-003")
+@pytest.mark.use_case("UC-REVIEW-006")
 def test_with_self_review_off_there_is_no_round(home: Home, tmp_path: Path) -> None:
     reviewer = {"session": "claude-headless", "model": "sonnet", "executable": sys.executable}
     h = Harness(home, {"review": {"self_review": "off"}, "roles": {"reviewer": reviewer}})
-    workdir = live_worker(h, tmp_path)
+    workdir = live_worker(
+        h, tmp_path, reviewer={"session": "copilot-cli", "model": "gemini-4-neon"}
+    )
     with pytest.raises(TswError) as refused:
         review(h, workdir, head="d1")
     assert refused.value.details["reason"] == "self_review_off"

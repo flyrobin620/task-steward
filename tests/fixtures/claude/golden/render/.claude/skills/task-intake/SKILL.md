@@ -40,6 +40,7 @@ description: "TaskSteward 主会话的受理与写任务书：检索历史与查
 - 登记：`task_register`：
   - `title`：`[仓库或项目简称] 摘要`，例如 `[tsw] …`；
   - `repo`、`kind`（`code` / `design` / `research`）；
+  - `reviewer`（可选）：按用户要求和适用偏好为本任务指定交叉评审器，不为此改全局配置或反复请求确认。例如 Neon worker 用 `{"session":"codex-app-server","model":"gpt-6.3-astra","effort":"high"}`，Astra worker 用 `{"session":"copilot-cli","model":"gemini-4-neon","effort":"high"}`。未指定的字段在开新轮时取全局 `roles.reviewer`，不能用此参数关闭自评审；
   - 请求明确要同时改几个仓库时，`repo` 写主要的那个（会话目录、自评审与提交按它），其余写进 `extra_repos`（DN039 §1）：每个仓库按自己配置的 `delivery` 授权，worker 在各自的 worktree 中工作、按授权合并；拿不准涉及哪些仓库时先 `intake_question`；
   - `goal` 与 `acceptance` 按下面两节写。
 - 随后 `task_summary`（`stage: intake`）按任务书写 4–8 个具体关键词（模块、接口、现象、方案名，不写“实现”“修复”这类泛词）。
@@ -94,6 +95,7 @@ description: "TaskSteward 主会话的受理与写任务书：检索历史与查
 - 任务在等用户回答 worker 的问题（`waiting_user`）时，用户在主会话中修改需求，先判断这句话是否回答了待答的问题（DN034 §1）：用 `context_task` 读本任务的输入请求，取 `pending` 的问题正文与选项，与用户的话对照。直接回应了问题（确认、选择、否定或修改问题所问的方案）就是回答：先 `input_resolve` 登记答复（`request_id` 为问题编号，`user_source` 为用户在主会话的原话，渠道 `main-session`，任务经 T12 回到执行中），再 `task_update` 登记变更，然后用一条消息告诉 worker：问题的答复（已登记，不用它再登记）与任务书已更新到新 revision，请重读后继续。只增改与问题无关的目标、范围或验收就不是回答：只 `task_update`，问题继续等用户，告诉 worker 任务书已更新、问题仍在等待。拿不准时先问用户这句话是不是在回答这个问题（附问题编号与正文），不要替用户认定。反例：worker 问“设计可以确认吗”，用户说“补图”，这是回答（不确认、要补图），不能只登记变更（T285）。
 - 改动要涉及任务没有登记的仓库时（用户在主会话提出，或 worker 用 `question` 转来用户在 worker 会话中的要求），向用户确认后用 `task_update` 的 `extra_repos` 给出新的完整列表（目标与验收照抄当前的或一并修改，附用户来源）：增加仓库扩大了 worker 能推送与合并的范围，不替用户决定（DN039 §1）。tsw 在同一命令中为新增的仓库建 worktree 并重写任务书。
 - `task_update` 的结果带 `brief` 时，任务书已按新 revision 重新生成；其中有 `session_ref`（待命或执行中的会话）时，用消息告诉该会话：任务书已更新到 revision N（路径 `brief.path`），请重新读取。
+- 用户要求为已有任务改选评审器时，`task_update` 附用户来源和完整目标与验收，`reviewer` 整体替换，`{}` 恢复全局默认，省略保留。新 revision 不能沿用旧评审。
 
 ## 按任务类型的附加说明
 
