@@ -164,12 +164,19 @@ def test_a_home_renders_for_each_host(tmp_path: Path) -> None:
         assert written and all(p.is_file() for p in written)
         worker = (home.root / "roles" / "worker.md").read_text(encoding="utf-8")
         assert "每个 PR 标题都以任务 ID 开头" in worker and "feat(T509)" in worker
+        review = worker.split("**文档评审**", 1)[1].split("\n- **", 1)[0]
         assert (
-            worker.index("总结改动")
-            < worker.index("需要确认的要点")
-            < worker.index("优先展示 Markdown")
-            < worker.index("再请用户确认")
+            review.index("总结改动")
+            < review.index("优先展示 Markdown")
+            < review.index("逐个改动点")
+            < review.index("需要确认的要点")
+            < review.index("文件路径")
+            < review.index("`diff` 代码块")
+            < review.index("完整的 `.diff` 文件")
+            < review.index("再请用户确认")
         )
+        assert "`output_link` 登记" in review
+        assert "work/<任务>/<attempt>/<文件名>.diff" in review
 
 
 def test_a_plugin_api_1_pull_request_call_needs_no_identity(
