@@ -847,8 +847,9 @@ def reviewer_problem(reviewer: str, model: str | None, role_path: str) -> str | 
         and model not in CLAUDE_ALIASES
         and not model.startswith("claude-")
     ):
+        model_path = role_path.rpartition(".")[0] + ".model"
         return (
-            f"roles.reviewer.model: {reviewer} 的模型须为 Claude 模型 ID（claude-…）"
+            f"{model_path}: {reviewer} 的模型须为 Claude 模型 ID（claude-…）"
             f"或别名 {'、'.join(CLAUDE_ALIASES)} 之一（CC004 §4）"
         )
     return None

@@ -159,6 +159,15 @@ def test_default_review_still_counts_after_global_switch(h: Harness, tmp_path: P
     live_worker(h, tmp_path)
     registered = next(e for e in h.ledger.storage.read() if e.type == "task.registered")
     assert "reviewer" not in registered.data
+    with pytest.raises(TswError, match="配置不符"):
+        h.run(
+            "review_start",
+            WORKER,
+            task_id="T001",
+            head="h1",
+            reviewer={"session": "codex-app-server", "model": "another"},
+        )
+    assert not h.query("SELECT * FROM review_rounds")
     h.finalize(WORKER, "T001")
     changed = Harness(h.home, {"roles": {"reviewer": {"session": "copilot-cli"}}})
     changed.ledger.rebuild()
@@ -208,17 +217,15 @@ def test_new_model_does_not_resume_the_old_thread(
     review(h, cwd, head="d1")
     h.run("review_triage", WORKER, task_id="T001", round=1, items=[])
     h.run("review_decide", WORKER, task_id="T001", round=1, decision="finalize", head="d1")
-    h.run(
-        "task_update",
-        task_id="T001",
-        goal="g",
-        acceptance=["a"],
-        user_source=h.source("T001", 1, "change"),
-        reviewer={"model": "gpt-6.3-astra"},
+    h.run("self_check_failed", WORKER, task_id="T001", reason="补审")
+    Harness(
+        h.home, {"roles": {"reviewer": {"model": "gpt-6.3-astra", "executable": sys.executable}}}
     )
     assert review(h, cwd, head="d2")["verdict"] == "pass"
+    assert h.task("T001")["cycle"] == 1
     assert fake.calls[1]["resume_thread"] is None
     assert fake.calls[1]["model"] == "gpt-6.3-astra"
+    assert "第 2 轮评审（新线程）" in fake.calls[1]["prompt"]
 
 
 def test_review_status_does_not_wait_for_a_pending_tool_list_notification(

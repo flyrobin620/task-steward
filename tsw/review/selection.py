@@ -79,16 +79,20 @@ def start(
     fallback = config.get("roles.reviewer.fallback_session")
     if not given and fallback and fallback not in allowed:
         allowed.append(fallback)
-    if requested.get("session") not in allowed or (
-        given and any(requested.get(k, choice[k]) != choice[k] for k in ("model", "effort"))
+    session = requested.get("session")
+    if session not in allowed or any(
+        requested.get(key, choice[key]) != choice[key] for key in ("model", "effort")
     ):
         raise rejected(
             "评审器与本任务的配置不符", reason="reviewer_not_configured", allowed=allowed
         )
+    if session != choice["session"]:
+        problem = reviewer_problem(session, choice["model"], "reviewer.session")
+        if problem:
+            raise rejected(problem, reason="reviewer_not_configured", allowed=allowed)
     return {
-        "session": requested["session"],
-        "model": requested.get("model", choice["model"]),
-        "effort": choice["effort"],
+        **choice,
+        "session": session,
         "allowed_sessions": allowed,
     }
 

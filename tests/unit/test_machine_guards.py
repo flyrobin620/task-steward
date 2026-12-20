@@ -332,6 +332,23 @@ def test_task_reviewer_must_be_loaded_and_cannot_expand_its_scope(home: Home) ->
 
 
 @pytest.mark.use_case("UC-REVIEW-006")
+def test_default_round_cannot_change_the_model_or_effort(home: Home) -> None:
+    config = _config(home)
+    row = {"reviewer": "{}"}
+    for session in ("codex-app-server", "codex-exec"):
+        for change in ({"model": "another"}, {"model": 42}, {"effort": "low"}):
+            with pytest.raises(TswError, match="配置不符"):
+                selection.start(config, row, {"session": session, **change})
+        selected = selection.start(config, row, {"session": session})
+        assert selected["session"] == session and selected["model"] == "gpt-6-astra"
+    with pytest.raises(TswError, match=r"^reviewer\.model:"):
+        selection.validate(config, {"session": "claude-headless"})
+    incompatible = _config(home, roles={"reviewer": {"fallback_session": "claude-headless"}})
+    with pytest.raises(TswError, match="Claude"):
+        selection.start(incompatible, row, {"session": "claude-headless"})
+
+
+@pytest.mark.use_case("UC-REVIEW-006")
 @pytest.mark.transition("G-SUBMIT")
 def test_g_submit(conn: sqlite3.Connection, home: Home, tmp_path: Path) -> None:
     config = _config(home)

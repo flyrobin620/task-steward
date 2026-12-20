@@ -138,6 +138,7 @@ def test_render_writes_the_apps_instructions_in_its_words(home: Home) -> None:
         assert "<cross-session-message" not in text, found
     orchestrate = (root / ".github" / "skills" / "tsw-orchestrate" / "SKILL.md").read_text("utf-8")
     assert orchestrate.startswith("---\nname: tsw-orchestrate\ndescription: ")
+    assert "更换全局默认评审器" in orchestrate
     intake = (root / ".github" / "skills" / "task-intake" / "SKILL.md").read_text("utf-8")
     for skill in (orchestrate, intake):
         assert "gemini-4-neon" in skill and "gpt-6.3-astra" in skill and "roles.reviewer" in skill

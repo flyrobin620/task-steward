@@ -385,7 +385,7 @@ def test_stop_blocks_on_unhandled_reports_and_unfinished_reviews(
         w,
         task_id="T001",
         head="h1",
-        reviewer={"session": "codex-app-server", "model": "m"},
+        reviewer={"session": "codex-app-server"},
     )
     worker_stop = guard(h, session, workdir).run("Stop")
     assert worker_stop is not None and worker_stop["decision"] == "block"
