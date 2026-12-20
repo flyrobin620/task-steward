@@ -157,7 +157,8 @@ def test_a_home_renders_for_each_host(tmp_path: Path) -> None:
             < review.index("完整的 `.diff` 文件")
             < review.index("再请用户确认")
         )
-        assert "`output_link` 登记再给链接" in review
+        assert "`output_link` 登记" in review
+        assert "work/<任务>/<attempt>/<文件名>.diff" in review
 
 
 def test_a_plugin_api_1_pull_request_call_needs_no_identity(
