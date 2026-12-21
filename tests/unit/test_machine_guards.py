@@ -27,6 +27,33 @@ def conn() -> Iterator[sqlite3.Connection]:
     db.close()
 
 
+@pytest.mark.use_case("UC-REVIEW-007")
+@pytest.mark.parametrize("value", [None, False, "", "disabled", {}, []])
+def test_invalid_task_self_review_names_the_field(value: Any) -> None:
+    with pytest.raises(TswError) as error:
+        guards.task_self_review(value)
+    assert error.value.details["field"] == "task.self_review"
+
+
+@pytest.mark.use_case("UC-REVIEW-007")
+@pytest.mark.transition("G-ACCEPT")
+def test_acceptance_checks_task_override_but_not_todays_defaults() -> None:
+    inherited = {"self_review": None}
+    assert guards.submitted_review(inherited, {}) == {"mode": "required"}
+    off = {"mode": "off", "source": "repositories.my.repo.self_review"}
+    assert guards.submitted_review(inherited, {"review": off}) == off
+    for override, recorded in (
+        ("required", {"mode": "off", "source": "task"}),
+        ("off", off),
+        ("off", None),
+        (None, {"mode": "off", "source": "task"}),
+        (None, {"mode": "off"}),
+    ):
+        with pytest.raises(TswError) as error:
+            guards.submitted_review({"self_review": override}, {"review": recorded})
+        assert error.value.details["check"] == "self_review"
+
+
 def _task(db: sqlite3.Connection, task_id: str, status: str, **extra: Any) -> None:
     values: dict[str, Any] = {
         "task_id": task_id,

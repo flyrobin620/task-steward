@@ -362,7 +362,7 @@ def run_locked(
     skipped: dict[str, str] = {}
     if retry is not None:
         round_no = int(retry["round"])
-        started = _started(ctx.ledger, task_id, attempt_id, round_no)
+        started = started_data(ctx.ledger, task_id, attempt_id, round_no)
         recorded_base = started.get("base")
         for given, kept, field in (
             (head, retry["head"], "head"),
@@ -446,7 +446,8 @@ def run_locked(
                 **recorded,
             },
         )
-        round_no = int(opened["events"][0]["data"]["round"])
+        started = opened["events"][0]["data"]
+        round_no = int(started["round"])
     if retry is not None and on_retry is not None:
         on_retry()
     # The round is open: from here on every failure is recorded as a failed round.
@@ -457,6 +458,7 @@ def run_locked(
             workdir=workdir,
             is_git=is_git,
             round_no=round_no,
+            self_review=started.get("self_review"),
             head=head,
             base=base,
             notes=notes,
@@ -529,7 +531,7 @@ def _scope(
     )
 
 
-def _started(ledger: Ledger, task_id: str, attempt_id: str, round_no: int) -> dict[str, Any]:
+def started_data(ledger: Ledger, task_id: str, attempt_id: str, round_no: int) -> dict[str, Any]:
     """The ``review.started`` data of a round: its recorded scope."""
     found: dict[str, Any] = {}
     for event in ledger.storage.read(since=0):
@@ -688,6 +690,7 @@ def _review(
     workdir: Path,
     is_git: bool,
     round_no: int,
+    self_review: Mapping[str, str] | None,
     head: str,
     base: str | None,
     notes: str | None,
@@ -780,6 +783,7 @@ def _review(
     _write(ctx.home, request, prompt)
     meta: dict[str, Any] = {
         "round": round_no,
+        **({"self_review": self_review} if self_review else {}),
         "head": head,
         "base": base,
         "session": ctx.session,
@@ -881,6 +885,7 @@ def completed_result(
         "blocking": [f["id"] for f in data["findings"] if f["blocking"]],
         "result_path": data["result_path"],
         "thread_id": meta["thread_id"],
+        **({"self_review": meta["self_review"]} if "self_review" in meta else {}),
         **({"reviewed_repos": data["reviewed_repos"]} if data.get("reviewed_repos") else {}),
     }
 

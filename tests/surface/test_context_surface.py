@@ -4,13 +4,14 @@ a worker's MCP servers over stdio, and ``tsw context rebuild`` as a separate pro
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
 
 from tests.support import run_json
 from tests.surface.test_follow_up_surface import mcp, result, started
-from tests.surface.test_requirement_change_surface import INIT, LIST, call
+from tests.surface.test_requirement_change_surface import INIT, LIST, ORCH, call, ok
 
 __all__ = ["started"]  # the fixture, used by name
 
@@ -21,6 +22,89 @@ SOURCE = {
     "text": "以后 PR 一律先开 draft",
     "target": ["preference", "global", "standing"],
 }
+
+
+@pytest.mark.use_case("UC-REVIEW-007")
+def test_self_review_cli_and_mcp_share_authorization_and_sources(
+    started: tuple[Path, Path],
+) -> None:
+    home, _ = started
+    args = [
+        "task",
+        "register",
+        "--title",
+        "t",
+        "--repo",
+        "demo",
+        "--kind",
+        "research",
+        "--goal",
+        "g",
+        "--acceptance",
+        "a",
+        "--self-review",
+        "off",
+    ]
+    assert run_json(*args)[0] == 3
+    source = {**SOURCE, "target": ["T002", 1, "self_review:off"], "text": "关闭 T002 自评审"}
+    code, task = run_json(*args, "--user-source", json.dumps(source))
+    assert code == 0 and task["task_id"] == "T002"
+    change = {"task_id": "T002", "goal": "g", "acceptance": ["a"]}
+    replies = mcp(
+        home,
+        "orch-1",
+        INIT,
+        LIST,
+        call(2, "task_read", task_id="T002"),
+        call(3, "context_task", task_id="T002"),
+        call(
+            4,
+            "task_register",
+            title="t",
+            repo="demo",
+            kind="research",
+            goal="g",
+            acceptance=["a"],
+            self_review="off",
+        ),
+        call(
+            5,
+            "task_update",
+            **change,
+            self_review="inherit",
+            user_source={
+                **source,
+                "message_ref": "msg-2",
+                "text": "恢复继承",
+                "target": ["T002", 1, "self_review:inherit"],
+            },
+        ),
+        call(6, "task_read", task_id="T002"),
+    )
+    assert (
+        result(replies[2])["self_review"]
+        == result(replies[3])["self_review"]
+        == {"override": "off", "mode": "off", "source": "task"}
+    )
+    assert replies[4]["result"]["isError"] and "user_source" in str(replies[4])
+    assert result(replies[5])["events"][0]["data"]["self_review"] is None
+    assert result(replies[6])["self_review"] == {
+        "override": None,
+        "mode": "required",
+        "source": "review.self_review",
+    }
+    ok(
+        "task_update",
+        ORCH,
+        **change,
+        self_review="required",
+        user_source={
+            **source,
+            "message_ref": "msg-3",
+            "text": "强制开启",
+            "target": ["T002", 2, "self_review:required"],
+        },
+    )
 
 
 @pytest.mark.use_case("UC-REVIEW-006")

@@ -95,6 +95,99 @@ def review(h: Harness, workdir: Path, **options: Any) -> dict[str, Any]:
     return review_run.run_round(h.home, {SESSION_ENV: "w-1"}, workdir, machine="m1", **options)
 
 
+@pytest.mark.use_case("UC-REVIEW-007")
+@pytest.mark.transition("T01")
+def test_task_review_off_needs_a_single_use_authorization(h: Harness) -> None:
+    source = h.source("T001", 1, "self_review:off", "关闭 T001 的自评审")
+    for invalid in (
+        None,
+        {**source, "channel": "in-session"},
+        {**source, "text": " "},
+        {**source, "target": ["T002", 1, "self_review:off"]},
+        {**source, "target": ["T001", True, "self_review:off"]},
+        {**source, "target": ["T001", 1, "change"]},
+    ):
+        with pytest.raises(TswError) as error:
+            h.register("T001", self_review="off", user_source=invalid)
+        assert error.value.details["field"] == "user_source"
+    assert not h.home.path("todo/T001.md").exists()
+    for _ in range(2):
+        h.register("T001", self_review="off", user_source=source, command_id="register-once")
+    h.ledger.rebuild()
+    assert h.task("T001")["self_review"] == "off"
+    with pytest.raises(TswError) as reused:
+        h.register(
+            "T002",
+            self_review="off",
+            user_source={**source, "target": ["T002", 1, "self_review:off"]},
+        )
+    assert reused.value.details["reason"] == "source_reused"
+
+
+@pytest.mark.use_case("UC-REVIEW-007")
+@pytest.mark.transition("E07")
+@pytest.mark.transition("T17")
+@pytest.mark.transition("G-SUBMIT")
+@pytest.mark.transition("G-ACCEPT")
+def test_switch_self_review_with_an_existing_final_head(
+    h: Harness, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    directory = live_worker(h, tmp_path)
+    brief = h.home.path("runs/T001/a1/brief.md")
+    h.finalize(WORKER, "T001")
+    initial = brief.read_bytes()
+    change = {"task_id": "T001", "goal": "g", "acceptance": ["a"]}
+    for mode in ("off", "inherit", "required"):
+        with pytest.raises(TswError) as err:
+            h.run(
+                "task_update", **change, self_review=mode, user_source=h.source("T001", 1, "change")
+            )
+        assert err.value.details["field"] == "user_source"
+    assert brief.read_bytes() == initial
+    off = h.run(
+        "task_update",
+        **change,
+        self_review="off",
+        user_source=h.source("T001", 1, "self_review:off"),
+    )["events"][0]["data"]
+    assert off["brief"]["session_ref"] == "w-1" and off["previous_self_review"] is None
+    assert "自评审：关闭（`task`）" in brief.read_text("utf-8")
+    h.run("task_update", **change, user_source=h.source("T001", 2, "change"))
+    h.ledger.rebuild()
+    assert h.task("T001")["self_review"] == "off"
+    jobs = Jobs(h.home, {SESSION_ENV: "w-1"}, directory, "m1")
+    for launch in (lambda: review(h, directory, head="h1"), lambda: jobs.start(head="h1")):
+        with pytest.raises(TswError) as refused:
+            launch()
+        assert refused.value.details == {
+            "reason": "self_review_off",
+            "source": "task",
+            "mode": "off",
+        }
+    h.submit(WORKER, "T001")
+    assert json.loads(h.task("T001")["submission"])["review"] == {"mode": "off", "source": "task"}
+    assert len(h.query("SELECT * FROM review_rounds")) == 1
+    h.run(
+        "task_update",
+        **change,
+        self_review="required",
+        user_source=h.source("T001", 3, "self_review:required"),
+    )
+    assert "自评审：开启（`task`）" in brief.read_text("utf-8")
+    assert h.task("T001")["submission"] is None
+    with pytest.raises(TswError) as stale:
+        h.submit(WORKER, "T001")
+    assert stale.value.details["reason"] == "invalid_substate"
+    monkeypatch.setitem(review_run.REVIEWERS, "codex-app-server", FakeReviewer(result("h1")))
+    reviewed = review(h, directory, head="h1")
+    assert reviewed["round"] == 2
+    assert reviewed["self_review"] == {"mode": "required", "source": "task"}
+    h.run("review_triage", WORKER, task_id="T001", round=2, items=[])
+    h.run("review_decide", WORKER, task_id="T001", round=2, decision="finalize", head="h1")
+    h.submit(WORKER, "T001")
+    assert h.accept("T001")["events"][-1]["data"]["review"] == reviewed["self_review"]
+
+
 @pytest.mark.use_case("UC-REVIEW-006")
 @pytest.mark.transition("G-SUBMIT")
 @pytest.mark.transition("G-ACCEPT")

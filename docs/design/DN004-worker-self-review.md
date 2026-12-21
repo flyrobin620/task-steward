@@ -14,7 +14,7 @@ worker 完成任务成果后，**由 worker 自己**启动配置的只读评审�
 | 项 | orchestrator-agent | 本设计 |
 | --- | --- | --- |
 | Astra 对照版（另一模型独立出一版成品再比较） | 默认用于面向用户的图、报告正文和 HTML | **删除** |
-| 代码审查 reviewer | worker 或主控按需启动 | 默认所有任务类型**必经**的自评审环节；只有用户能在配置中全局或按仓库关闭（§9），主会话与 worker 都不能为某个任务跳过 |
+| 代码审查 reviewer | worker 或主控按需启动 | 默认所有任务类型**必经**的自评审环节；只有用户能全局、按仓库或按任务关闭（§9） |
 | 是否迭代 | 主控根据审查反馈决定 | worker 决定；主控在验收时复核其处置理由 |
 | 证据 | 审查意见写在报告里 | 每轮请求、结构化结果、逐条处置分别落盘并进入账本 |
 
@@ -248,14 +248,14 @@ worker 的 `result.md` / `result.html` 增加“自评审”一节：
 
 ## 9. 关闭自评审
 
-用户可以选择不做自评审（T325；用户原话见 T308 会话 M-T308-9：“提供一个不自评审的选项”）。这改变了此前“评审必经、不可由配置关闭”的决定（DN002 G-SUBMIT、DN003 §3.1），所以只能由用户以配置做出：
+用户可以选择不做自评审。主会话不能自行豁免，worker 不能改变开关。
 
-- **配置**：`review.self_review`（`required` 默认 / `off`）对所有任务生效；`repositories.<id>.self_review` 对该仓库的任务覆盖全局值。两者都是权限类键（DN003 §7.2），改动要附用户原话。主会话与 worker 都不能为某个任务临时关闭自评审。
-- **取值时机**：按任务所属仓库，在每次 `review_run`、`review_start` 与 `submit` 时读取当时的配置。任务书写明“自评审：关闭（来源键）”或“自评审：开启”。
+- **优先级**：同一解析函数依次取任务覆盖（来源 `task`）、主仓库的 `repositories.<id>.self_review`、全局 `review.self_review`（默认 `required`）。任务授权见 DN003 §3.1，配置授权见 DN003 §7.2。
+- **取值时机**：`task_read`、`context_task` 的 `self_review` 给出 `override`（继承时为 `null`）、当前 `mode` 和 `source`；任务书写明生成时的开关和来源。`review_run`（同步与异步）、`review_start` 在开新轮时检查，`submit` 在提交时检查。开轮和提交分别记录当时的 `mode` 与 `source`，不把任务书当作授权。
 - **关闭时**：`review_run` 与 `review_start` 以 `self_review_off` 拒绝；worker 在 `executing`（或关闭前已进入的 `triaging`、`revising`）中直接 `submit`（T13）。G-SUBMIT 不检查评审条件（评审轮次、最后评审 HEAD、`finalize`、阻断项处置），其他条件照常：报告 md 与 html、合并与主分支 CI、live 说明、工作树。`worker.submitted` 记录 `review: {"mode": "off", "source": <生效的键>}`。
-- **关闭前已有的轮次**：照常留在证据中、写进报告，但不再约束提交；正在进行的一轮（`reviewing`）要先以完成或失败结束。
-- **重新开启**：改回 `required` 后，尚未提交的任务按评审必经的规则提交（本周期没有有效评审时先 `review_run`）；已提交的任务不受影响。
-- **报告与验收**：报告的“自评审”一节写“未做（配置关闭，来源键）”。主会话在 G-ACCEPT 中核对提交记录的模式与来源，不要求评审证据。
+- **任务中途切换**：`task_update` 按 DN034 §1 增加 revision，立即重写现有会话的任务书，主会话通知 worker 重读。执行中开新周期，旧轮次保留，旧作业失效，不把迟到结果算入新周期；等待用户时保留问题，答复后开新周期；已提交的经 T17 撤回。切到 `off` 不再要求后续评审；切到 `required` 必须在新周期评审最终 HEAD 并定稿，哪怕 HEAD 没变。清除后按继承的模式执行。
+- **仅改仓库或全局配置**：不改 revision，不重写已发任务书。无任务覆盖时，已开的轮次先按原约定收尾，重新开启后提交须有本周期的有效评审；已提交的不追溯。
+- **报告与验收**：关闭时写明未做自评审的原因与来源，已有轮次仍列入报告。G-ACCEPT 复核当前 revision 的提交快照，不按后来的配置重算。任务覆盖须与快照的模式、来源一致；`off` 免评审证据，`required` 复核本周期最终 HEAD、定稿与阻断项。旧提交无模式记录时按 `required` 核验。
 - **仓库自己的规则不变**：仓库要求的评审（例如 PR 须经独立评审才能合并）不因关闭 tsw 自评审而失效，worker 照仓库规则执行，tsw 不替仓库判断。
 - **安装**：`tsw setup` 的评审器问题另有一个选项 `none`（不做自评审），选择它即写入 `review.self_review: "off"`（DN009 §6）。
 
@@ -267,6 +267,6 @@ worker 的 `result.md` / `result.html` 增加“自评审”一节：
 | 长评审与宿主请求时限（T481） | tsw 后台执行，MCP 启动与续查分开 | 只让 worker 改用同步 CLI 不能解决 MCP 调用方的超时；延长客户端超时依赖宿主；让 worker 自行运行模型再回填违反 §3。 |
 | 没有 Codex 时的 Claude 评审器（§3.1，T331） | `claude-headless`：tsw 以 `claude -p` 启动只读进程，读回结果并记账（[CC004](claude-code/CC004-reviewer.md)） | `claude-subagent`（T325 实现，T331 删除，存档于 [CC004 附录 A](claude-code/CC004-reviewer.md)）：worker 用 Agent 工具启动插件提供的只读子代理，再把子代理的最终消息交回 `review_run`。当时用户在 T308 会话中选择子代理（M-T308-10：“claude 自己的reviewer用subagent做就可以了，不用专门用claude headless或者cli”）。删除的原因：结果经 worker 转交，worker 可以改写或伪造；tsw 也拿不到子代理实际使用的模型。用户 2026-11-21：“评审器由 tsw 自己启动并读回结果，然后记账，结果不经过 worker 的手。>> 核心点在这里。reviewer是由tsw启动的。所以codex和copilot-cli就都是对的。所以正确的改法其实是换回claude-headless， 由tsw启动，就行了？”“F-T325-3 转任务，删掉 claude-subagent” |
 | 子代理结果的取回（T325，随 `claude-subagent` 删除） | worker 把子代理最终消息原文交回 `review_run` | 插件的 SubagentStop hook 从子代理记录中直接取结果：要解析宿主内部的子代理记录格式。两者都随子代理方式一起不再适用 |
-| 关闭自评审的粒度（§9，T325） | 全局与按仓库的配置，权限类键 | 按任务（主会话受理时指定）：主会话能自行关闭评审，越过用户的授权；“可选评审”（不要求评审，但做了的轮次仍约束提交）：规则更复杂，用户只要求了不做自评审的选项 |
+| 关闭自评审的粒度（§9，T325、T516） | 全局、仓库与用户明确授权的任务覆盖 | 不允许主会话自行豁免；临时改仓库配置会影响并行任务；“可选评审”（做过的轮次仍约束提交）会使关闭后的行为取决于历史 |
 
 其余各项已随所属章节移到：[DN041](DN041-reviewer-models.md)、[DN042](DN042-reviewer-thread-archive.md)、[DN039](DN039-multiple-repositories.md)。

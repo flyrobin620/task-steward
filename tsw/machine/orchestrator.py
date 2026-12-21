@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from tsw.commands import Command, CommitContext
-from tsw.config import EffectiveConfig, language_shown, resolve_repository, self_review_mode
+from tsw.config import EffectiveConfig, language_shown, resolve_repository
 from tsw.errors import TswError, rejected
 from tsw.events import EventDraft, digest
 from tsw.home import Home, same_dir, workdir_path
@@ -103,6 +103,8 @@ def task_register(inp: Mapping[str, Any], env: ToolEnv) -> Command:
         # DN039 §1 (T381): checked against the configuration and recorded by ID.
         extra_repos=guards.check_extra_repos(env.config, repo, extra) if extra else (),
         reviewer=selection.validate(env.config, inp.get("reviewer", {})),
+        self_review=guards.task_self_review(inp["self_review"]) if "self_review" in inp else None,
+        user_source=mapping(inp, "user_source", required=False),
     )
     return register(spec, actor=env.caller.actor(), command_id=opt_text(inp, "command_id"))
 
@@ -347,6 +349,7 @@ def requirement_change_event(
     tell_session: bool = True,
     extra_repos: list[str] | None = None,
     reviewer: dict[str, str] | None = None,
+    self_review: str | None = None,
 ) -> EventDraft:
     """``task.requirement_changed`` at revision+1 (DN034 §1): the task card and the brief of
     the task's current session are rewritten in the same event. Used by the orchestrator's
@@ -395,6 +398,9 @@ def requirement_change_event(
     if reviewer is not None:
         data["reviewer"] = reviewer
         data["previous_reviewer"] = selection.overrides(row)
+    if self_review is not None:
+        data["self_review"] = None if self_review == "inherit" else self_review
+        data["previous_self_review"] = row["self_review"]
     current = current_attempt(ctx.conn, task_id)
     # A session prestarted before briefs were written at prestart has none yet: it gets one.
     unwritten = (
@@ -420,6 +426,7 @@ def requirement_change_event(
             "acceptance": dumps(acceptance),
             "extra_repos": dumps(repos_now),
             "reviewer": dumps(reviewer) if reviewer is not None else row["reviewer"],
+            "self_review": data.get("self_review", row["self_review"]),
         }
         made = [
             ensure(ws)
@@ -463,7 +470,8 @@ def task_update(inp: Mapping[str, Any], env: ToolEnv) -> Command:
     task_id = text(inp, "task_id")
     goal = text(inp, "goal")
     acceptance = strings(items(inp, "acceptance"), "acceptance")
-    source_in = mapping(inp, "user_source")
+    mode = guards.task_self_review(inp["self_review"]) if "self_review" in inp else None
+    source_in = mapping(inp, "user_source", required=mode is None)
     repos_given = "extra_repos" in inp and inp["extra_repos"] is not None
     repos_in = strings(items(inp, "extra_repos", required=False), "extra_repos")
 
@@ -478,8 +486,11 @@ def task_update(inp: Mapping[str, Any], env: ToolEnv) -> Command:
             raise rejected(
                 "已验收、取消或归档的任务不接受修改，请新建关联任务", reason="invalid_state"
             )
-        source = guards.g_user(
-            source_in, task_id=task_id, revision=int(row["revision"]), kind="change"
+        revision = int(row["revision"])
+        source = (
+            guards.authorize_self_review(ctx.conn, source_in, task_id, revision, mode)
+            if mode is not None
+            else guards.g_user(source_in, task_id=task_id, revision=revision, kind="change")
         )
         transition = {"verifying": "T17", "done": "T23"}.get(str(row["status"]))
         return [
@@ -492,6 +503,7 @@ def task_update(inp: Mapping[str, Any], env: ToolEnv) -> Command:
                 source=source,
                 transition=transition,
                 extra_repos=repos,
+                self_review=mode,
                 reviewer=selection.validate(env.config, inp["reviewer"])
                 if "reviewer" in inp
                 else None,
@@ -619,13 +631,14 @@ def _language_line(config: EffectiveConfig) -> str:
 
 def _self_review_line(config: EffectiveConfig, row: Mapping[str, Any]) -> str:
     """Whether the worker reviews its work before submitting (DN004 §9)."""
-    mode, source = self_review_mode(config, row["repo"])
+    review = selection.self_review(config, row)
+    source = review["source"]
     choice = selection.describe(config, row)
     fields = "、".join(
         f"{key} `{choice[key]}`（{'任务指定' if key in choice['override'] else '全局默认'}）"
         for key in selection.FIELDS
     )
-    if mode == "off":
+    if review["mode"] == "off":
         return (
             f"- 自评审：关闭（`{source}`）：不运行 `review_run`，成果就绪后直接 `submit`"
             f"；未启用的评审器：{fields}\n"
@@ -2283,7 +2296,8 @@ def task_accept(inp: Mapping[str, Any], env: ToolEnv) -> Command:
         )
         current = current_attempt(ctx.conn, task_id)
         assert current is not None
-        review_mode = (submission.get("review") or {}).get("mode", "required")
+        review = guards.submitted_review(row, submission)
+        review_mode = review["mode"]
         if review_mode == "off":
             # Submitted with self-review turned off by the user (DN004 §9): the recorded mode
             # and its source are the evidence; there is no review to recheck.
@@ -2384,6 +2398,7 @@ def task_accept(inp: Mapping[str, Any], env: ToolEnv) -> Command:
                     "head": verified_head,
                     "review_path": review_path,
                     "reviews": recheck["rounds"],
+                    "review": review,
                     **({"review_mode": "off"} if review_mode == "off" else {}),
                     **({"post_merge": post_merge} if merges else {}),
                 },

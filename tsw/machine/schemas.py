@@ -7,13 +7,17 @@ from __future__ import annotations
 
 from typing import Any
 
-from tsw.config import EFFORTS
+from tsw.config import EFFORTS, SELF_REVIEW
 
 S: dict[str, Any] = {"type": "string"}
 INT: dict[str, Any] = {"type": "integer"}
 B: dict[str, Any] = {"type": "boolean"}
 OBJ: dict[str, Any] = {"type": "object"}
 STRS: dict[str, Any] = {"type": "array", "items": S}
+TASK_SELF_REVIEW = {
+    "enum": [*SELF_REVIEW, "inherit"],
+    "description": "required 强制开启，off 关闭，inherit 清除；省略时登记继承、更新保留",
+}
 TASK_REVIEWER: dict[str, Any] = {
     "type": "object",
     "properties": {"session": S, "model": S, "effort": {"enum": list(EFFORTS)}},
@@ -88,6 +92,12 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         repo=S,
         kind={"enum": ["research", "design", "code"]},
         reviewer=TASK_REVIEWER,
+        self_review=TASK_SELF_REVIEW,
+        user_source={
+            **SOURCE,
+            "description": 'off 须附用户原话，target 为 [任务 ID, 1, "self_review:off"]，'
+            "渠道限 main-session、teams-chat 或 hub-portal",
+        },
         goal=S,
         acceptance=STRS,
         extra_repos={
@@ -120,8 +130,14 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         task_id=S,
         goal=S,
         acceptance=STRS,
-        user_source=SOURCE,
+        user_source={
+            **SOURCE,
+            "description": '用户原话，target 为 [任务 ID, 当前 revision, "change"]；'
+            '显式设置 self_review 时决定类别改为 "self_review:<值>"，'
+            "渠道限 main-session、teams-chat 或 hub-portal，一条消息只能授权一次",
+        },
         reviewer=TASK_REVIEWER,
+        self_review=TASK_SELF_REVIEW,
         extra_repos={
             **STRS,
             "description": "附加仓库的新的完整列表（DN039 §1，可增可减；不给时不变），须经用户确认",

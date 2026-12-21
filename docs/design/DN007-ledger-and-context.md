@@ -42,7 +42,7 @@ DN001 §6 只定义了事件格式和“JSONL 账本为唯一事实、SQLite 投
 
 | 表 | 主键 | 主要列 | 供谁使用 |
 | --- | --- | --- | --- |
-| `tasks` | task_id | title、repo、project_ids、kind、status、revision、reviewer（任务显式指定的字段，缺省为空对象，DN003 §3.1）、definition_hash、lifecycle、last_activity、last_record（任务最近一次业务变化的时间，导入、检索卡片、会话改名与归档、任务归档等收尾记账以及任务结束后的记录不更新；任务流按它排列，DN027，T304、T352）、stale、archived | 守卫、状态页、目录 |
+| `tasks` | task_id | title、repo、project_ids、kind、status、revision、reviewer（任务显式指定的字段，缺省为空对象，DN003 §3.1）、self_review（`required` / `off`，`NULL` 继承）、definition_hash、lifecycle、last_activity、last_record（任务最近一次业务变化的时间，导入、检索卡片、会话改名与归档、任务归档等收尾记账以及任务结束后的记录不更新；任务流按它排列，DN027，T304、T352）、stale、archived | 守卫、状态页、目录 |
 | `dependencies` | (task_id, dep_id) | bound_revision、kind（显式 / 推断）、reason | G-DEP、依赖失效传播 |
 | `attempts` | (task_id, attempt) | phase、session_ref、session_adapter、generation、generation_valid、workdir、branch、controller | R-ATTEMPT、对账、G-ONE-ATTEMPT |
 | `review_cycles` | (task_id, attempt, cycle) | rounds、base_budget、orchestrator_extension、user_extension、last_reviewed_head、thread_ref | E01 / E04 / E05、G-SUBMIT |
@@ -91,6 +91,7 @@ DN001 §6 只定义了事件格式和“JSONL 账本为唯一事实、SQLite 投
 - 检查点也丢失或校验失败时，`tsw ledger rebuild` 流式读取全部分段（含导入卷的归约结果），重建 L1 并重新生成检查点。
 - 归约规则或表结构的版本号写入检查点；版本变化后旧检查点作废，需显式 rebuild。
 - T510 增加 `tasks.reviewer`，归约版本从 9 升至 10。按 DN030 的投影更新流程停止旧写入，用新版本执行 `tsw ledger rebuild`，重新渲染并重启宿主。旧事件不改写，缺少覆盖的任务仍用全局默认。旧版本不识别任务覆盖，不能在有覆盖的任务执行中降级；回退前先结束这些任务和在途评审，再用目标版本重建投影。
+- T516 增加 `tasks.self_review`，归约版本从 10 升至 11。旧登记事件和导入任务默认继承，旧更新事件保留已有覆盖；重建不按当前配置推断历史模式。升级同上；降级前须结束相关任务或清除覆盖，并处理在途评审，否则旧版本可能忽略强制开启的要求。
 
 此处原有的内容已移到独立文档：[DN043 任务上下文检索](DN043-context-retrieval.md)、[DN044 长期偏好](DN044-preferences.md)、[DN045 任务结束时搜集偏好候选](DN045-preference-candidates.md)。
 

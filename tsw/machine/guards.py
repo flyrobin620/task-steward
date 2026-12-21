@@ -7,8 +7,8 @@ import sqlite3
 from collections.abc import Callable, Iterable, Mapping
 from typing import Any, cast
 
-from tsw.config import EffectiveConfig, max_code_tasks, resolve_repository, self_review_mode
-from tsw.errors import rejected
+from tsw.config import SELF_REVIEW, EffectiveConfig, max_code_tasks, resolve_repository
+from tsw.errors import TswError, rejected
 from tsw.lease import stood_down
 from tsw.machine.model import (
     KINDS_ALLOWED,
@@ -23,6 +23,7 @@ from tsw.plugins.catalog import SESSIONS
 from tsw.review import selection
 
 USER_CHANNELS = ("main-session", "in-session", "teams-chat", "hub-portal")
+CONFIG_CHANNELS = ("main-session", "teams-chat", "hub-portal")
 # The user's own operations outside any session (DN021): only the ``user`` caller, which
 # only the terminal commands and the STATUS app take, records them; sessions cannot use them.
 DIRECT_CHANNELS = ("user-cli", "status-app")
@@ -550,13 +551,82 @@ def g_submit(
     }
 
 
-def require_self_review(config: EffectiveConfig, task_row: Mapping[str, Any]) -> None:
-    """A review round only where the user has not turned self-review off (DN004 §9)."""
-    mode, source = self_review_mode(config, task_row["repo"])
-    if mode == "off":
+def task_self_review(value: object) -> str:
+    if not isinstance(value, str) or value not in (*SELF_REVIEW, "inherit"):
         raise rejected(
-            f"用户已关闭自评审（{source}）：直接 submit", reason="self_review_off", source=source
+            "task.self_review 只接受 required、off 或 inherit",
+            reason="invalid_input",
+            field="task.self_review",
         )
+    return value
+
+
+def authorize_self_review(
+    conn: sqlite3.Connection,
+    source: Mapping[str, Any] | None,
+    task_id: str,
+    revision: int,
+    value: str,
+) -> dict[str, Any]:
+    expected = [task_id, revision, f"self_review:{value}"]
+    try:
+        checked = verified_source(source, expected, channels=CONFIG_CHANNELS)
+    except TswError as exc:
+        raise rejected(
+            f"task.self_review 需要 user_source：{exc.message}", field="user_source", **exc.details
+        ) from exc
+    # JSON booleans and floats compare equal to an integer revision in Python.
+    if type(checked["target"][1]) is not int:
+        raise rejected("user_source 的 revision 须为整数", reason="g_user", field="user_source")
+    if conn.execute(
+        "SELECT 1 FROM self_review_authorizations WHERE channel=? AND message_ref=?",
+        (checked["channel"], checked["message_ref"].strip()),
+    ).fetchone():
+        raise rejected(
+            "user_source 已授权过一次任务自评审操作", reason="source_reused", field="user_source"
+        )
+    return checked
+
+
+def require_self_review(config: EffectiveConfig, task_row: Mapping[str, Any]) -> dict[str, str]:
+    """A review round only where the user has not turned self-review off (DN004 §9)."""
+    review = selection.self_review(config, task_row)
+    if review["mode"] == "off":
+        raise rejected(
+            f"用户已关闭自评审（{review['source']}）：直接 submit",
+            reason="self_review_off",
+            **review,
+        )
+    return review
+
+
+def submitted_review(row: Mapping[str, Any], submission: Mapping[str, Any]) -> dict[str, str]:
+    """Check the frozen decision, never today's repository or global default."""
+    if "review" not in submission and row["self_review"] is None:
+        return {"mode": "required"}
+    review = submission.get("review")
+    if not isinstance(review, dict):
+        raise rejected("缺少提交的自评审快照", reason="g_accept", check="self_review")
+    snapshot = cast("Mapping[str, object]", review)
+    mode, source = snapshot.get("mode"), snapshot.get("source")
+    override = row["self_review"]
+    if (
+        not isinstance(mode, str)
+        or mode not in SELF_REVIEW
+        or not isinstance(source, str)
+        or (override is not None and (source != "task" or mode != override))
+        or (
+            override is None
+            and source != "review.self_review"
+            and not (
+                source.startswith("repositories.")
+                and source.endswith(".self_review")
+                and len(source) > len("repositories..self_review")
+            )
+        )
+    ):
+        raise rejected("提交的自评审模式或来源与任务不一致", reason="g_accept", check="self_review")
+    return {"mode": mode, "source": source}
 
 
 def review_off_evidence(

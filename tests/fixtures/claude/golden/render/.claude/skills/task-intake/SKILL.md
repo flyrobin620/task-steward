@@ -40,6 +40,7 @@ description: "TaskSteward 主会话的受理与写任务书：检索历史与查
 - 登记：`task_register`：
   - `title`：`[仓库或项目简称] 摘要`，例如 `[tsw] …`；
   - `repo`、`kind`（`code` / `design` / `research`）；
+  - `self_review`（可选，独立于 `reviewer`）：省略或 `inherit` 继承主仓库再全局，`required` 强制开启。只有用户明确要求本任务关闭时才传 `off`，同时附 `user_source`，`target` 为 `[实际任务 ID, 1, "self_review:off"]`。核对任务编号，不替用户决定，不复用授权；
   - `reviewer`（可选）：按用户要求和适用偏好为本任务指定交叉评审器，不为此改全局配置或反复请求确认。例如 Neon worker 用 `{"session":"codex-app-server","model":"gpt-6.3-astra","effort":"high"}`，Astra worker 用 `{"session":"copilot-cli","model":"gemini-4-neon","effort":"high"}`。未指定的字段在开新轮时取全局 `roles.reviewer`，不能用此参数关闭自评审；
   - 请求明确要同时改几个仓库时，`repo` 写主要的那个（会话目录、自评审与提交按它），其余写进 `extra_repos`（DN039 §1）：每个仓库按自己配置的 `delivery` 授权，worker 在各自的 worktree 中工作、按授权合并；拿不准涉及哪些仓库时先 `intake_question`；
   - `goal` 与 `acceptance` 按下面两节写。
@@ -96,6 +97,7 @@ description: "TaskSteward 主会话的受理与写任务书：检索历史与查
 - 改动要涉及任务没有登记的仓库时（用户在主会话提出，或 worker 用 `question` 转来用户在 worker 会话中的要求），向用户确认后用 `task_update` 的 `extra_repos` 给出新的完整列表（目标与验收照抄当前的或一并修改，附用户来源）：增加仓库扩大了 worker 能推送与合并的范围，不替用户决定（DN039 §1）。tsw 在同一命令中为新增的仓库建 worktree 并重写任务书。
 - `task_update` 的结果带 `brief` 时，任务书已按新 revision 重新生成；其中有 `session_ref`（待命或执行中的会话）时，用消息告诉该会话：任务书已更新到 revision N（路径 `brief.path`），请重新读取。
 - 用户要求为已有任务改选评审器时，`task_update` 附用户来源和完整目标与验收，`reviewer` 整体替换，`{}` 恢复全局默认，省略保留。新 revision 不能沿用旧评审。
+- `task_update` 省略 `self_review` 保留开关；设置 `required`、`off` 或 `inherit`（清除）须附明确的 `user_source`，`target` 为 `[任务 ID, 当前 revision, "self_review:<值>"]`，不能用普通 `change`。授权限主会话、Teams 或 Portal 的用户原话，一条消息只用一次，重试沿用 `command_id`。通知 worker 重读任务书。
 
 ## 按任务类型的附加说明
 

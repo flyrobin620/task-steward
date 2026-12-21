@@ -17,6 +17,7 @@ from tsw.host.inbox import reduce_acked
 from tsw.importer import renumber
 from tsw.machine.context_tools import REDUCERS as CONTEXT_REDUCERS
 from tsw.machine.reducers import REDUCERS as MACHINE_REDUCERS
+from tsw.machine.reducers import apply_self_review
 from tsw.projection import Reducer
 
 
@@ -51,6 +52,7 @@ def _task_registered(conn: sqlite3.Connection, event: Event) -> None:
             json.dumps(data.get("reviewer", {}), sort_keys=True),
         ),
     )
+    apply_self_review(conn, event)
 
 
 def _task_imported(conn: sqlite3.Connection, event: Event) -> None:

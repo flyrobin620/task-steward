@@ -145,6 +145,18 @@ def task_planned(conn: sqlite3.Connection, event: Event) -> None:
     _touch(conn, event)
 
 
+def apply_self_review(conn: sqlite3.Connection, event: Event) -> None:
+    if "self_review" not in event.data:
+        return
+    _set(conn, _tid(event), self_review=event.data["self_review"])
+    source = event.data.get("user_source")
+    if source is not None:
+        conn.execute(
+            "INSERT INTO self_review_authorizations(channel, message_ref) VALUES (?, ?)",
+            (source["channel"], source["message_ref"].strip()),
+        )
+
+
 def requirement_changed(conn: sqlite3.Connection, event: Event) -> None:
     task_id = _tid(event)
     data = event.data
@@ -162,6 +174,7 @@ def requirement_changed(conn: sqlite3.Connection, event: Event) -> None:
         _set(conn, task_id, extra_repos=dumps(data["extra_repos"]))
     if "reviewer" in data:
         _set(conn, task_id, reviewer=dumps(data["reviewer"]))
+    apply_self_review(conn, event)
     status = _status(conn, task_id)
     if tid in ("T17", "T28") or (tid is None and status == "in_progress"):
         # E07 inside in_progress; T17 from verifying; T28 from done (DN034 §2)

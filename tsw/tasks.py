@@ -17,6 +17,7 @@ from typing import Any
 from tsw.commands import Command, CommitContext
 from tsw.errors import rejected
 from tsw.events import EventDraft
+from tsw.machine import guards
 
 KINDS = {"research": "研究", "design": "设计", "code": "代码"}
 STATUS_LABELS = {
@@ -48,6 +49,8 @@ class TaskSpec:
     # Repositories besides ``repo`` the task works in (DN039 §1, T381): configured IDs.
     extra_repos: Sequence[str] = field(default_factory=lambda: ())
     reviewer: Mapping[str, str] = field(default_factory=dict[str, str])
+    self_review: str | None = None
+    user_source: Mapping[str, Any] | None = None
 
     def to_input(self) -> dict[str, Any]:
         return {
@@ -60,6 +63,8 @@ class TaskSpec:
             "notes": list(self.notes),
             **({"extra_repos": list(self.extra_repos)} if self.extra_repos else {}),
             **({"reviewer": dict(self.reviewer)} if self.reviewer else {}),
+            **({"self_review": self.self_review} if self.self_review is not None else {}),
+            **({"user_source": dict(self.user_source)} if self.user_source is not None else {}),
         }
 
 
@@ -148,6 +153,13 @@ def registration(
     taken = ctx.conn.execute("SELECT 1 FROM tasks WHERE task_id = ?", (task_id,)).fetchone()
     if taken is not None:
         raise rejected("任务 ID 已被使用", reason="task_exists", task_id=task_id)
+    review: dict[str, Any] = {}
+    if spec.self_review is not None and spec.self_review != "inherit":
+        review["self_review"] = guards.task_self_review(spec.self_review)
+        if spec.self_review == "off":
+            review["user_source"] = guards.authorize_self_review(
+                ctx.conn, spec.user_source, task_id, 1, spec.self_review
+            )
     spec_path = f"todo/{task_id}.md"
     spec_sha = ctx.storage.put_artifact(spec_path, render_spec(task_id, spec).encode("utf-8"))
     return EventDraft(
@@ -164,6 +176,7 @@ def registration(
             "spec_sha256": spec_sha,
             **({"extra_repos": list(spec.extra_repos)} if spec.extra_repos else {}),
             **({"reviewer": dict(spec.reviewer)} if spec.reviewer else {}),
+            **review,
             **(extra or {}),
         },
     )
