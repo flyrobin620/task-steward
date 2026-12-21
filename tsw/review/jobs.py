@@ -33,9 +33,8 @@ START_TIMEOUT = 30
 
 
 def receipt(job: Mapping[str, Any]) -> dict[str, Any]:
-    public = {
-        k: job[k] for k in ("protocol", "job_id", "status", "cycle", "round", "head") if k in job
-    }
+    fields = ("protocol", "job_id", "status", "cycle", "round", "head", "self_review")
+    public = {k: job[k] for k in fields if k in job}
     if job["status"] in PENDING:
         public["poll_after_seconds"] = 15
     return {**public, **job.get("result", {})}
@@ -298,8 +297,13 @@ class Jobs:
             elif retry_of:
                 raise rejected("重试指向旧作业", reason="stale_job")
             require_substate(row, "executing", "revising", "reviewing")
-            if not retry:
-                require_self_review(self.config, row)
+            review = (
+                run.started_data(self.ledger, self.task_id, self.attempt, row["last"]).get(
+                    "self_review"
+                )
+                if retry
+                else require_self_review(self.config, row)
+            )
             if not owned:
                 raise run.in_progress()
             if retry and row["unavailable"]:
@@ -310,6 +314,7 @@ class Jobs:
                 "status": "starting",
                 "cycle": row["cycle"],
                 "number": row["last"] + int(not retry),
+                **({"self_review": review} if review else {}),
                 "retries": row["retries"] if retry else 0,
                 "retry": retry,
                 "retry_of": retry_of,

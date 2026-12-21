@@ -361,6 +361,7 @@ def test_disconnect_then_poll_and_replay_the_same_job(home: Home, tmp_path: Path
     ]
 
 
+@pytest.mark.use_case("UC-REVIEW-007")
 def test_new_cycle_reaps_the_running_reviewer_and_releases_the_lock(
     home: Home, tmp_path: Path
 ) -> None:
@@ -383,7 +384,8 @@ def test_new_cycle_reaps_the_running_reviewer_and_releases_the_lock(
             task_id="T001",
             goal="新目标",
             acceptance=["新验收"],
-            user_source=h.source("T001", 1, "change"),
+            self_review="required",
+            user_source=h.source("T001", 1, "self_review:required"),
         )
         assert jobs.status(first["job_id"])["status"] == "superseded"
         with process_lock(home, jobs.who, timeout=slack(30)):
@@ -392,7 +394,9 @@ def test_new_cycle_reaps_the_running_reviewer_and_releases_the_lock(
         marker.with_suffix(".release").touch()
     second = jobs.start(head="draft")
     assert second["cycle"] == 2
-    assert jobs.status(second["job_id"], wait=True)["verdict"] == "pass"
+    assert second["self_review"] == {"mode": "required", "source": "task"}
+    done = jobs.status(second["job_id"], wait=True)
+    assert done["verdict"] == "pass" and done["self_review"] == second["self_review"]
     assert [e.data["cycle"] for e in h.ledger.storage.read() if e.type == "review.completed"] == [2]
 
 
@@ -435,6 +439,7 @@ def test_retry_that_cannot_spawn_never_consumes_another_attempt(
     fixed = mcp_call({**original, "head": "draft"}, env, cwd)
     done = wait_job(fixed, env, cwd)
     assert done["verdict"] == "pass" and done["round"] == 1
+    assert done["self_review"] == first["self_review"] == fixed["self_review"]
     assert "check rollback" in home.path("runs/T001/a1/review/r1-request.md").read_text("utf-8")
     assert [e.type for e in Ledger(home).storage.read() if e.type.startswith("review.")] == [
         "review.started",

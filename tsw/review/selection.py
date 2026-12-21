@@ -6,7 +6,7 @@ import json
 from collections.abc import Callable, Mapping
 from typing import Any, cast
 
-from tsw.config import EFFORTS, MODEL_ID, EffectiveConfig, reviewer_problem
+from tsw.config import EFFORTS, MODEL_ID, EffectiveConfig, reviewer_problem, self_review_mode
 from tsw.errors import rejected
 from tsw.plugins.catalog import SESSIONS
 from tsw.review import claude, copilot
@@ -19,6 +19,15 @@ REVIEWERS: dict[str, Reviewer] = {
     "copilot-cli": copilot.run_review,
 }
 FIELDS = ("session", "model", "effort")
+
+
+def self_review(config: EffectiveConfig, row: Mapping[str, Any]) -> dict[str, str]:
+    mode, source = self_review_mode(config, row["repo"], row["self_review"])
+    return {"mode": mode, "source": source}
+
+
+def describe_self_review(config: EffectiveConfig, row: Mapping[str, Any]) -> dict[str, Any]:
+    return {"override": row["self_review"], **self_review(config, row)}
 
 
 def overrides(row: Mapping[str, Any]) -> dict[str, str]:

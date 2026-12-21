@@ -16,12 +16,9 @@ from tsw.config import load_config
 from tsw.errors import rejected
 from tsw.events import EventDraft
 from tsw.machine.base import ToolEnv, items, mapping, opt_text, text, tool
-from tsw.machine.guards import verified_source
+from tsw.machine.guards import CONFIG_CHANNELS, verified_source
 
 CONFIG_TOOLS = ("config_change", "config_revert")
-# The user authorizes a configuration change in the orchestrator's session or a human channel;
-# a worker session (``in-session``) cannot authorize the orchestrator's configuration.
-CONFIG_CHANNELS = ("main-session", "teams-chat", "hub-portal")
 # The user's own command in a terminal outside any session (``tsw reviewer set``, DN041):
 # its source is recorded by tsw itself, never taken from a tool's input (DN021).
 USER_CLI = "user-cli"

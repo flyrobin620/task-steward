@@ -8,7 +8,7 @@
     "name": "whoami"
   },
   {
-    "description": "读取任务（worker 只能读授权读取集合中的任务）：含 follow_ups、follow_up_of、preference_candidates 与 preference_scan（任务结束时的偏好候选，DN045）",
+    "description": "读取任务（worker 只能读授权读取集合中的任务）：含 self_review（override、mode、source）、follow_ups、follow_up_of、preference_candidates 与 preference_scan（任务结束时的偏好候选，DN045）",
     "inputSchema": {
       "properties": {
         "task_id": {

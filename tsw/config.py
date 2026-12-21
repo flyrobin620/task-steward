@@ -1064,9 +1064,16 @@ def _validate_repo_issues(
                     )
 
 
-def self_review_mode(config: EffectiveConfig, repo: str | None) -> tuple[str, str]:
-    """Whether the task's work gets a self-review (DN004 §9): the mode and the key it came from;
-    a repository's ``self_review`` overrides ``review.self_review``."""
+def self_review_mode(
+    config: EffectiveConfig, repo: str | None, override: str | None = None
+) -> tuple[str, str]:
+    """Resolve self-review in task, primary repository, global order (DN004 §9)."""
+    if override is not None:
+        if override not in SELF_REVIEW:
+            raise rejected(
+                "task.self_review 无效", reason="invalid_input", field="task.self_review"
+            )
+        return override, "task"
     name = resolve_repository(config, repo) if repo else None
     if name is not None:
         # Indexed by the whole ID: a repository ID may contain dots (DN003 §7.2).

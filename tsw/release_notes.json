@@ -216,6 +216,13 @@
       "kind": "change",
       "zh": "请你评审文档时，worker 在每个改动点的说明后展示原文差异，附上完整的 .diff 文件后再请你确认",
       "en": "When requesting a document review, workers pair each change summary with its original diff and attach the full .diff file before asking for approval"
+    },
+    {
+      "n": 32,
+      "date": "2026-12-21",
+      "kind": "feature",
+      "zh": "你可以为单个任务开启、关闭自评审或恢复继承，不影响同时进行的其他任务",
+      "en": "Require self-review, turn it off or restore inherited settings for one task without affecting other tasks"
     }
   ]
 }

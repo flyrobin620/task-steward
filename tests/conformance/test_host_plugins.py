@@ -156,6 +156,7 @@ def test_identity_from_meta_is_the_hosts_or_none(name: str, tmp_path: Path) -> N
     del tmp_path
 
 
+@pytest.mark.use_case("UC-REVIEW-007")
 def test_a_home_renders_for_each_host(tmp_path: Path) -> None:
     for name in _hosts():
         home = Home(tmp_path / name)
@@ -163,6 +164,13 @@ def test_a_home_renders_for_each_host(tmp_path: Path) -> None:
         written = registry.host_integrations(_env())[name].render_instructions(home)
         assert written and all(p.is_file() for p in written)
         worker = (home.root / "roles" / "worker.md").read_text(encoding="utf-8")
+        assert "不能自行修改 `self_review`" in worker and "新周期不能沿用旧评审" in worker
+        if name in ("claude-code", "copilot"):
+            for skill in ("task-intake", "tsw-orchestrate"):
+                path = next(p for p in written if p.parent.name == skill and p.name == "SKILL.md")
+                text = path.read_text("utf-8")
+                assert "self_review:off" in text and "self_review:<值>" in text
+                assert "user_source" in text and "重读任务书" in text and "inherit" in text
         assert "每个 PR 标题都以任务 ID 开头" in worker and "feat(T509)" in worker
         review = worker.split("**文档评审**", 1)[1].split("\n- **", 1)[0]
         assert (

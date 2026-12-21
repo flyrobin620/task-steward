@@ -10,7 +10,7 @@ from pathlib import PurePosixPath
 from typing import Any, cast
 
 from tsw.commands import Command, CommitContext
-from tsw.config import SEVERITIES, resolve_repository, self_review_mode
+from tsw.config import SEVERITIES, resolve_repository
 from tsw.errors import TswError, rejected
 from tsw.events import EventDraft
 from tsw.machine import guards, orchestrator
@@ -128,7 +128,7 @@ def review_start(inp: Mapping[str, Any], env: ToolEnv) -> Command:
     def build(ctx: CommitContext) -> list[EventDraft]:
         row, current = task_and_attempt(ctx.conn, env, task_id)
         require_substate(row, "executing", "revising")
-        require_self_review(env.config, row)
+        review = require_self_review(env.config, row)
         repos = _round_repos(env, row, given_repos, given_skipped)
         attempt_id, cycle_no = str(current["attempt"]), int(row["cycle"])
         cycle = review_cycle(ctx.conn, task_id, attempt_id, cycle_no)
@@ -155,6 +155,7 @@ def review_start(inp: Mapping[str, Any], env: ToolEnv) -> Command:
                     "head": head,
                     "base": opt_text(inp, "base"),
                     "reviewer": selected,
+                    "self_review": review,
                     **repos,
                 },
             )
@@ -616,7 +617,8 @@ def submit(inp: Mapping[str, Any], env: ToolEnv) -> Command:
 
     def build(ctx: CommitContext) -> list[EventDraft]:
         row, current = task_and_attempt(ctx.conn, env, task_id)
-        mode, mode_source = self_review_mode(env.config, row["repo"])
+        review = selection.self_review(env.config, row)
+        mode = review["mode"]
         # With self-review off the worker submits from executing, or from the triage or
         # revision it had reached before it was turned off (DN004 §9).
         require_substate(
@@ -658,7 +660,7 @@ def submit(inp: Mapping[str, Any], env: ToolEnv) -> Command:
             "cycle": evidence["cycle"],
             "head": head,
             "rounds": evidence["rounds"],
-            "review": {"mode": mode, "source": mode_source},
+            "review": review,
             "report": copied,
             "dependencies": dependencies,
             "worktree_clean": worktree_clean,
@@ -692,6 +694,10 @@ CLOSED = ("accepted", "cancelled", "archived")
     ),
 )
 def requirement_change(inp: Mapping[str, Any], env: ToolEnv) -> Command:
+    if "self_review" in inp:
+        raise rejected(
+            "worker 不能修改 task.self_review", reason="invalid_input", field="task.self_review"
+        )
     task_id = text(inp, "task_id")
     message_ids = strings(items(inp, "message_ids"), "message_ids")
     goal = text(inp, "goal")

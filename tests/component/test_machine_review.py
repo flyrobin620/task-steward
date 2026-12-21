@@ -41,6 +41,36 @@ def judgments(h: Harness) -> list[dict[str, Any]]:
     return h.query("SELECT item_id, trigger, status FROM judgments ORDER BY item_id")
 
 
+@mark.use_case("UC-REVIEW-007")
+@mark.transition("G-ACCEPT")
+def test_clear_task_review_restores_repository_and_freezes_submission(home: Home) -> None:
+    h = Harness(home, {"repositories": {"demo": {"self_review": "off"}}})
+    h.register("T001", self_review="required")
+    h.plan("T001")
+    w = h.dispatch("T001")
+    assert reason_of(lambda: h.submit(w, "T001")) == "invalid_substate"
+    with pytest.raises(TswError, match="worker"):
+        h.run("requirement_change", w, task_id="T001", self_review="off")
+    event = h.run(
+        "task_update",
+        task_id="T001",
+        goal="g",
+        acceptance=["a"],
+        self_review="inherit",
+        user_source=h.source("T001", 1, "self_review:inherit"),
+    )["events"][0]["data"]
+    assert event["previous_self_review"] == "required" and event["self_review"] is None
+    h.ledger.rebuild()
+    assert h.task("T001")["self_review"] is None
+    assert "关闭（`repositories.demo.self_review`）" in home.path(
+        "runs/T001/a1/brief.md"
+    ).read_text("utf-8")
+    h.submit(w, "T001")
+    changed = Harness(home, {"review": {"self_review": "required"}})
+    accepted = changed.accept("T001")["events"][-1]["data"]
+    assert accepted["review"] == {"mode": "off", "source": "repositories.demo.self_review"}
+
+
 @mark.use_case("UC-REVIEW-001")
 @mark.transition("E01")
 @mark.transition("E03")

@@ -93,7 +93,8 @@ HOST_TOOLS: dict[str, tuple[tuple[str, ...], str, dict[str, Any]]] = {
     ),
     "task_read": (
         ("orchestrator", "worker"),
-        "读取任务（worker 只能读授权读取集合中的任务）：含 follow_ups、follow_up_of、"
+        "读取任务（worker 只能读授权读取集合中的任务）：含 self_review（override、mode、source）、"
+        "follow_ups、follow_up_of、"
         "preference_candidates 与 preference_scan（任务结束时的偏好候选，DN045）",
         {"type": "object", "properties": {"task_id": {"type": "string"}}, "required": ["task_id"]},
     ),
@@ -1539,6 +1540,7 @@ class Server:
                 return {
                     **detail,
                     "reviewer": selection.describe(config, detail),
+                    "self_review": selection.describe_self_review(config, detail),
                     "preference_candidates": candidates_mod.of_task(conn, task_id),
                     "preference_scan": candidates_mod.scan_status(
                         conn, task_id, lambda since: ledger.storage.read(since=since)

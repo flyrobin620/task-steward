@@ -67,7 +67,8 @@ from tsw.importer.orchestrator_agent import run_import as run_import_orchestrato
 from tsw.ledger import Ledger
 from tsw.locks import FileLock
 from tsw.machine import candidates as candidates_mod
-from tsw.machine.base import REGISTRY, Caller
+from tsw.machine import guards
+from tsw.machine.base import REGISTRY, Caller, mapping
 from tsw.machine.config_tools import CONFIG_TOOLS
 from tsw.machine.runner import run_tool
 from tsw.plugins import words
@@ -167,6 +168,12 @@ def _cmd_task_register(args: argparse.Namespace) -> dict[str, Any]:
         reviewer = json.loads(args.reviewer)
     except json.JSONDecodeError as exc:
         raise TswError(ErrorCode.REJECTED, "--reviewer 必须是 JSON 对象") from exc
+    try:
+        source = json.loads(args.user_source) if args.user_source is not None else None
+    except json.JSONDecodeError as exc:
+        raise TswError(
+            ErrorCode.REJECTED, "--user-source 必须是 JSON 对象", field="user_source"
+        ) from exc
     spec = TaskSpec(
         task_id=args.task_id,
         title=args.title,
@@ -175,6 +182,10 @@ def _cmd_task_register(args: argparse.Namespace) -> dict[str, Any]:
         goal=args.goal,
         acceptance=args.acceptance or [],
         reviewer=selection.validate(config, reviewer),
+        self_review=guards.task_self_review(args.self_review)
+        if args.self_review is not None
+        else None,
+        user_source=mapping({"user_source": source}, "user_source", required=False),
     )
     result = ledger.commit(register(spec, actor=CLI_ACTOR, command_id=args.command_id))
     event = result.events[0]
@@ -1192,6 +1203,8 @@ def build_parser() -> argparse.ArgumentParser:
     reg.add_argument(
         "--reviewer", default="{}", help="任务评审器 JSON 对象：session、model、effort"
     )
+    reg.add_argument("--self-review", help="任务自评审：required、off 或 inherit（默认继承）")
+    reg.add_argument("--user-source", help="设置 off 时必填：用户原话的 VerifiedSource JSON 对象")
     reg.add_argument("--command-id")
     nt = add(task, "note", _cmd_task_note, "记录任务备注")
     nt.add_argument("task_id")

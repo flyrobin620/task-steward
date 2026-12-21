@@ -124,8 +124,8 @@ def test_each_repository_may_cap_its_code_tasks(home: Home) -> None:
 
 
 @pytest.mark.use_case("UC-REVIEW-003")
-def test_only_the_self_review_setting_turns_review_off(home: Home) -> None:
-    # The user's own setting (DN004 §9): globally, and per repository over the global value.
+@pytest.mark.use_case("UC-REVIEW-007")
+def test_self_review_task_then_repository_then_global(home: Home) -> None:
     config = load_config(home, main_layer=None)
     assert self_review_mode(config, None) == ("required", "review.self_review")
     _write(
@@ -141,6 +141,8 @@ def test_only_the_self_review_setting_turns_review_off(home: Home) -> None:
     assert config.valid, config.problems
     assert self_review_mode(config, "other") == ("off", "review.self_review")
     assert self_review_mode(config, "a") == ("required", "repositories.app.self_review")
+    assert self_review_mode(config, "a", "off") == ("off", "task")
+    assert self_review_mode(config, "other", "required") == ("required", "task")
     problems = _problems(home, {"review": {"self_review": "maybe"}})
     assert any(p.startswith("review.self_review") for p in problems)
 

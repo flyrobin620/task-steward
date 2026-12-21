@@ -8,7 +8,7 @@
     "name": "whoami"
   },
   {
-    "description": "读取任务（worker 只能读授权读取集合中的任务）：含 follow_ups、follow_up_of、preference_candidates 与 preference_scan（任务结束时的偏好候选，DN045）",
+    "description": "读取任务（worker 只能读授权读取集合中的任务）：含 self_review（override、mode、source）、follow_ups、follow_up_of、preference_candidates 与 preference_scan（任务结束时的偏好候选，DN045）",
     "inputSchema": {
       "properties": {
         "task_id": {
@@ -3079,11 +3079,58 @@
           },
           "type": "object"
         },
+        "self_review": {
+          "description": "required 强制开启，off 关闭，inherit 清除；省略时登记继承、更新保留",
+          "enum": [
+            "required",
+            "off",
+            "inherit"
+          ]
+        },
         "task_id": {
           "type": "string"
         },
         "title": {
           "type": "string"
+        },
+        "user_source": {
+          "description": "off 须附用户原话，target 为 [任务 ID, 1, \"self_review:off\"]，渠道限 main-session、teams-chat 或 hub-portal",
+          "properties": {
+            "channel": {
+              "type": "string"
+            },
+            "message_ref": {
+              "type": "string"
+            },
+            "principal": {
+              "type": "string"
+            },
+            "request_id": {
+              "type": "string"
+            },
+            "target": {
+              "description": "[任务 ID, revision, 决定类别]",
+              "type": "array"
+            },
+            "text": {
+              "type": "string"
+            },
+            "via": {
+              "description": "原话经 workdeck 门户发到主会话时为 workdeck，经 Dashboard「新建任务」发到主会话时为 dashboard（只用于 main-session）",
+              "enum": [
+                "workdeck",
+                "dashboard"
+              ]
+            }
+          },
+          "required": [
+            "channel",
+            "principal",
+            "message_ref",
+            "text",
+            "target"
+          ],
+          "type": "object"
         }
       },
       "required": [
@@ -3222,11 +3269,19 @@
           },
           "type": "object"
         },
+        "self_review": {
+          "description": "required 强制开启，off 关闭，inherit 清除；省略时登记继承、更新保留",
+          "enum": [
+            "required",
+            "off",
+            "inherit"
+          ]
+        },
         "task_id": {
           "type": "string"
         },
         "user_source": {
-          "description": "VerifiedSource：用户本人的来源（DN014 §1）",
+          "description": "用户原话，target 为 [任务 ID, 当前 revision, \"change\"]；显式设置 self_review 时决定类别改为 \"self_review:<值>\"，渠道限 main-session、teams-chat 或 hub-portal，一条消息只能授权一次",
           "properties": {
             "channel": {
               "type": "string"

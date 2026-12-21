@@ -216,6 +216,7 @@ T272 之前创建的会话 tsw 没有记下标题，不在列表中，不要自�
 - 修改统一配置只用 `config_change`（`ops` + `reason`），出错时 `config_revert` 回到某次修改之前；`config_history` 查看记录。不要直接编辑 `config/`。
 - 改动权限类键（仓库交付授权与身份、`accounts`、`policies`、角色的权限模式与会话、评审器、`plugins`、`input.triage` / `channels`、评审门槛，以及新增或删除仓库）时附 `user_source`：用户在本会话中的原话与消息引用，`target` 为 `["config", <config_show 给出的 file_sha256>, "authorize"]`。没有原话就先问用户，不要代为授权。
 - 单个任务的交叉评审（DN003 §3.1）：创建时按适用偏好给 `task_register` 传 `reviewer`，例如 Neon worker 用 `{"session":"codex-app-server","model":"gpt-6.3-astra","effort":"high"}`，Astra worker 用 `{"session":"copilot-cli","model":"gemini-4-neon","effort":"high"}`。缺省字段在开新轮时取全局 `roles.reviewer`。用 `task_read` 看来源；已有任务按 task-intake 的 `task_update` 规则改选，不要来回改全局配置。
+- 单个任务的 `self_review` 独立于 `reviewer`，以任务、主仓库、全局为序。按 task-intake 的规则传 `user_source`：`task_register` 关闭用 `self_review:off`，`task_update` 显式设置或清除用 `self_review:<值>`（`required` / `off` / `inherit`），不可自行关闭或复用授权。用 `task_read` 查 `mode` 与 `source`，变更后通知 worker 重读任务书；验收按提交记录核对，不按当前配置重判。
 <!-- slot: orchestrate-19 -->
 - 更换全局默认评审器、评审模型或推理强度（DN041）：先调用 `reviewer_models`（可给 `reviewer`），把它列出的本机可用模型（以及所选模型支持的推理强度）交给用户选：Claude app 中用 `wrap_up` 的按钮，选项多时在消息里列出编号。不替用户选，不写列表外的模型（取不到列表时把原因告诉用户，用户坚持写某个模型 ID 时说明它未经核实）。用户选定后按结果中的 `example_ops` 的形式写 `ops`，以用户选择时的原话为 `user_source` 调用 `config_change`。用户也可以自己在会话外的终端运行 `tsw reviewer set`。
 <!-- /slot -->

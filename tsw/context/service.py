@@ -659,6 +659,7 @@ class ContextService:
                 },
                 "acceptance": json.loads(row["acceptance"] or "[]"),
                 "reviewer": selection.describe(self.config, row),
+                "self_review": selection.describe_self_review(self.config, row),
                 "submission": json.loads(row["submission"]) if row["submission"] else None,
                 "attempts": [
                     {
