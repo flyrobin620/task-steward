@@ -193,7 +193,13 @@
 
 已删除字段：`roles.comparison`（Astra 对照版）。导入历史配置时如出现该字段，记录为已忽略，不报错。
 
-**评审规则**：自评审默认是必经环节，只有用户能用 `review.self_review` 或 `repositories.<id>.self_review` 关闭（§3.2，DN004 §9），主会话与 worker 都不能为某个任务跳过。自评审开启时，提交 HEAD 必须等于最后评审 HEAD（DN002 G-SUBMIT），这一条没有开关。配置中出现 `review.required`、`review.require_final_head_reviewed`、`review.on_unavailable` 时报错（关闭自评审用 `review.self_review`）。评审器不可用、预算用完等情形由 worker 在自己的会话中问用户，超时转交主会话判断（DN016 §1）。
+**评审规则**：自评审默认必经，只有用户能全局、按仓库或按任务关闭（§3.2，DN004 §9）。自评审开启时，提交 HEAD 必须等于最后评审 HEAD（DN002 G-SUBMIT），这一条没有开关。配置中出现 `review.required`、`review.require_final_head_reviewed`、`review.on_unavailable` 时报错（关闭自评审用 `review.self_review`）。评审器不可用、预算用完等情形由 worker 在自己的会话中问用户，超时转交主会话判断（DN016 §1）。
+
+**任务自评审开关**（T516）。`self_review` 与 `reviewer` 是并列的任务字段，前者决定是否评审，后者只选评审器。覆盖跨 attempt 保留，不改配置文件或其他任务。MCP 与 CLI 用同一套校验：
+
+- `task_register`（`tsw task register --self-review <值>`，授权用 `--user-source '<JSON 对象>'`）：省略或 `inherit` 继承，`required` 强制开启，三者不需要额外授权。`off` 即使与默认值相同也须附 `user_source`，`target` 为 `[实际任务 ID, 1, "self_review:off"]`。可用 `task_id` 明确编号；自动编号在提交锁内核对，不匹配则拒绝，不把授权转给另一任务。
+- `task_update`（`tsw tool run task_update --role orchestrator --session <会话> --input '<JSON 对象>'`）：仍须完整目标、验收与 `user_source`。省略保留覆盖，沿用 `"change"`；显式传 `required`、`off` 或 `inherit` 时，`target` 为 `[任务 ID, 修改前 revision, "self_review:<值>"]`。`inherit` 清除覆盖，可能从强制开启变为继承关闭，不能用普通需求变更代替授权。worker 的 `requirement_change` 不能改开关。
+- 开关授权沿用 §7.2 的 `VerifiedSource` 渠道、非空原话和消息引用要求，决定对象如上。主会话只在用户原话明确指定该操作时填写；程序核对结构与对象，不推断自然语言意图。同一渠道和消息引用只能授权一次任务开关操作，重试用原 `command_id`。非法值（包括空值）报 `task.self_review`，缺少、错配或复用授权报 `user_source`，拒绝时不改账本和任务书。
 
 **任务指定评审器**（T510）。`roles.reviewer` 是全局默认。主会话在 `task_register` 中可为这个任务的 worker 给出 `reviewer`，命令行 `tsw task register --reviewer '<JSON 对象>'` 同义。只指定需要覆盖的字段；不传或传 `{}` 不覆盖。以交叉评审为例：
 
@@ -205,7 +211,7 @@
 这是主会话按适用偏好作出的选择，不是核心按模型名硬编码的映射。任务指定值跨 attempt 保留，不改全局文件、不走 `config_change`，也不需要为每次创建重复授权全局修改。全局键的权限与来源校验（§7.2）不变。
 
 - 只接受 `session`、`model`、`effort` 三个字符串字段。缺的字段逐项取当时的全局值，例如 `{"effort":"high"}` 只提高推理强度。登记或修改覆盖时和开新轮时检查合并结果：适配器必须在 `plugins.sessions` 中、符合 §4 的只读能力且已有评审实现（DN004 §3.1）；模型 ID、Claude 别名与强度沿用 §4 和上表。未知键、空值、类型错误和非法组合均拒绝。不在登记时联网探测模型，实际不可用时按 DN004 §3.1 报错。
-- 任务不能指定命令、超时、回退、自评审开关或评审预算。超时沿用全局；`executable` 只供全局指定的适配器使用，任务选用另一适配器时走它自己的默认命令。自评审是否开启仍只看用户配置（DN004 §9）。
+- `reviewer` 不能指定命令、超时、回退、自评审开关或评审预算。超时沿用全局；`executable` 只供全局指定的适配器使用，任务选用另一适配器时走它自己的默认命令。
 - 未结束任务可由主会话用 `task_update` 替换整个覆盖对象，`{}` 恢复全局默认，省略则不动。沿用完整目标、验收、`user_source` 与 revision 变更流程，不改目标文字时照抄原文。worker 自己的 `requirement_change` 不改评审器。已验收、取消或归档后不能修改。
 - `task_read`、`context_task` 给出任务覆盖与按当前默认解析的 `session`、`model`、`effort`，标明哪些字段来自任务、哪些来自全局。`brief.md` 展示生成当时的值与来源，关闭时仍明确写明不运行。改全局不重写已发出的任务书；已开轮次以账本为准（DN004 §3.2）。
 
