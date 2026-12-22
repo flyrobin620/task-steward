@@ -20,6 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from tsw import guidance
 from tsw.commands import Command, CommitContext
 from tsw.config import EffectiveConfig
 from tsw.errors import rejected
@@ -659,6 +660,18 @@ class ContextService:
                 },
                 "acceptance": json.loads(row["acceptance"] or "[]"),
                 "reviewer": selection.describe(self.config, row),
+                "worker": guidance.describe_worker(
+                    self.config,
+                    row,
+                    next(
+                        (
+                            a
+                            for a in _all(l1, "SELECT * FROM attempts WHERE task_id = ?", task_id)
+                            if a["attempt"] == row["current_attempt"]
+                        ),
+                        None,
+                    ),
+                ),
                 "self_review": selection.describe_self_review(self.config, row),
                 "submission": json.loads(row["submission"]) if row["submission"] else None,
                 "attempts": [
@@ -673,6 +686,8 @@ class ContextService:
                             "branch",
                             "brief_path",
                             "brief_revision",
+                            "worker_model",
+                            "worker_effort",
                         )
                     }
                     for a in _all(l1, "SELECT * FROM attempts WHERE task_id = ?", task_id)

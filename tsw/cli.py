@@ -18,7 +18,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any, cast
 
-from tsw import __version__, confedit, direct, lease, preferences
+from tsw import __version__, confedit, direct, guidance, lease, preferences
 from tsw.config import DEFAULTS, EffectiveConfig, lease_minutes, load_config
 from tsw.context import ContextService
 from tsw.errors import EXIT_CODES, ErrorCode, TswError
@@ -169,6 +169,10 @@ def _cmd_task_register(args: argparse.Namespace) -> dict[str, Any]:
     except json.JSONDecodeError as exc:
         raise TswError(ErrorCode.REJECTED, "--reviewer 必须是 JSON 对象") from exc
     try:
+        worker = json.loads(args.worker)
+    except json.JSONDecodeError as exc:
+        raise TswError(ErrorCode.REJECTED, "--worker 必须是 JSON 对象", field="worker") from exc
+    try:
         source = json.loads(args.user_source) if args.user_source is not None else None
     except json.JSONDecodeError as exc:
         raise TswError(
@@ -182,6 +186,7 @@ def _cmd_task_register(args: argparse.Namespace) -> dict[str, Any]:
         goal=args.goal,
         acceptance=args.acceptance or [],
         reviewer=selection.validate(config, reviewer),
+        worker=guidance.validate_worker(worker),
         self_review=guards.task_self_review(args.self_review)
         if args.self_review is not None
         else None,
@@ -1202,6 +1207,9 @@ def build_parser() -> argparse.ArgumentParser:
     reg.add_argument("--acceptance", action="append", help="验收项，可重复")
     reg.add_argument(
         "--reviewer", default="{}", help="任务评审器 JSON 对象：session、model、effort"
+    )
+    reg.add_argument(
+        "--worker", default="{}", help="任务 worker JSON 对象：model、effort、author_model"
     )
     reg.add_argument("--self-review", help="任务自评审：required、off 或 inherit（默认继承）")
     reg.add_argument("--user-source", help="设置 off 时必填：用户原话的 VerifiedSource JSON 对象")

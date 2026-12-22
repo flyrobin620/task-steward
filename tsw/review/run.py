@@ -30,7 +30,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
-from tsw import lease
+from tsw import guidance, lease
 from tsw.config import (
     SEVERITIES,
     EffectiveConfig,
@@ -455,6 +455,7 @@ def run_locked(
         return _review(
             ctx,
             row,
+            attempt=attempt,
             workdir=workdir,
             is_git=is_git,
             round_no=round_no,
@@ -687,6 +688,7 @@ def _review(
     ctx: Context,
     row: Mapping[str, Any],
     *,
+    attempt: Mapping[str, Any] | None = None,
     workdir: Path,
     is_git: bool,
     round_no: int,
@@ -778,6 +780,7 @@ def _review(
         diffs=diffs,
         extras=reviewed_extras,
         skipped=skipped,
+        attempt=attempt,
     )
     request = review_dir / f"r{round_no}-request.md"
     _write(ctx.home, request, prompt)
@@ -1102,6 +1105,7 @@ def render_request(
     diffs: Mapping[str, str] | None = None,
     extras: Sequence[Mapping[str, Any]] | None = None,
     skipped: Mapping[str, str] | None = None,
+    attempt: Mapping[str, Any] | None = None,
 ) -> str:
     """The review package (DN004 §2 step 2) as one prompt.
 
@@ -1212,6 +1216,11 @@ def render_request(
     if isinstance(template, str):
         text = resolve_path(home, template).read_text(encoding="utf-8").strip()
         lines += ["", "## 评审要点", "", text]
+    guided = guidance.review_sections(
+        home, config, task, reviewer_model=str(model), attempt_row=attempt
+    )
+    if guided:
+        lines += ["", guided]
     if notes:
         lines += ["", "## worker 的说明（已执行的验证等）", "", notes.strip()]
     lines += ["", "## 输出", "", OUTPUT_CONTRACT.format(head=head)]

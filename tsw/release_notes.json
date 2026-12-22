@@ -223,6 +223,13 @@
       "kind": "feature",
       "zh": "你可以为单个任务开启、关闭自评审或恢复继承，不影响同时进行的其他任务",
       "en": "Require self-review, turn it off or restore inherited settings for one task without affecting other tasks"
+    },
+    {
+      "n": 33,
+      "date": "2026-12-22",
+      "kind": "feature",
+      "zh": "支持为单个任务指定执行与作者模型，并按模型系列在设计和编码任务书及评审请求中自动注入信任边界与反过度防御指引",
+      "en": "Specify worker and author models per task and inject model-series trust-boundary and anti-over-defense guidance into design/code briefs and reviews"
     }
   ]
 }

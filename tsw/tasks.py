@@ -49,6 +49,7 @@ class TaskSpec:
     # Repositories besides ``repo`` the task works in (DN039 §1, T381): configured IDs.
     extra_repos: Sequence[str] = field(default_factory=lambda: ())
     reviewer: Mapping[str, str] = field(default_factory=dict[str, str])
+    worker: Mapping[str, str] = field(default_factory=dict[str, str])
     self_review: str | None = None
     user_source: Mapping[str, Any] | None = None
 
@@ -63,6 +64,7 @@ class TaskSpec:
             "notes": list(self.notes),
             **({"extra_repos": list(self.extra_repos)} if self.extra_repos else {}),
             **({"reviewer": dict(self.reviewer)} if self.reviewer else {}),
+            **({"worker": dict(self.worker)} if self.worker else {}),
             **({"self_review": self.self_review} if self.self_review is not None else {}),
             **({"user_source": dict(self.user_source)} if self.user_source is not None else {}),
         }
@@ -176,6 +178,7 @@ def registration(
             "spec_sha256": spec_sha,
             **({"extra_repos": list(spec.extra_repos)} if spec.extra_repos else {}),
             **({"reviewer": dict(spec.reviewer)} if spec.reviewer else {}),
+            **({"worker": dict(spec.worker)} if spec.worker else {}),
             **review,
             **(extra or {}),
         },

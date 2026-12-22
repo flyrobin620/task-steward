@@ -92,6 +92,7 @@ DN001 §6 只定义了事件格式和“JSONL 账本为唯一事实、SQLite 投
 - 归约规则或表结构的版本号写入检查点；版本变化后旧检查点作废，需显式 rebuild。
 - T510 增加 `tasks.reviewer`，归约版本从 9 升至 10。按 DN030 的投影更新流程停止旧写入，用新版本执行 `tsw ledger rebuild`，重新渲染并重启宿主。旧事件不改写，缺少覆盖的任务仍用全局默认。旧版本不识别任务覆盖，不能在有覆盖的任务执行中降级；回退前先结束这些任务和在途评审，再用目标版本重建投影。
 - T516 增加 `tasks.self_review`，归约版本从 10 升至 11。旧登记事件和导入任务默认继承，旧更新事件保留已有覆盖；重建不按当前配置推断历史模式。升级同上；降级前须结束相关任务或清除覆盖，并处理在途评审，否则旧版本可能忽略强制开启的要求。
+- T524 增加 `tasks.worker`、`attempts.worker_model` / `worker_effort` 与 `spares.model` / `effort`（[DN051](DN051-model-guidance.md)），归约版本从 11 升至 12。旧事件缺少这些字段时无损归约；升级同上。降级至旧版本前须先结束使用任务级 `worker` 覆盖的活动任务或以 `worker={}` 清除覆盖、排空在途评审、从 `config/task-steward.json` 移除 `model_guidance`，切回目标版本后运行 `tsw ledger rebuild`，再重新 `tsw host render` 并重启宿主。
 
 此处原有的内容已移到独立文档：[DN043 任务上下文检索](DN043-context-retrieval.md)、[DN044 长期偏好](DN044-preferences.md)、[DN045 任务结束时搜集偏好候选](DN045-preference-candidates.md)。
 

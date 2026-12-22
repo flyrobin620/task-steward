@@ -174,6 +174,8 @@ def requirement_changed(conn: sqlite3.Connection, event: Event) -> None:
         _set(conn, task_id, extra_repos=dumps(data["extra_repos"]))
     if "reviewer" in data:
         _set(conn, task_id, reviewer=dumps(data["reviewer"]))
+    if "worker" in data:
+        _set(conn, task_id, worker=dumps(data["worker"]))
     apply_self_review(conn, event)
     status = _status(conn, task_id)
     if tid in ("T17", "T28") or (tid is None and status == "in_progress"):
@@ -440,6 +442,21 @@ def attempt_start_requested(conn: sqlite3.Connection, event: Event) -> None:
     known = conn.execute(
         "SELECT 1 FROM attempts WHERE task_id = ? AND attempt = ?", (task_id, data["attempt"])
     ).fetchone()
+    raw_worker: Any = data.get("worker")
+    worker_data: dict[str, Any] = (
+        cast("dict[str, Any]", raw_worker) if isinstance(raw_worker, dict) else {}
+    )
+    raw_launch: Any = data.get("launch_options")
+    launch: dict[str, Any] = (
+        cast("dict[str, Any]", raw_launch) if isinstance(raw_launch, dict) else {}
+    )
+    worker_model: Any = data.get("worker_model") or worker_data.get("model") or launch.get("model")
+    worker_effort: Any = (
+        data.get("worker_effort")
+        or worker_data.get("effort")
+        or launch.get("reasoning_effort")
+        or launch.get("effort")
+    )
     _attempt(
         conn,
         task_id,
@@ -451,6 +468,8 @@ def attempt_start_requested(conn: sqlite3.Connection, event: Event) -> None:
         purpose=data["purpose"],
         controller=data["controller"],
         adapter=data["adapter"],
+        **({"worker_model": str(worker_model)} if worker_model else {}),
+        **({"worker_effort": str(worker_effort)} if worker_effort else {}),
         **({"workdir": data["workdir"]} if data.get("workdir") else {}),
         # A prestart writes the brief (T244); events from before that carry none.
         **(
@@ -1077,7 +1096,7 @@ def spare_start_requested(conn: sqlite3.Connection, event: Event) -> None:
     data = event.data
     conn.execute(
         "INSERT INTO spares(spare_id, number, session_name, workdir, title, prompt, controller, "
-        "status, requested_at) VALUES(?, ?, ?, ?, ?, ?, ?, 'starting', ?)",
+        "model, effort, status, requested_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, 'starting', ?)",
         (
             data["spare_id"],
             int(data["number"]),
@@ -1086,6 +1105,8 @@ def spare_start_requested(conn: sqlite3.Connection, event: Event) -> None:
             data["title"],
             data["prompt"],
             data.get("controller"),
+            data.get("model"),
+            data.get("effort"),
             event.time,
         ),
     )

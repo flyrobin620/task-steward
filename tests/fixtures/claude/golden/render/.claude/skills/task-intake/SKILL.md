@@ -42,6 +42,7 @@ description: "TaskSteward 主会话的受理与写任务书：检索历史与查
   - `repo`、`kind`（`code` / `design` / `research`）；
   - `self_review`（可选，独立于 `reviewer`）：省略或 `inherit` 继承主仓库再全局，`required` 强制开启。只有用户明确要求本任务关闭时才传 `off`，同时附 `user_source`，`target` 为 `[实际任务 ID, 1, "self_review:off"]`。核对任务编号，不替用户决定，不复用授权；
   - `reviewer`（可选）：按用户要求和适用偏好为本任务指定交叉评审器，不为此改全局配置或反复请求确认。例如 Neon worker 用 `{"session":"codex-app-server","model":"gpt-6.3-astra","effort":"high"}`，Astra worker 用 `{"session":"copilot-cli","model":"gemini-4-neon","effort":"high"}`。未指定的字段在开新轮时取全局 `roles.reviewer`，不能用此参数关闭自评审；
+  - `worker`（可选，DN051 §2）：为本任务指定启动模型覆盖（`model`、`effort`，缺省沿用 `roles.worker`）及声明式作者模型（`author_model`，例如 Neon worker 监修本机 Codex CLI 时填 `{"model":"gemini-4-neon","effort":"high","author_model":"gpt-6.3-astra"}`），供 `tsw` 按模型系列确定性注入信任边界与反过度防御指引（仅 `design` / `code` 任务在开启 `model_guidance` 时生效）；单 `code` 任务同时含设计与实现两阶段时，在验收中明确设计初稿先经 Neon 审核再按 DN016 §2 送用户确认、编码完成后二次审核；
   - 请求明确要同时改几个仓库时，`repo` 写主要的那个（会话目录、自评审与提交按它），其余写进 `extra_repos`（DN039 §1）：每个仓库按自己配置的 `delivery` 授权，worker 在各自的 worktree 中工作、按授权合并；拿不准涉及哪些仓库时先 `intake_question`；
   - `goal` 与 `acceptance` 按下面两节写。
 - 随后 `task_summary`（`stage: intake`）按任务书写 4–8 个具体关键词（模块、接口、现象、方案名，不写“实现”“修复”这类泛词）。
@@ -97,6 +98,7 @@ description: "TaskSteward 主会话的受理与写任务书：检索历史与查
 - 改动要涉及任务没有登记的仓库时（用户在主会话提出，或 worker 用 `question` 转来用户在 worker 会话中的要求），向用户确认后用 `task_update` 的 `extra_repos` 给出新的完整列表（目标与验收照抄当前的或一并修改，附用户来源）：增加仓库扩大了 worker 能推送与合并的范围，不替用户决定（DN039 §1）。tsw 在同一命令中为新增的仓库建 worktree 并重写任务书。
 - `task_update` 的结果带 `brief` 时，任务书已按新 revision 重新生成；其中有 `session_ref`（待命或执行中的会话）时，用消息告诉该会话：任务书已更新到 revision N（路径 `brief.path`），请重新读取。
 - 用户要求为已有任务改选评审器时，`task_update` 附用户来源和完整目标与验收，`reviewer` 整体替换，`{}` 恢复全局默认，省略保留。新 revision 不能沿用旧评审。
+- 调整任务级 `worker`（`model`、`effort`、`author_model`，DN051 §2）同样经 `task_update`：`worker` 整体替换、`{}` 清空覆盖、省略保留，更新后重渲染任务书并通知会话重读；若改变了启动模型 `worker.model` 且当前 attempt 已有旧模型会话，按现行状态机切换（`standby` 派发前替换、`in_progress` 停 worker 后经 `task_pause` → `attempt_update(event="replaced")` → `task_resume` 重新派发、`dispatching` 与 `waiting_user` 先收口或恢复后再切换）。
 - `task_update` 省略 `self_review` 保留开关；设置 `required`、`off` 或 `inherit`（清除）须附明确的 `user_source`，`target` 为 `[任务 ID, 当前 revision, "self_review:<值>"]`，不能用普通 `change`。授权限主会话、Teams 或 Portal 的用户原话，一条消息只用一次，重试沿用 `command_id`。通知 worker 重读任务书。
 
 ## 按任务类型的附加说明
