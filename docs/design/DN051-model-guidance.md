@@ -38,7 +38,7 @@
 | `builtin:review-gpt-overdefense`（规则 B） | `brief.md`（监修）与 `review/rK-request.md` | 监修：`effective_author_model` 命中且 `effective_worker_model` 未命中；原生评审：`effective_author_model` 命中且 `reviewer_model` 未命中 |
 | `builtin:gpt-reviewer-boundary`（规则 C） | `review/rK-request.md` | `reviewer_model` 命中 `match_prefixes` |
 
-单 `code` 任务同时包含设计与实现两阶段时，在流程上设两个人工检查点（无新增工具拦截）：设计/文档 diff 送用户确认（DN016 §2）前先经 Neon 按规则 B 审核，编码完成后二次审核。用户授权双 worker 直接交叉互评（临时关闭原生 `self_review`、无 `rK-request.md`）时，主会话运行只读命令 `tsw review guidance <任务 ID> --reviewer-model <评审者模型> --json` 获取按 `model_guidance.enabled`、`kinds`、冻结作者模型与评审者模型解析的规则文本（关闭或 `research` 返回空），非空时原样附在互评交接消息中。
+单 `code` 任务同时包含设计与实现两阶段时，在流程上设两个人工检查点（无新增工具拦截）：设计/文档 diff 送用户确认（DN016 §2）前先经 Neon 按规则 B 审核，编码完成后二次审核。用户授权双 worker 直接交叉互评（临时关闭原生 `self_review`、无 `rK-request.md`）时，主会话运行只读命令 `tsw review guidance <任务 ID> --reviewer-model <评审者模型> --json` 获取按 `model_guidance.enabled`、系列 `kinds`、冻结作者模型与评审者模型解析的规则文本（关闭或任务类型未列入该系列 `kinds`——内置 `gpt` 预设仅覆盖 `design` / `code`，排除 `research`——时返回空），非空时原样附在互评交接消息中。
 
 ## 4. 配置契约、兼容性与降级回退
 

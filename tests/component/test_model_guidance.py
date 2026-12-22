@@ -469,7 +469,9 @@ def test_old_events_without_worker_fields_rebuild_cleanly(home: Home) -> None:
     assert load_config(home).valid
     assert load_config(home).get("model_guidance.enabled") is False
 
-    # Simulate projection version mismatch when switching between versions 12 and 11.
+    # Version mismatch detection: a projection stamped with v11 triggers rebuild_required on v12,
+    # and rebuilding restores full readability. (True downgrade onto v11 code is verified in an
+    # isolated checkout of commit f7913d2; see T524 report.)
     import contextlib  # noqa: PLC0415
 
     with contextlib.closing(sqlite3.connect(home.path("cache/state.sqlite"))) as raw_conn:
@@ -482,3 +484,25 @@ def test_old_events_without_worker_fields_rebuild_cleanly(home: Home) -> None:
     assert mismatch.value.details["reason"] == "rebuild_required"
     h.ledger.rebuild()
     assert h.task("T101")["worker"] == "{}"
+
+
+@pytest.mark.use_case("UC-GUIDE-001")
+def test_both_hosts_render_orchestrate_skill_with_model_switch_and_guidance(home: Home) -> None:
+    """Both Claude Code and Copilot rendered orchestrate skills include shared DN051 guidance."""
+    from tsw.plugins import registry  # noqa: PLC0415
+
+    for host_name, rel_path in (
+        ("claude-code", ".claude/skills/tsw-orchestrate/SKILL.md"),
+        ("copilot", ".github/skills/tsw-orchestrate/SKILL.md"),
+    ):
+        host_home = Home(home.root / host_name)
+        host_home.root.mkdir(parents=True, exist_ok=True)
+        host_home.path("config").mkdir(parents=True, exist_ok=True)
+        host_home.path("config/task-steward.json").write_text(
+            json.dumps(dict(registry.host(host_name).default_config())),
+            encoding="utf-8",
+        )
+        registry.host(host_name).render_instructions(host_home)
+        skill = host_home.path(rel_path).read_text(encoding="utf-8")
+        assert "worker.model" in skill
+        assert "tsw review guidance" in skill

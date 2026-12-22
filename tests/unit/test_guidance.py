@@ -207,3 +207,25 @@ def test_three_way_injection_matrix(home: Home) -> None:
     rev_3 = guidance.review_sections(home, enabled, neon_code, reviewer_model="gpt-6.3-astra")
     assert "评审边界约束" in rev_3
     assert "过度防御与信任边界反审清单" not in rev_3
+
+    # 4. Custom series explicitly opting into research honors its configured kinds.
+    custom_research = load_config(
+        home,
+        main_layer={
+            "model_guidance": {
+                "enabled": True,
+                "series": {
+                    "gpt": {
+                        "match_prefixes": ["gpt-"],
+                        "kinds": ["research"],
+                        "author_brief": "builtin:gpt-trust-boundary",
+                        "review_of_author": "builtin:review-gpt-overdefense",
+                    }
+                },
+            }
+        },
+    ).require_valid()
+    assert "安全与信任边界约束" in guidance.brief_sections(home, custom_research, gpt_research)
+    assert "过度防御与信任边界反审清单" in guidance.review_sections(
+        home, custom_research, gpt_research, reviewer_model="gemini-4-neon"
+    )

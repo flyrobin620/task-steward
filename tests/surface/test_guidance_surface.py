@@ -146,8 +146,9 @@ def test_mcp_worker_override_and_guidance_surface(home: Home) -> None:
     assert ctx_payload["worker"]["model"] == "gemini-4-neon"
     assert ctx_payload["attempts"][0]["worker_model"] == "gemini-4-neon"
 
-    # F3: Retrying attempt_start with the same command_id after changing global model still
-    # restores the original top-level worker from attempt.start_requested.
+    # F3/F14: First attempt_start inherits global gpt-6.3-astra/high; then global roles.worker
+    # switches to gemini-4-neon/medium before retrying the exact same command_id. The retry must
+    # restore the originally frozen gpt-6.3-astra/high from attempt.start_requested.
     retry_cmd = "start-idempotent-1"
     replies2 = mcp(
         home.root,
@@ -162,7 +163,6 @@ def test_mcp_worker_override_and_guidance_surface(home: Home) -> None:
             kind="code",
             goal="g",
             acceptance=["a"],
-            worker={"model": "gemini-4-neon", "effort": "medium"},
         ),
         call(11, "task_plan", task_id="T002", reason="ready"),
         call(12, "task_dispatch", task_id="T002", user_turn=True),
@@ -177,11 +177,11 @@ def test_mcp_worker_override_and_guidance_surface(home: Home) -> None:
     )
     for rid in (10, 11, 12, 13):
         assert not replies2[rid]["result"].get("isError"), replies2[rid]
-    assert result(replies2[13])["worker"] == {"model": "gemini-4-neon", "effort": "medium"}
+    assert result(replies2[13])["worker"] == {"model": "gpt-6.3-astra", "effort": "high"}
 
-    # Change global config before retrying the same command_id.
+    # Change global config to a genuinely different model & effort before retrying command_id.
     cfg = json.loads(home.path("config/task-steward.json").read_text(encoding="utf-8"))
-    cfg["roles"]["worker"] = {"model": "gpt-6.3-astra", "effort": "high"}
+    cfg["roles"]["worker"] = {"model": "gemini-4-neon", "effort": "medium"}
     home.path("config/task-steward.json").write_text(json.dumps(cfg), encoding="utf-8")
 
     # F8: MCP task_update (omit preserves, replace updates, {} clears + brief re-render) & retry.
@@ -234,7 +234,7 @@ def test_mcp_worker_override_and_guidance_surface(home: Home) -> None:
     for rid in (20, 21, 22, 23, 24):
         assert not replies3[rid]["result"].get("isError"), replies3[rid]
     assert result(replies3[20])["duplicate"] is True
-    assert result(replies3[20])["worker"] == {"model": "gemini-4-neon", "effort": "medium"}
+    assert result(replies3[20])["worker"] == {"model": "gpt-6.3-astra", "effort": "high"}
     # Omitting worker in task_update preserved override; passing {} cleared it & re-rendered brief.
     assert result(replies3[22])["worker"]["override"] == {
         "model": "gemini-4-neon",
@@ -251,7 +251,8 @@ def test_mcp_worker_override_and_guidance_surface(home: Home) -> None:
 def test_copilot_host_worker_override_mirrors_model_and_effort_to_launch_options(
     home: Home,
 ) -> None:
-    """Copilot host mirrors task worker model & effort (both != global) into launch_options."""
+    """Copilot MCP stdio mirrors task worker model & effort (!= global) into launch_options."""
+    from tests.support import child_env, slack  # noqa: PLC0415
     from tsw.hosts.copilot.integration import render_instructions as render_copilot  # noqa: PLC0415
 
     home.path("config/task-steward.json").write_text(
@@ -296,36 +297,49 @@ def test_copilot_host_worker_override_mirrors_model_and_effort_to_launch_options
     )
     render_copilot(home)
 
-    from tsw.config import load_config  # noqa: PLC0415
-    from tsw.machine.base import Caller  # noqa: PLC0415
-    from tsw.machine.runner import run_tool  # noqa: PLC0415
-
-    cfg = load_config(home).require_valid()
-    caller = Caller(role="orchestrator", session_id="orch-cp", machine=MACHINE)
-    run_tool(
-        ledger,
-        cfg,
-        caller,
-        "task_register",
-        {
-            "task_id": "T050",
-            "title": "copilot override",
-            "repo": "demo",
-            "kind": "code",
-            "goal": "g",
-            "acceptance": ["a"],
-            "worker": {"model": "gemini-4-neon", "effort": "medium"},
-        },
+    messages = [
+        INIT,
+        call(
+            1,
+            "task_register",
+            task_id="T050",
+            title="copilot override",
+            repo="demo",
+            kind="code",
+            goal="g",
+            acceptance=["a"],
+            worker={"model": "gemini-4-neon", "effort": "medium"},
+        ),
+        call(2, "task_plan", task_id="T050", reason="ready"),
+        call(3, "task_dispatch", task_id="T050", user_turn=True),
+        call(4, "attempt_start", task_id="T050", purpose="dispatch", user_turn=True),
+    ]
+    launcher = REPO_ROOT / "plugin" / "bin" / "tsw_launch.py"
+    proc = subprocess.run(
+        [sys.executable, "-X", "utf8", str(launcher), "mcp"],
+        input="".join(json.dumps(m, ensure_ascii=False) + "\n" for m in messages),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=child_env(
+            TSW_HOME=str(home.root),
+            TSW_HOST="copilot",
+            COPILOT_AGENT_SESSION_ID="orch-cp",
+            COPILOT_SESSION_CWD=str(home.root),
+        ),
+        cwd=home.root,
+        timeout=slack(120),
+        check=False,
     )
-    run_tool(ledger, cfg, caller, "task_plan", {"task_id": "T050", "reason": "ready"})
-    run_tool(ledger, cfg, caller, "task_dispatch", {"task_id": "T050", "user_turn": True})
-    started = run_tool(
-        ledger,
-        cfg,
-        caller,
-        "attempt_start",
-        {"task_id": "T050", "purpose": "dispatch", "user_turn": True},
-    )
+    assert proc.returncode == 0, proc.stderr
+    replies = {
+        int(r["id"]): r
+        for r in (json.loads(line) for line in proc.stdout.splitlines() if line.strip())
+        if "id" in r
+    }
+    for rid in (1, 2, 3, 4):
+        assert not replies[rid]["result"].get("isError"), replies[rid]
+    started = result(replies[4])
     assert started["worker"] == {"model": "gemini-4-neon", "effort": "medium"}
     event_data = started["events"][0]["data"]
     assert event_data["launch_options"] == {
@@ -343,7 +357,9 @@ def test_copilot_host_worker_override_mirrors_model_and_effort_to_launch_options
 
 @pytest.mark.use_case("UC-GUIDE-001")
 def test_cli_review_guidance_for_direct_cross_review(home: Home) -> None:
-    """tsw review guidance resolves Rule B / Rule C for direct cross-review and honors switches."""
+    """tsw review guidance works inside a bound orchestrator host session and honors switches."""
+    from tests.support import child_env, slack  # noqa: PLC0415
+
     home.path("config/task-steward.json").write_text(
         json.dumps(
             {
@@ -353,6 +369,15 @@ def test_cli_review_guidance_for_direct_cross_review(home: Home) -> None:
             }
         ),
         encoding="utf-8",
+    )
+    ledger = Ledger(home, machine=MACHINE)
+    ledger.commit(
+        lease.acquire(
+            "orch-guide",
+            machine=MACHINE,
+            lease_minutes=1_000_000,
+            actor={"role": "orchestrator", "session_id": "orch-guide", "machine": MACHINE},
+        )
     )
     for tid, kind, worker in (
         ("T201", "design", {"model": "gpt-6.3-astra"}),
@@ -381,9 +406,25 @@ def test_cli_review_guidance_for_direct_cross_review(home: Home) -> None:
         )
         assert reg.returncode == 0, reg.stderr
 
-    # Neon reviewing GPT design -> Rule B.
-    neon_on_gpt = _run_cli(
-        home.root, "review", "guidance", "T201", "--reviewer-model", "gemini-4-neon", "--json"
+    def run_as_orchestrator(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-m", "tsw", *args],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=child_env(
+                TSW_HOME=str(home.root),
+                PYTHONPATH=str(REPO_ROOT),
+                CLAUDE_CODE_HOST_SESSION_ID="orch-guide",
+            ),
+            cwd=home.root,
+            timeout=slack(60),
+            check=False,
+        )
+
+    # F9: Main orchestrator session can run tsw review guidance directly (not blocked).
+    neon_on_gpt = run_as_orchestrator(
+        "review", "guidance", "T201", "--reviewer-model", "gemini-4-neon", "--json"
     )
     assert neon_on_gpt.returncode == 0, neon_on_gpt.stderr
     p1 = json.loads(neon_on_gpt.stdout)
@@ -391,17 +432,17 @@ def test_cli_review_guidance_for_direct_cross_review(home: Home) -> None:
     assert "评审边界约束" not in p1["guidance"]
 
     # GPT reviewing Neon design -> Rule C.
-    gpt_on_neon = _run_cli(
-        home.root, "review", "guidance", "T202", "--reviewer-model", "gpt-6.3-astra", "--json"
+    gpt_on_neon = run_as_orchestrator(
+        "review", "guidance", "T202", "--reviewer-model", "gpt-6.3-astra", "--json"
     )
     assert gpt_on_neon.returncode == 0, gpt_on_neon.stderr
     p2 = json.loads(gpt_on_neon.stdout)
     assert "评审边界约束" in p2["guidance"]
     assert "过度防御与信任边界反审清单" not in p2["guidance"]
 
-    # Research task -> empty guidance.
-    res_task = _run_cli(
-        home.root, "review", "guidance", "T203", "--reviewer-model", "gemini-4-neon", "--json"
+    # Research task (excluded by built-in gpt preset) -> empty guidance.
+    res_task = run_as_orchestrator(
+        "review", "guidance", "T203", "--reviewer-model", "gemini-4-neon", "--json"
     )
     assert res_task.returncode == 0, res_task.stderr
     assert json.loads(res_task.stdout)["guidance"] == ""
@@ -411,8 +452,8 @@ def test_cli_review_guidance_for_direct_cross_review(home: Home) -> None:
         json.dumps({"version": 1, "model_guidance": {"enabled": False, "series": {}}}),
         encoding="utf-8",
     )
-    off = _run_cli(
-        home.root, "review", "guidance", "T201", "--reviewer-model", "gemini-4-neon", "--json"
+    off = run_as_orchestrator(
+        "review", "guidance", "T201", "--reviewer-model", "gemini-4-neon", "--json"
     )
     assert off.returncode == 0, off.stderr
     assert json.loads(off.stdout)["guidance"] == ""
