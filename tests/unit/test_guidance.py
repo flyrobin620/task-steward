@@ -110,6 +110,26 @@ def test_model_guidance_config_defaults_and_validation(home: Home) -> None:
     assert "does-not-exist" in joined
     assert "missing.md" in joined
 
+    # Missing or empty match_prefixes / kinds must fail validation (no silent no-op).
+    missing_fields = load_config(
+        home,
+        main_layer={
+            "model_guidance": {
+                "enabled": True,
+                "series": {
+                    "gpt_empty": {"match_prefixes": [], "kinds": []},
+                    "gpt_missing": {"author_brief": "builtin:gpt-trust-boundary"},
+                },
+            }
+        },
+    )
+    assert not missing_fields.valid
+    msg = "\n".join(missing_fields.problems)
+    assert "gpt_empty.match_prefixes" in msg
+    assert "gpt_empty.kinds" in msg
+    assert "gpt_missing.match_prefixes" in msg
+    assert "gpt_missing.kinds" in msg
+
     # Existing relative file override is accepted.
     custom = home.path("config/prompts/custom.md")
     custom.parent.mkdir(parents=True, exist_ok=True)

@@ -464,6 +464,17 @@ def _restore_output(name: str, out: dict[str, Any]) -> None:
     for key in RESTORED.get(name, ()):
         if key in data:
             out.setdefault(key, data[key])
+    if name == "attempt_start" and events[0].get("type") == "attempt.start_requested":
+        if "worker" in data:
+            out.setdefault("worker", data["worker"])
+        elif data.get("worker_model") or data.get("worker_effort"):
+            out.setdefault(
+                "worker",
+                {
+                    **({"model": data["worker_model"]} if data.get("worker_model") else {}),
+                    **({"effort": data["worker_effort"]} if data.get("worker_effort") else {}),
+                },
+            )
     if name == "attempt_start" and data.get("spare"):
         out.setdefault("spare_id", data["spare"])
         out.setdefault("session_id", data.get("spare_session"))

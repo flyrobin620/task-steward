@@ -38,7 +38,7 @@
 | `builtin:review-gpt-overdefense`（规则 B） | `brief.md`（监修）与 `review/rK-request.md` | 监修：`effective_author_model` 命中且 `effective_worker_model` 未命中；原生评审：`effective_author_model` 命中且 `reviewer_model` 未命中 |
 | `builtin:gpt-reviewer-boundary`（规则 C） | `review/rK-request.md` | `reviewer_model` 命中 `match_prefixes` |
 
-单 `code` 任务同时包含设计与实现两阶段时，在流程上设两个人工检查点（无新增工具拦截）：设计/文档 diff 送用户确认（DN016 §2）前先经 Neon 按规则 B 审核，编码完成后二次审核。用户授权双 worker 直接交叉互评（临时关闭原生 `self_review`、无 `rK-request.md`）时，主会话在互评交接消息中直接附带对应的规则 B / C。
+单 `code` 任务同时包含设计与实现两阶段时，在流程上设两个人工检查点（无新增工具拦截）：设计/文档 diff 送用户确认（DN016 §2）前先经 Neon 按规则 B 审核，编码完成后二次审核。用户授权双 worker 直接交叉互评（临时关闭原生 `self_review`、无 `rK-request.md`）时，主会话运行只读命令 `tsw review guidance <任务 ID> --reviewer-model <评审者模型> --json` 获取按 `model_guidance.enabled`、`kinds`、冻结作者模型与评审者模型解析的规则文本（关闭或 `research` 返回空），非空时原样附在互评交接消息中。
 
 ## 4. 配置契约、兼容性与降级回退
 
@@ -53,6 +53,27 @@
 }
 ```
 
-- **向后兼容**：内置默认 `enabled: false`、`series: {}`，既有配置升级后任务书与评审请求保持原有行为不变。新安装（`tsw setup`）写入启用 `gpt` 预设的配置；已有环境经用户 `config_change` 显式启用。`author_brief`、`review_of_author`、`as_reviewer` 支持 `builtin:<id>` 或数据目录内相对路径文件覆盖，启动校验拒绝未知内置标识或不存在的文件。
+已有环境经一次 `config_change` 即可启用内置 `gpt` 预设（非权限类键，不需改写业务仓库）：
+
+```json
+{
+  "op": "set",
+  "path": "model_guidance",
+  "value": {
+    "enabled": true,
+    "series": {
+      "gpt": {
+        "match_prefixes": ["gpt-"],
+        "kinds": ["design", "code"],
+        "author_brief": "builtin:gpt-trust-boundary",
+        "review_of_author": "builtin:review-gpt-overdefense",
+        "as_reviewer": "builtin:gpt-reviewer-boundary"
+      }
+    }
+  }
+}
+```
+
+- **向后兼容与校验**：内置默认 `enabled: false`、`series: {}`，既有配置升级后任务书与评审请求保持原有行为不变。新安装（`tsw setup`）写入启用 `gpt` 预设的配置。`series` 中每个已配置系列必须给出非空 `match_prefixes` 与非空 `kinds`；`author_brief`、`review_of_author`、`as_reviewer` 支持 `builtin:<id>` 或数据目录内相对路径文件覆盖，启动校验拒绝未知内置标识、空前缀、缺失 `kinds` 或不存在的文件。
 - **投影版本与升级**：`tasks` 表新增 `worker TEXT NOT NULL DEFAULT '{}'`、`attempts` 表新增 `worker_model TEXT` / `worker_effort TEXT`、`spares` 表新增 `model TEXT` / `effort TEXT`，`REDUCER_VERSION` 从 `11` 升至 `12`（DN007 §3.4）。旧事件缺省字段时无损归约。
 - **降级与回退步骤**：回退到不支持本特性的旧版本前，依次执行：① 结束使用任务级 `worker` 覆盖的活动任务（或经 `task_update(worker={})` 清除覆盖）并排空在途评审；② 从 `config/task-steward.json` 移除 `model_guidance` 段（避免旧版校验因未知字段报错）；③ 切回目标旧版本（`REDUCER_VERSION = 11`）后显式运行 `tsw ledger rebuild` 重建投影；④ 重新执行 `tsw host render` 并按宿主流程重启。

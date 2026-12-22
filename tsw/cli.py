@@ -70,6 +70,7 @@ from tsw.machine import candidates as candidates_mod
 from tsw.machine import guards
 from tsw.machine.base import REGISTRY, Caller, mapping
 from tsw.machine.config_tools import CONFIG_TOOLS
+from tsw.machine.model import current_attempt
 from tsw.machine.runner import run_tool
 from tsw.plugins import words
 from tsw.plugins.api import HostIntegration
@@ -1121,6 +1122,31 @@ def _cmd_review_status(args: argparse.Namespace) -> dict[str, Any]:
     return Jobs(_home(args), env, Path.cwd()).status(args.job_id, wait=args.wait)
 
 
+def _cmd_review_guidance(args: argparse.Namespace) -> dict[str, Any]:
+    """Resolve model-series review guidance for a task and reviewer model (DN051 §3)."""
+    home = _home(args)
+    config = load_config(home).require_valid()
+    ledger = _ledger_for(home, config)
+    with ledger.view() as conn:
+        row = task_row(conn, args.task_id)
+        cur = current_attempt(conn, args.task_id)
+    text = guidance.review_sections(
+        home,
+        config,
+        row,
+        reviewer_model=args.reviewer_model,
+        attempt_row=cur,
+    )
+    return {
+        "task_id": args.task_id,
+        "kind": row["kind"],
+        "enabled": bool(config.get("model_guidance.enabled")),
+        "author_model": guidance.effective_author_model(config, row, cur),
+        "reviewer_model": args.reviewer_model,
+        "guidance": text,
+    }
+
+
 def _cmd_review_threads(args: argparse.Namespace) -> dict[str, Any]:
     """List the reviewer's unarchived Codex threads; ``--archive`` archives them (DN042)."""
     if args.archive:
@@ -1498,6 +1524,14 @@ def build_parser() -> argparse.ArgumentParser:
     status = add(review, "status", _cmd_review_status, "续查 MCP 启动的异步自评审")
     status.add_argument("--job-id", help="核对最新作业的 ID")
     status.add_argument("--wait", action="store_true", help="等待终态；中断等待不取消评审")
+    guide = add(
+        review,
+        "guidance",
+        _cmd_review_guidance,
+        "按任务与评审者模型解析直接交叉互评的模型系列指引（只读，DN051）",
+    )
+    guide.add_argument("task_id", help="被评审的任务 ID")
+    guide.add_argument("--reviewer-model", required=True, help="执行评审的模型 ID")
     review_run = add(review, "run", _cmd_review_run, "同步运行一轮自评审")
     review_run.add_argument("--head", help="评审的 HEAD；git 执行目录默认取 HEAD")
     review_run.add_argument("--base", help="评审范围的起点（base..HEAD）")

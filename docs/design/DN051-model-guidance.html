@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="tsw-source-sha256" content="ad4c49ccacd5b9557e779c140ad8217aeaf215d94e3f6ac1301c4b228a968798">
+<meta name="tsw-source-sha256" content="305272bfaa089a83c84bba9786b721f19ac7ffeb55ffe19f4a029325fcd8a935">
 <title>DN051 按模型系列确定性注入信任边界与反过度防御指引</title>
 <style>
 :root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
@@ -58,7 +58,7 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 <h2 id="3-三向条件注入与内置规则">3. 三向条件注入与内置规则</h2>
 <p><code>tsw/guidance.py</code> 内置三段精简规则（共享同一前提：必须守住跨网络/跨用户/跨权限与低完整性隔离、凭据零泄露、诚实操作防错/防写坏数据、测试隔离及用户已批准例外；仅对唯一目的为抵抗同边界同权限主体的防篡改措施标 <code>high</code> 阻断并要求删除，混合用途先保跨界目标再简化实现，真机/CI 误杀作为重审边界的触发器）：</p>
 <table><thead><tr><th>标识</th><th>触发位置</th><th>触发条件（当 <code>model_guidance.enabled</code> 为真且 <code>task.kind</code> 命中 <code>kinds</code>）</th></tr></thead><tbody><tr><td><code>builtin:gpt-trust-boundary</code>（规则 A）</td><td><code>brief.md</code></td><td><code>effective_author_model</code> 命中 <code>match_prefixes</code></td></tr><tr><td><code>builtin:review-gpt-overdefense</code>（规则 B）</td><td><code>brief.md</code>（监修）与 <code>review/rK-request.md</code></td><td>监修：<code>effective_author_model</code> 命中且 <code>effective_worker_model</code> 未命中；原生评审：<code>effective_author_model</code> 命中且 <code>reviewer_model</code> 未命中</td></tr><tr><td><code>builtin:gpt-reviewer-boundary</code>（规则 C）</td><td><code>review/rK-request.md</code></td><td><code>reviewer_model</code> 命中 <code>match_prefixes</code></td></tr></tbody></table>
-<p>单 <code>code</code> 任务同时包含设计与实现两阶段时，在流程上设两个人工检查点（无新增工具拦截）：设计/文档 diff 送用户确认（DN016 §2）前先经 Neon 按规则 B 审核，编码完成后二次审核。用户授权双 worker 直接交叉互评（临时关闭原生 <code>self_review</code>、无 <code>rK-request.md</code>）时，主会话在互评交接消息中直接附带对应的规则 B / C。</p>
+<p>单 <code>code</code> 任务同时包含设计与实现两阶段时，在流程上设两个人工检查点（无新增工具拦截）：设计/文档 diff 送用户确认（DN016 §2）前先经 Neon 按规则 B 审核，编码完成后二次审核。用户授权双 worker 直接交叉互评（临时关闭原生 <code>self_review</code>、无 <code>rK-request.md</code>）时，主会话运行只读命令 <code>tsw review guidance &lt;任务 ID&gt; --reviewer-model &lt;评审者模型&gt; --json</code> 获取按 <code>model_guidance.enabled</code>、<code>kinds</code>、冻结作者模型与评审者模型解析的规则文本（关闭或 <code>research</code> 返回空），非空时原样附在互评交接消息中。</p>
 <h2 id="4-配置契约兼容性与降级回退">4. 配置契约、兼容性与降级回退</h2>
 <p>统一配置新增可选段 <code>model_guidance</code>（DN003）：</p>
 <pre><code class="lang-json">{
@@ -67,7 +67,24 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
     &quot;series&quot;: {}
   }
 }</code></pre>
-<ul><li><strong>向后兼容</strong>：内置默认 <code>enabled: false</code>、<code>series: {}</code>，既有配置升级后任务书与评审请求保持原有行为不变。新安装（<code>tsw setup</code>）写入启用 <code>gpt</code> 预设的配置；已有环境经用户 <code>config_change</code> 显式启用。<code>author_brief</code>、<code>review_of_author</code>、<code>as_reviewer</code> 支持 <code>builtin:&lt;id&gt;</code> 或数据目录内相对路径文件覆盖，启动校验拒绝未知内置标识或不存在的文件。</li><li><strong>投影版本与升级</strong>：<code>tasks</code> 表新增 <code>worker TEXT NOT NULL DEFAULT &#x27;{}&#x27;</code>、<code>attempts</code> 表新增 <code>worker_model TEXT</code> / <code>worker_effort TEXT</code>、<code>spares</code> 表新增 <code>model TEXT</code> / <code>effort TEXT</code>，<code>REDUCER_VERSION</code> 从 <code>11</code> 升至 <code>12</code>（DN007 §3.4）。旧事件缺省字段时无损归约。</li><li><strong>降级与回退步骤</strong>：回退到不支持本特性的旧版本前，依次执行：① 结束使用任务级 <code>worker</code> 覆盖的活动任务（或经 <code>task_update(worker={})</code> 清除覆盖）并排空在途评审；② 从 <code>config/task-steward.json</code> 移除 <code>model_guidance</code> 段（避免旧版校验因未知字段报错）；③ 切回目标旧版本（<code>REDUCER_VERSION = 11</code>）后显式运行 <code>tsw ledger rebuild</code> 重建投影；④ 重新执行 <code>tsw host render</code> 并按宿主流程重启。</li></ul>
+<p>已有环境经一次 <code>config_change</code> 即可启用内置 <code>gpt</code> 预设（非权限类键，不需改写业务仓库）：</p>
+<pre><code class="lang-json">{
+  &quot;op&quot;: &quot;set&quot;,
+  &quot;path&quot;: &quot;model_guidance&quot;,
+  &quot;value&quot;: {
+    &quot;enabled&quot;: true,
+    &quot;series&quot;: {
+      &quot;gpt&quot;: {
+        &quot;match_prefixes&quot;: [&quot;gpt-&quot;],
+        &quot;kinds&quot;: [&quot;design&quot;, &quot;code&quot;],
+        &quot;author_brief&quot;: &quot;builtin:gpt-trust-boundary&quot;,
+        &quot;review_of_author&quot;: &quot;builtin:review-gpt-overdefense&quot;,
+        &quot;as_reviewer&quot;: &quot;builtin:gpt-reviewer-boundary&quot;
+      }
+    }
+  }
+}</code></pre>
+<ul><li><strong>向后兼容与校验</strong>：内置默认 <code>enabled: false</code>、<code>series: {}</code>，既有配置升级后任务书与评审请求保持原有行为不变。新安装（<code>tsw setup</code>）写入启用 <code>gpt</code> 预设的配置。<code>series</code> 中每个已配置系列必须给出非空 <code>match_prefixes</code> 与非空 <code>kinds</code>；<code>author_brief</code>、<code>review_of_author</code>、<code>as_reviewer</code> 支持 <code>builtin:&lt;id&gt;</code> 或数据目录内相对路径文件覆盖，启动校验拒绝未知内置标识、空前缀、缺失 <code>kinds</code> 或不存在的文件。</li><li><strong>投影版本与升级</strong>：<code>tasks</code> 表新增 <code>worker TEXT NOT NULL DEFAULT &#x27;{}&#x27;</code>、<code>attempts</code> 表新增 <code>worker_model TEXT</code> / <code>worker_effort TEXT</code>、<code>spares</code> 表新增 <code>model TEXT</code> / <code>effort TEXT</code>，<code>REDUCER_VERSION</code> 从 <code>11</code> 升至 <code>12</code>（DN007 §3.4）。旧事件缺省字段时无损归约。</li><li><strong>降级与回退步骤</strong>：回退到不支持本特性的旧版本前，依次执行：① 结束使用任务级 <code>worker</code> 覆盖的活动任务（或经 <code>task_update(worker={})</code> 清除覆盖）并排空在途评审；② 从 <code>config/task-steward.json</code> 移除 <code>model_guidance</code> 段（避免旧版校验因未知字段报错）；③ 切回目标旧版本（<code>REDUCER_VERSION = 11</code>）后显式运行 <code>tsw ledger rebuild</code> 重建投影；④ 重新执行 <code>tsw host render</code> 并按宿主流程重启。</li></ul>
 <footer>本页由同目录的 <a href="DN051-model-guidance.md">DN051-model-guidance.md</a> 生成，内容与 Markdown 版本一致。</footer>
 </main>
 </div>

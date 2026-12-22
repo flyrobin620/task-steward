@@ -182,6 +182,118 @@ def test_task_update_worker_preserve_replace_clear_and_rerender_brief(home: Home
 
 @pytest.mark.use_case("UC-GUIDE-001")
 @pytest.mark.transition("T07")
+def test_no_worktree_dispatch_syncs_brief_when_global_model_changes_before_start(
+    home: Home,
+) -> None:
+    """Switching global model between dispatch and start syncs brief without worktree."""
+    h = Harness(
+        home,
+        {
+            "roles": {"worker": {"model": "gemini-4-neon", "effort": "high"}},
+            "model_guidance": guidance.default_gpt_preset(),
+        },
+    )
+    # repo="demo" has no local checkout on disk, so made/create are both None.
+    h.register("T001", repo="demo", kind="design")
+    h.plan("T001")
+    h.run("task_dispatch", task_id="T001", user_turn=True)
+    brief_path = home.path("runs/T001/a1/brief.md")
+    assert "安全与信任边界约束" not in brief_path.read_text(encoding="utf-8")
+
+    # Switch global worker model Neon -> GPT before attempt_start.
+    cfg = json.loads(home.path(CONFIG_FILE).read_text(encoding="utf-8"))
+    cfg["roles"]["worker"]["model"] = "gpt-6.3-astra"
+    _write_config(home, cfg)
+    h.config = load_config(home).require_valid()
+
+    started = h.run("attempt_start", task_id="T001", purpose="dispatch", user_turn=True)
+    assert started["worker"]["model"] == "gpt-6.3-astra"
+    assert "安全与信任边界约束" in brief_path.read_text(encoding="utf-8")
+
+    # Reverse direction: dispatch under GPT, switch to Neon before attempt_start -> Rule A removed.
+    h.register("T002", repo="demo", kind="design")
+    h.plan("T002")
+    h.run("task_dispatch", task_id="T002", user_turn=True)
+    brief2 = home.path("runs/T002/a1/brief.md")
+    assert "安全与信任边界约束" in brief2.read_text(encoding="utf-8")
+
+    cfg["roles"]["worker"]["model"] = "gemini-4-neon"
+    _write_config(home, cfg)
+    h.config = load_config(home).require_valid()
+
+    started2 = h.run("attempt_start", task_id="T002", purpose="dispatch", user_turn=True)
+    assert started2["worker"]["model"] == "gemini-4-neon"
+    assert "安全与信任边界约束" not in brief2.read_text(encoding="utf-8")
+
+
+@pytest.mark.use_case("UC-GUIDE-001")
+@pytest.mark.transition("T09")
+def test_mixed_spare_pool_wrong_id_abandons_dispatch_and_releases_resources(home: Home) -> None:
+    """Explicitly claiming a wrong-model spare abandons dispatch (T09) and releases resources."""
+    h = Harness(
+        home,
+        {
+            "roles": {"worker": {"model": "gpt-6.3-astra", "effort": "high"}},
+            "scheduling": {"spare": {"enabled": True, "count": 4, "max_age_hours": 24}},
+            "model_guidance": guidance.default_gpt_preset(),
+        },
+    )
+    sp_gpt = h.run("spare_start", user_turn=True)["spare_id"]
+    h.run("spare_reconcile", spare_id=sp_gpt, outcome="created", session_ref="sp-gpt")
+
+    cfg = json.loads(home.path(CONFIG_FILE).read_text(encoding="utf-8"))
+    cfg["roles"]["worker"]["model"] = "gemini-4-neon"
+    _write_config(home, cfg)
+    h.config = load_config(home).require_valid()
+    sp_neon = h.run("spare_start", user_turn=True)["spare_id"]
+    h.run("spare_reconcile", spare_id=sp_neon, outcome="created", session_ref="sp-neon")
+
+    h.register("T001", kind="code", worker={"model": "gemini-4-neon"})
+    h.plan("T001", resources=["res-lock"])
+    h.run("task_dispatch", task_id="T001", user_turn=False, spare=True)
+
+    # Naming the GPT spare explicitly must trigger T09 abandon, freeing resources & returning ready.
+    res = h.run("attempt_start", task_id="T001", purpose="dispatch", user_turn=False, spare=sp_gpt)
+    assert res["abandoned"] is True
+    assert res["reason"] == "spare_model_mismatch"
+    assert res["wanted_model"] == "gemini-4-neon"
+    assert h.status("T001") == "ready"
+    with h.ledger.view() as conn:
+        assert (
+            conn.execute(
+                "SELECT COUNT(*) FROM resource_claims WHERE status != 'released'"
+            ).fetchone()[0]
+            == 0
+        )
+        sp_status = conn.execute(
+            "SELECT status FROM spares WHERE spare_id = ?", (sp_gpt,)
+        ).fetchone()["status"]
+    assert sp_status == "available"
+
+    # Can dispatch again and claim the matching Neon spare.
+    h.run("task_dispatch", task_id="T001", user_turn=False, spare=True)
+    ok = h.run("attempt_start", task_id="T001", purpose="dispatch", user_turn=False, spare=sp_neon)
+    assert ok.get("abandoned") is None
+    assert ok["worker"]["model"] == "gemini-4-neon"
+
+
+@pytest.mark.use_case("UC-GUIDE-001")
+def test_config_change_enables_model_guidance_without_permission_source(home: Home) -> None:
+    """Enabling model_guidance via config_change succeeds without user_source (non-permission)."""
+    h = Harness(home, {"version": 1})
+    res = h.run(
+        "config_change",
+        ops=[{"op": "set", "path": "model_guidance", "value": guidance.default_gpt_preset()}],
+        reason="enable built-in gpt model guidance",
+    )
+    assert res["events"][0]["type"] == "config.changed"
+    reloaded = load_config(home).require_valid()
+    assert reloaded.get("model_guidance.enabled") is True
+    assert "gpt" in reloaded.get("model_guidance.series")
+
+
+@pytest.mark.use_case("UC-GUIDE-001")
+@pytest.mark.transition("T07")
 def test_spare_claim_freezes_spare_model_and_rejects_mismatch(home: Home) -> None:
     h = Harness(
         home,
@@ -227,7 +339,11 @@ def test_spare_claim_freezes_spare_model_and_rejects_mismatch(home: Home) -> Non
 
 @pytest.mark.use_case("UC-GUIDE-001")
 def test_old_events_without_worker_fields_rebuild_cleanly(home: Home) -> None:
-    """Historical events lacking worker / worker_model fields rebuild cleanly."""
+    """Historical events (legacy Claude & Copilot attempt starts) rebuild and downgrade cleanly."""
+    import sqlite3  # noqa: PLC0415
+
+    from tsw.projection import REDUCER_VERSION  # noqa: PLC0415
+
     h = Harness(home, {"version": 1})
     h.ledger.commit(
         Command(
@@ -239,13 +355,60 @@ def test_old_events_without_worker_fields_rebuild_cleanly(home: Home) -> None:
                     task_id="T099",
                     revision=1,
                     data={
-                        "title": "legacy task",
+                        "title": "legacy claude task",
                         "repo": "r",
                         "kind": "code",
                         "goal": "g",
                         "acceptance": ["a"],
                         "spec_path": "todo/T099.md",
                         "spec_sha256": "0" * 64,
+                    },
+                ),
+                EventDraft(
+                    type="attempt.start_requested",
+                    task_id="T099",
+                    revision=1,
+                    attempt="a1",
+                    data={
+                        "attempt": "a1",
+                        "generation": 1,
+                        "session_name": "t099-a1-g1",
+                        "purpose": "dispatch",
+                        "controller": "orch-1",
+                        "adapter": "claude-app",
+                    },
+                ),
+                EventDraft(
+                    type="task.registered",
+                    task_id="T100",
+                    revision=1,
+                    data={
+                        "title": "legacy copilot task",
+                        "repo": "r",
+                        "kind": "code",
+                        "goal": "g",
+                        "acceptance": ["a"],
+                        "spec_path": "todo/T100.md",
+                        "spec_sha256": "1" * 64,
+                    },
+                ),
+                EventDraft(
+                    type="attempt.start_requested",
+                    task_id="T100",
+                    revision=1,
+                    attempt="a1",
+                    data={
+                        "attempt": "a1",
+                        "generation": 1,
+                        "session_name": "t100-a1-g1",
+                        "purpose": "dispatch",
+                        "controller": "orch-1",
+                        "adapter": "copilot-app",
+                        "launch_options": {
+                            "mode": "interactive",
+                            "model": "gpt-6.3-astra",
+                            "reasoning_effort": "high",
+                        },
                     },
                 ),
                 EventDraft(
@@ -269,6 +432,53 @@ def test_old_events_without_worker_fields_rebuild_cleanly(home: Home) -> None:
     h.ledger.rebuild()
     assert h.task("T099")["worker"] == "{}"
     with h.ledger.view() as conn:
+        a99 = conn.execute(
+            "SELECT worker_model, worker_effort FROM attempts WHERE task_id = 'T099'"
+        ).fetchone()
+        a100 = conn.execute(
+            "SELECT worker_model, worker_effort FROM attempts WHERE task_id = 'T100'"
+        ).fetchone()
         sp = conn.execute("SELECT model, effort FROM spares WHERE spare_id = 'S1'").fetchone()
+    # Legacy Claude attempt has no model recorded; legacy Copilot recovers from launch_options.
+    assert a99["worker_model"] is None
+    assert a100["worker_model"] == "gpt-6.3-astra"
+    assert a100["worker_effort"] == "high"
     assert sp["model"] == "gpt-6.3-astra"
     assert sp["effort"] == "high"
+
+    # Full rollback drill (DN051 §4): enable -> set task override -> clear override -> remove
+    # model_guidance from config -> verify version mismatch raises rebuild_required -> rebuild.
+    h.run(
+        "config_change",
+        ops=[{"op": "set", "path": "model_guidance", "value": guidance.default_gpt_preset()}],
+        reason="enable before rollback drill",
+    )
+    h.register("T101", kind="code", worker={"model": "gemini-4-neon", "effort": "medium"})
+    h.run(
+        "task_update",
+        task_id="T101",
+        goal="cleared",
+        acceptance=["a"],
+        worker={},
+        user_source=h.source("T101", 1, "change", "清覆盖准备降级"),
+    )
+    assert guidance.worker_overrides(h.task("T101")) == {}
+    cfg = json.loads(home.path(CONFIG_FILE).read_text(encoding="utf-8"))
+    cfg.pop("model_guidance", None)
+    _write_config(home, cfg)
+    assert load_config(home).valid
+    assert load_config(home).get("model_guidance.enabled") is False
+
+    # Simulate projection version mismatch when switching between versions 12 and 11.
+    import contextlib  # noqa: PLC0415
+
+    with contextlib.closing(sqlite3.connect(home.path("cache/state.sqlite"))) as raw_conn:
+        raw_conn.execute(
+            "UPDATE meta SET value = ? WHERE key = 'reducer_version'", (str(REDUCER_VERSION - 1),)
+        )
+        raw_conn.commit()
+    with pytest.raises(TswError) as mismatch, h.ledger.view():
+        pass
+    assert mismatch.value.details["reason"] == "rebuild_required"
+    h.ledger.rebuild()
+    assert h.task("T101")["worker"] == "{}"

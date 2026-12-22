@@ -2166,7 +2166,9 @@
         "cli",
         "mcp"
       ],
-      "claims": [],
+      "claims": [
+        "cli:review guidance"
+      ],
       "component": "review",
       "status": "active",
       "requiredTiers": [

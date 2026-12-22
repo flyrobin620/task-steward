@@ -744,12 +744,17 @@ def _validate_model_guidance(values: dict[str, Any], problems: list[str], home: 
         if not isinstance(entry, dict):
             continue
         prefixes = entry.get("match_prefixes")
-        if isinstance(prefixes, list):
+        if not isinstance(prefixes, list) or not prefixes:
+            problems.append(f"model_guidance.series.{name}.match_prefixes: 至少需要一个非空前缀")
+        else:
             for idx, prefix in enumerate(prefixes):
                 if not isinstance(prefix, str) or not prefix.strip():
                     problems.append(
                         f"model_guidance.series.{name}.match_prefixes[{idx}]: 前缀不能为空"
                     )
+        kinds = entry.get("kinds")
+        if not isinstance(kinds, list) or not kinds:
+            problems.append(f"model_guidance.series.{name}.kinds: 至少需要一个任务类型")
         for slot in GUIDANCE_SLOTS:
             spec = entry.get(slot)
             if not isinstance(spec, str):

@@ -1392,7 +1392,7 @@ def attempt_start(inp: Mapping[str, Any], env: ToolEnv) -> Command:
             "worker_model": chosen_worker["model"],
             "worker_effort": chosen_worker["effort"],
         }
-        if purpose == "dispatch" and (made or create) is not None and current is not None:
+        if purpose == "dispatch" and current is not None:
             _sync_dispatched_brief(ctx, env.config, row, current, attempt_row=frozen_attempt)
         generation = (int(previous["generation"]) if previous else 0) + 1
         # The title the session is created with, and the base the later titles are made of
@@ -1479,7 +1479,14 @@ def attempt_start(inp: Mapping[str, Any], env: ToolEnv) -> Command:
 # Why a claim cannot go ahead once the task is dispatching: the dispatch is abandoned (T09) so
 # the task is ready again, its slot and resources free, and listed to start (DN038).
 SPARE_ABANDON = frozenset(
-    {"no_spare", "spare_unavailable", "spare_expired", "spare_dir_exists", "spare_dir_mismatch"}
+    {
+        "no_spare",
+        "spare_unavailable",
+        "spare_expired",
+        "spare_dir_exists",
+        "spare_dir_mismatch",
+        "spare_model_mismatch",
+    }
 )
 
 
