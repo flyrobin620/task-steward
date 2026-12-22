@@ -21,7 +21,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import IO, Any, cast
 
-from tsw import __version__, confedit, lease
+from tsw import __version__, confedit, guidance, lease
 from tsw.commands import Command, CommitContext
 from tsw.config import EffectiveConfig, lease_minutes, load_config
 from tsw.context import ContextService, Reader
@@ -55,7 +55,7 @@ from tsw.machine import spares as spares_mod
 from tsw.machine.ask_user import MAX_OPTION_CHARS, MAX_OPTIONS, options, user_channels
 from tsw.machine.base import REGISTRY, Caller, text
 from tsw.machine.config_tools import CONFIG_TOOLS
-from tsw.machine.model import loads, row_dict
+from tsw.machine.model import current_attempt, loads, row_dict
 from tsw.machine.runner import run_tool
 from tsw.machine.schemas import SCHEMAS, SOURCE
 from tsw.plugins import registry, words
@@ -464,6 +464,17 @@ def _restore_output(name: str, out: dict[str, Any]) -> None:
     for key in RESTORED.get(name, ()):
         if key in data:
             out.setdefault(key, data[key])
+    if name == "attempt_start" and events[0].get("type") == "attempt.start_requested":
+        if "worker" in data:
+            out.setdefault("worker", data["worker"])
+        elif data.get("worker_model") or data.get("worker_effort"):
+            out.setdefault(
+                "worker",
+                {
+                    **({"model": data["worker_model"]} if data.get("worker_model") else {}),
+                    **({"effort": data["worker_effort"]} if data.get("worker_effort") else {}),
+                },
+            )
     if name == "attempt_start" and data.get("spare"):
         out.setdefault("spare_id", data["spare"])
         out.setdefault("session_id", data.get("spare_session"))
@@ -1540,6 +1551,9 @@ class Server:
                 return {
                     **detail,
                     "reviewer": selection.describe(config, detail),
+                    "worker": guidance.describe_worker(
+                        config, detail, current_attempt(conn, task_id)
+                    ),
                     "self_review": selection.describe_self_review(config, detail),
                     "preference_candidates": candidates_mod.of_task(conn, task_id),
                     "preference_scan": candidates_mod.scan_status(

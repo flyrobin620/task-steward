@@ -60,7 +60,7 @@ GUARDRAILS_RETIRED = ("CC-B3", "CC-B4", "CC-B5", "CC-B6", "CC-B7", "CC-B12", "CC
 # field must be present in the effective configuration.
 OPTIONAL = ("roles.reviewer.fallback_session", "input.decision_digest.channel")
 # Map containers whose entries are user data, not required fields.
-MAPS = ("repositories", "accounts", "notifications", "import.sources")
+MAPS = ("repositories", "accounts", "notifications", "import.sources", "model_guidance.series")
 
 DEFAULTS: dict[str, Any] = {
     "version": VERSION,
@@ -209,6 +209,9 @@ DEFAULTS: dict[str, Any] = {
     "notifications": {},
     # The guardrails the user switched off (DN003 §3.5c): only CC-B1 and CC-B2 may be listed.
     "guardrails": {"disabled": []},
+    # Model-series conditional guidance (DN051): disabled by default so existing configs keep
+    # their previous behavior on upgrade; new installs or explicit config_change enable it.
+    "model_guidance": {"enabled": False, "series": {}},
     "policies": {
         # Kept for configuration files that set it; no hook reads it since decision 0008.
         "executable_hashing": "forbidden_without_user_approval",
@@ -388,6 +391,19 @@ SCHEMA: dict[str, Any] = _obj(
         reserved_for_user=STRS,
     ),
     **{"import": _obj(sources={"type": "map", "item": _obj(root=S, mode=S, resumable=STRS)})},
+    model_guidance=_obj(
+        enabled=B,
+        series={
+            "type": "map",
+            "item": _obj(
+                match_prefixes=STRS,
+                kinds={"type": "list", "item": _choice("research", "design", "code")},
+                author_brief=S,
+                review_of_author=S,
+                as_reviewer=S,
+            ),
+        },
+    ),
 )
 
 
@@ -714,6 +730,46 @@ def _validate(config: EffectiveConfig, home: Home) -> None:
     _validate_paths(values, problems, home)
     _validate_repositories(values, problems, home)
     _validate_guardrails(values, problems)
+    _validate_model_guidance(values, problems, home)
+
+
+def _validate_model_guidance(values: dict[str, Any], problems: list[str], home: Home) -> None:
+    """Check ``model_guidance.series`` prefixes and builtin/file templates (DN051 §4)."""
+    series = get(values, "model_guidance.series")
+    if not isinstance(series, dict):
+        return
+    from tsw.guidance import BUILTIN_PREFIX, BUILTINS, GUIDANCE_SLOTS  # noqa: PLC0415
+
+    for name, entry in series.items():
+        if not isinstance(entry, dict):
+            continue
+        prefixes = entry.get("match_prefixes")
+        if not isinstance(prefixes, list) or not prefixes:
+            problems.append(f"model_guidance.series.{name}.match_prefixes: 至少需要一个非空前缀")
+        else:
+            for idx, prefix in enumerate(prefixes):
+                if not isinstance(prefix, str) or not prefix.strip():
+                    problems.append(
+                        f"model_guidance.series.{name}.match_prefixes[{idx}]: 前缀不能为空"
+                    )
+        kinds = entry.get("kinds")
+        if not isinstance(kinds, list) or not kinds:
+            problems.append(f"model_guidance.series.{name}.kinds: 至少需要一个任务类型")
+        for slot in GUIDANCE_SLOTS:
+            spec = entry.get(slot)
+            if not isinstance(spec, str):
+                continue
+            cleaned = spec.strip()
+            if not cleaned:
+                problems.append(f"model_guidance.series.{name}.{slot}: 模板标识不能为空")
+            elif cleaned.startswith(BUILTIN_PREFIX):
+                key = cleaned[len(BUILTIN_PREFIX) :]
+                if key not in BUILTINS:
+                    problems.append(
+                        f"model_guidance.series.{name}.{slot}: 未知的内置模板 {cleaned}"
+                    )
+            elif not resolve_path(home, cleaned).is_file():
+                problems.append(f"model_guidance.series.{name}.{slot}: 文件不存在 {cleaned}")
 
 
 def _validate_guardrails(values: dict[str, Any], problems: list[str]) -> None:

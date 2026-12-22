@@ -3131,6 +3131,28 @@
             "target"
           ],
           "type": "object"
+        },
+        "worker": {
+          "additionalProperties": false,
+          "description": "任务指定的 worker 启动覆盖（model / effort，缺省沿用 roles.worker）与声明式作者模型（author_model，供 Neon 监修外部 GPT 等场景）；更新时整体替换，{} 清除，省略保留",
+          "properties": {
+            "author_model": {
+              "type": "string"
+            },
+            "effort": {
+              "enum": [
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+              ]
+            },
+            "model": {
+              "type": "string"
+            }
+          },
+          "type": "object"
         }
       },
       "required": [
@@ -3317,6 +3339,28 @@
             "text",
             "target"
           ],
+          "type": "object"
+        },
+        "worker": {
+          "additionalProperties": false,
+          "description": "任务指定的 worker 启动覆盖（model / effort，缺省沿用 roles.worker）与声明式作者模型（author_model，供 Neon 监修外部 GPT 等场景）；更新时整体替换，{} 清除，省略保留",
+          "properties": {
+            "author_model": {
+              "type": "string"
+            },
+            "effort": {
+              "enum": [
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max"
+              ]
+            },
+            "model": {
+              "type": "string"
+            }
+          },
           "type": "object"
         }
       },

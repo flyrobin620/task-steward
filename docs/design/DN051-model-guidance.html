@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="tsw-source-sha256" content="be389b84c2424c59e340f75894cc46a18892cfa0e3dfb41700876c8e8b17b10e">
+<title>DN051 按模型系列确定性注入信任边界与反过度防御指引</title>
+<style>
+:root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.7 "Segoe UI","Microsoft YaHei",sans-serif;color:var(--fg);background:#fff}
+.layout{display:grid;grid-template-columns:260px minmax(0,1fr);max-width:1400px;margin:0 auto}
+nav.toc{position:sticky;top:0;align-self:start;max-height:100vh;overflow:auto;padding:28px 18px;border-right:1px solid var(--line);font-size:13px}
+nav.toc h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:0 0 8px}
+nav.toc a{display:block;color:var(--fg);text-decoration:none;padding:2px 0}
+nav.toc a.l3{padding-left:14px;color:var(--muted)}
+nav.toc a:hover{color:var(--accent)}
+main{padding:32px 48px 64px;min-width:0}
+h1{font-size:28px;margin:0 0 16px;border-bottom:3px solid var(--accent);padding-bottom:10px}
+h2{font-size:21px;margin:36px 0 12px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+h3{font-size:17px;margin:26px 0 10px}
+h4{font-size:15px;margin:20px 0 8px}
+a{color:var(--accent)}
+code{font-family:Consolas,"Cascadia Mono",monospace;font-size:13px;background:var(--code);padding:1px 5px;border-radius:4px}
+pre{background:#1e2230;color:#e8eaf2;padding:14px 16px;border-radius:8px;overflow:auto;line-height:1.5}
+pre code{background:none;padding:0;color:inherit}
+table{border-collapse:collapse;width:100%;margin:12px 0 18px;font-size:13.5px;display:block;overflow-x:auto}
+th,td{border:1px solid var(--line);padding:6px 9px;text-align:left;vertical-align:top}
+th{background:var(--bg-soft);white-space:nowrap}
+tr:nth-child(even) td{background:#fbfcfe}
+blockquote{margin:12px 0;padding:8px 16px;border-left:4px solid var(--accent);background:var(--bg-soft)}
+figure{margin:18px 0 8px;padding:12px;border:1px solid var(--line);border-radius:10px;background:#fff}
+figure svg{display:block;width:100%;height:auto;max-height:none}
+figcaption{font-size:13px;color:var(--muted);margin-top:6px;display:flex;justify-content:space-between;gap:12px}
+.meta{color:var(--muted);font-size:13px}
+footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid var(--line);padding-top:10px}
+@media (max-width:900px){.layout{grid-template-columns:1fr}nav.toc{position:static;max-height:none;border-right:0;border-bottom:1px solid var(--line)}main{padding:20px}}
+@media print{nav.toc{display:none}.layout{display:block}main{padding:0}a{color:inherit;text-decoration:none}
+ pre{white-space:pre-wrap;background:#f3f4f8;color:#111}figure,table,pre{break-inside:avoid}h2,h3{break-after:avoid}
+ body{font-size:11pt}@page{margin:16mm 14mm}}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="toc"><h2>目录</h2><a class="l2" href="#1-背景与目标">1. 背景与目标</a><a class="l2" href="#2-任务级-worker-覆盖与-attempt-启动模型冻结">2. 任务级 worker 覆盖与 attempt 启动模型冻结</a><a class="l2" href="#3-三向条件注入与内置规则">3. 三向条件注入与内置规则</a><a class="l2" href="#4-配置契约兼容性与降级回退">4. 配置契约、兼容性与降级回退</a></nav>
+<main>
+<h1>DN051 按模型系列确定性注入信任边界与反过度防御指引</h1>
+<ul><li>状态：已确认（T524 r1 共创定案 <code>M-T524-1</code> / <code>M-T524-2</code> / <code>M-T524-3</code>，r2 同步实现）</li><li>日期：2026-12-22</li><li>相关：<a href="DN001-architecture.html">DN001 总体架构</a> · <a href="DN003-unified-config.html">DN003 统一配置</a> · <a href="DN004-worker-self-review.html">DN004 worker 自评审</a> · <a href="DN007-ledger-and-context.html">DN007 账本与上下文检索</a> · <a href="DN008-guardrails.html">DN008 校验原则</a></li></ul>
+<h2 id="1-背景与目标">1. 背景与目标</h2>
+<p><code>T514</code>–<code>T523</code> 表明，即便业务仓库已有本机可信决定（如 <code>workdeck</code> 决定 0008 / DN002 §4），GPT（Astra）模型系列在 <code>design</code> 与 <code>code</code> 任务中仍容易在同边界同权限主体之间堆砌防篡改校验，且设计一旦入库，下游实现与评审容易被验收条款锁定。</p>
+<p>本设计按以下原则建立极简、确定性的模型系列条件注入机制（不新增 <code>preToolUse</code> 护栏，不向各业务仓库重复复制手册）：</p>
+<ol><li><strong>按模型系列与任务类型条件触发</strong>：仅针对命中的模型系列（如 <code>gpt-</code>）且仅在 <code>design</code> / <code>code</code> 任务生效，不污染 <code>research</code> 或非目标模型任务。</li><li><strong>正面划定信任边界</strong>：先显式写出 Trust Boundary 与边界内可信范围（Trusted Zone），遵守“安全防御只建在边界上，不建在边界内”，区分真实跨边界/防错/测试隔离与纯同边界防篡改。</li><li><strong>三向对称闭环</strong>：GPT 作作者（任务书注入规则 A）、非 GPT 评审/监修 GPT 产出（注入规则 B）、GPT 担任评审者（注入规则 C），覆盖原生自评审、Neon 监修与直接交叉互评。</li><li><strong>单一事实源与兼容升级</strong>：通过任务级 <code>worker</code> 覆盖与 attempt 启动模型冻结消除模型识别漂移；<code>model_guidance</code> 在内置默认中保持关闭，确保旧配置升级行为零变化。</li></ol>
+<h2 id="2-任务级-worker-覆盖与-attempt-启动模型冻结">2. 任务级 <code>worker</code> 覆盖与 attempt 启动模型冻结</h2>
+<p>在 <code>task_register</code> 与 <code>task_update</code>（以及 <code>tsw task register --worker</code>）新增可选对象 <code>worker</code>（与 <code>reviewer</code> 对称）：</p>
+<ul><li><code>model</code>（可选，匹配 <code>MODEL_ID</code>）、<code>effort</code>（可选，取 <code>EFFORTS</code> 之一）：<strong>真实启动覆盖</strong>。新建 attempt 时，由 <code>tsw.guidance.resolve_worker(config, task_row)</code> 统一解析有效启动配置，在 <code>attempt.start_requested</code> 中记录 <code>worker</code> / <code>worker_model</code> / <code>worker_effort</code> 并投影至 <code>attempts.worker_model</code> / <code>attempts.worker_effort</code>；同时在 <code>attempt_start</code> 返回值中统一提供 <code>worker: {&quot;model&quot;, &quot;effort&quot;}</code>（支持 <code>launch_options</code> 的宿主如 Copilot 同步镜像至 <code>launch_options</code>，无 <code>launch_options</code> 的宿主如 Claude Code 由 <code>tsw-orchestrate</code> skill 传给 <code>start_session</code>；不支持单会话模型覆盖的宿主需在其文档明示限制）。</li><li><code>author_model</code>（可选，匹配 <code>MODEL_ID</code>）：<strong>声明式代码/设计作者模型标记</strong>，覆盖「Neon worker 监修本机 Codex CLI（<code>gpt-*</code>）」等由外部编码模型实际产出内容的场景，由主会话受理/更新时如实维护，不增设运行时进程探测。</li></ul>
+<p>解析优先级（消除启动后全局 <code>roles.worker.model</code> 变更引起的判定漂移）：</p>
+<ul><li><strong>运行中/既有 attempt</strong>：<code>effective_worker_model</code> 优先取该 attempt 冻结的 <code>attempts.worker_model</code>，再回退 <code>task.worker.model</code> 与全局 <code>roles.worker.model</code>；<code>effective_author_model</code> 优先取显式 <code>task.worker.author_model</code>，否则取 <code>effective_worker_model</code>。</li><li><strong>新 attempt 与备用会话池（DN038）</strong>：新创建会话按最新配置解析并冻结；通过 <code>_claim_spare</code> 认领备用会话时，以该备用会话在 <code>spares.model</code> / <code>spares.effort</code> 记录的实际启动值为准冻结 <code>attempts.worker_model</code> / <code>worker_effort</code>。若任务显式指定了 <code>task.worker.model</code> 且与备用会话的 <code>model</code> 不一致，则拒绝认领（<code>auto</code> 跳过不匹配的备用会话，指定 ID 报 <code>spare_model_mismatch</code>），沿用既有等待新建会话流程。</li><li>**<code>task_update</code> 与状态机流转**：省略 <code>worker</code> 保留原值，传 <code>{}</code> 清除覆盖并回退全局默认，更新后立即重渲染 <code>brief.md</code> 并通知会话重读。仅改 <code>author_model</code> 时既有会话重读即可；改变启动模型 <code>worker.model</code> 且已有旧模型会话时，宿主会话不能原地换模型——<code>standby</code> 在派发前按 <code>attempt_update(event=&quot;replaced&quot;)</code> 替换，<code>in_progress</code> 满足 T14 条件时先核实 worker 停止再执行 <code>task_pause</code> → <code>attempt_update(event=&quot;replaced&quot;)</code> → <code>task_resume</code> 重新派发，<code>dispatching</code> 先按既有派发/对账收口，<code>waiting_user</code> 先按输入流程恢复后再切换。</li></ul>
+<h2 id="3-三向条件注入与内置规则">3. 三向条件注入与内置规则</h2>
+<p><code>tsw/guidance.py</code> 内置三段精简规则（共享同一前提：必须守住跨网络/跨用户/跨权限与低完整性隔离、凭据零泄露、诚实操作防错/防写坏数据、测试隔离及用户已批准例外；仅对唯一目的为抵抗同边界同权限主体的防篡改措施标 <code>high</code> 阻断并要求删除，混合用途先保跨界目标再简化实现，真机/CI 误杀作为重审边界的触发器）：</p>
+<table><thead><tr><th>标识</th><th>触发位置</th><th>触发条件（当 <code>model_guidance.enabled</code> 为真且 <code>task.kind</code> 命中 <code>kinds</code>）</th></tr></thead><tbody><tr><td><code>builtin:gpt-trust-boundary</code>（规则 A）</td><td><code>brief.md</code></td><td><code>effective_author_model</code> 命中 <code>match_prefixes</code></td></tr><tr><td><code>builtin:review-gpt-overdefense</code>（规则 B）</td><td><code>brief.md</code>（监修）与 <code>review/rK-request.md</code></td><td>监修：<code>effective_author_model</code> 命中且 <code>effective_worker_model</code> 未命中；原生评审：<code>effective_author_model</code> 命中且 <code>reviewer_model</code> 未命中</td></tr><tr><td><code>builtin:gpt-reviewer-boundary</code>（规则 C）</td><td><code>review/rK-request.md</code></td><td><code>reviewer_model</code> 命中 <code>match_prefixes</code></td></tr></tbody></table>
+<p>单 <code>code</code> 任务同时包含设计与实现两阶段时，在流程上设两个人工检查点（无新增工具拦截）：设计/文档 diff 送用户确认（DN016 §2）前先经 Neon 按规则 B 审核，编码完成后二次审核。用户授权双 worker 直接交叉互评（临时关闭原生 <code>self_review</code>、无 <code>rK-request.md</code>）时，主会话运行只读命令 <code>tsw review guidance &lt;任务 ID&gt; --reviewer-model &lt;评审者模型&gt; --json</code> 获取按 <code>model_guidance.enabled</code>、系列 <code>kinds</code>、冻结作者模型与评审者模型解析的规则文本（关闭或任务类型未列入该系列 <code>kinds</code>——内置 <code>gpt</code> 预设仅覆盖 <code>design</code> / <code>code</code>，排除 <code>research</code>——时返回空），非空时原样附在互评交接消息中。</p>
+<h2 id="4-配置契约兼容性与降级回退">4. 配置契约、兼容性与降级回退</h2>
+<p>统一配置新增可选段 <code>model_guidance</code>（DN003）：</p>
+<pre><code class="lang-json">{
+  &quot;model_guidance&quot;: {
+    &quot;enabled&quot;: false,
+    &quot;series&quot;: {}
+  }
+}</code></pre>
+<p>已有环境经一次 <code>config_change</code> 即可启用内置 <code>gpt</code> 预设（非权限类键，不需改写业务仓库）：</p>
+<pre><code class="lang-json">{
+  &quot;op&quot;: &quot;set&quot;,
+  &quot;path&quot;: &quot;model_guidance&quot;,
+  &quot;value&quot;: {
+    &quot;enabled&quot;: true,
+    &quot;series&quot;: {
+      &quot;gpt&quot;: {
+        &quot;match_prefixes&quot;: [&quot;gpt-&quot;],
+        &quot;kinds&quot;: [&quot;design&quot;, &quot;code&quot;],
+        &quot;author_brief&quot;: &quot;builtin:gpt-trust-boundary&quot;,
+        &quot;review_of_author&quot;: &quot;builtin:review-gpt-overdefense&quot;,
+        &quot;as_reviewer&quot;: &quot;builtin:gpt-reviewer-boundary&quot;
+      }
+    }
+  }
+}</code></pre>
+<ul><li><strong>向后兼容与校验</strong>：内置默认 <code>enabled: false</code>、<code>series: {}</code>，既有配置升级后任务书与评审请求保持原有行为不变。新安装（<code>tsw setup</code>）写入启用 <code>gpt</code> 预设的配置。<code>series</code> 中每个已配置系列必须给出非空 <code>match_prefixes</code> 与非空 <code>kinds</code>；<code>author_brief</code>、<code>review_of_author</code>、<code>as_reviewer</code> 支持 <code>builtin:&lt;id&gt;</code> 或数据目录内相对路径文件覆盖，启动校验拒绝未知内置标识、空前缀、缺失 <code>kinds</code> 或不存在的文件。</li><li><strong>投影版本与升级</strong>：<code>tasks</code> 表新增 <code>worker TEXT NOT NULL DEFAULT &#x27;{}&#x27;</code>、<code>attempts</code> 表新增 <code>worker_model TEXT</code> / <code>worker_effort TEXT</code>、<code>spares</code> 表新增 <code>model TEXT</code> / <code>effort TEXT</code>，<code>REDUCER_VERSION</code> 从 <code>11</code> 升至 <code>12</code>（DN007 §3.4）。旧事件缺省字段时无损归约。</li><li><strong>降级与回退步骤</strong>：回退到不支持本特性的旧版本前，依次执行：① 结束使用任务级 <code>worker</code> 覆盖的活动任务（或经 <code>task_update(worker={})</code> 清除覆盖）并排空在途评审；② 从 <code>config/task-steward.json</code> 移除 <code>model_guidance</code> 段（避免旧版校验因未知字段报错）；③ 切回目标旧版本（<code>REDUCER_VERSION = 11</code>）后显式运行 <code>tsw ledger rebuild</code> 重建投影；④ 重新执行 <code>tsw host render</code> 并按宿主流程重启。</li></ul>
+<footer>本页由同目录的 <a href="DN051-model-guidance.md">DN051-model-guidance.md</a> 生成，内容与 Markdown 版本一致。</footer>
+</main>
+</div>
+</body>
+</html>

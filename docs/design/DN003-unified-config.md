@@ -340,6 +340,13 @@
 - 它是权限类键（§7.2）：主会话按用户原话 `config_change`。
 - 关闭后 hooks 对相应路径直接放行；tsw 自己的工具与状态机守卫不受影响（DN008 §6）。
 
+### 3.5d `model_guidance`
+
+按模型系列在 `design` 与 `code` 任务书（`brief.md`）及评审请求（`review/rK-request.md`）中确定性注入信任边界与反过度防御指引（[DN051](DN051-model-guidance.md)）：
+
+- `enabled`（布尔，默认 `false`）与 `series`（映射，默认 `{}`）：内置默认关闭以严格保持既有配置升级后的原有行为；新安装（`tsw setup`）默认写入启用 `gpt` 预设的配置，既有环境经 `config_change` 显式开启。
+- 每个系列项包含 `match_prefixes`（非空前缀列表，大小写不敏感）、`kinds`（`research` / `design` / `code` 子集）与三个可选模板位 `author_brief`、`review_of_author`、`as_reviewer`（支持 `builtin:<id>` 或相对数据目录的文件路径，启动校验拒绝未知内置名或不存在的文件）。它不扩大任何外部交付或文件写入授权，不是权限类键（§7.2）。
+
 ### 3.6 `update` 与 `dashboard`
 
 自我更新（DN030 §1）中有影响的步骤怎样执行，以及 Dashboard 常驻服务的端口（用户 2026-11-15 要求，T283）。

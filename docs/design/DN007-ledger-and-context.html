@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="tsw-source-sha256" content="f824d637764494b54a4b6411f8abb7b7dd4031c886b629ae89fbc15c48a0b9e8">
+<meta name="tsw-source-sha256" content="717ec8b05223e8b08c83a6025500a218f4cbfdeb2583574ef2884f81536422e7">
 <title>DN007 账本存储、投影与任务上下文检索</title>
 <style>
 :root{--fg:#1f2430;--muted:#5b6475;--line:#d9dee8;--accent:#3b5bdb;--bg-soft:#f6f8fc;--code:#f3f4f8}
@@ -69,7 +69,7 @@ footer{margin-top:48px;color:var(--muted);font-size:12px;border-top:1px solid va
 <h3 id="33-读路径与新鲜度">3.3 读路径与新鲜度</h3>
 <ul><li>守卫、调度与状态页只读 L1，不读 L0。</li><li>每次读之前比较 L1 的 <code>projected_seq</code> 与 L0 活动分段末端序号；落后时经提交锁调用同一个 <code>reduce_to</code> 补齐（读者不自行归约），超前或链摘要不匹配时拒绝写命令并提示 <code>tsw ledger audit</code>。</li><li>账本中出现当前 tsw 不认识的事件类型（例如数据目录曾被更新版本写入）时，归约在该事件前停止并回滚本次事务，报告 <code>UNSUPPORTED</code> 并提示升级：写命令和依赖投影的读取都拒绝，不会跳过未知事件得出错误的状态；<code>tsw ledger tail</code> / <code>audit</code> 等不依赖投影的命令照常可用。</li><li>状态页由 L1 渲染；渲染不改变任何业务时间。</li></ul>
 <h3 id="34-检查点与重建">3.4 检查点与重建</h3>
-<ul><li>每 <code>ledger.checkpoint_every</code> 个事件（默认 64）或分段封存时，把 L1 的完整快照写为内容寻址的检查点文件，记录 <code>projected_seq</code>、各表行数与快照摘要。</li><li><code>cache/state.sqlite</code> 丢失时，从最近的检查点恢复，再归约其后的事件，不读更早的封存分段。</li><li>检查点也丢失或校验失败时，<code>tsw ledger rebuild</code> 流式读取全部分段（含导入卷的归约结果），重建 L1 并重新生成检查点。</li><li>归约规则或表结构的版本号写入检查点；版本变化后旧检查点作废，需显式 rebuild。</li><li>T510 增加 <code>tasks.reviewer</code>，归约版本从 9 升至 10。按 DN030 的投影更新流程停止旧写入，用新版本执行 <code>tsw ledger rebuild</code>，重新渲染并重启宿主。旧事件不改写，缺少覆盖的任务仍用全局默认。旧版本不识别任务覆盖，不能在有覆盖的任务执行中降级；回退前先结束这些任务和在途评审，再用目标版本重建投影。</li><li>T516 增加 <code>tasks.self_review</code>，归约版本从 10 升至 11。旧登记事件和导入任务默认继承，旧更新事件保留已有覆盖；重建不按当前配置推断历史模式。升级同上；降级前须结束相关任务或清除覆盖，并处理在途评审，否则旧版本可能忽略强制开启的要求。</li></ul>
+<ul><li>每 <code>ledger.checkpoint_every</code> 个事件（默认 64）或分段封存时，把 L1 的完整快照写为内容寻址的检查点文件，记录 <code>projected_seq</code>、各表行数与快照摘要。</li><li><code>cache/state.sqlite</code> 丢失时，从最近的检查点恢复，再归约其后的事件，不读更早的封存分段。</li><li>检查点也丢失或校验失败时，<code>tsw ledger rebuild</code> 流式读取全部分段（含导入卷的归约结果），重建 L1 并重新生成检查点。</li><li>归约规则或表结构的版本号写入检查点；版本变化后旧检查点作废，需显式 rebuild。</li><li>T510 增加 <code>tasks.reviewer</code>，归约版本从 9 升至 10。按 DN030 的投影更新流程停止旧写入，用新版本执行 <code>tsw ledger rebuild</code>，重新渲染并重启宿主。旧事件不改写，缺少覆盖的任务仍用全局默认。旧版本不识别任务覆盖，不能在有覆盖的任务执行中降级；回退前先结束这些任务和在途评审，再用目标版本重建投影。</li><li>T516 增加 <code>tasks.self_review</code>，归约版本从 10 升至 11。旧登记事件和导入任务默认继承，旧更新事件保留已有覆盖；重建不按当前配置推断历史模式。升级同上；降级前须结束相关任务或清除覆盖，并处理在途评审，否则旧版本可能忽略强制开启的要求。</li><li>T524 增加 <code>tasks.worker</code>、<code>attempts.worker_model</code> / <code>worker_effort</code> 与 <code>spares.model</code> / <code>effort</code>（<a href="DN051-model-guidance.html">DN051</a>），归约版本从 11 升至 12。旧事件缺少这些字段时无损归约；升级同上。降级至旧版本前须先结束使用任务级 <code>worker</code> 覆盖的活动任务或以 <code>worker={}</code> 清除覆盖、排空在途评审、从 <code>config/task-steward.json</code> 移除 <code>model_guidance</code>，切回目标版本后运行 <code>tsw ledger rebuild</code>，再重新 <code>tsw host render</code> 并重启宿主。</li></ul>
 <p>此处原有的内容已移到独立文档：<a href="DN043-context-retrieval.html">DN043 任务上下文检索</a>、<a href="DN044-preferences.html">DN044 长期偏好</a>、<a href="DN045-preference-candidates.html">DN045 任务结束时搜集偏好候选</a>。</p>
 <h2 id="4-配置">4. 配置</h2>
 <pre><code class="lang-json">{

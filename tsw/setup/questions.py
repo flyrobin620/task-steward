@@ -462,6 +462,8 @@ def config_layer(answers: Mapping[str, Any]) -> dict[str, Any]:
     if answers.get("human_channels") == "teams-chat":
         channels.append("teams-chat")
     channels = [c for c in channels if c in CHANNELS]
+    from tsw.guidance import default_gpt_preset  # noqa: PLC0415
+
     layer: dict[str, Any] = {
         "version": VERSION,
         "control": {"language": answers["language"]},
@@ -470,6 +472,7 @@ def config_layer(answers: Mapping[str, Any]) -> dict[str, Any]:
             "human_channels": channels,
         },
         "dashboard": {"port": answers["dashboard_port"]},
+        "model_guidance": default_gpt_preset(),
     }
     reviewer = answers.get("reviewer")
     if reviewer in reviewer_models.BUILTIN:

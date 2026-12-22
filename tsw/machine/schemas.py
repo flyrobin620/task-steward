@@ -26,6 +26,19 @@ TASK_REVIEWER: dict[str, Any] = {
         "任务指定的评审器，缺省字段沿用 roles.reviewer；更新时整体替换，{} 清除，省略保留"
     ),
 }
+TASK_WORKER: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "model": S,
+        "effort": {"enum": list(EFFORTS)},
+        "author_model": S,
+    },
+    "additionalProperties": False,
+    "description": (
+        "任务指定的 worker 启动覆盖（model / effort，缺省沿用 roles.worker）与声明式作者模型"
+        "（author_model，供 Neon 监修外部 GPT 等场景）；更新时整体替换，{} 清除，省略保留"
+    ),
+}
 SOURCE: dict[str, Any] = {
     "type": "object",
     "description": "VerifiedSource：用户本人的来源（DN014 §1）",
@@ -92,6 +105,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         repo=S,
         kind={"enum": ["research", "design", "code"]},
         reviewer=TASK_REVIEWER,
+        worker=TASK_WORKER,
         self_review=TASK_SELF_REVIEW,
         user_source={
             **SOURCE,
@@ -137,6 +151,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
             "渠道限 main-session、teams-chat 或 hub-portal，一条消息只能授权一次",
         },
         reviewer=TASK_REVIEWER,
+        worker=TASK_WORKER,
         self_review=TASK_SELF_REVIEW,
         extra_repos={
             **STRS,

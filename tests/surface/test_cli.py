@@ -250,6 +250,7 @@ def test_command_inventory_is_known() -> None:
             "quiesce",
             "restore",
             "resume-writes",
+            "review guidance",
             "review run",
             "review status",
             "review threads",

@@ -85,7 +85,7 @@ HOST_CLI_COMMANDS = frozenset(
 # one opened outside the data directory, is refused.
 # ``dashboard restart`` (T283): the OS restarts the user's installed service, which reads its own
 # token; the session never sees it (DN022 §1).
-MAIN_SESSION_CLI_COMMANDS = frozenset({"host render", "dashboard restart"})
+MAIN_SESSION_CLI_COMMANDS = frozenset({"host render", "dashboard restart", "review guidance"})
 # The install script (DN009 §8, CC008 §5.7, T305): a terminal, a session bound to no data
 # directory (the first install has none: tsw resolves it as an unrelated session) and the main
 # session (upgrade, repair, uninstall) may run these, including the Dashboard registration and the

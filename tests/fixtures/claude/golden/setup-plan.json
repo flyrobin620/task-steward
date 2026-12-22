@@ -77,6 +77,23 @@
           "dashboard": {
             "port": 47801
           },
+          "model_guidance": {
+            "enabled": true,
+            "series": {
+              "gpt": {
+                "as_reviewer": "builtin:gpt-reviewer-boundary",
+                "author_brief": "builtin:gpt-trust-boundary",
+                "kinds": [
+                  "design",
+                  "code"
+                ],
+                "match_prefixes": [
+                  "gpt-"
+                ],
+                "review_of_author": "builtin:review-gpt-overdefense"
+              }
+            }
+          },
           "plugins": {
             "host_integration": "claude-code",
             "human_channels": [

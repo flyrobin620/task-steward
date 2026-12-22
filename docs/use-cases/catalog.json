@@ -553,11 +553,19 @@
       "title": "创建或更新任务时指定评审器，按开轮记录重试和核验（DN003 §3.1、DN004 §3.2）",
       "actor": "主会话 / worker / tsw CLI",
       "acceptance": "task_register 与 tsw task register --reviewer 接受部分或全部 session、model、effort，task_update 整体替换，省略保留、空对象清除，拒绝非法字段、未加载或未实现的评审器，不改变自评审开关。投影重建保留覆盖，旧任务默认无覆盖。task_read、context_task 和任务书显示生效值与来源。并行任务按各自覆盖与开轮时默认调用评审器，重试保留本轮值，G-SUBMIT 与 G-ACCEPT 不因全局切换否定有效评审。",
-      "surfaces": ["cli", "mcp"],
+      "surfaces": [
+        "cli",
+        "mcp"
+      ],
       "component": "review",
       "status": "active",
       "claims": [],
-      "requiredTiers": ["unit", "component", "surface", "conformance"],
+      "requiredTiers": [
+        "unit",
+        "component",
+        "surface",
+        "conformance"
+      ],
       "omittedTiers": {
         "live": "真实评审器的只读调用与增量评审由 UC-REVIEW-002 的 reviewer 场景覆盖；任务间的选择和切换由核心处理"
       }
@@ -567,11 +575,19 @@
       "title": "按任务授权与切换自评审（DN003 §3.1、DN004 §9）",
       "actor": "主会话 / worker / tsw CLI",
       "acceptance": "task_register 关闭和 task_update 显式设置、清除均核对一次性 user_source；省略不改。任务覆盖优先于主仓库和全局，task_read、context_task、任务书与开轮、提交的模式和来源一致。变更立即刷新任务书，关闭拒绝新轮，重新开启须在新周期评审最终 HEAD。G-ACCEPT 核对提交快照。重建保留覆盖与已用授权，旧任务继承。两个宿主均渲染授权与重读指令。",
-      "surfaces": ["cli", "mcp"],
+      "surfaces": [
+        "cli",
+        "mcp"
+      ],
       "component": "review",
       "status": "active",
       "claims": [],
-      "requiredTiers": ["unit", "component", "surface", "conformance"],
+      "requiredTiers": [
+        "unit",
+        "component",
+        "surface",
+        "conformance"
+      ],
       "omittedTiers": {
         "live": "授权、模式和周期由核心核验；真实评审器调用由 UC-REVIEW-002 的 reviewer 场景覆盖"
       }
@@ -2139,6 +2155,30 @@
       "omittedTiers": {
         "unit": "身份解析依赖投影，由 surface 经真实进程覆盖",
         "component": "不涉及并发与崩溃恢复，surface 已经过真实文件系统与账本"
+      }
+    },
+    {
+      "id": "UC-GUIDE-001",
+      "title": "任务级 worker 模型覆盖、attempt 启动模型冻结与按模型系列条件注入信任边界及反过度防御指引（DN051，T524）",
+      "actor": "主会话 / worker / 评审器",
+      "acceptance": "task_register / task_update / tsw task register --worker 支持可选 worker 对象（model / effort 启动覆盖与声明式 author_model，省略保留、{} 清空回退全局默认，更新后重渲染 brief.md）；attempt_start 统一返回 worker 并在 attempt.start_requested 中冻结 attempts.worker_model 与 worker_effort（支持 launch_options 的宿主同步镜像），备用会话池认领按 spares.model 冻结且显式 worker.model 不匹配时拒绝认领；model_guidance 默认 enabled:false 保持旧配置升级行为不变，新安装（tsw setup）默认开启 gpt 预设；开启后仅对命中 match_prefixes 且在 kinds（design / code）内的任务向 brief.md 与 review/rK-request.md 三向注入内置或文件规则，既有会话默认作者模型锁定其冻结的 attempts.worker_model 不受后续全局配置切换影响；REDUCER_VERSION 升至 12，旧事件无损归约",
+      "surfaces": [
+        "cli",
+        "mcp"
+      ],
+      "claims": [
+        "cli:review guidance"
+      ],
+      "component": "review",
+      "status": "active",
+      "requiredTiers": [
+        "unit",
+        "component",
+        "surface"
+      ],
+      "omittedTiers": {
+        "conformance": "不经过插件接口契约",
+        "live": "条件注入为纯确定性文本拼接与元数据解析，由 unit / component / surface 覆盖；涉及 worker.md 与评审协议改动时按 testing-layers.md 运行适用 live 场景"
       }
     }
   ]

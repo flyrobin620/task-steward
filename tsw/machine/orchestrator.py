@@ -13,6 +13,7 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from tsw import guidance
 from tsw.commands import Command, CommitContext
 from tsw.config import EffectiveConfig, language_shown, resolve_repository
 from tsw.errors import TswError, rejected
@@ -103,6 +104,7 @@ def task_register(inp: Mapping[str, Any], env: ToolEnv) -> Command:
         # DN039 §1 (T381): checked against the configuration and recorded by ID.
         extra_repos=guards.check_extra_repos(env.config, repo, extra) if extra else (),
         reviewer=selection.validate(env.config, inp.get("reviewer", {})),
+        worker=guidance.validate_worker(inp.get("worker", {})),
         self_review=guards.task_self_review(inp["self_review"]) if "self_review" in inp else None,
         user_source=mapping(inp, "user_source", required=False),
     )
@@ -349,6 +351,7 @@ def requirement_change_event(
     tell_session: bool = True,
     extra_repos: list[str] | None = None,
     reviewer: dict[str, str] | None = None,
+    worker: dict[str, str] | None = None,
     self_review: str | None = None,
 ) -> EventDraft:
     """``task.requirement_changed`` at revision+1 (DN034 §1): the task card and the brief of
@@ -398,6 +401,9 @@ def requirement_change_event(
     if reviewer is not None:
         data["reviewer"] = reviewer
         data["previous_reviewer"] = selection.overrides(row)
+    if worker is not None:
+        data["worker"] = worker
+        data["previous_worker"] = guidance.worker_overrides(row)
     if self_review is not None:
         data["self_review"] = None if self_review == "inherit" else self_review
         data["previous_self_review"] = row["self_review"]
@@ -426,6 +432,7 @@ def requirement_change_event(
             "acceptance": dumps(acceptance),
             "extra_repos": dumps(repos_now),
             "reviewer": dumps(reviewer) if reviewer is not None else row["reviewer"],
+            "worker": dumps(worker) if worker is not None else row["worker"],
             "self_review": data.get("self_review", row["self_review"]),
         }
         made = [
@@ -437,7 +444,7 @@ def requirement_change_event(
         ]
         if made:
             data["extra_worktrees"] = made
-        brief = _brief(ctx, updated, attempt_id, workdir, read_set, config)
+        brief = _brief(ctx, updated, attempt_id, workdir, read_set, config, attempt_row=current)
         ctx.storage.put_artifact(path, brief.encode("utf-8"))
         data["brief"] = {
             "attempt": current["attempt"],
@@ -507,6 +514,7 @@ def task_update(inp: Mapping[str, Any], env: ToolEnv) -> Command:
                 reviewer=selection.validate(env.config, inp["reviewer"])
                 if "reviewer" in inp
                 else None,
+                worker=guidance.validate_worker(inp["worker"]) if "worker" in inp else None,
             )
         ]
 
@@ -654,6 +662,7 @@ def _brief(  # noqa: PLR0917 - the brief is rendered from exactly these inputs
     read_set: list[str],
     config: EffectiveConfig,
     spare: tuple[str, str] | None = None,
+    attempt_row: Mapping[str, Any] | None = None,
 ) -> str:
     acceptance = "\n".join(f"- {item}" for item in loads(row["acceptance"], []))
     tasks = [name for name in read_set if not is_ref(name)]
@@ -714,6 +723,7 @@ def _brief(  # noqa: PLR0917 - the brief is rendered from exactly these inputs
         + "\n"
         + repository
         + _issue_scan.brief_issue_section(ctx.conn, str(row["task_id"]), config)
+        + guidance.brief_sections(ctx.home, config, row, attempt_row)
         + f"## 目标\n\n{row['goal']}\n\n## 验收\n\n{acceptance}\n"
     ) + resume_package(ctx.conn, str(row["task_id"]))
 
@@ -926,7 +936,7 @@ def task_dispatch(inp: Mapping[str, Any], env: ToolEnv) -> Command:
             raise rejected("未知的 attempt 阶段", reason="invalid_attempt", phase=previous["phase"])
         if mode in ("new", "reuse_planned"):
             if spare:
-                _spare_dispatch(ctx.conn, env.config, user_turn, ctx.now)
+                _spare_dispatch(ctx.conn, env.config, row, user_turn, ctx.now)
             else:
                 guards.g_window(env.config, user_turn)
         # Not given: the same attempt keeps the directory it recorded (standby, continued, a
@@ -952,7 +962,15 @@ def task_dispatch(inp: Mapping[str, Any], env: ToolEnv) -> Command:
         brief_path = _brief_path(task_id, attempt_id)
         ctx.storage.put_artifact(
             brief_path,
-            _brief(ctx, row, attempt_id, workdir, read_set, env.config).encode("utf-8"),
+            _brief(
+                ctx,
+                row,
+                attempt_id,
+                workdir,
+                read_set,
+                env.config,
+                attempt_row=previous if mode in ("standby", "continue") else None,
+            ).encode("utf-8"),
         )
         return [
             EventDraft(
@@ -978,8 +996,21 @@ def task_dispatch(inp: Mapping[str, Any], env: ToolEnv) -> Command:
     return _cmd(env, "task_dispatch", inp, build)
 
 
+def _spare_matches_worker(spare_row: Mapping[str, Any], row: Mapping[str, Any]) -> bool:
+    """Whether a spare session matches a task's explicit ``worker.model`` override (DN051 §2)."""
+    wanted = guidance.worker_overrides(row).get("model")
+    if not wanted:
+        return True
+    actual = spare_row.get("model")
+    return isinstance(actual, str) and actual.strip() == wanted
+
+
 def _spare_dispatch(
-    conn: sqlite3.Connection, config: EffectiveConfig, user_turn: bool, now: str
+    conn: sqlite3.Connection,
+    config: EffectiveConfig,
+    row: Mapping[str, Any],
+    user_turn: bool,
+    now: str,
 ) -> None:
     """A dispatch to be given to a spare session (DN038): only where no session can be
     created, with the pool on and a spare session waiting."""
@@ -987,8 +1018,12 @@ def _spare_dispatch(
         raise rejected("用户本人的 turn 中直接新建会话，不用备用会话", reason="spare_in_user_turn")
     if not config.get("scheduling.spare.enabled"):
         raise rejected("配置关闭了备用会话池（scheduling.spare.enabled）", reason="spare_disabled")
-    if not _spares.usable(conn, config, now):
+    usable = _spares.usable(conn, config, now)
+    if not usable:
         raise _no_spare()
+    wanted = guidance.worker_overrides(row).get("model")
+    if wanted and not any(_spare_matches_worker(r, row) for r in usable):
+        raise _no_spare(wanted_model=wanted)
 
 
 def _no_spare(**details: Any) -> TswError:
@@ -1051,7 +1086,9 @@ def _sync_dispatched_brief(
     config: EffectiveConfig,
     row: Mapping[str, Any],
     current: Mapping[str, Any],
+    *,
     spare: tuple[str, str] | None = None,
+    attempt_row: Mapping[str, Any] | None = None,
 ) -> None:
     """Bring the brief task_dispatch wrote up to the worktree the session is about to start in.
 
@@ -1066,7 +1103,16 @@ def _sync_dispatched_brief(
     attempt_id = str(current["attempt"])
     workdir = str(current["workdir"] or f"work/{row['task_id']}/{attempt_id}")
     read_set = [str(n) for n in loads(current["read_set"], [])]
-    brief = _brief(ctx, row, attempt_id, workdir, read_set, config, spare=spare)
+    brief = _brief(
+        ctx,
+        row,
+        attempt_id,
+        workdir,
+        read_set,
+        config,
+        spare=spare,
+        attempt_row=attempt_row if attempt_row is not None else current,
+    )
     try:
         old = ctx.storage.read_artifact(str(path)).decode("utf-8")
     except OSError:
@@ -1340,8 +1386,14 @@ def attempt_start(inp: Mapping[str, Any], env: ToolEnv) -> Command:
             made = ensure(ws) if ws is not None and ws.worktree is not None else None
         # The task's extra repositories get worktrees beside it (DN039 §1, T381).
         extra_made = _ensure_extras(ctx, env.config, row, attempt_id, str(recorded or workdir))
-        if purpose == "dispatch" and (made or create) is not None and current is not None:
-            _sync_dispatched_brief(ctx, env.config, row, current)
+        chosen_worker = guidance.resolve_worker(env.config, row)
+        frozen_attempt = {
+            **(current or {}),
+            "worker_model": chosen_worker["model"],
+            "worker_effort": chosen_worker["effort"],
+        }
+        if purpose == "dispatch" and current is not None:
+            _sync_dispatched_brief(ctx, env.config, row, current, attempt_row=frozen_attempt)
         generation = (int(previous["generation"]) if previous else 0) + 1
         # The title the session is created with, and the base the later titles are made of
         # (DN037): tsw renames a session only while it still has the title tsw gave it.
@@ -1361,6 +1413,9 @@ def attempt_start(inp: Mapping[str, Any], env: ToolEnv) -> Command:
             "purpose": purpose,
             "controller": env.caller.session_id,
             "adapter": str(env.config.get("roles.worker.session")),
+            "worker": chosen_worker,
+            "worker_model": chosen_worker["model"],
+            "worker_effort": chosen_worker["effort"],
             **({"worktree": made} if made is not None else {}),
             **({"extra_worktrees": extra_made} if extra_made else {}),
             "worker_instructions_sha256": digest,
@@ -1371,12 +1426,13 @@ def attempt_start(inp: Mapping[str, Any], env: ToolEnv) -> Command:
         }
         if caps is not None and caps.launch_options is not None:
             data["launch_options"] = caps.launch_options(
-                env.config.get("roles.worker.model"), env.config.get("roles.worker.effort")
+                chosen_worker["model"], chosen_worker["effort"]
             )
         # What the main session passes to start_session unchanged, and which version of the
         # instructions this session gets (the worker's hooks tell it of a newer one).
         output["prompt"] = worker_prompt(instructions, task_id, attempt_id, purpose, binding)
         output["session_title"] = session_title
+        output["worker"] = chosen_worker
         if create is not None:
             output["create"] = create
         record_given(ctx.home.root, str(data["session_name"]), digest)
@@ -1388,7 +1444,15 @@ def attempt_start(inp: Mapping[str, Any], env: ToolEnv) -> Command:
             brief_path = _brief_path(task_id, attempt_id)
             ctx.storage.put_artifact(
                 brief_path,
-                _brief(ctx, row, attempt_id, workdir, read_set, env.config).encode("utf-8"),
+                _brief(
+                    ctx,
+                    row,
+                    attempt_id,
+                    workdir,
+                    read_set,
+                    env.config,
+                    attempt_row=frozen_attempt,
+                ).encode("utf-8"),
             )
             data |= {
                 "workdir": workdir,
@@ -1415,7 +1479,14 @@ def attempt_start(inp: Mapping[str, Any], env: ToolEnv) -> Command:
 # Why a claim cannot go ahead once the task is dispatching: the dispatch is abandoned (T09) so
 # the task is ready again, its slot and resources free, and listed to start (DN038).
 SPARE_ABANDON = frozenset(
-    {"no_spare", "spare_unavailable", "spare_expired", "spare_dir_exists", "spare_dir_mismatch"}
+    {
+        "no_spare",
+        "spare_unavailable",
+        "spare_expired",
+        "spare_dir_exists",
+        "spare_dir_mismatch",
+        "spare_model_mismatch",
+    }
 )
 
 
@@ -1493,15 +1564,30 @@ def _claim(  # noqa: PLR0917 - a claim is made of exactly these
     _, digest = worker_instructions(ctx.home.root, _host_slots(env.config))
     sid = spare
     host = _spares.HOST_POOL.get()
+    wanted_model = guidance.worker_overrides(row).get("model")
     if sid == "auto":
-        free = _spares.usable(ctx.conn, env.config, ctx.now)
+        free = [
+            r
+            for r in _spares.usable(ctx.conn, env.config, ctx.now)
+            if _spare_matches_worker(r, row)
+        ]
         if not free:
-            raise _no_spare()
+            raise _no_spare(**({"wanted_model": wanted_model} if wanted_model else {}))
         sid = str(free[0]["spare_id"])
     elif host is not None and host.get(sid) not in _spares.CLAIMABLE:
         if host.get(sid) == _spares.UNVERIFIED:
             raise _no_spare(spare_id=sid)
         raise rejected("这个备用会话已不在池中", reason="no_spare", spare_id=sid)
+    else:
+        candidate = _spares.get(ctx.conn, sid)
+        if not _spare_matches_worker(candidate, row):
+            raise rejected(
+                "备用会话的启动模型与任务指定的 worker.model 不一致，不能认领",
+                reason="spare_model_mismatch",
+                spare_id=sid,
+                wanted_model=wanted_model,
+                spare_model=candidate.get("model"),
+            )
     # Not running: the claim message wakes it; the main session checks it is still there first.
     running = None if host is None else host.get(sid) == _spares.RUNNING
     workdir = str(current["workdir"] or f"work/{task_id}/{attempt_id}")
@@ -1540,7 +1626,17 @@ def _claim(  # noqa: PLR0917 - a claim is made of exactly these
     spare_row, claim = _spares.task_claim(
         ctx.conn, sid, task_id, attempt_id, target, branch, env.config, ctx.now
     )
-    _sync_dispatched_brief(ctx, env.config, row, current, spare=(sid, str(target)))
+    spare_model = str(spare_row.get("model") or env.config.get("roles.worker.model"))
+    spare_effort = str(spare_row.get("effort") or env.config.get("roles.worker.effort"))
+    spare_worker = {"model": spare_model, "effort": spare_effort}
+    _sync_dispatched_brief(
+        ctx,
+        env.config,
+        row,
+        current,
+        spare=(sid, str(target)),
+        attempt_row={**current, "worker_model": spare_model, "worker_effort": spare_effort},
+    )
     previous = attempt(ctx.conn, task_id, attempt_id)
     generation = (int(previous["generation"]) if previous else 0) + 1
     base = _titles.base_title(task_id, str(row["title"]), given_title)
@@ -1551,6 +1647,9 @@ def _claim(  # noqa: PLR0917 - a claim is made of exactly these
         "purpose": "dispatch",
         "controller": env.caller.session_id,
         "adapter": str(env.config.get("roles.worker.session")),
+        "worker": spare_worker,
+        "worker_model": spare_model,
+        "worker_effort": spare_effort,
         "spare": sid,
         "spare_target": str(target),
         # What the orchestrator sends: kept with the event so a retried call gives it back.
@@ -1572,6 +1671,7 @@ def _claim(  # noqa: PLR0917 - a claim is made of exactly these
             "claim_message": data["claim_message"],
             "target": str(target),
             "title_base": base,
+            "worker": spare_worker,
             **({"running": running} if running is not None else {}),
         }
     )
@@ -1796,7 +1896,7 @@ def _refresh_preferences(
         return None
     attempt_id = str(current["attempt"])
     workdir = str(current["workdir"] or f"work/{row['task_id']}/{attempt_id}")
-    brief = _brief(ctx, row, attempt_id, workdir, read_set, config)
+    brief = _brief(ctx, row, attempt_id, workdir, read_set, config, attempt_row=current)
     try:
         old = ctx.storage.read_artifact(str(path)).decode("utf-8")
     except OSError:
